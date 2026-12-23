@@ -15,6 +15,7 @@ import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
+import '../widgets/look/app_icon.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -100,9 +101,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final unread = notice['readAt']==null;
     final subject = notice['subject'];
     final message = notificationMessage(notice, nepali: usesNepali);
-    return Card(color:unread?const Color(0xFFFFF3E5):Colors.white,child:ListTile(
+    return Card(color:unread?AppTheme.softPeach:Colors.white,child:ListTile(
       contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
-      leading:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:AppTheme.softPeach,borderRadius:BorderRadius.circular(8)),child:Icon(unread?Icons.notifications_active_outlined:Icons.notifications_none)),
+      leading:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:unread?Colors.white:AppTheme.stone,borderRadius:BorderRadius.circular(15)),
+        child:AppIcon(AppGlyph.bell,color:unread?AppTheme.sindoor:AppTheme.textMuted,filled:unread)),
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         if(subject is String && subject.trim().isNotEmpty) Text(subject.trim(),style:const TextStyle(fontWeight:FontWeight.bold)),
         Text(message,style:TextStyle(fontWeight:unread?FontWeight.w600:FontWeight.normal)),

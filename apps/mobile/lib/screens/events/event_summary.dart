@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/app_icon.dart';
+import '../../widgets/look/look_parts.dart';
 import 'event_text.dart';
 
-/// The top of the event page: what, when, how soon and where.
+/// The top of the event page: what, how soon, when and where.
 class EventSummary extends StatelessWidget {
   const EventSummary({super.key, required this.event});
 
@@ -19,6 +21,7 @@ class EventSummary extends StatelessWidget {
         ? null
         : eventCountdown(event['startsAt'], nepali: context.usesNepali);
     final location = event['location'];
+    final description = event['description'];
     final device = event['deviceLocal'];
     final label = device is Map ? device['label'] : null;
     final deviceTime = event['startsAt'] is String &&
@@ -31,10 +34,12 @@ class EventSummary extends StatelessWidget {
       if (cancelled) ...[
         Container(
           key: const ValueKey('detail-cancelled'),
-          padding: const EdgeInsets.all(12),
-          color: AppTheme.softPeach,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: AppTheme.softPeach,
+              borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
-            const Icon(Icons.event_busy_outlined),
+            const AppIcon(AppGlyph.event, color: AppTheme.sindoor),
             const SizedBox(width: 12),
             Expanded(
                 child: Text(
@@ -46,45 +51,63 @@ class EventSummary extends StatelessWidget {
         ),
         const SizedBox(height: 12),
       ],
-      Text(event['title'] as String, style: theme.textTheme.headlineSmall),
-      const SizedBox(height: 12),
-      _line(
-          Icons.event_outlined,
-          Text(eventDateText(context, event),
-              style: theme.textTheme.titleMedium)),
-      if (deviceTime != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 32, top: 4),
-          child: Text(deviceTime,
-              key: const ValueKey('detail-device-local-time'),
-              style: const TextStyle(fontSize: 14)),
-        ),
-      if (countdown != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 32, top: 4),
-          child: Text(countdown,
-              key: const ValueKey('detail-countdown'),
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.saffron)),
-        ),
+      // The pill moves under a long title.
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Text(event['title'] as String,
+              style: theme.textTheme.headlineMedium),
+          if (countdown != null)
+            SoftPill(countdown,
+                key: const ValueKey('detail-countdown'),
+                foreground: AppTheme.marigoldInk),
+        ],
+      ),
+      if (description is String && description.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Text(description,
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: AppTheme.textMuted)),
+      ],
+      const SizedBox(height: 16),
+      _whenLine(context, deviceTime),
       if (location is String && location.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        _line(
-            Icons.place_outlined,
-            Text('${copy(ne: 'स्थान', en: 'Venue')}: $location',
-                style: const TextStyle(fontSize: 16))),
+        const SizedBox(height: 12),
+        InfoLine(
+            glyph: AppGlyph.pin,
+            title: '${copy(ne: 'स्थान', en: 'Venue')}: $location'),
       ],
     ]);
   }
 
-  Widget _line(IconData icon, Widget child) =>
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 20, color: AppTheme.textMuted),
-        const SizedBox(width: 12),
-        Expanded(child: child),
-      ]);
+  /// Like [InfoLine], with a key on the reader's own local time.
+  Widget _whenLine(BuildContext context, String? deviceTime) {
+    final theme = Theme.of(context);
+    return Row(children: [
+      Container(
+        width: 46,
+        height: 46,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+            color: AppTheme.softPeach, borderRadius: BorderRadius.circular(15)),
+        child:
+            const AppIcon(AppGlyph.clock, size: 24, color: AppTheme.sindoor),
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(eventDateText(context, event), style: theme.textTheme.titleMedium),
+        if (deviceTime != null)
+          Text(deviceTime,
+              key: const ValueKey('detail-device-local-time'),
+              style: theme.textTheme.bodySmall),
+      ])),
+    ]);
+  }
 }
 
 /// The three replies, with the member's own answer ticked.
@@ -99,6 +122,7 @@ class EventReplyButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final select = onSelected;
+    final style = Theme.of(context).textTheme.titleMedium;
     return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final option in {
         'GOING': copy(ne: 'जानेछु', en: 'Going'),
@@ -108,13 +132,18 @@ class EventReplyButtons extends StatelessWidget {
         ChoiceChip(
           key: ValueKey('detail-rsvp-${option.key}'),
           label: Text(option.value),
-          labelStyle: TextStyle(
-              fontSize: 16,
-              color: AppTheme.textDark,
-              fontWeight:
-                  selected == option.key ? FontWeight.bold : FontWeight.normal),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          labelStyle: style?.copyWith(
+              color: selected == option.key
+                  ? AppTheme.sindoor
+                  : AppTheme.textDark),
+          side: BorderSide(
+              color: selected == option.key
+                  ? AppTheme.sindoor
+                  : AppTheme.outline,
+              width: 1.5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           showCheckmark: true,
+          checkmarkColor: AppTheme.sindoor,
           selected: selected == option.key,
           materialTapTargetSize: MaterialTapTargetSize.padded,
           onSelected: select == null ? null : (_) => select(option.key),

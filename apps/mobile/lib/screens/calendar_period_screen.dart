@@ -124,7 +124,7 @@ class _CalendarPeriodScreenState extends State<CalendarPeriodScreen> with Calend
   final groups=items.map((e)=>e['displayDate']??'UNDATED').toSet();
   return Scaffold(appBar:AppBar(title:Text(copy(ne:'पात्रो दृश्य',en:'Calendar views'))),body:!calendarSessionCurrent?Center(child:Text(calendarSessionChangedMessage(nepali:usesNepali))):ListView(padding:const EdgeInsets.all(16),children:[
    HeritageHeading(copy(ne:'पारिवारिक पात्रो',en:'Family calendar'), subtitle: copy(ne:'पारिवारिक कार्यक्रम र साझा परम्परा हेर्नुहोस्।',en:'Explore family events and shared traditions.'), icon: Icons.calendar_month_outlined),
-   Padding(padding: const EdgeInsets.only(bottom:16), child: Text(copy(ne:'नेपाल समय · UTC+05:45। इस्वी र वि.सं. मितिहरू आ-आफ्नै पात्रोमा देखाइन्छन्।',en:'Nepal time · UTC+05:45. AD and BS dates are shown in their original calendar.'), style: const TextStyle(color:AppTheme.textMuted,fontSize:12))),
+   Padding(padding: const EdgeInsets.only(bottom:16), child: Text(copy(ne:'नेपाल समय · UTC+05:45। इस्वी र वि.सं. मितिहरू आ-आफ्नै पात्रोमा देखाइन्छन्।',en:'Nepal time · UTC+05:45. AD and BS dates are shown in their original calendar.'), style: const TextStyle(color:AppTheme.textMuted,fontSize:14))),
    if(_source=='BS') Text(copy(ne:'वि.सं. दिनहरू सङ्ख्यामा छन्; बार रूपान्तरण उपलब्ध छैन।',en:'BS days are numbered; weekday conversion is unavailable.')),
    DropdownButtonFormField<String>(isExpanded:true,initialValue:_source,key:ValueKey(_source),decoration:InputDecoration(labelText:copy(ne:'मिति स्रोत',en:'Date source')),items:['AD','BS'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:_busy?null:(v){if(!checkCalendarSession())return;_clear();setState((){_source=v!; _date.text=v=='BS' ? BsDay.today()?.iso ?? BsDay.first.iso : _today;});}),
    DropdownButtonFormField<String>(isExpanded:true,initialValue:_view,key:ValueKey(_view),decoration:InputDecoration(labelText:copy(ne:'पात्रो दृश्य',en:'Calendar view')),items:[DropdownMenuItem(value:'DAY',child:Text(copy(ne:'दिन',en:'Day'),overflow:TextOverflow.ellipsis)),DropdownMenuItem(value:'MONTH',child:Text(copy(ne:'महिना',en:'Month'),overflow:TextOverflow.ellipsis)),DropdownMenuItem(value:'AGENDA',child:Text(copy(ne:'कार्यसूची',en:'Agenda for month'),overflow:TextOverflow.ellipsis))],onChanged:_busy?null:(v){if(!checkCalendarSession())return;_clear();setState(()=>_view=v!);}),
@@ -133,7 +133,7 @@ class _CalendarPeriodScreenState extends State<CalendarPeriodScreen> with Calend
     TextButton(onPressed:_busy?null:_showToday,child:Text(copy(ne:'आज',en:'Today'))),
     TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'पात्रो अवधि देखाउनुहोस्',en:'Show calendar period'))),
    ]),
-   if(errorMessage!=null)Text(errorMessage,style:const TextStyle(color:Colors.red)),
+   if(errorMessage!=null)Text(errorMessage,style:TextStyle(color:Theme.of(context).colorScheme.error)),
    if(_busy)const Center(child:CircularProgressIndicator()),
    if(_page!=null)...[
     Text(copy(
@@ -187,7 +187,7 @@ class _CalendarPeriodScreenState extends State<CalendarPeriodScreen> with Calend
   return Card(child: Padding(padding: const EdgeInsets.all(12), child: LayoutBuilder(builder:(context, constraints) {
    final width = (constraints.maxWidth - 24) / 7;
    return Column(children:[
-    if(_source=='AD') Row(children:[for(final name in context.usesNepali ? const ['आ','सो','मं','बु','बि','शु','श'] : const ['S','M','T','W','T','F','S']) Expanded(child:Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(name,textAlign:TextAlign.center,style:const TextStyle(color:AppTheme.textMuted,fontSize:12))))]),
+    if(_source=='AD') Row(children:[for(final name in context.usesNepali ? const ['आ','सो','मं','बु','बि','शु','श'] : const ['S','M','T','W','T','F','S']) Expanded(child:Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(name,textAlign:TextAlign.center,style:const TextStyle(color:AppTheme.textMuted,fontSize:14))))]),
     Wrap(spacing:4,runSpacing:4,children:[
      for(var i=0;i<offset;i++) SizedBox(width:width,height:60),
      ...days.map((d)=>SizedBox(width:width, child:OutlinedButton(key:ValueKey('calendar-day-${d['date']}'),

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/messages_icon_button.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_card.dart';
 import 'calendar_session_guard.dart';
@@ -34,6 +37,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   String? _errorKey;
   int? _eventGroupErrorStatus;
   int _epoch = 0;
+
+  /// True once the photo has scrolled under the app bar.
+  bool _pastPhoto = false;
 
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
@@ -86,6 +92,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _event = null;
       _errorKey = null;
       _eventGroupErrorStatus = null;
+      _pastPhoto = false;
     });
     try {
       final event = await widget.api.getCalendarEvent(widget.eventId);
@@ -297,129 +304,217 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             Flexible(child: Text(label)),
           ]));
 
-  @override
-  Widget build(BuildContext context) {
-    final usesNepali = context.usesNepali;
+  PreferredSizeWidget _appBar(BuildContext context, {required bool hero}) {
     final copy = context.launchText;
-    final errorMessage = _errorMessage(context);
     final event = _event;
     final cancelled = event?['lifecycleState'] == 'CANCELLED';
-    final scope = event?['audienceScope'];
+    final overPhoto = hero && !_pastPhoto;
+    final round = roundIconStyle(overPhoto ? Colors.white : AppTheme.stone);
+    return AppBar(
+        backgroundColor: overPhoto ? Colors.transparent : Colors.white,
+        leading: Navigator.canPop(context)
+            ? Center(child: BackButton(style: round))
+            : null,
+        title: overPhoto
+            ? null
+            : Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
+        actions: [
+          IconButton(
+              tooltip:
+                  copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Reload event'),
+              style: round,
+              onPressed: _busy || !calendarSessionCurrent ? null : _load,
+              icon: const Icon(Icons.refresh)),
+          if (calendarSessionCurrent && event?['canManage'] == true)
+            PopupMenuButton<String>(
+              key: const ValueKey('detail-menu'),
+              tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
+              icon: const AppIcon(AppGlyph.more, color: AppTheme.textDark),
+              style: round,
+              enabled: !_busy,
+              onSelected: _menu,
+              itemBuilder: (_) => [
+                if (!cancelled && widget.onEdit != null)
+                  _menuItem('edit', Icons.edit_outlined,
+                      copy(ne: 'सम्पादन', en: 'Edit event')),
+                if (!cancelled && widget.onCancel != null)
+                  _menuItem('cancel', Icons.event_busy_outlined,
+                      copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
+                _menuItem('history', Icons.history,
+                    copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
+              ],
+            ),
+          const SizedBox(width: 8),
+        ]);
+  }
+
+  /// The one red action: start the event's chat, or else write to the
+  /// organizer. Share sits beside it.
+  List<Widget> _actions(BuildContext context, Map<String, dynamic> event) {
+    final copy = context.launchText;
+    final cancelled = event['lifecycleState'] == 'CANCELLED';
+    final scope = event['audienceScope'];
     final chat = widget.api.chatAccountId != null;
     // The server refuses a new group for a cancelled event.
-    final group = chat && !cancelled && event?['canManage'] == true;
-    final organizer = chat && event?['canMessageOrganizer'] == true;
+    final group = chat && !cancelled && event['canManage'] == true;
+    final organizer = chat && event['canMessageOrganizer'] == true;
     final share = !cancelled && scope is String && scope != 'PRIVATE';
-    final counts = event?['rsvpCounts'];
-    final description = event?['description'];
+    final messageLabel = copy(ne: 'आयोजकलाई सन्देश', en: 'Message organizer');
+    const chatIcon = AppIcon(AppGlyph.chat, size: 22);
+    final primary = group
+        ? FilledButton.icon(
+            key: const ValueKey('detail-create-event-group'),
+            onPressed: _busy ? null : _createEventGroup,
+            icon: chatIcon,
+            label: Text(copy(
+                ne: 'यो कार्यक्रमबारे कुरा गर्नुहोस्',
+                en: 'Discuss this event')))
+        : organizer
+            ? FilledButton.icon(
+                onPressed: _busy ? null : _messageOrganizer,
+                icon: chatIcon,
+                label: Text(messageLabel))
+            : null;
+    final shareLabel = copy(ne: 'पठाउनुहोस्', en: 'Share');
+    const shareKey = ValueKey('detail-share');
+    const shareIcon = AppIcon(AppGlyph.share, size: 22);
+    return [
+      if (primary != null)
+        Row(children: [
+          Expanded(child: primary),
+          if (share) ...[
+            const SizedBox(width: 10),
+            IconButton.outlined(
+                key: shareKey,
+                tooltip: shareLabel,
+                style: IconButton.styleFrom(
+                    minimumSize: const Size(52, 52),
+                    side: const BorderSide(color: AppTheme.outline, width: 1.5)),
+                onPressed: _busy ? null : _share,
+                icon: shareIcon),
+          ],
+        ])
+      else if (share)
+        OutlinedButton.icon(
+            key: shareKey,
+            onPressed: _busy ? null : _share,
+            icon: shareIcon,
+            label: Text(shareLabel)),
+      if (group && organizer) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+            onPressed: _busy ? null : _messageOrganizer,
+            icon: chatIcon,
+            label: Text(messageLabel)),
+      ],
+    ];
+  }
+
+  List<Widget> _errorBlock(BuildContext context) {
+    final message = _errorMessage(context);
+    if (message == null) return const [];
+    return [
+      const SizedBox(height: 16),
+      Text(message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyMedium),
+      TextButton.icon(
+          onPressed: _busy ? null : _load,
+          icon: const Icon(Icons.refresh),
+          label: Text(context.launchText(ne: 'पुनः प्रयास', en: 'Retry'))),
+    ];
+  }
+
+  Widget _details(BuildContext context, Map<String, dynamic> event) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final cancelled = event['lifecycleState'] == 'CANCELLED';
+    final scope = event['audienceScope'];
+    final counts = event['rsvpCounts'];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_busy) const LinearProgressIndicator(),
+      EventSummary(event: event),
+      if (!cancelled && scope != 'PRIVATE') ...[
+        const SizedBox(height: 18),
+        EventReplyButtons(
+            selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),
+      ],
+      if (scope != 'PRIVATE' && counts is Map) ...[
+        const SizedBox(height: 12),
+        Text(copy(
+            ne: 'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
+                '${counts['awaiting'] is int ? ' · ${counts['awaiting']} जवाफ बाँकी' : ''}',
+            en: 'Attendance: ${counts['going']} Going · ${counts['maybe']} Maybe · ${counts['declined']} Can’t go'
+                '${counts['awaiting'] is int ? ' · ${counts['awaiting']} awaiting reply' : ''}')),
+      ],
+      const SizedBox(height: 18),
+      ..._actions(context, event),
+      ..._errorBlock(context),
+      const SizedBox(height: 20),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
+            size: 20, color: AppTheme.textMuted),
+        const SizedBox(width: 12),
+        Expanded(
+            child: Text(calendarAudienceText(context, scope),
+                style: theme.textTheme.bodySmall)),
+      ]),
+    ]);
+  }
+
+  /// The carved window with the white sheet rising over it.
+  Widget _page(BuildContext context, Map<String, dynamic> event) {
+    final size = MediaQuery.sizeOf(context);
+    final photo = (size.height * .3).clamp(150.0, 270.0);
+    return NotificationListener<ScrollNotification>(
+      onNotification: (scroll) {
+        final past = scroll.depth == 0 && scroll.metrics.pixels > photo - 90;
+        if (scroll.depth == 0 && past != _pastPhoto) {
+          setState(() => _pastPhoto = past);
+        }
+        return false;
+      },
+      child: ListView(padding: EdgeInsets.zero, children: [
+        Stack(children: [
+          Image.asset('assets/heritage/window.jpg',
+              height: photo,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -.3),
+              excludeFromSemantics: true,
+              errorBuilder: (_, __, ___) =>
+                  Container(height: photo, color: AppTheme.stone)),
+          Container(
+            margin: EdgeInsets.only(top: photo - 28),
+            padding: EdgeInsets.fromLTRB(
+                20, 22, 20, 20 + MediaQuery.paddingOf(context).bottom),
+            decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(28))),
+            child: _details(context, event),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = _event;
+    final hero = calendarSessionCurrent && event != null;
     return Scaffold(
-        appBar: AppBar(
-            title: Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
-            actions: [
-              IconButton(
-                  tooltip: copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Reload event'),
-                  onPressed: _busy || !calendarSessionCurrent ? null : _load,
-                  icon: const Icon(Icons.refresh)),
-              if (calendarSessionCurrent && event?['canManage'] == true)
-                PopupMenuButton<String>(
-                  key: const ValueKey('detail-menu'),
-                  tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
-                  icon: const Icon(Icons.more_vert),
-                  enabled: !_busy,
-                  onSelected: _menu,
-                  itemBuilder: (_) => [
-                    if (!cancelled && widget.onEdit != null)
-                      _menuItem('edit', Icons.edit_outlined,
-                          copy(ne: 'सम्पादन', en: 'Edit event')),
-                    if (!cancelled && widget.onCancel != null)
-                      _menuItem('cancel', Icons.event_busy_outlined,
-                          copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
-                    _menuItem('history', Icons.history,
-                        copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
-                  ],
-                ),
-            ]),
+        extendBodyBehindAppBar: hero,
+        appBar: _appBar(context, hero: hero),
         body: !calendarSessionCurrent
-            ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
-            : ListView(padding: const EdgeInsets.all(16), children: [
-                if (_busy) const LinearProgressIndicator(),
-                if (event != null) ...[
-                  EventSummary(event: event),
-                  if (!cancelled && scope != 'PRIVATE') ...[
-                    const SizedBox(height: 16),
-                    EventReplyButtons(
-                        selected: event['myRsvp'],
-                        onSelected: _busy ? null : _rsvp),
-                  ],
-                  if (scope != 'PRIVATE' && counts is Map) ...[
-                    const SizedBox(height: 8),
-                    Text(copy(
-                        ne: 'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
-                            '${counts['awaiting'] is int ? ' · ${counts['awaiting']} जवाफ बाँकी' : ''}',
-                        en: 'Attendance: ${counts['going']} Going · ${counts['maybe']} Maybe · ${counts['declined']} Can’t go'
-                            '${counts['awaiting'] is int ? ' · ${counts['awaiting']} awaiting reply' : ''}')),
-                  ],
-                  if (group) ...[
-                    const SizedBox(height: 24),
-                    FilledButton.icon(
-                      key: const ValueKey('detail-create-event-group'),
-                      onPressed: _busy ? null : _createEventGroup,
-                      icon: const Icon(Icons.forum_outlined),
-                      label: Text(copy(
-                          ne: 'यो कार्यक्रमबारे कुरा गर्नुहोस्',
-                          en: 'Discuss this event')),
-                    ),
-                  ],
-                  if (organizer) ...[
-                    SizedBox(height: group ? 8 : 24),
-                    if (group)
-                      OutlinedButton.icon(
-                          onPressed: _busy ? null : _messageOrganizer,
-                          icon: const Icon(Icons.chat_outlined),
-                          label: Text(copy(
-                              ne: 'आयोजकलाई सन्देश', en: 'Message organizer')))
-                    else
-                      FilledButton.icon(
-                          onPressed: _busy ? null : _messageOrganizer,
-                          icon: const Icon(Icons.chat_outlined),
-                          label: Text(copy(
-                              ne: 'आयोजकलाई सन्देश', en: 'Message organizer'))),
-                  ],
-                  if (share) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                        key: const ValueKey('detail-share'),
-                        onPressed: _busy ? null : _share,
-                        icon: const Icon(Icons.share_outlined),
-                        label: Text(copy(ne: 'पठाउनुहोस्', en: 'Share'))),
-                  ],
-                ],
-                if (errorMessage != null) ...[
-                  const SizedBox(height: 16),
-                  Text(errorMessage,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16)),
-                  TextButton.icon(
-                      onPressed: _busy ? null : _load,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
-                ],
-                if (event != null) ...[
-                  const SizedBox(height: 24),
-                  if (description is String && description.isNotEmpty) ...[
-                    Text(description, style: const TextStyle(fontSize: 16)),
-                    const SizedBox(height: 12),
-                  ],
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Icon(
-                        scope == 'PRIVATE'
-                            ? Icons.lock_outline
-                            : Icons.visibility_outlined,
-                        size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(calendarAudienceText(context, scope))),
-                  ]),
-                ],
-              ]));
+            ? Center(
+                child: Text(calendarSessionChangedMessage(
+                    nepali: context.usesNepali)))
+            : event != null
+                ? _page(context, event)
+                : ListView(padding: const EdgeInsets.all(16), children: [
+                    if (_busy) const LinearProgressIndicator(),
+                    ..._errorBlock(context),
+                  ]));
   }
 }
