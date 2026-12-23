@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
-import '../widgets/heritage.dart';
+import '../theme/app_theme.dart';
 import 'my_claims_screen.dart';
 import 'person_invitation_screen.dart';
 
@@ -17,7 +17,9 @@ enum SocialAccess {
 
 SocialAccess socialAccessFailure(Object error) {
   if (error is ApiRequestException) {
-    if (error.statusCode == 401) return SocialAccess.signedOut;
+    if (error.statusCode == 401) {
+      return SocialAccess.signedOut;
+    }
     if (error.statusCode == 403 &&
         error.message == 'Verified community membership is required') {
       return SocialAccess.unknown;
@@ -30,7 +32,9 @@ Future<SocialAccess> readSocialMembership(GenealogyApiService api) async {
   try {
     final result = await api.requestJson('/claims/mine?paged=true',
         boundAccountId: api.chatAccountId);
-    if (result is! Map || result['items'] is! List) return SocialAccess.unknown;
+    if (result is! Map || result['items'] is! List) {
+      return SocialAccess.unknown;
+    }
     final claims = result['items'] as List;
     const inReview = {
       'PENDING_TIER1',
@@ -115,55 +119,92 @@ class SocialMembershipCard extends StatelessWidget {
       }
     }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            HeritageHeading(title,
-                icon: pending ? Icons.schedule : Icons.lock_outline),
-            Text(purpose),
-            const SizedBox(height: 8),
-            Text(explanation),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                if (signedOut && onSignIn != null)
-                  FilledButton(
-                    onPressed: onSignIn,
-                    child: Text(context.launchText(
-                        ne: 'साइन इन गर्नुहोस्', en: 'Sign in')),
-                  ),
-                if (unlinked)
-                  FilledButton(
-                    onPressed: onFindFamily ??
-                        () => open(PersonInvitationScreen(api: api)),
-                    child: Text(onFindFamily != null
-                        ? context.launchText(
-                            ne: 'मेरो परिवार खोज्नुहोस्', en: 'Find my family')
-                        : context.launchText(
-                            ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                            en: 'Use invitation code')),
-                  ),
-                if (!signedOut)
-                  OutlinedButton(
-                    onPressed: () => open(MyClaimsScreen(api: api)),
-                    child: Text(context.launchText(
-                        ne: 'समीक्षा स्थिति हेर्नुहोस्',
-                        en: 'View review status')),
-                  ),
-                TextButton(
-                  onPressed: onRefresh,
-                  child: Text(context.launchText(
-                      ne: 'पहुँच फेरि जाँच्नुहोस्', en: 'Check access again')),
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.stone,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.softPeach,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-              ],
-            ),
-          ],
-        ),
+                alignment: Alignment.center,
+                child: Icon(
+                  pending ? Icons.schedule : Icons.lock_outline,
+                  color: AppTheme.sindoor,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(purpose, style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 8),
+          Text(explanation, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (signedOut && onSignIn != null)
+                FilledButton(
+                  onPressed: onSignIn,
+                  child: Text(context.launchText(
+                    ne: 'साइन इन गर्नुहोस्',
+                    en: 'Sign in',
+                  )),
+                ),
+              if (unlinked)
+                FilledButton(
+                  onPressed: onFindFamily ??
+                      () => open(PersonInvitationScreen(api: api)),
+                  child: Text(onFindFamily != null
+                      ? context.launchText(
+                          ne: 'मेरो परिवार खोज्नुहोस्',
+                          en: 'Find my family',
+                        )
+                      : context.launchText(
+                          ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
+                          en: 'Use invitation code',
+                        )),
+                ),
+              if (!signedOut)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                  ),
+                  onPressed: () => open(MyClaimsScreen(api: api)),
+                  child: Text(context.launchText(
+                    ne: 'समीक्षा स्थिति हेर्नुहोस्',
+                    en: 'View review status',
+                  )),
+                ),
+              TextButton(
+                onPressed: onRefresh,
+                child: Text(context.launchText(
+                  ne: 'पहुँच फेरि जाँच्नुहोस्',
+                  en: 'Check access again',
+                )),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

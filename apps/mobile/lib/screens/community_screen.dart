@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/dhaka.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_format.dart';
@@ -458,6 +461,107 @@ class _CommunityScreenState extends State<CommunityScreen> {
     }
   }
 
+  Widget _buildHeader(BuildContext context) {
+    final copy = context.launchText;
+    final canPop = Navigator.maybeOf(context)?.canPop() == true;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
+      child: Row(
+        children: [
+          if (canPop)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              ),
+            ),
+          Expanded(
+            child: Text(
+              widget.reelsOnly
+                  ? copy(ne: 'रिल्स', en: 'Reels')
+                  : copy(ne: 'समुदाय', en: 'Community'),
+              style: Theme.of(context).textTheme.headlineSmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            tooltip:
+                MaterialLocalizations.of(context).refreshIndicatorSemanticLabel,
+            onPressed: _busy || _loading ? null : _load,
+            style: IconButton.styleFrom(
+              backgroundColor: AppTheme.stone,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+          ),
+          if (widget.messagesAction != null) ...[
+            const SizedBox(width: 6),
+            widget.messagesAction!,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComposerPrompt(BuildContext context) {
+    final copy = context.launchText;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+      child: Row(
+        children: [
+          HeritageAvatar(
+            name: copy(ne: 'तपाईं', en: 'You'),
+            size: 44,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Material(
+              color: AppTheme.stone,
+              borderRadius: BorderRadius.circular(24),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: _busy ? null : (_reels ? _composeReel : _compose),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _reels
+                            ? copy(
+                                ne: 'परिवारसँग भिडियो साझा गर्नुहोस्',
+                                en: 'Share a video with family',
+                              )
+                            : copy(
+                                ne: 'परिवारसँग केही साझा गर्नुहोस्',
+                                en: 'Share something with family',
+                              ),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: AppTheme.textMuted),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final usesNepali = context.usesNepali;
@@ -479,175 +583,227 @@ class _CommunityScreenState extends State<CommunityScreen> {
           );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.reelsOnly
-              ? copy(ne: 'रिल्स', en: 'Reels')
-              : copy(ne: 'समुदाय', en: 'Community'),
-        ),
-        actions: [
-          IconButton(
-            tooltip:
-                MaterialLocalizations.of(context).refreshIndicatorSemanticLabel,
-            onPressed: _busy || _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
-          ),
-          if (widget.messagesAction != null) widget.messagesAction!,
-        ],
-      ),
       floatingActionButton: !_canCompose || _loading
           ? null
           : FloatingActionButton.extended(
               tooltip: compose,
+              backgroundColor: AppTheme.sindoor,
+              foregroundColor: Colors.white,
               onPressed: _busy ? null : (_reels ? _composeReel : _compose),
               icon: const Icon(Icons.add),
               label: Text(compose),
             ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _busy ? () async {} : _load,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  12,
-                  16,
-                  120 + bottomInset,
-                ),
-                children: [
-                  if (showMembership)
-                    SocialMembershipCard(
-                      api: widget.apiService,
-                      access: _access,
-                      purpose: purpose,
-                      onRefresh: _load,
-                      onFindFamily: widget.onFindFamily,
-                      onSignIn: widget.onSignIn,
-                    ),
-                  if (_error != null)
-                    HeritageEmpty(
-                      icon: Icons.info_outline,
-                      message: _error!,
-                      action: TextButton(
-                        onPressed: _busy ? null : _load,
-                        child: Text(
-                          _reels
-                              ? copy(
-                                  ne: 'रिल्स फेरि लोड गर्नुहोस्',
-                                  en: 'Retry reels',
-                                )
-                              : copy(
-                                  ne: 'समुदाय फेरि लोड गर्नुहोस्',
-                                  en: 'Retry community',
-                                ),
-                        ),
-                      ),
-                    ),
-                  if (admitted && noticeText != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          noticeText,
-                          style: const TextStyle(color: Colors.green),
-                        ),
-                      ),
-                    ),
-                  if (!widget.reelsOnly &&
-                      (admitted || (_reels && !showMembership)))
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: Text(copy(ne: 'समाचार', en: 'Feed')),
-                          selected: !_queue && !_reels,
-                          onSelected: _busy ? null : (_) => _selectFeed(),
-                        ),
-                        if (_reelsEnabled)
-                          ChoiceChip(
-                            label: Text(copy(ne: 'भिडियो', en: 'Reels')),
-                            selected: _reels,
-                            onSelected: _busy
-                                ? null
-                                : (_) => _selectFeed(reels: true),
-                          ),
-                        if (_canModerate && _error == null)
-                          ChoiceChip(
-                            label: Text(copy(ne: 'समीक्षा', en: 'Moderation')),
-                            selected: _queue,
-                            onSelected: _busy
-                                ? null
-                                : (_) => _selectFeed(queue: true),
-                          ),
-                      ],
-                    ),
-                  if (admitted && !_queue)
-                    HeritageHeading(
-                      _reels
-                          ? copy(ne: 'पारिवारिक भिडियो', en: 'Family reels')
-                          : copy(ne: 'हाम्रो समुदाय', en: 'Our community'),
-                      subtitle: purpose,
-                      icon: _reels
-                          ? Icons.video_library_outlined
-                          : Icons.groups_outlined,
-                    ),
-                  if (admitted && _posts.isEmpty && _error == null)
-                    HeritageEmpty(
-                      icon: _reels
-                          ? Icons.video_library_outlined
-                          : Icons.forum_outlined,
-                      message: _reels
-                          ? copy(
-                              ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
-                              en: 'No family reels to show yet. New videos go through moderation.',
-                            )
-                          : _queue
-                              ? copy(
-                                  ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।',
-                                  en: 'No posts awaiting review',
-                                )
-                              : copy(
-                                  ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
-                                  en: 'No posts yet. Share a family update to get started.',
-                                ),
-                    ),
-                  ..._posts.map((raw) {
-                    final post = raw as Map;
-                    return CommunityPostCard(
-                      post: post,
-                      busy: _busy,
-                      showReels: _reelsEnabled || widget.reelsOnly,
-                      onLike: () => _action(() async {
-                        await widget.apiService.requestJson(
-                          '/community/posts/${post['id']}/like',
-                          method: 'PUT',
-                          data: {'liked': post['isLiked'] != true},
-                        );
-                      }),
-                      onComments: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => CommunityCommentsScreen(
-                              api: widget.apiService,
-                              post: post,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            if (!widget.reelsOnly) const DhakaRibbon(),
+            _buildHeader(context),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : RefreshIndicator(
+                      onRefresh: _busy ? () async {} : _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.only(bottom: 120 + bottomInset),
+                        children: [
+                          if (showMembership)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                              child: SocialMembershipCard(
+                                api: widget.apiService,
+                                access: _access,
+                                purpose: purpose,
+                                onRefresh: _load,
+                                onFindFamily: widget.onFindFamily,
+                                onSignIn: widget.onSignIn,
+                              ),
                             ),
-                          ),
-                        );
-                        if (mounted) {
-                          await _load();
-                        }
-                      },
-                      onMenuSelected: (action) =>
-                          _handleMenuAction(post, action),
-                      onPlayReel: () => _playReel(post['id'] as String),
-                    );
-                  }),
-                ],
-              ),
+                          if (_error != null)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                              child: HeritageEmpty(
+                                icon: Icons.info_outline,
+                                message: _error!,
+                                action: TextButton(
+                                  onPressed: _busy ? null : _load,
+                                  child: Text(
+                                    _reels
+                                        ? copy(
+                                            ne: 'रिल्स फेरि लोड गर्नुहोस्',
+                                            en: 'Retry reels',
+                                          )
+                                        : copy(
+                                            ne: 'समुदाय फेरि लोड गर्नुहोस्',
+                                            en: 'Retry community',
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (admitted && _canCompose)
+                            _buildComposerPrompt(context),
+                          if (admitted && noticeText != null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Container(
+                                margin:
+                                    const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.dhakaGreen
+                                      .withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Text(
+                                  noticeText,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: AppTheme.dhakaGreen,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          if (!widget.reelsOnly &&
+                              (admitted || (_reels && !showMembership)))
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  ChoiceChip(
+                                    label: Text(
+                                        copy(ne: 'समाचार', en: 'Feed')),
+                                    selected: !_queue && !_reels,
+                                    onSelected:
+                                        _busy ? null : (_) => _selectFeed(),
+                                  ),
+                                  if (_reelsEnabled)
+                                    ChoiceChip(
+                                      label: Text(
+                                          copy(ne: 'भिडियो', en: 'Reels')),
+                                      selected: _reels,
+                                      onSelected: _busy
+                                          ? null
+                                          : (_) => _selectFeed(reels: true),
+                                    ),
+                                  if (_canModerate && _error == null)
+                                    ChoiceChip(
+                                      label: Text(copy(
+                                          ne: 'समीक्षा', en: 'Moderation')),
+                                      selected: _queue,
+                                      onSelected: _busy
+                                          ? null
+                                          : (_) => _selectFeed(queue: true),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (admitted && !_queue && _posts.isEmpty)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              child: HeritageHeading(
+                                _reels
+                                    ? copy(
+                                        ne: 'पारिवारिक भिडियो',
+                                        en: 'Family reels',
+                                      )
+                                    : copy(
+                                        ne: 'हाम्रो समुदाय',
+                                        en: 'Our community',
+                                      ),
+                                subtitle: purpose,
+                                icon: _reels
+                                    ? Icons.video_library_outlined
+                                    : Icons.groups_outlined,
+                              ),
+                            ),
+                          if (admitted && _posts.isEmpty && _error == null)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              child: HeritageEmpty(
+                                icon: _reels
+                                    ? Icons.video_library_outlined
+                                    : Icons.forum_outlined,
+                                message: _reels
+                                    ? copy(
+                                        ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
+                                        en: 'No family reels to show yet. New videos go through moderation.',
+                                      )
+                                    : _queue
+                                        ? copy(
+                                            ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।',
+                                            en: 'No posts awaiting review',
+                                          )
+                                        : copy(
+                                            ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
+                                            en: 'No posts yet. Share a family update to get started.',
+                                          ),
+                              ),
+                            ),
+                          for (var i = 0; i < _posts.length; i++) ...[
+                            if (i > 0)
+                              const ColoredBox(
+                                color: AppTheme.stone,
+                                child: SizedBox(
+                                  height: 8,
+                                  width: double.infinity,
+                                ),
+                              ),
+                            CommunityPostCard(
+                              post: _posts[i] as Map,
+                              busy: _busy,
+                              showReels: _reelsEnabled || widget.reelsOnly,
+                              onLike: () => _action(() async {
+                                final post = _posts[i] as Map;
+                                await widget.apiService.requestJson(
+                                  '/community/posts/${post['id']}/like',
+                                  method: 'PUT',
+                                  data: {'liked': post['isLiked'] != true},
+                                );
+                              }),
+                              onComments: () async {
+                                final post = _posts[i] as Map;
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => CommunityCommentsScreen(
+                                      api: widget.apiService,
+                                      post: post,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) {
+                                  await _load();
+                                }
+                              },
+                              onMenuSelected: (action) =>
+                                  _handleMenuAction(_posts[i] as Map, action),
+                              onPlayReel: () => _playReel(
+                                (_posts[i] as Map)['id'] as String,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
             ),
+          ],
+        ),
+      ),
     );
   }
 }

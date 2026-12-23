@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 
@@ -254,7 +256,6 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           labelText: title,
           helperText: helper,
           helperMaxLines: 4,
-          border: const OutlineInputBorder(),
         ),
         items: [
           for (final scope in _Visibility.values)
@@ -283,7 +284,6 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           maxLines: lines,
           decoration: InputDecoration(
             labelText: label,
-            border: const OutlineInputBorder(),
           ),
         ),
       );
@@ -293,6 +293,13 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
         title: Text(copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy')),
         actions: [
           IconButton(
@@ -302,7 +309,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             onPressed: !_current
                 ? null
                 : () {
-                    if (!_current) return;
+                    if (!_current) {
+                      return;
+                    }
                     Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => AccountDeletionScreen(api: _api),
                     ));
@@ -393,8 +402,15 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           _detailsField('biography', copy(ne: 'परिचय', en: 'Biography'),
               lines: 2),
           if (_notice case final notice?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 12),
+            Container(
+              margin: const EdgeInsets.only(top: 4, bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: notice == _Notice.saved
+                    ? AppTheme.dhakaGreen.withValues(alpha: 0.1)
+                    : AppTheme.softPeach,
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
@@ -402,6 +418,12 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                       ? const Key('profile-privacy-saved')
                       : null,
                   _noticeText(context, notice),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: notice == _Notice.saved
+                            ? AppTheme.dhakaGreen
+                            : AppTheme.sindoor,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
               ),
             ),
@@ -410,9 +432,14 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             onPressed: _editable ? _saveSettings : null,
             child: _saving
                 ? const SizedBox(
-                    width: 20, height: 20, child: CircularProgressIndicator())
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
                 : Text(copy(
-                    ne: 'परिवर्तन सुरक्षित गर्नुहोस्', en: 'Save changes')),
+                    ne: 'परिवर्तन सुरक्षित गर्नुहोस्',
+                    en: 'Save changes',
+                  )),
           ),
         ],
       ),

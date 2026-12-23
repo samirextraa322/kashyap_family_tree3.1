@@ -15,6 +15,8 @@ import '../localization/launch_copy.dart';
 import '../localization/member_name.dart';
 import '../services/calendar_time.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 import '../localization/chat_group_labels.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
@@ -317,46 +319,83 @@ class _ChatScreenState extends State<ChatScreen> {
     final compose = context.launchText(ne: 'नयाँ सन्देश', en: 'New message');
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.launchText(ne: 'सन्देशहरू', en: 'Messages')),
+        title: Text(
+          context.launchText(ne: 'सन्देशहरू', en: 'Messages'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
         actions: [
-          if (admitted) PopupMenuButton<String>(
-            enabled: !_busy,
-            tooltip: context.launchText(ne: 'समूह बनाउनुहोस्', en: 'Create a group'),
-            onSelected: (value) {
-              if (value == 'private') {
-                _privateGroup();
-              } else {
-                _group();
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'private', child: Text(context.launchText(
-                ne: 'निजी समूह बनाउनुहोस्', en: 'Create private group',
-              ))),
-              PopupMenuItem(value: 'branch', child: Text(context.launchText(
-                ne: 'शाखाको समूह बनाउनुहोस्', en: 'Create branch group',
-              ))),
-            ],
-          ),
-          IconButton(
-            tooltip: locale.refreshIndicatorSemanticLabel,
-            onPressed: _busy || _access == SocialAccess.checking ? null : _load,
-            icon: const Icon(Icons.refresh),
+          if (admitted)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: PopupMenuButton<String>(
+                enabled: !_busy,
+                tooltip: context.launchText(
+                    ne: 'समूह बनाउनुहोस्', en: 'Create a group'),
+                onSelected: (value) {
+                  if (value == 'private') {
+                    _privateGroup();
+                  } else {
+                    _group();
+                  }
+                },
+                icon: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(
+                    color: AppTheme.stone,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const AppIcon(AppGlyph.more, size: 22),
+                ),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'private',
+                    child: Text(context.launchText(
+                      ne: 'निजी समूह बनाउनुहोस्',
+                      en: 'Create private group',
+                    )),
+                  ),
+                  PopupMenuItem(
+                    value: 'branch',
+                    child: Text(context.launchText(
+                      ne: 'शाखाको समूह बनाउनुहोस्',
+                      en: 'Create branch group',
+                    )),
+                  ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: locale.refreshIndicatorSemanticLabel,
+              onPressed: _busy || _access == SocialAccess.checking ? null : _load,
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.stone,
+                minimumSize: const Size(48, 48),
+              ),
+              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+            ),
           ),
         ],
       ),
-      floatingActionButton: !admitted ? null : FloatingActionButton(
-        tooltip: compose,
-        onPressed: _busy ? null : _newMessage,
-        child: const Icon(Icons.edit_outlined),
-      ),
+      floatingActionButton: !admitted
+          ? null
+          : FloatingActionButton(
+              tooltip: compose,
+              backgroundColor: AppTheme.sindoor,
+              foregroundColor: Colors.white,
+              onPressed: _busy ? null : _newMessage,
+              child: const Icon(Icons.edit_outlined),
+            ),
       body: _access == SocialAccess.checking
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _busy ? () async {} : _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                 children: [
                   if (_access == SocialAccess.failed)
                     HeritageEmpty(
@@ -367,7 +406,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       action: TextButton(
                         onPressed: _load,
-                        child: Text(context.launchText(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry messages')),
+                        child: Text(context.launchText(
+                            ne: 'फेरि प्रयास गर्नुहोस्',
+                            en: 'Retry messages')),
                       ),
                     )
                   else if (!admitted)
@@ -380,32 +421,64 @@ class _ChatScreenState extends State<ChatScreen> {
                       onSignIn: widget.onSignIn,
                     )
                   else ...[
-                    if (_error != null) Text(
-                      _error!.isEmpty ? context.launchText(
-                        ne: 'यो काम पूरा हुन सकेन। फेरि प्रयास गर्नुहोस्।',
-                        en: 'This action could not be completed. Please try again.',
-                      ) : _error!,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                    if (_conversations.isNotEmpty) TextField(
-                      controller: _query,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: context.launchText(ne: 'कुराकानी खोज्नुहोस्', en: 'Search conversations'),
+                    if (_error != null)
+                      _buildListErrorBanner(context),
+                    if (_conversations.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: TextField(
+                          controller: _query,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: AppTheme.stone,
+                            prefixIcon: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: AppIcon(
+                                AppGlyph.search,
+                                size: 20,
+                                color: AppTheme.textMuted,
+                              ),
+                            ),
+                            hintText: context.launchText(
+                              ne: 'कुराकानी खोज्नुहोस्',
+                              en: 'Search conversations',
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(25),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(25),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(25),
+                              borderSide: const BorderSide(
+                                color: AppTheme.sindoor,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    if (matching.isEmpty) HeritageEmpty(
-                      icon: Icons.chat_bubble_outline,
-                      message: _conversations.isEmpty
-                          ? context.launchText(
-                            ne: 'अहिलेसम्म कुनै कुराकानी छैन। परिवारका सदस्यलाई पहिलो सन्देश पठाउनुहोस्।',
-                            en: 'No conversations yet. Start with a message to an eligible family member.',
-                          )
-                          : context.launchText(ne: 'मिल्दो कुराकानी भेटिएन।', en: 'No matching conversations.'),
-                    ),
-                    for (final conversation in matching)
+                    if (matching.isEmpty)
+                      HeritageEmpty(
+                        icon: Icons.chat_bubble_outline,
+                        message: _conversations.isEmpty
+                            ? context.launchText(
+                                ne: 'अहिलेसम्म कुनै कुराकानी छैन। परिवारका सदस्यलाई पहिलो सन्देश पठाउनुहोस्।',
+                                en: 'No conversations yet. Start with a message to an eligible family member.',
+                              )
+                            : context.launchText(
+                                ne: 'मिल्दो कुराकानी भेटिएन।',
+                                en: 'No matching conversations.',
+                              ),
+                      ),
+                    for (final conversation in matching) ...[
                       _conversationTile(conversation, locale),
+                      const Divider(height: 1, color: AppTheme.outline),
+                    ],
                   ],
                 ],
               ),
@@ -413,44 +486,158 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _conversationTile(Map<String, dynamic> row, MaterialLocalizations locale) {
+  Widget _buildListErrorBanner(BuildContext context) {
+    final text = _error!.isEmpty
+        ? context.launchText(
+            ne: 'यो काम पूरा हुन सकेन। फेरि प्रयास गर्नुहोस्।',
+            en: 'This action could not be completed. Please try again.',
+          )
+        : _error!;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.softPeach,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline, size: 20, color: AppTheme.sindoor),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppTheme.textDark),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _conversationTile(
+      Map<String, dynamic> row, MaterialLocalizations locale) {
     final title = _conversationTitle(row, context.usesNepali);
     final unread = row['unreadCount'] as int? ?? 0;
-    final date = DateTime.tryParse(row['updatedAt']?.toString() ?? '')?.toLocal();
+    final date =
+        DateTime.tryParse(row['updatedAt']?.toString() ?? '')?.toLocal();
     final group = row['type'] != 'DIRECT';
     final description = row['description'] as String?;
     final join = row['isParticipant'] != true;
     final today = date != null && DateUtils.isSameDay(date, DateTime.now());
-    return Card(
-      margin: const EdgeInsets.only(top: 12),
-      child: ListTile(
-        leading: group
-            ? const CircleAvatar(child: Icon(Icons.groups_outlined))
-            : HeritageAvatar(name: title, size: 44),
-        title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-        subtitle: Text(
-          join ? context.launchText(ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्', en: 'Join branch conversation')
-              : description?.isNotEmpty == true ? description!
-              : group ? context.launchText(ne: 'समूह कुराकानी', en: 'Group conversation')
-              : context.launchText(ne: 'निजी कुराकानी', en: 'Private conversation'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+    final subtitle = join
+        ? context.launchText(
+            ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्',
+            en: 'Join branch conversation',
+          )
+        : description?.isNotEmpty == true
+            ? description!
+            : group
+                ? context.launchText(
+                    ne: 'समूह कुराकानी', en: 'Group conversation')
+                : context.launchText(
+                    ne: 'निजी कुराकानी', en: 'Private conversation');
+    return InkWell(
+      onTap: _busy ? null : () => _run(() => _open(row)),
+      borderRadius: BorderRadius.circular(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 68),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              group
+                  ? Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.stone,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: const AppIcon(
+                        AppGlyph.people,
+                        size: 22,
+                        color: AppTheme.textDark,
+                      ),
+                    )
+                  : HeritageAvatar(name: title, size: 46),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (date != null)
+                    Text(
+                      today
+                          ? locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))
+                          : locale.formatShortDate(date),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (unread > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Semantics(
+                        label: context.launchText(
+                          ne: 'नपढिएका सन्देश',
+                          en: 'Unread messages',
+                        ),
+                        child: Container(
+                          constraints:
+                              const BoxConstraints(minWidth: 22, minHeight: 22),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppTheme.sindoor,
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            locale.formatDecimal(unread),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (date == null)
+                    const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+                ],
+              ),
+            ],
+          ),
         ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (date != null) Text(
-              today ? locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))
-                  : locale.formatShortDate(date),
-              style: Theme.of(context).textTheme.labelSmall,
-            ),
-            if (unread > 0) Semantics(
-              label: context.launchText(ne: 'नपढिएका सन्देश', en: 'Unread messages'),
-              child: Badge(label: Text(locale.formatDecimal(unread))),
-            ) else if (date == null) const Icon(Icons.chevron_right),
-          ],
-        ),
-        onTap: _busy ? null : () => _run(() => _open(row)),
       ),
     );
   }
@@ -845,35 +1032,30 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Widget _buildEventCard(BuildContext context, Map<dynamic, dynamic> card) {
     if (card['available'] != true) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Card(
-          key: const ValueKey('chat-event-card-unavailable'),
-          elevation: 0,
-          color: AppTheme.fieldBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: const BorderSide(color: AppTheme.outline),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                const Icon(Icons.event_busy_outlined,
-                    size: 18, color: AppTheme.textMuted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.launchText(
-                      ne: 'कार्यक्रम उपलब्ध छैन',
-                      en: 'Event unavailable',
-                    ),
-                    style: const TextStyle(color: AppTheme.textMuted),
-                  ),
+      return Container(
+        key: const ValueKey('chat-event-card-unavailable'),
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.outline),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.event_busy_outlined,
+                size: 20, color: AppTheme.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.launchText(
+                  ne: 'कार्यक्रम उपलब्ध छैन',
+                  en: 'Event unavailable',
                 ),
-              ],
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
-          ),
+          ],
         ),
       );
     }
@@ -902,17 +1084,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             : null;
 
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Card(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
         key: eventId != null ? ValueKey('chat-event-card-$eventId') : null,
-        elevation: 0,
-        color: AppTheme.warmCream,
+        color: Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: AppTheme.outline),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
           onTap: eventId == null || eventId.isEmpty
               ? null
               : () {
@@ -927,33 +1108,54 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   ));
                 },
           child: Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.event_outlined,
-                        size: 18, color: AppTheme.heritageBrown),
-                    const SizedBox(width: 6),
+                    Container(
+                      width: 40,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.softPeach,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(20),
+                          bottom: Radius.circular(10),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: const AppIcon(
+                        AppGlyph.event,
+                        size: 20,
+                        color: AppTheme.sindoor,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         title,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                     if (eventId != null && eventId.isNotEmpty)
                       const Icon(Icons.chevron_right,
-                          size: 18, color: AppTheme.textMuted),
+                          size: 20, color: AppTheme.textMuted),
                   ],
                 ),
                 if (solarDate != null) ...[
-                  const SizedBox(height: 4),
-                  Text('${context.launchText(ne: 'वि.सं.', en: 'BS')}: $solarDate'),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${context.launchText(ne: 'वि.सं.', en: 'BS')}: $solarDate',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
                 if (startsAt != null) ...[
                   const SizedBox(height: 4),
-                  Text(formatNepalInstant(startsAt, nepali: context.usesNepali)),
+                  Text(
+                    formatNepalInstant(startsAt, nepali: context.usesNepali),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
                 if (solarDate == null && startsAt == null) ...[
                   const SizedBox(height: 4),
@@ -962,16 +1164,23 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
                       en: 'Tithi-based · date conversion unavailable',
                     ),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
                 if (location != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                      '${context.launchText(ne: 'स्थान', en: 'Location')}: $location'),
+                    '${context.launchText(ne: 'स्थान', en: 'Location')}: $location',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
                 if (myRsvp != null) ...[
-                  const SizedBox(height: 4),
-                  Text(_eventCardRsvpLabel(context, myRsvp)),
+                  const SizedBox(height: 8),
+                  SoftPill(
+                    _eventCardRsvpLabel(context, myRsvp),
+                    background: AppTheme.softPeach,
+                    foreground: AppTheme.sindoor,
+                  ),
                 ],
               ],
             ),
@@ -1001,86 +1210,509 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         : own && deliveredTo.any((id) => id != widget.userId)
             ? receipts['delivered']
             : receipts['sent'];
-    return Align(
-      alignment: own ? Alignment.centerRight : Alignment.centerLeft,
-      child: FractionallySizedBox(
-        widthFactor: .88,
-        child: Card(
-          color: own ? AppTheme.softPeach : Colors.white,
-          child: ListTile(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (deleted)
-                  Text(copy(ne: 'सन्देश हटाइयो', en: 'Message removed'))
-                else ...[
-                  if (content.isNotEmpty || rawCard == null) Text(content),
-                  if (rawCard != null) _buildEventCard(context, rawCard),
-                  if (m['attachment'] != null)
-                    TextButton(
-                      onPressed: () => _downloadAttachment(m),
-                      child: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
+    final who = own ? copy(ne: 'तपाईं', en: 'You') : copy(ne: 'सदस्य', en: 'Member');
+    final metaLine = '$who · $receipt';
+    final bubbleColor = own ? AppTheme.softPeach : AppTheme.stone;
+    final bubbleRadius = own
+        ? const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomLeft: Radius.circular(20),
+            bottomRight: Radius.circular(6),
+          )
+        : const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomLeft: Radius.circular(6),
+            bottomRight: Radius.circular(20),
+          );
+    final actionButton = own && !deleted
+        ? IconButton(
+            tooltip: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.delete_outline,
+                size: 20, color: AppTheme.textMuted),
+            onPressed: () async {
+              try {
+                await widget.api.requestJson(
+                  '$_path/messages/${m['id']}',
+                  method: 'DELETE',
+                );
+              } catch (e) {
+                if (mounted) {
+                  setState(() => _error = e.toString());
+                }
+              }
+            },
+          )
+        : !own && !deleted
+            ? IconButton(
+                tooltip: copy(ne: 'उजुरी', en: 'Report message'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                icon: const Icon(Icons.flag_outlined,
+                    size: 20, color: AppTheme.textMuted),
+                onPressed: () => _report(m['id'] as String),
+              )
+            : null;
+    final bubble = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      decoration: BoxDecoration(
+        color: bubbleColor,
+        borderRadius: bubbleRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (deleted)
+            Text(
+              copy(ne: 'सन्देश हटाइयो', en: 'Message removed'),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppTheme.textMuted,
+                    fontStyle: FontStyle.italic,
+                  ),
+            )
+          else ...[
+            if (content.isNotEmpty || rawCard == null)
+              Text(
+                content,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.textDark,
+                      height: 1.44,
                     ),
-                ],
-              ],
+              ),
+            if (rawCard != null) _buildEventCard(context, rawCard),
+            if (m['attachment'] != null)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.sindoor,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: () => _downloadAttachment(m),
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
+              ),
+          ],
+        ],
+      ),
+    );
+    final messageColumn = Column(
+      crossAxisAlignment:
+          own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 3),
+          child: Text(
+            metaLine,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        bubble,
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Align(
+        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!own) ...[
+              HeritageAvatar(name: who, size: 34),
+              const SizedBox(width: 9),
+            ],
+            if (own && actionButton != null) actionButton,
+            Flexible(child: messageColumn),
+            if (!own && actionButton != null) actionButton,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPendingTile(
+    BuildContext context,
+    QueuedChatMessage row,
+    Map<String, String> outboxLabels,
+  ) {
+    final failed = row.state == 'failed';
+    final statusText =
+        failed ? outboxLabels['failed']! : outboxLabels['queued']!;
+    return Padding(
+      key: ValueKey('queued-${row.id}'),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.85,
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 8),
+          decoration: BoxDecoration(
+            color: failed ? AppTheme.softPeach : AppTheme.stone,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(6),
             ),
-            subtitle: Text('${own ? copy(ne: 'तपाईं', en: 'You') : copy(ne: 'सदस्य', en: 'Member')} · $receipt'),
-            trailing: own && !deleted
-                ? IconButton(
-                    tooltip: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      try {
-                        await widget.api.requestJson(
-                          '$_path/messages/${m['id']}',
-                          method: 'DELETE',
-                        );
-                      } catch (e) {
-                        if (mounted) {
-                          setState(() => _error = e.toString());
-                        }
-                      }
-                    },
-                  )
-                : !own && !deleted
-                    ? IconButton(
-                        tooltip: copy(ne: 'उजुरी', en: 'Report message'),
-                        icon: const Icon(Icons.flag_outlined),
-                        onPressed: () => _report(m['id'] as String),
-                      )
-                    : null,
+            border: Border.all(
+              color: failed ? AppTheme.sindoor : AppTheme.outline,
+              width: failed ? 1.3 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                row.content,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.textDark,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(
+                    failed ? Icons.error_outline : Icons.schedule,
+                    size: 18,
+                    color: failed ? AppTheme.sindoor : AppTheme.textMuted,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      statusText,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: failed ? AppTheme.sindoor : AppTheme.textMuted,
+                            fontWeight:
+                                failed ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: outboxLabels['retry'],
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: () => _queuedAction(row, false),
+                    icon: const Icon(Icons.refresh,
+                        size: 20, color: AppTheme.textDark),
+                  ),
+                  IconButton(
+                    tooltip: outboxLabels['discard'],
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: () => _queuedAction(row, true),
+                    icon: const Icon(Icons.close,
+                        size: 20, color: AppTheme.textMuted),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context){
+  Widget _buildComposer(BuildContext context) {
+    final copy = context.launchText;
+    final canSend =
+        !_sending && (_text.text.trim().isNotEmpty || _attachment != null);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppTheme.outline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 14, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: copy(ne: 'संलग्न फाइल', en: 'Attach file'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: _sending ? null : _pickAttachment,
+                icon: const Icon(Icons.attach_file, color: AppTheme.textDark),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  maxLength: 4000,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: AppTheme.stone,
+                    counterText: '',
+                    hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 13,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(25),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(25),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(25),
+                      borderSide: const BorderSide(
+                        color: AppTheme.sindoor,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  onChanged: (_) {
+                    setState(() {});
+                    final now = DateTime.now().millisecondsSinceEpoch;
+                    if (_live && now - _lastTyping > 1500) {
+                      _lastTyping = now;
+                      _connection?.send({'type': 'typing'});
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              IconButton(
+                tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
+                onPressed: canSend ? _send : null,
+                style: IconButton.styleFrom(
+                  backgroundColor: canSend ? AppTheme.sindoor : AppTheme.stone,
+                  disabledBackgroundColor: AppTheme.stone,
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: AppTheme.textMuted,
+                  minimumSize: const Size(50, 50),
+                ),
+                icon: const Icon(Icons.send_rounded, size: 22),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildConversationAppBar(BuildContext context) {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
     final groupLabels = chatGroupLabels(nepali: usesNepali);
-    final outboxLabels = chatOutboxLabels(nepali: usesNepali);
-    return Scaffold(appBar:AppBar(title:Text(_conversationTitle(widget.conversation,context.usesNepali),maxLines:1,overflow:TextOverflow.ellipsis),actions:[
-    if (_callsEnabled) ...[
-      IconButton(tooltip:copy(ne:'भ्वाइस कल सुरु गर्नुहोस्',en:'Start voice call'),onPressed:_callBusy?null:()=>_refreshCall('START','VOICE'),icon:const Icon(Icons.call)),
-      IconButton(tooltip:copy(ne:'भिडियो कल सुरु गर्नुहोस्',en:'Start video call'),onPressed:_callBusy?null:()=>_refreshCall('START','VIDEO'),icon:const Icon(Icons.videocam)),
-    ],
-    PopupMenuButton<String>(tooltip:copy(ne:'कुराकानी विकल्पहरू',en:'Conversation options'),onSelected:_action,itemBuilder:(_)=>[if(widget.conversation['type']!='DIRECT')PopupMenuItem(value:'Info',child:Text(groupLabels['info']!)),PopupMenuItem(value:'Leave',child:Text(copy(ne:'कुराकानी छोड्नुहोस्',en:'Leave conversation'))),if(widget.conversation['type']=='DIRECT')PopupMenuItem(value:'Block',child:Text(copy(ne:'सन्देश रोक्नुहोस्',en:'Block messages')))])]),
-    body:Column(children:[
-      if (_callsEnabled) _callStatus(context),
-      Text(_live?copy(ne:'जोडिएको',en:'Live'):copy(ne:'जोडिँदैछ…',en:'Connecting…')),if(_error!=null)Text(_errorText(context,_error!),style:const TextStyle(color:Colors.red)),
-      Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-        if(_messages.length>=100)TextButton(onPressed:_older,child:Text(copy(ne:'पुराना सन्देश लोड गर्नुहोस्',en:'Load earlier messages'))),
-        for (final m in _messages)
-          if (m is Map) _buildMessageTile(context, m),
-      ])),
-      if(_pending.isNotEmpty)ConstrainedBox(constraints:const BoxConstraints(maxHeight:160),child:ListView(shrinkWrap:true,children:_pending.map((row)=>ListTile(key:ValueKey('queued-${row.id}'),title:Text(row.content),subtitle:Text(row.state=='failed'?outboxLabels['failed']!:outboxLabels['queued']!),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:outboxLabels['retry'],onPressed:()=>_queuedAction(row,false),icon:const Icon(Icons.refresh)),IconButton(tooltip:outboxLabels['discard'],onPressed:()=>_queuedAction(row,true),icon:const Icon(Icons.close))]))).toList())),
-      if(_attachment!=null)Row(children:[Expanded(child:Text(copy(ne:'संलग्न फाइल चयन गरियो',en:'Attachment selected'))),TextButton(onPressed:()=>setState(()=>_attachment=null),child:Text(copy(ne:'हटाउनुहोस्',en:'Clear attachment')))]),
-      if(_typing)Text(copy(ne:'कोही लेख्दै हुनुहुन्छ…',en:'Someone is typing…')),
-      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[IconButton(tooltip:copy(ne:'संलग्न फाइल',en:'Attach file'),onPressed:_sending?null:_pickAttachment,icon:const Icon(Icons.attach_file)),Expanded(child:TextField(controller:_text,maxLength:4000,minLines:1,maxLines:4,decoration:InputDecoration(labelText:copy(ne:'सन्देश',en:'Your message')),onChanged:(_){setState((){});final now=DateTime.now().millisecondsSinceEpoch;if(_live&&now-_lastTyping>1500){_lastTyping=now;_connection?.send({'type':'typing'});}})),IconButton(tooltip:copy(ne:'सन्देश पठाउनुहोस्',en:'Send message'),onPressed:_sending||(_text.text.trim().isEmpty&&_attachment==null)?null:_send,icon:const Icon(Icons.send))])),
+    final memberCount = widget.conversation['memberCount'];
+    final liveText = _live
+        ? copy(ne: 'जोडिएको', en: 'Live')
+        : copy(ne: 'जोडिँदैछ…', en: 'Connecting…');
+    final subtitleText = memberCount is num
+        ? '${copy(ne: '${memberCount.toInt()} जना', en: '${memberCount.toInt()} people')} · $liveText'
+        : liveText;
+    final canPop = Navigator.maybeOf(context)?.canPop() == true;
+    return AppBar(
+      titleSpacing: canPop ? 4 : 20,
+      leading: canPop
+          ? IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              onPressed: () => Navigator.maybeOf(context)?.pop(),
+              icon: const AppIcon(AppGlyph.back, size: 24),
+            )
+          : null,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _conversationTitle(widget.conversation, usesNepali),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          Text(
+            subtitleText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
       ),
-    ]));
+      actions: [
+        if (_callsEnabled) ...[
+          IconButton(
+            tooltip:
+                copy(ne: 'भ्वाइस कल सुरु गर्नुहोस्', en: 'Start voice call'),
+            onPressed: _callBusy ? null : () => _refreshCall('START', 'VOICE'),
+            icon: const Icon(Icons.call, color: AppTheme.textDark),
+          ),
+          IconButton(
+            tooltip:
+                copy(ne: 'भिडियो कल सुरु गर्नुहोस्', en: 'Start video call'),
+            onPressed: _callBusy ? null : () => _refreshCall('START', 'VIDEO'),
+            icon: const Icon(Icons.videocam, color: AppTheme.textDark),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: PopupMenuButton<String>(
+            tooltip: copy(ne: 'कुराकानी विकल्पहरू', en: 'Conversation options'),
+            onSelected: _action,
+            icon: Container(
+              width: 44,
+              height: 44,
+              decoration: const BoxDecoration(
+                color: AppTheme.stone,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: const AppIcon(AppGlyph.more, size: 22),
+            ),
+            itemBuilder: (_) => [
+              if (widget.conversation['type'] != 'DIRECT')
+                PopupMenuItem(
+                  value: 'Info',
+                  child: Text(groupLabels['info']!),
+                ),
+              PopupMenuItem(
+                value: 'Leave',
+                child: Text(copy(
+                  ne: 'कुराकानी छोड्नुहोस्',
+                  en: 'Leave conversation',
+                )),
+              ),
+              if (widget.conversation['type'] == 'DIRECT')
+                PopupMenuItem(
+                  value: 'Block',
+                  child: Text(copy(
+                    ne: 'सन्देश रोक्नुहोस्',
+                    en: 'Block messages',
+                  )),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final outboxLabels = chatOutboxLabels(nepali: context.usesNepali);
+    return Scaffold(
+      appBar: _buildConversationAppBar(context),
+      body: Column(
+        children: [
+          if (_callsEnabled) _callStatus(context),
+          if (_error != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.softPeach,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline,
+                      size: 18, color: AppTheme.sindoor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _errorText(context, _error!),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: AppTheme.textDark),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              children: [
+                if (_messages.length >= 100)
+                  Center(
+                    child: TextButton(
+                      onPressed: _older,
+                      child: Text(copy(
+                        ne: 'पुराना सन्देश लोड गर्नुहोस्',
+                        en: 'Load earlier messages',
+                      )),
+                    ),
+                  ),
+                for (final m in _messages)
+                  if (m is Map) _buildMessageTile(context, m),
+              ],
+            ),
+          ),
+          if (_pending.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  for (final row in _pending)
+                    _buildPendingTile(context, row, outboxLabels),
+                ],
+              ),
+            ),
+          if (_attachment != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.stone,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.attach_file,
+                      size: 18, color: AppTheme.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      copy(
+                        ne: 'संलग्न फाइल चयन गरियो',
+                        en: 'Attachment selected',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _attachment = null),
+                    child: Text(copy(ne: 'हटाउनुहोस्', en: 'Clear attachment')),
+                  ),
+                ],
+              ),
+            ),
+          if (_typing)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  copy(
+                    ne: 'कोही लेख्दै हुनुहुन्छ…',
+                    en: 'Someone is typing…',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+          _buildComposer(context),
+        ],
+      ),
+    );
   }
 }
 

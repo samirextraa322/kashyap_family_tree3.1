@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/comment_cases_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'native_session_test.dart' show MemorySessionStore;
 
 Future<void> _openPostMenu(
@@ -448,4 +450,69 @@ void main() {
     expect(find.text('Play reel · 24 s'), findsOneWidget);
   });
 
+  for (final locale in const [Locale('en'), Locale('ne')]) {
+    testWidgets(
+        'Community screen renders cleanly at 360px with 1.5x text scale in ${locale.languageCode}',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final service = GenealogyApiService(
+        sessionStore: MemorySessionStore(),
+        client: MockClient((request) async {
+          if (request.url.path == '/capabilities') {
+            return http.Response(
+                '{"communityReels":false,"chatCalls":false}', 200);
+          }
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'p1',
+                'authorName': 'Krishna Bahadur Adhikari Fictional',
+                'title': 'Morning walk to the temple before the family arrives',
+                'content':
+                    'Does anyone have old photos from the Bhaktapur house? Please bring them on the second.',
+                'createdAt': '2026-12-23T18:00:00Z',
+                'moderationStatus': 'PUBLISHED',
+                'isLiked': true,
+                'likesCount': 24,
+                'commentsCount': 6,
+                'canEdit': true,
+              },
+              {
+                'id': 'p2',
+                'authorName': 'Sita Devi Adhikari Fictional',
+                'title': 'Bringing fruit and sel roti for the gathering',
+                'content': 'Looking forward to seeing everyone together.',
+                'createdAt': '2026-12-22T18:00:00Z',
+                'moderationStatus': 'PUBLISHED',
+                'isLiked': false,
+                'likesCount': 11,
+                'commentsCount': 9,
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      service.setAuthToken('community-session');
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.theme,
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('ne')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.5),
+            ),
+            child: child!,
+          ),
+          home: CommunityScreen(apiService: service),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/profile_photo_editor.dart';
 import 'start/family_step.dart';
 import 'member_account_screen.dart';
 
@@ -435,10 +438,23 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
 
   List<Widget> _reviewStep(BuildContext context) {
     final copy = context.launchText;
+    final initialAsset = widget.profile['avatarAssetId'] as String?;
     return [
       Text(copy(ne: 'जाँचेर सुरक्षित गर्नुहोस्', en: 'Check and save'),
           style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 16),
+      ProfilePhotoEditor(
+        api: widget.api,
+        initialAsset: initialAsset,
+        friendly: true,
+        displayName: _name.text.trim(),
+        onLater: () {
+          if (!_busy) {
+            _save();
+          }
+        },
+      ),
+      const SizedBox(height: 20),
       _answer(copy(ne: 'पूरा नाम', en: 'Full name'), _name.text.trim()),
       _answer(copy(ne: 'नामको भाषा', en: 'Name language'),
           _language == 'en' ? 'English' : 'नेपाली'),
@@ -457,7 +473,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           copy(
               ne: 'यो विवरण खाताका लागि हो। यसबाट वंशवृक्षमा नयाँ अभिलेख बन्दैन र परिवारसँग स्वतः जोडिँदैन।',
               en: 'Saving these details sets up your account. Your family connection is verified separately.'),
-          style: const TextStyle(fontSize: 14)),
+          style: Theme.of(context).textTheme.bodySmall),
     ];
   }
 
@@ -495,69 +511,99 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                   child: Text(copy(ne: 'साइन आउट', en: 'Sign out')))
             ]),
         body: SafeArea(
-            child: HeritagePaper(
-                child: Form(
-                    key: _form,
-                    child: SingleChildScrollView(
-                        // A new key starts each step at the top.
-                        key: ValueKey('onboarding-step-$_step'),
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(progress,
-                                  style: const TextStyle(fontSize: 14)),
-                              const SizedBox(height: 8),
-                              LinearProgressIndicator(
-                                  value: (_step + 1) / _steps,
-                                  semanticsLabel: progress),
-                              const SizedBox(height: 24),
-                              ...switch (_step) {
-                                0 => _nameStep(context),
-                                1 => _birthStep(context),
-                                _ => _reviewStep(context),
-                              },
-                              if (_error != null)
-                                Semantics(
-                                    liveRegion: true,
-                                    child: Text(_error!,
-                                        style: TextStyle(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .error))),
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
-                                  key: Key(last
-                                      ? 'onboarding-save'
-                                      : 'onboarding-next'),
-                                  style: FilledButton.styleFrom(
-                                      minimumSize: const Size.fromHeight(48)),
-                                  onPressed: _busy
-                                      ? null
-                                      : last
-                                          ? _save
-                                          : _next,
-                                  icon: Icon(
-                                      last ? Icons.check : Icons.arrow_forward),
-                                  label: Text(!last
-                                      ? copy(ne: 'अगाडि', en: 'Next')
-                                      : _busy
-                                          ? copy(
-                                              ne: 'सुरक्षित हुँदैछ…',
-                                              en: 'Saving…')
-                                          : copy(
-                                              ne: 'सुरक्षित गर्नुहोस्',
-                                              en: 'Save'))),
-                              if (_step > 0) ...[
-                                const SizedBox(height: 8),
-                                TextButton.icon(
-                                    key: const Key('onboarding-back'),
-                                    style: TextButton.styleFrom(
-                                        minimumSize: const Size.fromHeight(48)),
-                                    onPressed: _busy ? null : _back,
-                                    icon: const Icon(Icons.arrow_back),
-                                    label: Text(copy(ne: 'पछाडि', en: 'Back'))),
-                              ],
-                            ])))))));
+            child: Form(
+                key: _form,
+                child: SingleChildScrollView(
+                    // A new key starts each step at the top.
+                    key: ValueKey('onboarding-step-$_step'),
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(progress,
+                              style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                              value: (_step + 1) / _steps,
+                              minHeight: 6,
+                              backgroundColor: AppTheme.stone,
+                              color: AppTheme.sindoor,
+                              semanticsLabel: progress,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          ...switch (_step) {
+                            0 => _nameStep(context),
+                            1 => _birthStep(context),
+                            _ => _reviewStep(context),
+                          },
+                          if (_error != null)
+                            Container(
+                              margin: const EdgeInsets.only(top: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.softPeach,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _error!,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: AppTheme.sindoor),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                              key: Key(last
+                                  ? 'onboarding-save'
+                                  : 'onboarding-next'),
+                              style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(52)),
+                              onPressed: _busy
+                                  ? null
+                                  : last
+                                      ? _save
+                                      : _next,
+                              icon: last
+                                  ? const AppIcon(
+                                      AppGlyph.check,
+                                      size: 20,
+                                      color: Colors.white,
+                                    )
+                                  : const Icon(Icons.arrow_forward),
+                              label: Text(!last
+                                  ? copy(ne: 'अगाडि', en: 'Next')
+                                  : _busy
+                                      ? copy(
+                                          ne: 'सुरक्षित हुँदैछ…',
+                                          en: 'Saving…')
+                                      : copy(
+                                          ne: 'सुरक्षित गर्नुहोस्',
+                                          en: 'Save'))),
+                          if (_step > 0) ...[
+                            const SizedBox(height: 8),
+                            TextButton.icon(
+                                key: const Key('onboarding-back'),
+                                style: TextButton.styleFrom(
+                                    foregroundColor: AppTheme.textMuted,
+                                    minimumSize: const Size.fromHeight(48)),
+                                onPressed: _busy ? null : _back,
+                                icon: const AppIcon(
+                                  AppGlyph.back,
+                                  size: 20,
+                                  color: AppTheme.textMuted,
+                                ),
+                                label: Text(copy(ne: 'पछाडि', en: 'Back'))),
+                          ],
+                        ]))))));
   }
 }

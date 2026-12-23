@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
 
 class LanguageMenu extends StatelessWidget {
   const LanguageMenu({super.key, required this.onSelected});
@@ -10,7 +11,8 @@ class LanguageMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PopupMenuButton<Locale>(
         tooltip: context.launchText(ne: 'भाषा बदल्नुहोस्', en: 'Change language'),
-        icon: const Icon(Icons.language),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        icon: const Icon(Icons.language, color: AppTheme.textDark),
         initialValue: Localizations.localeOf(context),
         onSelected: onSelected,
         itemBuilder: (_) => const [

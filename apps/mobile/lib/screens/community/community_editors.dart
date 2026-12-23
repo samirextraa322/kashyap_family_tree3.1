@@ -395,7 +395,10 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
             ),
           ),
           if (_error != null)
-            Text(_error!, style: const TextStyle(color: Colors.red)),
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           if (_loading)
             const Center(child: CircularProgressIndicator())
           else
@@ -1109,11 +1112,17 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
     try {
       final picked =
           await communityReelChannel.invokeMethod<Uint8List>('pickReel');
-      if (mounted && picked != null) setState(() => _video = picked);
+      if (mounted && picked != null) {
+        setState(() => _video = picked);
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -1148,14 +1157,22 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
         commentsEnabled: _comments,
         video: video,
         onProgress: (value) {
-          if (mounted && _busy) setState(() => _uploadProgress = value);
+          if (mounted && _busy) {
+            setState(() => _uploadProgress = value);
+          }
         },
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 

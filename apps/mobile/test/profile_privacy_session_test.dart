@@ -462,4 +462,47 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
+
+  for (final locale in const [Locale('en'), Locale('ne')]) {
+    testWidgets(
+        'Profile screen renders cleanly at 360px with 1.5x text scale in ${locale.languageCode}',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final api = SessionProfileApi(() async => {
+            ...privateProfile('A'),
+            'person': {
+              'primaryNameEnglish': 'Maya Devi Adhikari Long Fictional Name',
+              'primaryNameNepali': 'माया देवी अधिकारी काल्पनिक लामो नाम',
+              'generation': 6,
+              'currentAddress': 'Bhaktapur Durbar Square Area, Fictional',
+              'occupation': 'Teacher',
+            },
+            'phoneNumber': '+9779800000001',
+          })
+        ..setAuthToken(accountToken('A'));
+      addTearDown(api.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('ne')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.5),
+            ),
+            child: child!,
+          ),
+          home: MemberAccountScreen(
+            api: api,
+            onLanguageSelected: (_) {},
+            onSignOut: () async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

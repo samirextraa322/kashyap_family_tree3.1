@@ -6,13 +6,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import 'heritage.dart';
+import 'look/arch_frame.dart';
 
 class ProfilePhotoEditor extends StatefulWidget {
   final GenealogyApiService api;
   final String? initialAsset;
   final bool readOnly;
-  const ProfilePhotoEditor({super.key,required this.api,this.initialAsset, this.readOnly = false});
-  @override State<ProfilePhotoEditor> createState()=>_ProfilePhotoEditorState();
+  final bool friendly;
+  final String? displayName;
+  final VoidCallback? onLater;
+  const ProfilePhotoEditor({
+    super.key,
+    required this.api,
+    this.initialAsset,
+    this.readOnly = false,
+    this.friendly = false,
+    this.displayName,
+    this.onLater,
+  });
+  @override
+  State<ProfilePhotoEditor> createState() => _ProfilePhotoEditorState();
 }
 class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
   static const channel=MethodChannel('kashyap/chat_attachments');
@@ -113,30 +128,303 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
     finally{if(_current(generation)){setState(()=>_busy=false);}}
   }
   Future<void> _retry() async {final generation=_generation,owner=_owner,asset=_asset;if(owner==null||asset==null){return;}try{await widget.api.profilePhotoRequest('/media/$asset/retry',owner,method:'POST');if(_current(generation)){setState((){_errorKey=null;_status='PENDING';});unawaited(_check());}}catch(error){if(_current(generation)){setState(()=>_errorKey='retryFailed');}}}
-  @override Widget build(BuildContext context){
+  @override
+  Widget build(BuildContext context) {
     final copy = context.launchText;
-    if(_owner!=widget.api.chatAccountId){return Text(copy(ne:'खाता बदलिएको छ',en:'Account changed'));}
-    if(widget.readOnly){return ClipRRect(borderRadius:BorderRadius.circular(10),child:_thumbnail==null
-      ? const SizedBox(width:88,height:88,child:ColoredBox(color:Color(0xFFF4E8D8),child:Icon(Icons.person_outline,size:44,color:Color(0xFF68452C))))
-      : Image.memory(_thumbnail!,width:88,height:88,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.person_outline,size:44)));}
-    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(copy(ne:'प्रोफाइल फोटो',en:'Profile photo'),style:const TextStyle(fontWeight:FontWeight.bold)),
-    const SizedBox(height:8),
-    _thumbnail==null?CircleAvatar(radius:32,child:Text(copy(ne:'क',en:'A'))):Image.memory(_thumbnail!,width:96,height:96,fit:BoxFit.cover,errorBuilder:(_,__,___)=>Text(copy(ne:'फोटो उपलब्ध छैन',en:'Photo unavailable'))),
-    if(_status.isNotEmpty)Text(_status=='PENDING'?copy(ne:'फोटो तयार हुँदैछ',en:'Processing photo'):_status=='FAILED'?copy(ne:'फोटो तयार भएन',en:'Processing failed'):_status=='READY'?copy(ne:'फोटो तयार छ',en:'Photo ready'):_status=='RETAINED_EVIDENCE'?copy(ne:'प्रमाणका लागि राखिएको छ',en:'Retained as evidence'):_status),
-    if(_errorKey!=null)Text(_errorMessage(context,_errorKey!),style:const TextStyle(color:Colors.red)),
-    TextButton(key:const Key('choose-profile-photo'),onPressed:_busy?null:_choose,child:Text(copy(ne:'फोटो छान्नुहोस्',en:'Choose photo'))),
-    if(_preview!=null)...[
-      _cropPreview(_preview!),
-      Text(copy(ne:'फ्रेम सार्नुहोस् वा कुनाहरू तान्नुहोस्',en:'Drag the frame or its corners')),
-      TextButton(onPressed:_busy?null:()=>setState(() {
-        _crop={'left':0,'top':0,'width':10000,'height':10000};
-      }),child:Text(copy(ne:'पूरै फोटो',en:'Reset crop'))),
-      TextButton(key:const Key('save-profile-photo'),onPressed:_busy?null:_upload,child:Text(copy(ne:'काटेर सुरक्षित गर्नुहोस्',en:'Save cropped photo'))),
-      TextButton(onPressed:_busy?null:(){final previous=_preview;setState((){_preview=null;_encoded=null;});WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});},child:Text(copy(ne:'रद्द गर्नुहोस्',en:'Cancel'))),
-    ],
-    if(_asset!=null)...[TextButton(onPressed:_busy?null:_remove,child:Text(copy(ne:'फोटो हटाउनुहोस्',en:'Remove photo'))),if(_status=='FAILED'||_status=='NOT_SCHEDULED'||_errorKey!=null)TextButton(onPressed:_busy?null:_retry,child:Text(copy(ne:'पुनः प्रयास',en:'Retry processing')))],
-  ])));
+    if (_owner != widget.api.chatAccountId) {
+      return Text(copy(ne: 'खाता बदलिएको छ', en: 'Account changed'));
+    }
+    final fallbackName = widget.displayName?.trim().isNotEmpty == true
+        ? widget.displayName!.trim()
+        : copy(ne: 'क', en: 'A');
+    final imageProvider =
+        _thumbnail == null ? null : MemoryImage(_thumbnail!);
+    if (widget.readOnly) {
+      return HeritageAvatar(
+        name: fallbackName,
+        size: 88,
+        arch: true,
+        photo: imageProvider,
+      );
+    }
+    final statusText = _status == 'PENDING'
+        ? copy(ne: 'फोटो तयार हुँदैछ', en: 'Processing photo')
+        : _status == 'FAILED'
+            ? copy(ne: 'फोटो तयार भएन', en: 'Processing failed')
+            : _status == 'READY'
+                ? copy(ne: 'फोटो तयार छ', en: 'Photo ready')
+                : _status == 'RETAINED_EVIDENCE'
+                    ? copy(
+                        ne: 'प्रमाणका लागि राखिएको छ',
+                        en: 'Retained as evidence',
+                      )
+                    : _status;
+    if (widget.friendly) {
+      return _buildFriendlyEditor(
+        context,
+        fallbackName: fallbackName,
+        imageProvider: imageProvider,
+        statusText: statusText,
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.stone,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            copy(ne: 'प्रोफाइल फोटो', en: 'Profile photo'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              HeritageAvatar(
+                name: fallbackName,
+                size: 72,
+                photo: imageProvider,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_status.isNotEmpty)
+                      Text(
+                        statusText,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (_errorKey != null)
+                      Text(
+                        _errorMessage(context, _errorKey!),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: AppTheme.sindoor),
+                      ),
+                    OutlinedButton(
+                      key: const Key('choose-profile-photo'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                      ),
+                      onPressed: _busy ? null : _choose,
+                      child: Text(
+                        copy(ne: 'फोटो छान्नुहोस्', en: 'Choose photo'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_preview != null) ..._buildCropControls(context),
+          if (_asset != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : _remove,
+                  child: Text(
+                    copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'),
+                  ),
+                ),
+                if (_status == 'FAILED' ||
+                    _status == 'NOT_SCHEDULED' ||
+                    _errorKey != null)
+                  TextButton(
+                    onPressed: _busy ? null : _retry,
+                    child: Text(
+                      copy(ne: 'पुनः प्रयास', en: 'Retry processing'),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFriendlyEditor(
+    BuildContext context, {
+    required String fallbackName,
+    required ImageProvider? imageProvider,
+    required String statusText,
+  }) {
+    final copy = context.launchText;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.stone,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: ArchFrame(
+              width: 128,
+              height: 158,
+              child: HeritageAvatar(
+                name: fallbackName,
+                size: 128,
+                arch: true,
+                photo: imageProvider,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            copy(
+              ne: 'परिवारले तपाईंलाई सजिलै चिन्न सक्नेछन्। यो पछि पनि थप्न सकिन्छ।',
+              en: 'So family can recognise you easily. You can also do this later.',
+            ),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (_status.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              statusText,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _status == 'FAILED'
+                        ? AppTheme.sindoor
+                        : AppTheme.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ],
+          if (_errorKey != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage(context, _errorKey!),
+              textAlign: TextAlign.center,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppTheme.sindoor),
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton(
+            key: const Key('choose-profile-photo'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.softPeach,
+              foregroundColor: AppTheme.sindoor,
+              minimumSize: const Size.fromHeight(50),
+            ),
+            onPressed: _busy ? null : _choose,
+            child: Text(
+              copy(ne: 'मेरो फोटो राख्नुहोस्', en: 'Add my photo'),
+            ),
+          ),
+          if (widget.onLater != null && _preview == null) ...[
+            const SizedBox(height: 4),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: AppTheme.textMuted,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _busy ? null : widget.onLater,
+              child: Text(copy(ne: 'पछि', en: 'Later')),
+            ),
+          ],
+          if (_preview != null) ..._buildCropControls(context),
+          if (_asset != null)
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : _remove,
+                  child: Text(
+                    copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'),
+                  ),
+                ),
+                if (_status == 'FAILED' ||
+                    _status == 'NOT_SCHEDULED' ||
+                    _errorKey != null)
+                  TextButton(
+                    onPressed: _busy ? null : _retry,
+                    child: Text(
+                      copy(ne: 'पुनः प्रयास', en: 'Retry processing'),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildCropControls(BuildContext context) {
+    final copy = context.launchText;
+    return [
+      const SizedBox(height: 12),
+      Center(child: _cropPreview(_preview!)),
+      const SizedBox(height: 8),
+      Text(
+        copy(
+          ne: 'फ्रेम सार्नुहोस् वा कुनाहरू तान्नुहोस्',
+          en: 'Drag the frame or its corners',
+        ),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                      _crop = {
+                        'left': 0,
+                        'top': 0,
+                        'width': 10000,
+                        'height': 10000,
+                      };
+                    }),
+            child: Text(copy(ne: 'पूरै फोटो', en: 'Reset crop')),
+          ),
+          TextButton(
+            key: const Key('save-profile-photo'),
+            onPressed: _busy ? null : _upload,
+            child: Text(
+              copy(
+                ne: 'काटेर सुरक्षित गर्नुहोस्',
+                en: 'Save cropped photo',
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () {
+                    final previous = _preview;
+                    setState(() {
+                      _preview = null;
+                      _encoded = null;
+                    });
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      previous?.dispose();
+                    });
+                  },
+            child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel')),
+          ),
+        ],
+      ),
+    ];
   }
   Widget _cropPreview(ui.Image image) => LayoutBuilder(builder: (context, constraints) {
     final scale=math.min(math.min(constraints.maxWidth, 300)/image.width, 300/image.height);

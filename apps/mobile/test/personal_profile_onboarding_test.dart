@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/main.dart';
@@ -478,4 +479,49 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('internal failure detail'), findsNothing);
   });
+
+  for (final locale in const [Locale('en'), Locale('ne')]) {
+    testWidgets(
+        'Onboarding review with arch photo renders at 360px and 1.5x text scale in ${locale.languageCode}',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final api = GenealogyApiService(
+        client: MockClient((_) async => jsonResponse(incomplete)),
+      )..setAuthToken('fictional-session');
+      addTearDown(api.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('ne')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.5),
+            ),
+            child: child!,
+          ),
+          home: PersonalProfileOnboarding(
+            api: api,
+            profile: const {
+              'id': 'fictional-member',
+              'personalProfile': {
+                'fullName': 'Prakash Bahadur Adhikari Fictional',
+                'nameLanguage': 'en',
+                'birthDate': {'calendar': 'AD', 'value': '1995-04-12'},
+              },
+            },
+            onCompleted: (_) {},
+            onSignOut: () async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await press(tester, 'onboarding-next');
+      await press(tester, 'onboarding-next');
+      expect(find.text(locale.languageCode == 'ne' ? 'मेरो फोटो राख्नुहोस्' : 'Add my photo'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
