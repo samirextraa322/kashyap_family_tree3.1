@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
 
 /// One parent-child link request as the server describes it to the viewer.
@@ -316,6 +318,18 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     };
   }
 
+  /// Marigold asks something of you, soft red is done, grey is waiting.
+  Widget _statusPill(LinkRequest request) {
+    final yourTurn = request.actionable && !request.viewerAccepted;
+    final (background, foreground) = yourTurn
+        ? (AppTheme.marigoldSoft, AppTheme.marigoldInk)
+        : request.status == 'committed'
+            ? (AppTheme.softPeach, AppTheme.sindoor)
+            : (AppTheme.stone, AppTheme.textDark);
+    return SoftPill(_statusLabel(request),
+        background: background, foreground: foreground);
+  }
+
   Future<void> _act(LinkRequest request, String action) async {
     if (!_current || _busy) return;
     final copy = context.launchText;
@@ -429,9 +443,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                   child: Text(_selfReportedNote(),
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
-              const SizedBox(height: 4),
-              Text(_statusLabel(request),
-                  style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              _statusPill(request),
               if (canConfirm && unnamed)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -485,8 +498,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             title:
                 Text(copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'))),
         body: SafeArea(
-            child: HeritagePaper(
-                child: ListView(
+            child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
               FilledButton.icon(
@@ -543,6 +555,6 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     child: Text(copy(
                         ne: 'अहिलेसम्म कुनै अनुरोध छैन।',
                         en: 'No requests yet.'))),
-            ]))));
+            ])));
   }
 }

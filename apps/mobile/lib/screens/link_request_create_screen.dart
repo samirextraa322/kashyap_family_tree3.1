@@ -192,8 +192,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
         appBar: AppBar(
             title: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
         body: SafeArea(
-            child: HeritagePaper(
-                child: ListView(
+            child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
               Text(copy(
@@ -298,6 +297,6 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       : copy(
                           ne: 'पुष्टि गरी पठाउनुहोस्',
                           en: 'Confirm and send'))),
-            ]))));
+            ])));
   }
 }

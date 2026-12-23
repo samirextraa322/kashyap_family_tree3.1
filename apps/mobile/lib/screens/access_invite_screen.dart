@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/look_parts.dart';
 
 const inviteDownloadUrl = String.fromEnvironment('INVITE_DOWNLOAD_URL');
 const inviteShareChannel = MethodChannel('kashyap/share');
@@ -426,8 +428,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         ),
       ),
       body: SafeArea(
-        child: HeritagePaper(
-          child: ListView(
+        child: ListView(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
             children: [
               FilledButton.icon(
@@ -539,7 +540,13 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(invite.hint),
-                  subtitle: Text(_statusLabel(invite)),
+                  subtitle: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: SoftPill(
+                      _statusLabel(invite),
+                      background: AppTheme.stone,
+                    ),
+                  ),
                   trailing: invite.status == 'issued'
                       ? TextButton(
                           key: Key('access-invite-revoke-${invite.id}'),
@@ -579,7 +586,6 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                 ),
             ],
           ),
-        ),
       ),
     );
   }

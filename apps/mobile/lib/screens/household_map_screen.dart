@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 
 class HouseholdMapScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -49,7 +50,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'परिवारको स्थान',en:'Localities')),actions:[IconButton(tooltip:copy(ne:'नक्सा पुनः लोड गर्नुहोस्',en:'Refresh map'),onPressed:_load,icon:const Icon(Icons.refresh))]),
     body:_loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(16),children:[
       Text(copy(ne:'स्थान अनुमानित छ; घरको ठेगाना होइन। उपकरण स्थान अनुमति आवश्यक छैन।',en:'Generalized localities only. Device location permission is not required.')),
-      if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
+      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला छान्नुहोस्',en:'District filter')),onSubmitted:(_)=>_load()),
       TextButton(onPressed:_load,child:Text(copy(ne:'स्थान छान्नुहोस्',en:'Filter localities'))),
       if(_points.isNotEmpty)SizedBox(height:260,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points),child:const SizedBox.expand()))),
@@ -65,14 +66,14 @@ class _LocalityPainter extends CustomPainter {
   _LocalityPainter(this.points);
   @override
   void paint(Canvas canvas,Size size){
-    final grid=Paint()..color=Colors.blueGrey.shade100..strokeWidth=1;
-    canvas.drawRect(Offset.zero&size,Paint()..color=Colors.blueGrey.shade50);
+    final grid=Paint()..color=AppTheme.outline..strokeWidth=1;
+    canvas.drawRect(Offset.zero&size,Paint()..color=AppTheme.stone);
     for(double x=0;x<size.width;x+=40){canvas.drawLine(Offset(x,0),Offset(x,size.height),grid);}
     for(double y=0;y<size.height;y+=40){canvas.drawLine(Offset(0,y),Offset(size.width,y),grid);}
     final lats=points.map((p)=>(p['approxLatitude'] as num).toDouble()).toList()..sort();
     final lngs=points.map((p)=>(p['approxLongitude'] as num).toDouble()).toList()..sort();
     final minLat=lats.first-.2,maxLat=lats.last+.2,minLng=lngs.first-.2,maxLng=lngs.last+.2;
-    for(final p in points){final at=Offset(20+((p['approxLongitude'] as num)-minLng)/(maxLng-minLng)*(size.width-40),size.height-20-((p['approxLatitude'] as num)-minLat)/(maxLat-minLat)*(size.height-40));canvas.drawCircle(at,9,Paint()..color=const Color(0xFF800000));canvas.drawCircle(at,3,Paint()..color=Colors.white);}
+    for(final p in points){final at=Offset(20+((p['approxLongitude'] as num)-minLng)/(maxLng-minLng)*(size.width-40),size.height-20-((p['approxLatitude'] as num)-minLat)/(maxLat-minLat)*(size.height-40));canvas.drawCircle(at,9,Paint()..color=AppTheme.sindoor);canvas.drawCircle(at,3,Paint()..color=Colors.white);}
   }
   @override
   bool shouldRepaint(covariant _LocalityPainter old)=>old.points!=points;
@@ -101,7 +102,7 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
   Widget build(BuildContext context){
     final copy = context.launchText;
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),body:Form(key:_form,child:ListView(padding:const EdgeInsets.all(16),children:[
-    if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
+    if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     Text(copy(ne:'जोडिएको वयस्क प्रोफाइल र स्वतन्त्र समीक्षा आवश्यक छ। सुरक्षित गर्नुअघि अक्षांश र देशान्तर ०.१° मा गोल गरिन्छ।',en:'A linked adult profile and independent review are required. Coordinates are rounded to 0.1° before saving.')),
     ...['title','district','municipality'].map((k)=>TextFormField(controller:_fields[k],decoration:InputDecoration(labelText:k=='title'?copy(ne:'घरपरिवार शीर्षक',en:'Household title'):k=='district'?copy(ne:'जिल्ला',en:'District'):copy(ne:'नगरपालिका / गाउँपालिका',en:'Municipality')),maxLength:k=='title'?150:100,validator:(v)=>v==null||v.trim().isEmpty?copy(ne:'आवश्यक छ',en:'Required'):null)),
     ...['latitude','longitude'].map((k)=>TextFormField(controller:_fields[k],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:k=='latitude'?copy(ne:'स्थान अक्षांश',en:'Locality latitude'):copy(ne:'स्थान देशान्तर',en:'Locality longitude')),validator:(v){if(!_consent){return null;}final n=double.tryParse(v??'');return n==null||!n.isFinite||n.abs()>(k=='latitude'?90:180)?copy(ne:'मान्य मान प्रविष्ट गर्नुहोस्',en:'Enter a valid coordinate'):null;})),
