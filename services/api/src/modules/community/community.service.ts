@@ -1,4 +1,4 @@
-import { PersonPhotoService, type MemberPhoto } from '../genealogy/person-photo.service';
+import { PersonPhotoService, type MemberPhoto } from '../genealogy';
 import { authorFields, memberNames, type MemberName } from '../../common/names/member-names';
 import { decodeCursor, encodeCursor, feedLimit, searchPattern } from '../../common/search/feed-search';
 import { assertReportQuota } from '../../common/abuse/report-quota';

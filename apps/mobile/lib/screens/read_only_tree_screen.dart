@@ -460,7 +460,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             onInteractionStart: (_) => _motion.stop(),
             child: Padding(
               key: _graphKey,
-              padding: const EdgeInsets.all(48),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
               child: RepaintBoundary(
                 key: _pictureKey,
                 child: CustomPaint(
@@ -605,7 +606,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     }
   }
 
-  static const _readableScale = .82;
+  static const _readableScale = .78;
   bool _picturing = false;
 
   Future<void> _sharePicture() async {

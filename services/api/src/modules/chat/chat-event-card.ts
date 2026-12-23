@@ -1,4 +1,4 @@
-import type { MemberPhoto } from '../genealogy/person-photo.service';
+import type { MemberPhoto } from '../genealogy';
 
 export interface AvailableChatEventCard {
   eventId: string;

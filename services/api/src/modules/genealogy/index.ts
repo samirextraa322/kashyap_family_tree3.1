@@ -1,4 +1,6 @@
 /** Public surface of the genealogy module. */
+export { PersonPhotoService } from './person-photo.service';
+export type { MemberPhoto } from './person-photo.service';
 export { PrivacyEngineService } from './privacy/privacy-engine.service';
 export type { ViewerContext } from './privacy/privacy-engine.service';
 export { KinshipReadPort } from './privacy/kinship-read';

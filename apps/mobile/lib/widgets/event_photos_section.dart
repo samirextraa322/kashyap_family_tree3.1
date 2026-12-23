@@ -405,6 +405,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                     .clamp(1, 1024);
                 return GridView.builder(
                   shrinkWrap: true,
+                  padding: EdgeInsets.zero,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: totalTiles,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

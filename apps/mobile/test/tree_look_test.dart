@@ -108,7 +108,7 @@ void main() {
     final end = _view(tester);
     expect(start, isNot(end));
     // The opening stays close enough to read; Centre shows the whole family.
-    expect(end.getMaxScaleOnAxis(), greaterThanOrEqualTo(.82));
+    expect(end.getMaxScaleOnAxis(), greaterThanOrEqualTo(.78));
     await tester.tap(find.byTooltip('Center family tree'));
     await tester.pump();
     expect(_view(tester).getMaxScaleOnAxis(),

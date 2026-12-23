@@ -6,7 +6,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
 import { PoolClient } from 'pg';
 import { GenealogyService } from '../genealogy/genealogy.service';
-import { PersonPhotoService } from '../genealogy/person-photo.service';
+import { PersonPhotoService } from '../genealogy';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';

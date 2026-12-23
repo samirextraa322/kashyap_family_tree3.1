@@ -4,7 +4,7 @@ import { LivingStatus, PersonDetailDto, PrivacyVisibility, Role } from '@kashyap
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { MediaStorageService } from '../../media/media-storage.service';
-import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { RelativesContextService } from './privacy/relatives-context.service';
 
