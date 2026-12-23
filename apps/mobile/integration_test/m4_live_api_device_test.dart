@@ -608,14 +608,16 @@ void main() {
     }
     final admin = await reviewerLogin('9800000001');
     final retained = await api('/genealogy/people/$deletionRoot',token:admin);
-    expect(retained['id'],deletionRoot);expect(retained['isClaimed'],isFalse);expect(retained['claimedByUserId'],isNull);
+    // The account can still be recovered for 30 days (ACCOUNT_DELETION_GRACE_DAYS), so the link stays until
+    // the deletion worker runs. API integration tests cover the unlink after the grace period.
+    expect(retained['id'],deletionRoot);expect(retained['isClaimed'],isTrue);
     final reader = GenealogyApiService(baseUrl:base)..setAuthToken(admin);
     addTearDown(reader.dispose);
     final preservedTree = await reader.getTree(deletionRoot);
     expect(preservedTree.ancestors.any((p) => p.id == deletionParent),isTrue);
     expect(preservedTree.children.any((p) => p.id == deletionChild),isTrue);
     await until(tester,find.byKey(const Key('sign-in-phone')));
-    debugPrint('[ACCOUNT DELETE DEVICE] Real OTP confirmation, two revoked sessions, cleared secure stores and retained unclaimed genealogy verified');
+    debugPrint('[ACCOUNT DELETE DEVICE] Real OTP confirmation, two revoked sessions, cleared secure stores and retained genealogy verified');
     await tester.pumpWidget(const SizedBox.shrink());
   }, timeout: const Timeout(Duration(minutes:3)));
 

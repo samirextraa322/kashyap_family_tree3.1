@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKERS = (
     '[M4 DEVICE] Persisted RSVP, native refresh and logout passed. Live acceptance complete.',
     '[MFA DEVICE] Used recovery code rejected; separate code and encrypted-session refresh proof passed',
-    '[ACCOUNT DELETE DEVICE] Real OTP confirmation, two revoked sessions, cleared secure stores and retained unclaimed genealogy verified',
+    '[ACCOUNT DELETE DEVICE] Real OTP confirmation, two revoked sessions, cleared secure stores and retained genealogy verified',
     '[MEMBER DISPUTE DEVICE] Real Person initiation, lost-response recovery, independent decisions, permanent closure and retained genealogy verified',
 )
 
