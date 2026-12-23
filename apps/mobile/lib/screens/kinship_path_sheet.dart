@@ -310,11 +310,8 @@ class _ChainNodeCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isEndpoint ? AppTheme.softPeach.withValues(alpha: 0.45) : AppTheme.cardBg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isEndpoint ? AppTheme.saffron : AppTheme.outline,
-        ),
+        color: isEndpoint ? AppTheme.softPeach : AppTheme.stone,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         children: [
@@ -354,7 +351,7 @@ class _StepConnector extends StatelessWidget {
           Container(
             width: 2,
             height: 28,
-            color: AppTheme.heritageBrown.withValues(alpha: 0.4),
+            color: AppTheme.branch,
           ),
           const SizedBox(width: 14),
           Container(

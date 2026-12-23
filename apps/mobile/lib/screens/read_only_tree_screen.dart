@@ -10,23 +10,31 @@ import '../models/tree_node.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/dhaka.dart';
 import 'person_detail_screen.dart';
+import 'tree_graph.dart';
 
 class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
   final GenealogyApiService apiService;
 
+  /// Extra app bar buttons from the caller, such as Messages.
+  final List<Widget> actions;
+
   const ReadOnlyTreeScreen({
     super.key,
     required this.rootPersonId,
     required this.apiService,
+    this.actions = const [],
   });
 
   @override
   State<ReadOnlyTreeScreen> createState() => _ReadOnlyTreeScreenState();
 }
 
-class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
+class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
+    with SingleTickerProviderStateMixin {
   TreeNode? _treeRoot;
   bool _isLoading = true;
   bool _expired = false;
@@ -41,6 +49,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
   final _viewportKey = GlobalKey();
   Timer? _sessionWatch;
   final TransformationController _transform = TransformationController();
+  final _linesKey = GlobalKey();
+  final Map<String, GlobalKey> _personKeys = {};
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  )..addListener(_step);
+  _Opening? _opening;
+  bool _openPending = false;
 
   @override
   void initState() {
@@ -73,6 +89,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     final previous = _focusId;
     final target = focus ?? _focusId;
     final request = ++_request;
+    _motion.stop();
     setState(() {
       if (back && _history.isNotEmpty) {
         _history.removeLast();
@@ -95,6 +112,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         _treeRoot = root;
         _isLoading = false;
         _transform.value = Matrix4.identity();
+        _personKeys.clear();
+        _openPending = true;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
     } catch (_) {
@@ -124,6 +143,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
   void dispose() {
     _request++;
     _sessionWatch?.cancel();
+    _motion.dispose();
     _transform.dispose();
     super.dispose();
   }
@@ -147,19 +167,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     required bool focus,
   }) {
     if (!_current()) return;
-    final usesNepali = context.usesNepali;
     final copy = context.launchText;
     final displayName = _nodeName(context, node);
-    final secondaryName = usesNepali ? node.nameEnglish : node.nameNepali;
-    final statusText = node.livingStatus == LivingStatus.deceased
-        ? copy(ne: 'दिवंगत', en: 'Deceased')
-        : copy(ne: 'जीवित', en: 'Living');
-    final generationText = node.generation == null
-        ? null
-        : copy(
-            ne: 'पुस्ता ${context.bsNumber(node.generation!)}',
-            en: 'Generation ${node.generation}',
-          );
+    final statusText = _statusText(context, node);
+    final generationText = _generationText(context, node);
 
     showModalBottomSheet<void>(
       context: context,
@@ -186,27 +197,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                       children: [
                         Text(
                           displayName,
-                          style: AppTheme.editorial.copyWith(fontSize: 18),
+                          style: Theme.of(sheetContext).textTheme.titleMedium,
                         ),
-                        if (secondaryName != null &&
-                            secondaryName.trim().isNotEmpty &&
-                            secondaryName != displayName)
-                          Text(
-                            secondaryName,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
                         Text(
                           [
                             if (generationText != null) generationText,
                             statusText,
                           ].join(' · '),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: AppTheme.textMuted,
-                          ),
+                          style: Theme.of(sheetContext).textTheme.bodySmall,
                         ),
                       ],
                     ),
@@ -216,7 +214,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
               const Divider(height: 20),
               ListTile(
                 key: ValueKey('tree-detail-${node.id}'),
-                leading: const Icon(Icons.person_outline),
+                leading: const AppIcon(AppGlyph.user),
                 title: Text(copy(ne: 'प्रोफाइल हेर्नुहोस्', en: 'View profile')),
                 onTap: () {
                   Navigator.pop(sheetContext);
@@ -226,7 +224,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
               if (!focus)
                 ListTile(
                   key: ValueKey('tree-focus-${node.id}'),
-                  leading: const Icon(Icons.center_focus_strong),
+                  leading: const AppIcon(AppGlyph.target),
                   title: Text(
                     copy(ne: 'यहाँ केन्द्रित गर्नुहोस्', en: 'Centre here'),
                   ),
@@ -284,13 +282,18 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                 en: 'Tree unavailable or access denied; retry',
               )
             : null;
-    final directionLabels = {
-      'All': copy(ne: 'सबै', en: 'All'),
-      'Ancestors': copy(ne: 'पुर्खा', en: 'Ancestors'),
-      'Descendants': copy(ne: 'सन्तान', en: 'Descendants'),
-    };
+    // The ribbon belongs to the main tab, not to a tree opened on top of it.
+    final tab = !(ModalRoute.of(context)?.canPop ?? false);
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: tab
+            ? const SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: DhakaRibbon(height: 8),
+                ),
+              )
+            : null,
         title: Text(copy(ne: 'वंशावली रुख', en: 'Family Tree')),
         actions: [
           IconButton(
@@ -307,193 +310,177 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
             onPressed: _expired
                 ? null
                 : () => setState(() => _listView = !_listView),
-            icon: Icon(_listView ? Icons.account_tree : Icons.list),
+            icon: _listView
+                ? const AppIcon(AppGlyph.tree)
+                : const Icon(Icons.list),
           ),
-          IconButton(
-            tooltip: copy(ne: 'दृश्य केन्द्रमा ल्याउनुहोस्', en: 'Center view'),
-            onPressed: _isLoading || _expired ? null : _fit,
-            icon: const Icon(Icons.center_focus_strong),
-          ),
+          ...widget.actions,
         ],
       ),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppTheme.saffron),
-            )
-          : errorMessage != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(errorMessage, textAlign: TextAlign.center),
-                        if (!_expired)
-                          TextButton(
-                            onPressed: () => _loadTree(),
-                            child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
-                          ),
-                      ],
-                    ),
+      body: _body(context, errorMessage),
+    );
+  }
+
+  Widget _body(BuildContext context, String? errorMessage) {
+    final copy = context.launchText;
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (errorMessage != null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(errorMessage, textAlign: TextAlign.center),
+              if (!_expired)
+                TextButton(
+                  onPressed: () => _loadTree(),
+                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        _directionChips(context),
+        Expanded(
+          child: _listView
+              ? ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: _listNodes(
+                    context,
+                    _treeRoot!,
+                    copy(ne: 'तपाईंको परिवार', en: 'Your family'),
                   ),
                 )
-              : Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final direction in const [
-                              'All',
-                              'Ancestors',
-                              'Descendants',
-                            ])
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(directionLabels[direction]!),
-                                  selected: _direction == direction,
-                                  onSelected: (_) =>
-                                      setState(() => _direction = direction),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: _listView
-                          ? ListView(
-                              padding: const EdgeInsets.all(16),
-                              children: _listNodes(
-                                context,
-                                _treeRoot!,
-                                copy(ne: 'तपाईंको परिवार', en: 'Your family'),
-                              ),
-                            )
-                          : Stack(
-                              key: _viewportKey,
-                              children: [
-                                Positioned.fill(
-                                  child: HeritagePaper(
-                                    child: InteractiveViewer(
-                                      transformationController: _transform,
-                                      constrained: false,
-                                      boundaryMargin: const EdgeInsets.all(240),
-                                      minScale: 0.35,
-                                      maxScale: 2.5,
-                                      child: Padding(
-                                        key: _graphKey,
-                                        padding: const EdgeInsets.all(48),
-                                        child: _buildTree(context, _treeRoot!),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 16,
-                                  right: 16,
-                                  child: Card(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: copy(
-                                            ne: 'ठूलो पार्नुहोस्',
-                                            en: 'Zoom in',
-                                          ),
-                                          onPressed: () => _zoom(1.2),
-                                          icon: const Icon(Icons.zoom_in),
-                                        ),
-                                        IconButton(
-                                          tooltip: copy(
-                                            ne: 'सानो पार्नुहोस्',
-                                            en: 'Zoom out',
-                                          ),
-                                          onPressed: () => _zoom(1 / 1.2),
-                                          icon: const Icon(Icons.zoom_out),
-                                        ),
-                                        IconButton(
-                                          tooltip: copy(
-                                            ne: 'वंशावली रुख केन्द्रमा ल्याउनुहोस्',
-                                            en: 'Center family tree',
-                                          ),
-                                          onPressed: _fit,
-                                          icon: const Icon(
-                                            Icons.my_location_outlined,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  bottom: 16,
-                                  left: 16,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: AppTheme.outline,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.circle,
-                                          color: AppTheme.saffronLight,
-                                          size: 9,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          copy(
-                                            ne: 'तपाईंको परिवार',
-                                            en: 'Your family',
-                                          ),
-                                          style: const TextStyle(fontSize: 14),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 64),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                        child: Text(
-                          copy(
-                            ne: 'विकल्पका लागि कुनै पनि कार्डमा ट्याप गर्नुहोस्।',
-                            en: 'Tap any card for profile and tree options.',
-                          ),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+              : _graph(context),
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 64),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Text(
+              copy(
+                ne: 'विकल्पका लागि कुनै पनि व्यक्तिमा ट्याप गर्नुहोस्।',
+                en: 'Tap anyone for profile and tree options.',
+              ),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _directionChips(BuildContext context) {
+    final copy = context.launchText;
+    final labels = {
+      'All': copy(ne: 'सबै', en: 'All'),
+      'Ancestors': copy(ne: 'पुर्खा', en: 'Ancestors'),
+      'Descendants': copy(ne: 'सन्तान', en: 'Descendants'),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final direction in labels.keys)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(labels[direction]!),
+                  selected: _direction == direction,
+                  onSelected: (_) => setState(() => _direction = direction),
                 ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _graph(BuildContext context) {
+    final links = <TreeLink>[];
+    final tree = _buildTree(context, _treeRoot!, links, path: '0', level: 0);
+    return Stack(
+      key: _viewportKey,
+      children: [
+        Positioned.fill(
+          child: InteractiveViewer(
+            transformationController: _transform,
+            constrained: false,
+            boundaryMargin: const EdgeInsets.all(240),
+            minScale: 0.35,
+            maxScale: 2.5,
+            onInteractionStart: (_) => _motion.stop(),
+            child: Padding(
+              key: _graphKey,
+              padding: const EdgeInsets.all(48),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: _linesKey,
+                  painter: TreeLinesPainter(links, _linesKey),
+                  child: RepaintBoundary(child: tree),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(right: 12, bottom: 8, child: _zoomButtons(context)),
+      ],
+    );
+  }
+
+  Widget _zoomButtons(BuildContext context) {
+    final copy = context.launchText;
+    Widget button(String tooltip, VoidCallback onPressed, Widget icon) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: IconButton(
+            style: IconButton.styleFrom(
+              backgroundColor: AppTheme.stone,
+              foregroundColor: AppTheme.textDark,
+              minimumSize: const Size(48, 48),
+            ),
+            tooltip: tooltip,
+            onPressed: onPressed,
+            icon: icon,
+          ),
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button(
+          copy(ne: 'ठूलो पार्नुहोस्', en: 'Zoom in'),
+          () => _zoom(1.2),
+          const Icon(Icons.add),
+        ),
+        button(
+          copy(ne: 'सानो पार्नुहोस्', en: 'Zoom out'),
+          () => _zoom(1 / 1.2),
+          const Icon(Icons.remove),
+        ),
+        button(
+          copy(ne: 'वंशावली रुख केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
+          _fit,
+          const AppIcon(AppGlyph.target),
+        ),
+      ],
     );
   }
 
   void _fit() {
-    if (!mounted || _listView || _treeRoot == null) return;
+    if (!mounted) return;
+    final open = _openPending;
+    _openPending = false;
+    _motion.stop();
+    if (_listView || _treeRoot == null) return;
     final graph = _graphKey.currentContext?.findRenderObject() as RenderBox?;
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
@@ -510,17 +497,41 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         )
         .clamp(.35, 1.0)
         .toDouble();
-    _transform.value = Matrix4.identity()
-      ..translateByDouble(
+    final target = _matrix(
+      Offset(
         (viewport.size.width - graph.size.width * scale) / 2,
         (viewport.size.height - graph.size.height * scale) / 2,
-        0,
-        1,
-      )
-      ..scaleByDouble(scale, scale, 1, 1);
+      ),
+      scale,
+    );
+    final face = _personKeys['0']?.currentContext?.findRenderObject();
+    if (!open ||
+        face is! RenderBox ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _transform.value = target;
+      return;
+    }
+    _opening = _Opening(
+      focus: face.localToGlobal(
+        Offset(face.size.width / 2, focusFace / 2),
+        ancestor: graph,
+      ),
+      centre: viewport.size.center(Offset.zero),
+      scale: scale,
+      target: target,
+    );
+    _transform.value = _opening!.at(0);
+    _motion.forward(from: 0);
+  }
+
+  void _step() {
+    final opening = _opening;
+    if (opening == null) return;
+    _transform.value = opening.at(Curves.easeOutCubic.transform(_motion.value));
   }
 
   void _zoom(double factor) {
+    _motion.stop();
     final scale = _transform.value.getMaxScaleOnAxis();
     final next = scale * factor;
     if (next >= .35 && next <= 2.5) {
@@ -529,79 +540,180 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     }
   }
 
-  Widget _buildTree(BuildContext context, TreeNode node) {
-    final copy = context.launchText;
+  GlobalKey _personKey(String path) =>
+      _personKeys.putIfAbsent(path, GlobalKey.new);
+
+  /// [level] counts generations from the focus person along the direct line:
+  /// parents are 1, children -1. It is null for anyone off that line.
+  Widget _buildTree(
+    BuildContext context,
+    TreeNode node,
+    List<TreeLink> links, {
+    required String path,
+    required int? level,
+  }) {
+    final focus = path == '0';
+    final size = focus
+        ? focusFace
+        : (level == 1 || level == -1)
+            ? closeFace
+            : otherFace;
+    final spouseSize = focus ? closeFace : otherFace;
+    final me = _personKey(path);
+    final row = _personKey('$path/row');
+    final showUp = _direction != 'Descendants' && node.ancestors.isNotEmpty;
+    final showDown = _direction != 'Ancestors' && node.children.isNotEmpty;
+
+    final parents = <Widget>[];
+    if (showUp) {
+      for (var i = 0; i < node.ancestors.length; i++) {
+        final next = '$path.a$i';
+        final up = level != null && level >= 0 ? level + 1 : null;
+        links.add(TreeLink.branch(
+          _personKey(next),
+          me,
+          row: _personKey('$next/row'),
+          own: up != null,
+        ));
+        parents.add(Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: _buildTree(context, node.ancestors[i], links,
+              path: next, level: up),
+        ));
+      }
+    }
+
+    final couple = <Widget>[_person(context, node, me, size, level: level)];
+    for (var i = 0; i < node.spouses.length; i++) {
+      final key = _personKey('$path.s$i');
+      links.add(TreeLink.spouse(me, key, fromFace: size, toFace: spouseSize));
+      couple.add(Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: _person(context, node.spouses[i], key, spouseSize, spouse: true),
+      ));
+    }
+
+    final children = <Widget>[];
+    if (showDown) {
+      for (var i = 0; i < node.children.length; i++) {
+        final next = '$path.c$i';
+        final down = level != null && level <= 0 ? level - 1 : null;
+        links.add(TreeLink.branch(
+          me,
+          _personKey(next),
+          row: row,
+          own: focus,
+        ));
+        children.add(Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: _buildTree(context, node.children[i], links,
+              path: next, level: down),
+        ));
+      }
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_direction != 'Descendants' && node.ancestors.isNotEmpty) ...[
+        if (parents.isNotEmpty) ...[
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
-            children: node.ancestors
-                .map(
-                  (ancestor) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _buildTree(context, ancestor),
-                  ),
-                )
-                .toList(),
+            children: parents,
           ),
-          _connector(),
-          Text(
-            copy(ne: 'अभिभावक', en: 'Parents'),
-            style: const TextStyle(fontSize: 14),
-          ),
+          const SizedBox(height: 36),
         ],
         Row(
+          key: row,
           mainAxisSize: MainAxisSize.min,
-          children: [
-            _nodeCard(context, node),
-            ...node.spouses.map(
-              (spouse) => Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      copy(ne: 'दम्पती', en: 'Spouse'),
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                    _nodeCard(context, spouse),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: couple,
         ),
-        if (_direction != 'Ancestors' && node.children.isNotEmpty) ...[
-          _connector(),
-          Text(
-            copy(ne: 'सन्तान', en: 'Children'),
-            style: const TextStyle(fontSize: 14),
-          ),
+        if (children.isNotEmpty) ...[
+          const SizedBox(height: 36),
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: node.children
-                .map(
-                  (child) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _buildTree(context, child),
-                  ),
-                )
-                .toList(),
+            children: children,
           ),
         ],
       ],
     );
   }
 
-  Widget _connector() => Container(
-        width: 1.5,
-        height: 30,
-        color: AppTheme.heritageBrown.withValues(alpha: 0.4),
-      );
+  /// Only what the server's structure says; neutral words, nothing guessed.
+  String? _relation(BuildContext context, int? level) {
+    final copy = context.launchText;
+    return switch (level) {
+      null => null,
+      0 => copy(ne: 'तपाईंको परिवार', en: 'Your family'),
+      1 => copy(ne: 'अभिभावक', en: 'Parent'),
+      2 => copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
+      -1 => copy(ne: 'सन्तान', en: 'Child'),
+      -2 => copy(ne: 'नाति/नातिनी', en: 'Grandchild'),
+      > 2 => copy(ne: 'पुर्खा', en: 'Ancestor'),
+      _ => copy(ne: 'सन्तान', en: 'Descendant'),
+    };
+  }
+
+  Widget _person(
+    BuildContext context,
+    TreeNode node,
+    GlobalKey key,
+    double size, {
+    int? level,
+    bool spouse = false,
+  }) {
+    final focus = node.id == _treeRoot?.id;
+    final deceased = node.livingStatus == LivingStatus.deceased;
+    final relation = spouse
+        ? context.launchText(ne: 'दम्पती', en: 'Spouse')
+        : _relation(context, level);
+    final generation = focus ? _generationText(context, node) : null;
+    return KeyedSubtree(
+      key: key,
+      child: TreePerson(
+        name: _nodeName(context, node),
+        face: size,
+        focus: focus,
+        deceased: deceased,
+        lines: [
+          if (relation != null) relation,
+          if (deceased) _statusText(context, node),
+          if (generation != null) generation,
+        ],
+        semanticsLabel: _semanticsLabel(context, node, focus),
+        tapKey: ValueKey('tree-node-${node.id}'),
+        onTap: () => _showNodeActions(context, node, focus: focus),
+      ),
+    );
+  }
+
+  String _statusText(BuildContext context, TreeNode node) =>
+      node.livingStatus == LivingStatus.deceased
+          ? context.launchText(ne: 'स्मृतिमा', en: 'In memory')
+          : context.launchText(ne: 'जीवित', en: 'Living');
+
+  String? _generationText(BuildContext context, TreeNode node) =>
+      node.generation == null
+          ? null
+          : context.launchText(
+              ne: 'पुस्ता ${context.bsNumber(node.generation!)}',
+              en: 'Generation ${node.generation}',
+            );
+
+  String _semanticsLabel(BuildContext context, TreeNode node, bool focus) {
+    final name = _nodeName(context, node);
+    final other = context.usesNepali ? node.nameEnglish : node.nameNepali;
+    final generation = _generationText(context, node);
+    return [
+      name,
+      if (other != null && other.trim().isNotEmpty && other != name) other,
+      if (generation != null) generation,
+      _statusText(context, node),
+      if (focus) context.launchText(ne: 'तपाईंको परिवार', en: 'Your family'),
+    ].join(', ');
+  }
 
   String _nodeName(BuildContext context, TreeNode node) {
     final usesNepali = context.usesNepali;
@@ -620,7 +732,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         padding: const EdgeInsets.only(top: 12),
         child: Text(relation, style: const TextStyle(fontSize: 14)),
       ),
-      _nodeCard(context, node, fullWidth: true),
+      _listRow(context, node),
       if (_direction != 'Descendants')
         ...node.ancestors.expand(
           (ancestor) => _listNodes(
@@ -647,111 +759,42 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     ];
   }
 
-  Widget _nodeCard(
-    BuildContext context,
-    TreeNode node, {
-    bool fullWidth = false,
-  }) {
-    final copy = context.launchText;
+  Widget _listRow(BuildContext context, TreeNode node) {
     final displayName = _nodeName(context, node);
-    final secondaryName =
-        context.usesNepali ? node.nameEnglish : node.nameNepali;
     final focus = node.id == _treeRoot?.id;
-    final statusText = node.livingStatus == LivingStatus.deceased
-        ? copy(ne: 'दिवंगत', en: 'Deceased')
-        : copy(ne: 'जीवित', en: 'Living');
-    final generationText = node.generation == null
-        ? null
-        : copy(
-            ne: 'पुस्ता ${context.bsNumber(node.generation!)}',
-            en: 'Generation ${node.generation}',
-          );
-    final semanticsLabel = [
-      displayName,
-      if (secondaryName != null &&
-          secondaryName.trim().isNotEmpty &&
-          secondaryName != displayName)
-        secondaryName,
-      if (generationText != null) generationText,
-      statusText,
-      if (focus) copy(ne: 'तपाईंको परिवार', en: 'Your family'),
-    ].join(', ');
-
+    final generation = _generationText(context, node);
+    final text = Theme.of(context).textTheme;
     return Semantics(
       button: true,
-      label: semanticsLabel,
-      child: SizedBox(
-        width: fullWidth ? null : 200,
-        child: Card(
+      label: _semanticsLabel(context, node, focus),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Material(
+          color: focus ? AppTheme.softPeach : AppTheme.stone,
+          borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(
-              color: focus ? AppTheme.saffron : const Color(0xFFD3C5B8),
-              width: focus ? 1.5 : 0.8,
-            ),
-          ),
           child: InkWell(
             key: ValueKey('tree-node-${node.id}'),
             onTap: () => _showNodeActions(context, node, focus: focus),
             child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              padding: const EdgeInsets.all(12),
+              child: Row(
                 children: [
                   HeritageAvatar(
                     name: displayName,
-                    size: fullWidth ? 52 : 44,
+                    size: 52,
                     deceased: node.livingStatus == LivingStatus.deceased,
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    displayName,
-                    textAlign: TextAlign.center,
-                    maxLines: fullWidth ? null : 3,
-                    overflow:
-                        fullWidth ? TextOverflow.visible : TextOverflow.ellipsis,
-                    style: AppTheme.editorial.copyWith(
-                      fontSize: 17,
-                      fontWeight: focus ? FontWeight.bold : FontWeight.w600,
-                    ),
-                  ),
-                  if (secondaryName != null &&
-                      secondaryName.trim().isNotEmpty &&
-                      secondaryName != displayName)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        secondaryName,
-                        textAlign: TextAlign.center,
-                        maxLines: fullWidth ? null : 2,
-                        overflow: fullWidth
-                            ? TextOverflow.visible
-                            : TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: AppTheme.textMuted,
-                        ),
-                      ),
-                    ),
-                  if (generationText != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        generationText,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      statusText,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppTheme.textMuted,
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(displayName, style: text.titleMedium),
+                        if (generation != null)
+                          Text(generation, style: text.bodySmall),
+                        Text(_statusText(context, node), style: text.bodySmall),
+                      ],
                     ),
                   ),
                 ],
@@ -763,3 +806,32 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     );
   }
 }
+
+/// The opening zoom: it starts close on the focus person and ends exactly on
+/// the fitted [target].
+class _Opening {
+  _Opening({
+    required this.focus,
+    required this.centre,
+    required this.scale,
+    required this.target,
+  });
+
+  /// The focus face, in graph coordinates.
+  final Offset focus;
+  final Offset centre;
+  final double scale;
+  final Matrix4 target;
+
+  Matrix4 at(double t) {
+    if (t >= 1) return target;
+    final move = target.getTranslation();
+    final end = focus * scale + Offset(move.x, move.y);
+    final zoom = scale * (1 + .8 * (1 - t));
+    return _matrix(Offset.lerp(centre, end, t)! - focus * zoom, zoom);
+  }
+}
+
+Matrix4 _matrix(Offset move, double scale) => Matrix4.identity()
+  ..translateByDouble(move.dx, move.dy, 0, 1)
+  ..scaleByDouble(scale, scale, 1, 1);

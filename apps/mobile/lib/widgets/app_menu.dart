@@ -67,8 +67,12 @@ class AppMenu extends StatelessWidget {
                     child: Text(copy(ne: 'साइन आउट', en: 'Log out'))),
               ],
             ));
-    if (confirmed != true) return;
-    if (navigator.canPop()) navigator.pop();
+    if (confirmed != true) {
+      return;
+    }
+    if (navigator.canPop()) {
+      navigator.pop();
+    }
     try {
       await signOut();
     } catch (_) {
@@ -95,20 +99,17 @@ class AppMenu extends StatelessWidget {
       child: SafeArea(
         child: ListView(padding: EdgeInsets.zero, children: [
           Container(
-            color: AppTheme.warmCream,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            color: AppTheme.stone,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                    style: const TextStyle(
-                        color: AppTheme.heritageBrown,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   if (select != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     LanguageChoice(onSelected: select, keyPrefix: 'menu'),
                   ],
                 ]),

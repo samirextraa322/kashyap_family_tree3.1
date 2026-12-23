@@ -133,8 +133,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
             title:
                 Text(copy(ne: 'परिवारको निमन्त्रणा', en: 'Family invitation'))),
         body: SafeArea(
-            child: HeritagePaper(
-                child: ListView(
+            child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
               if (_linked) ...[
@@ -212,6 +211,6 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                   child: Text(copy(ne: 'पछि गर्ने', en: 'Do this later')),
                 ),
               ]
-            ]))));
+            ])));
   }
 }

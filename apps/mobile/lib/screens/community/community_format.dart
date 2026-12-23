@@ -32,7 +32,9 @@ const _englishMonths = [
 
 String _digits(int value, {required bool nepali}) {
   final text = value.toString();
-  if (!nepali) return text;
+  if (!nepali) {
+    return text;
+  }
   return text.replaceAllMapped(
     RegExp('[0-9]'),
     (match) => '०१२३४५६७८९'[int.parse(match[0]!)],
@@ -57,9 +59,13 @@ String communityRelativeTime(
   required bool nepali,
   DateTime? now,
 }) {
-  if (raw is! String || raw.trim().isEmpty) return '';
+  if (raw is! String || raw.trim().isEmpty) {
+    return '';
+  }
   final parsed = DateTime.tryParse(raw.trim());
-  if (parsed == null) return '';
+  if (parsed == null) {
+    return '';
+  }
 
   final createdUtc = parsed.toUtc();
   final nowUtc = (now ?? DateTime.now()).toUtc();

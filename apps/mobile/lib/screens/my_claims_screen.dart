@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/look_parts.dart';
 import '../localization/my_claim_labels.dart';
 import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
@@ -352,8 +354,12 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                 for (final claim in _claims)
                   ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
-                      leading: Icon(claimStatusIcon(claim.status)),
-                      title: Text(statuses[claim.status]!),
+                      leading: Icon(claimStatusIcon(claim.status),
+                          color: AppTheme.sindoor),
+                      title: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: SoftPill(statuses[claim.status]!,
+                              background: AppTheme.stone)),
                       subtitle:
                           Text('${labels['reference']} ${claim.id}'),
                       trailing: const Icon(Icons.chevron_right),

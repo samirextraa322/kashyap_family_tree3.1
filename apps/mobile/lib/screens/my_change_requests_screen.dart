@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/look_parts.dart';
 
 const _correctableTypes = {
   'EDIT_PERSON',
@@ -335,15 +337,19 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           for (final item in _items)
             Card(
                 child: ListTile(
-                    title: Text('${item['type']} · ${item['status']}'),
+                    title: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SoftPill('${item['type']} · ${item['status']}',
+                            background: AppTheme.stone)),
                     subtitle: Text(item['reason']?.toString() ?? ''),
                     onTap: () {
                       _id = item['id'] as String;
                       _load();
                     })),
           if (row != null) ...[
-            Text('${row['type']} · ${row['status']}',
-                style: Theme.of(context).textTheme.titleLarge),
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SoftPill('${row['type']} · ${row['status']}')),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)

@@ -6,6 +6,7 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../models/person.dart';
 import 'my_change_requests_screen.dart';
 
@@ -646,15 +647,14 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: _isSuccess
-                            ? Colors.green.shade50
-                            : Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
+                        color:
+                            _isSuccess ? AppTheme.stone : AppTheme.softPeach,
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.fromBorderSide(
                           BorderSide(
                             color: _isSuccess
-                                ? Colors.green.shade300
-                                : Colors.red.shade300,
+                                ? AppTheme.dhakaGreen
+                                : AppTheme.sindoor,
                           ),
                         ),
                       ),
@@ -662,9 +662,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                         bannerMessage,
                         style: TextStyle(
                           color: _isSuccess
-                              ? Colors.green.shade900
-                              : Colors.red.shade900,
-                          fontSize: 13,
+                              ? AppTheme.textDark
+                              : AppTheme.sindoor,
+                          fontSize: 14,
                         ),
                       ),
                     ),
@@ -998,18 +998,14 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                        minWidth: double.infinity, minHeight: 48),
                     child: ElevatedButton(
                       key: const ValueKey('new-proposal-submit'),
                       onPressed: _submitting || _isSuccess || _uploadingEvidence
                           ? null
                           : _submitChangeRequest,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.indigo.shade800,
-                        foregroundColor: Colors.white,
-                      ),
                       child: _submitting
                           ? const SizedBox(
                               width: 20,

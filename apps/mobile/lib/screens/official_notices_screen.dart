@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -137,34 +139,144 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
     final copy = context.launchText;
     final errorMessage = _errorKey == null ? null : _errorMessage(context, _errorKey!);
     return Scaffold(
-      appBar: AppBar(title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')), actions: [
-        IconButton(tooltip: copy(ne: 'सूचनाहरू पुनः लोड गर्नुहोस्', en: 'Refresh official notices'), onPressed: _busy || !_sameSession ? null : _load,
-          icon: const Icon(Icons.refresh)),
-      ]),
-      body: !_sameSession ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(_errorMessage(context, 'signIn'))))
-        : ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (errorMessage != null) Semantics(liveRegion: true, child: Text(errorMessage, style: const TextStyle(color: Colors.red))),
-          if (errorMessage != null) OutlinedButton(onPressed: _busy ? null : _load,
-            child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
-          if (!_busy && errorMessage == null && _notices.isEmpty && _selected == null)
-            Text(copy(ne: 'हाल कुनै प्रशासनिक सूचना उपलब्ध छैन।', en: 'No official notices available.')),
-          if (_notices.length == 50)
-            Text(copy(ne: 'पछिल्ला ५० सूचनाहरू।', en: 'Latest 50 notices.')),
-          if (_selected != null) Card(child: Padding(padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Semantics(header: true, child: Text(_selected!.title, style: Theme.of(context).textTheme.titleLarge)),
-              const SizedBox(height: 8),
-              SelectableText(_selected!.body!),
-              const SizedBox(height: 8),
-              Text(_selected!.createdAt),
-            ]))),
-          ..._notices.map((notice) => Card(child: ListTile(
-            title: Text(notice.title), subtitle: Text(notice.createdAt),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _busy ? null : () => _openId(notice.id),
-          ))),
-        ]),
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: copy(
+                ne: 'सूचनाहरू पुनः लोड गर्नुहोस्',
+                en: 'Refresh official notices',
+              ),
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.stone,
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: _busy || !_sameSession ? null : _load,
+              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+            ),
+          ),
+        ],
+      ),
+      body: !_sameSession
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(_errorMessage(context, 'signIn')),
+              ),
+            )
+          : ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+              children: [
+                if (_busy) const LinearProgressIndicator(),
+                if (errorMessage != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8, bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softPeach,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        errorMessage,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: AppTheme.sindoor),
+                      ),
+                    ),
+                  ),
+                if (errorMessage != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      onPressed: _busy ? null : _load,
+                      child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
+                    ),
+                  ),
+                if (!_busy &&
+                    errorMessage == null &&
+                    _notices.isEmpty &&
+                    _selected == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      copy(
+                        ne: 'हाल कुनै प्रशासनिक सूचना उपलब्ध छैन।',
+                        en: 'No official notices available.',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                if (_notices.length == 50)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      copy(ne: 'पछिल्ला ५० सूचनाहरू।', en: 'Latest 50 notices.'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                if (_selected != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppTheme.stone,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            _selected!.title,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SelectableText(_selected!.body!),
+                        const SizedBox(height: 8),
+                        Text(
+                          _selected!.createdAt,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                for (final notice in _notices) ...[
+                  ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                    title: Text(notice.title),
+                    subtitle: Text(
+                      notice.createdAt,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                      color: AppTheme.textMuted,
+                    ),
+                    onTap: _busy ? null : () => _openId(notice.id),
+                  ),
+                  const Divider(height: 1, color: AppTheme.outline),
+                ],
+              ],
+            ),
     );
   }
 }
