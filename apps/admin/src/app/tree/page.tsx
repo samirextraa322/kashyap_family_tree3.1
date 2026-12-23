@@ -22,7 +22,7 @@ import { TreeNodeDto, LivingStatus, PersonSearchItemDto } from '@kashyap/contrac
 function TreeCanvasContent() {
   const searchParams = useSearchParams();
   const focusId = searchParams.get('focus');
-  const { accessToken } = useAuth();
+  const { accessToken, isLoading: sessionLoading } = useAuth();
   const token = accessToken;
 
   const [rootPersonId, setRootPersonId] = useState<string>(focusId || '');
@@ -52,6 +52,7 @@ function TreeCanvasContent() {
       setSelectedNode(null);
       return;
     }
+    if (sessionLoading) return;
     setLoading(true);
     setError(null);
     ApiClient.getTree(rootPersonId, 3, 3, token || undefined)
@@ -63,7 +64,7 @@ function TreeCanvasContent() {
         setError(err instanceof Error ? err.message : 'Failed to load family tree'),
       )
       .finally(() => setLoading(false));
-  }, [rootPersonId, token]);
+  }, [rootPersonId, token, sessionLoading]);
 
   const handleSearch = async (q: string) => {
     setSearchQuery(q);

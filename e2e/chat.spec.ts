@@ -58,7 +58,7 @@ test('Branch messaging authenticates both browsers and persists messages, separa
   await reader.getByLabel('Review note',{exact:true}).fill('Independent reviewer required');
   await reader.getByRole('button',{name:'Dismiss report',exact:true}).click();
   await expect(reader.getByText('Another moderator must review your report',{exact:true})).toBeVisible();
-  await reader.getByRole('tab',{name:'Conversations',exact:true}).click();
+  await reader.getByRole('tab',{name:/^Conversations/}).click();
   await own.getByRole('button',{name:'Remove message',exact:true}).click();await expect(reader.getByRole('list',{name:'Message history'})).not.toContainText(content);await expect(reader.getByText('Message removed',{exact:true})).toBeVisible();
  }finally{await otherContext.close();}
 });

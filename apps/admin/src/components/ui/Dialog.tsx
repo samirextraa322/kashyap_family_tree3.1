@@ -93,6 +93,11 @@ export function Dialog({
     onClose();
   };
 
+  // Callers pass a new onClose on every render. The focus effect below must run only when the panel
+  // opens or closes: running it on each keystroke would move the cursor out of the field being typed in.
+  const latest = useRef({ onClose, isDirty, confirmingDiscard });
+  latest.current = { onClose, isDirty, confirmingDiscard };
+
   useEffect(() => {
     if (!open) return;
 
@@ -119,16 +124,16 @@ export function Dialog({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        if (confirmingDiscard) {
+        if (latest.current.confirmingDiscard) {
           setConfirmingDiscard(false);
           return;
         }
-        if (isDirty) {
+        if (latest.current.isDirty) {
           setConfirmingDiscard(true);
           requestAnimationFrame(() => keepEditingRef.current?.focus());
           return;
         }
-        onClose();
+        latest.current.onClose();
         return;
       }
 
@@ -166,7 +171,7 @@ export function Dialog({
         requestAnimationFrame(() => trigger.focus());
       }
     };
-  }, [open, onClose, isDirty, confirmingDiscard, initialFocusRef]);
+  }, [open, initialFocusRef]);
 
   if (!open) return null;
 

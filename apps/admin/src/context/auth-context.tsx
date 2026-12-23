@@ -177,17 +177,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function initSession() {
       try {
-        const storedToken = localStorage.getItem(TOKEN_KEY);
-        const storedUser = localStorage.getItem(USER_KEY);
-        if (storedToken && storedUser) {
-          setAccessToken(storedToken);
-          setUser(JSON.parse(storedUser));
-        }
-
+        // Refreshing replaces the saved token, so pages must not start work with the old one.
         const newAccessToken = await refreshSession();
-        if (!newAccessToken && !storedToken && isMounted) {
-          setAccessToken(null);
-          setUser(null);
+        if (!newAccessToken && isMounted) {
+          // A temporary outage keeps the saved session; a revoked one has already been removed.
+          const storedToken = localStorage.getItem(TOKEN_KEY);
+          const storedUser = localStorage.getItem(USER_KEY);
+          const restored = Boolean(storedToken && storedUser && !localStorage.getItem(SIGNED_OUT_KEY));
+          setAccessToken(restored ? storedToken : null);
+          setUser(restored ? JSON.parse(storedUser!) : null);
         }
       } catch {
         // Storage or network error

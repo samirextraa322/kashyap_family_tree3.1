@@ -40,7 +40,7 @@ import {
 const DEFAULT_LAST_NAME_NE = 'अधिकारी';
 
 export default function PeoplePage() {
-  const { accessToken } = useAuth();
+  const { accessToken, isLoading: sessionLoading } = useAuth();
   const token = accessToken;
 
   const [query, setQuery] = useState('');
@@ -96,6 +96,7 @@ export default function PeoplePage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchPersons = useCallback(async () => {
+    if (sessionLoading) return;
     setLoading(true);
     setError(null);
     try {
@@ -118,7 +119,7 @@ export default function PeoplePage() {
     } finally {
       setLoading(false);
     }
-  }, [query, branchId, generation, livingStatus, gender, page, limit, token]);
+  }, [query, branchId, generation, livingStatus, gender, page, limit, token, sessionLoading]);
 
   useEffect(() => {
     void fetchPersons();
