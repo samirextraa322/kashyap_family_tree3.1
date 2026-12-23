@@ -147,9 +147,17 @@ If startup logs `DATABASE_SSL_CONFIG_INVALID`, the message says which part is wr
 
 ## Step 7: put the admin website online (Vercel)
 
-The build settings are in `apps/admin/vercel.json`. The site calls the API through its own `/backend` path, because the sign-in cookie only works on one site.
+The install and build commands are in `apps/admin/vercel.json`. The site calls the API through its own `/backend` path, because the sign-in cookie only works on one site. The staging site is `https://kashyap-staging-admin.vercel.app` (Vercel project `kashyap-staging-admin`, root directory `apps/admin`).
 
-1. In Vercel, import `samirextraa322/kashyap_family_tree3.1` and set **Root Directory** to `apps/admin`. Leave "include files outside the root directory" on.
-2. Set the production branch to `feat/application-completion`, then deploy.
-3. In Render, set `CORS_ORIGINS` to the exact site address, for example `https://your-project.vercel.app` (no slash at the end). Until this is set, the site cannot sign in.
+1. The Vercel project needs these environment variables. They are public values and must be set in the project, because Vercel ignores an environment block in a subfolder's `vercel.json`:
+
+| Key | Value |
+|---|---|
+| `ADMIN_API_ORIGIN` | `https://kashyap-api-staging.onrender.com` |
+| `NEXT_PUBLIC_API_URL` | `/backend` |
+| `NEXT_PUBLIC_SOCKET_ORIGIN` | `https://kashyap-api-staging.onrender.com` |
+| `NEXT_PUBLIC_ENABLE_EMAIL_PILOT` | `true` |
+
+2. The project is not connected to GitHub, so pushes don't deploy it. Deploy with `vercel deploy --prod` from a clean export of the commit (`git archive`), never from a working folder that holds `.env` files.
+3. In Render, set `CORS_ORIGINS` to the exact site address, `https://kashyap-staging-admin.vercel.app` (no slash at the end). Until this is set, the site cannot sign in.
 4. Open the site and sign in with your admin email. The authenticator step is off while `AUTH_ADMIN_MFA_ENFORCED=false`. **Set it to `true` before any real family data goes in.**
