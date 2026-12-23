@@ -28,7 +28,7 @@ void main() {
     final api = GenealogyApiService(
         client: MockClient((request) async => request.method == 'GET'
             ? jsonResponse(list ?? {'items': items, 'nextCursor': null})
-            : onPost(request)))
+            : await onPost(request)))
       ..setAuthToken('fictional-session');
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: AccessInviteScreen(api: api)));
