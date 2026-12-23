@@ -63,6 +63,8 @@ void main(){
   await tester.ensureVisible(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
   final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
+  // The button is below the lazily built part of this short screen.
+  await tester.scrollUntilVisible(submit,150,scrollable:find.byType(Scrollable).first);
   await tester.ensureVisible(submit);await tester.pumpAndSettle();
   await tester.tap(submit);await tester.pumpAndSettle();
   expect(api.hasPendingDispute,isTrue);
