@@ -53,7 +53,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
     return switch (group) {
       'PARENTS' => copy(ne:'अभिभावक',en:'Parents'),
       'CHILDREN' => copy(ne:'सन्तान',en:'Children'),
-      'SPOUSES' => copy(ne:'दम्पती',en:'Spouses'),
+      'SPOUSES' => copy(ne:'जीवनसाथी',en:'Spouses'),
       'SIBLINGS' => copy(ne:'दाजुभाइ-दिदीबहिनी',en:'Brothers and sisters'),
       _ => copy(ne:'परिवार',en:'Family'),
     };

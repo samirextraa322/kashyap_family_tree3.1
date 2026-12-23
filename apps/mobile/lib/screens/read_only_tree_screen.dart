@@ -495,7 +495,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final copy = context.launchText;
     Widget button(String tooltip, VoidCallback onPressed, Widget icon) =>
         Padding(
-          padding: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsetsDirectional.only(start: 8),
           child: IconButton(
             style: IconButton.styleFrom(
               backgroundColor: AppTheme.stone,
@@ -507,7 +507,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             icon: icon,
           ),
         );
-    return Column(
+    // One low row, so the buttons do not cover relatives on the right.
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         button(
