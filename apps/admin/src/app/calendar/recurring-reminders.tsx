@@ -1,55 +1,385 @@
 'use client';
-import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {useAuth} from '../../context/auth-context';
-import {ApiClient} from '../../lib/api-client';
-import {CalendarEventDetailDto} from '@kashyap/contracts';
 
-export function RecurringReminders({events}:{events:CalendarEventDetailDto[]}){
- const {accessToken,user,isLoading:sessionLoading}=useAuth();const epoch=useRef(0);
- const [rules,setRules]=useState<any[]>([]),[queue,setQueue]=useState<any[]>([]),[cursor,setCursor]=useState<string|null>(null),[queueCursor,setQueueCursor]=useState<string|null>(null);
- const [source,setSource]=useState(''),[time,setTime]=useState('09:00'),[policy,setPolicy]=useState(''),[reference,setReference]=useState(''),[reason,setReason]=useState(''),[consent,setConsent]=useState(false);
- const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[preview,setPreview]=useState<any>(null);
- const isReviewer=user?.roles?.includes('SUPER_ADMIN' as any);
- const sources=events.filter(e=>e.createdByUserId===user?.id&&e.lifecycleState!=='CANCELLED'&&e.startsAt&&!e.recurrenceRuleId&&['GENERAL_EVENT','COMMUNITY_MEETING'].includes(e.eventType));
- async function request(path:string,method='GET',body?:unknown){if(!accessToken)throw new Error('Session required');return ApiClient.calendarRecurrences<any>(path,accessToken,method,body);}
- async function refresh(generation:number){const [own,review]=await Promise.all([request(''),isReviewer?request('?queue=true'):Promise.resolve({items:[],nextAfter:null})]);if(epoch.current!==generation)return;setRules(own.items);setCursor(own.nextAfter);setQueue(review.items);setQueueCursor(review.nextAfter);}
- const authorityKey=user?.roles?.slice().sort().join(',');
- useLayoutEffect(()=>{epoch.current++;setRules([]);setQueue([]);setCursor(null);setQueueCursor(null);setSource('');setReference('');setReason('');setConsent(false);setPreview(null);setMessage('');setBusy(false);},[user?.id,authorityKey]);
- useLayoutEffect(()=>{epoch.current++;setPreview(null);setBusy(Boolean(accessToken));},[accessToken]);
- useEffect(()=>{const generation=epoch.current;
-  if(sessionLoading||!accessToken)return;
-  refresh(generation).catch(e=>{if(epoch.current===generation)setMessage(e.message);}).finally(()=>{if(epoch.current===generation)setBusy(false);});return()=>{epoch.current++;};
- },[accessToken,sessionLoading,isReviewer,user?.id,authorityKey]);
- async function run(action:()=>Promise<void>,reload=true){if(busy)return;const generation=epoch.current;setBusy(true);setMessage('');setPreview(null);try{await action();if(reload&&epoch.current===generation)await refresh(generation);}catch(e:any){if(epoch.current===generation)setMessage(e.message);}finally{if(epoch.current===generation)setBusy(false);}}
- function rows(items:any[],review:boolean){return items.map(r=><li key={r.id} className="border rounded p-3 space-y-2">
-  <p>{r.source_date} · {r.local_time} Asia/Kathmandu · {r.leap_policy} · {r.state} · v{r.version}</p>
-  <p>प्रमाण सन्दर्भ (Evidence): {r.source_ref}</p>
-  <p>मूल कार्यक्रम (Source): {r.source_event_id} · v{r.source_version}</p>
-  <div className="flex flex-wrap gap-3">
-   <button disabled={busy} onClick={()=>run(async()=>{const generation=epoch.current;const p=await request(`/${r.id}/preview?year=${new Date().getUTCFullYear()+1}`);if(epoch.current===generation)setPreview(p);})}>अर्को वर्ष हेर्नुहोस् (Preview next year)</button>
-   {review?['APPROVED','REJECTED'].map(decision=><button key={decision} disabled={busy||reason.trim().length<10} onClick={()=>run(async()=>{await request(`/${r.id}/decisions`,'POST',{version:r.version,decision,reason});})}>{decision==='APPROVED'?'स्वीकृत (Approve)':'अस्वीकृत (Reject)'}</button>):['PENDING','APPROVED'].includes(r.state)&&<button disabled={busy||reason.trim().length<10} onClick={()=>run(async()=>{await request(`/${r.id}/decisions`,'POST',{version:r.version,decision:'WITHDRAWN',reason});})}>सहमति फिर्ता (Withdraw)</button>}
-  </div>
- </li>);}
- async function more(review:boolean){const generation=epoch.current,current=review?queueCursor:cursor;if(!current)return;const page=await request(`?after=${encodeURIComponent(current)}${review?'&queue=true':''}`);if(epoch.current!==generation)return;if(review){setQueue(q=>[...q,...page.items]);setQueueCursor(page.nextAfter);}else{setRules(q=>[...q,...page.items]);setCursor(page.nextAfter);}}
- return <section className="border rounded-xl p-4 space-y-4" aria-label="Annual recurring reminders">
-  <h2 className="font-bold">वार्षिक निजी सम्झना (Private annual reminders)</h2>
-  <p>स्पष्ट AD मिति भएको आफ्नै सामान्य कार्यक्रमबाट मात्र। स्वतन्त्र स्वीकृति आवश्यक। तिथि तथा सांस्कृतिक पुनरावृत्ति उपलब्ध छैन। (Own Gregorian general events only; independent approval required. Cultural recurrence is unavailable.)</p>
-  <p>वार्षिक सम्झना मूल कार्यक्रमको अर्को वर्षदेखि सुरु हुन्छ। (Annual reminders begin in the year after the source event.)</p>
-  <form className="grid gap-3" onSubmit={e=>{e.preventDefault();const chosen=sources.find(e=>e.id===source);if(!chosen||sessionLoading)return;run(async()=>{await request('','POST',{sourceEventId:source,sourceVersion:chosen.version,localTime:time,leapDayPolicy:policy,sourceRef:reference,consent});});}}>
-   <fieldset disabled={busy||sessionLoading||!accessToken} className="grid gap-3">
-   <label>मूल कार्यक्रम (Source event)<select required value={source} onChange={e=>setSource(e.target.value)}><option value="">छान्नुहोस् (Select)</option>{sources.map(e=><option key={e.id} value={e.id}>{e.title} · v{e.version}</option>)}</select></label>
-   <label>नेपाल समय (Nepal time)<input required type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>
-   <label>फेब्रुअरी २९ नीति (Leap-day policy)<select required value={policy} onChange={e=>setPolicy(e.target.value)}><option value="">स्पष्ट नीति छान्नुहोस् (Choose explicitly)</option><option value="SKIP_YEAR">वर्ष छोड्ने (Skip non-leap year)</option><option value="FEBRUARY_28">फेब्रुअरी २८ (February 28)</option><option value="MARCH_01">मार्च १ (March 1)</option></select></label>
-   <label>मिति प्रमाण सन्दर्भ (Date evidence reference)<input required minLength={10} maxLength={500} value={reference} onChange={e=>setReference(e.target.value)}/></label>
-   <label><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/> निजी वार्षिक सम्झनामा स्पष्ट सहमति (I consent to private annual reminders)</label>
-   <button disabled={busy||!accessToken}>स्वीकृतिका लागि प्रस्ताव (Propose for approval)</button>
-   </fieldset>
-  </form>
-  <label>निर्णय वा फिर्ताको कारण (Review or withdrawal reason)<input minLength={10} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-  {message&&<p role="alert">{message}</p>}
-  {preview&&<p role="status">{preview.year}: {preview.startsAt??'यो वर्ष सम्झना छैन (No occurrence this year)'} · {preview.deliveryEnabled?'स्वीकृत (Approved and current)':'पठाइँदैन (Delivery blocked)'} · {preview.ruleVersion}</p>}
-  <h3>आफ्ना प्रस्ताव (My proposals)</h3><ul className="space-y-3">{rows(rules,false)}</ul>
-  {cursor&&<button disabled={busy} onClick={()=>run(()=>more(false),false)}>थप प्रस्ताव (More proposals)</button>}
-  {isReviewer&&<><h3>स्वतन्त्र समीक्षा (Independent review queue)</h3><ul className="space-y-3">{rows(queue,true)}</ul>{queueCursor&&<button disabled={busy} onClick={()=>run(()=>more(true),false)}>थप समीक्षा (More reviews)</button>}</>}
- </section>;
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useAuth } from '../../context/auth-context';
+import { ApiClient } from '../../lib/api-client';
+import { formatEnumLabel } from '../../lib/format';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Field,
+  Input,
+  Select,
+} from '../../components/ui';
+import { CalendarEventDetailDto, Role } from '@kashyap/contracts';
+
+interface RecurrenceRule {
+  id: string;
+  source_date: string;
+  local_time: string;
+  leap_policy: string;
+  state: string;
+  version: number;
+  source_ref: string;
+  source_event_id: string;
+  source_version: number;
+}
+
+export function RecurringReminders({ events }: { events: CalendarEventDetailDto[] }) {
+  const { accessToken, user, isLoading: sessionLoading } = useAuth();
+  const epoch = useRef(0);
+  const [rules, setRules] = useState<RecurrenceRule[]>([]);
+  const [queue, setQueue] = useState<RecurrenceRule[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [queueCursor, setQueueCursor] = useState<string | null>(null);
+  const [source, setSource] = useState('');
+  const [time, setTime] = useState('09:00');
+  const [policy, setPolicy] = useState('');
+  const [reference, setReference] = useState('');
+  const [reason, setReason] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [preview, setPreview] = useState<{
+    year: number;
+    startsAt?: string | null;
+    deliveryEnabled?: boolean;
+    ruleVersion?: number;
+  } | null>(null);
+
+  const isReviewer = user?.roles?.includes(Role.SUPER_ADMIN);
+  const sources = events.filter(
+    (e) =>
+      e.createdByUserId === user?.id &&
+      e.lifecycleState !== 'CANCELLED' &&
+      e.startsAt &&
+      !e.recurrenceRuleId &&
+      ['GENERAL_EVENT', 'COMMUNITY_MEETING'].includes(e.eventType),
+  );
+
+  async function request(path: string, method = 'GET', body?: unknown) {
+    if (!accessToken) throw new Error('Session required');
+    return ApiClient.calendarRecurrences<any>(path, accessToken, method, body);
+  }
+
+  async function refresh(generation: number) {
+    const [own, review] = await Promise.all([
+      request(''),
+      isReviewer ? request('?queue=true') : Promise.resolve({ items: [], nextAfter: null }),
+    ]);
+    if (epoch.current !== generation) return;
+    setRules(own.items);
+    setCursor(own.nextAfter);
+    setQueue(review.items);
+    setQueueCursor(review.nextAfter);
+  }
+
+  const authorityKey = user?.roles?.slice().sort().join(',');
+  useLayoutEffect(() => {
+    epoch.current++;
+    setRules([]);
+    setQueue([]);
+    setCursor(null);
+    setQueueCursor(null);
+    setSource('');
+    setReference('');
+    setReason('');
+    setConsent(false);
+    setPreview(null);
+    setMessage('');
+    setBusy(false);
+  }, [user?.id, authorityKey]);
+
+  useLayoutEffect(() => {
+    epoch.current++;
+    setPreview(null);
+    setBusy(Boolean(accessToken));
+  }, [accessToken]);
+
+  useEffect(() => {
+    const generation = epoch.current;
+    if (sessionLoading || !accessToken) return;
+    refresh(generation)
+      .catch((e: unknown) => {
+        if (epoch.current === generation) {
+          setMessage(e instanceof Error ? e.message : 'Unable to load reminders');
+        }
+      })
+      .finally(() => {
+        if (epoch.current === generation) setBusy(false);
+      });
+    return () => {
+      epoch.current++;
+    };
+  }, [accessToken, sessionLoading, isReviewer, user?.id, authorityKey]);
+
+  async function run(action: () => Promise<void>, reload = true) {
+    if (busy) return;
+    const generation = epoch.current;
+    setBusy(true);
+    setMessage('');
+    setPreview(null);
+    try {
+      await action();
+      if (reload && epoch.current === generation) await refresh(generation);
+    } catch (e: unknown) {
+      if (epoch.current === generation) {
+        setMessage(e instanceof Error ? e.message : 'Request failed');
+      }
+    } finally {
+      if (epoch.current === generation) setBusy(false);
+    }
+  }
+
+  function rows(items: RecurrenceRule[], review: boolean) {
+    return items.map((r) => (
+      <li
+        key={r.id}
+        className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-slate-900">
+            {r.source_date} · {r.local_time} Asia/Kathmandu
+          </span>
+          <Badge variant="neutral">{formatEnumLabel(r.leap_policy)}</Badge>
+          <Badge variant={r.state === 'APPROVED' ? 'success' : 'warning'}>
+            {formatEnumLabel(r.state)}
+          </Badge>
+          <span className="font-mono text-xs text-slate-500">v{r.version}</span>
+        </div>
+        <p className="text-xs text-slate-600">Evidence: {r.source_ref}</p>
+        <p className="font-mono text-xs text-slate-500">
+          Source: {r.source_event_id} · v{r.source_version}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const generation = epoch.current;
+                const p = await request(
+                  `/${r.id}/preview?year=${new Date().getUTCFullYear() + 1}`,
+                );
+                if (epoch.current === generation) setPreview(p);
+              })
+            }
+          >
+            Preview next year
+          </Button>
+          {review
+            ? (['APPROVED', 'REJECTED'] as const).map((decision) => (
+                <Button
+                  key={decision}
+                  size="sm"
+                  variant={decision === 'APPROVED' ? 'primary' : 'danger'}
+                  disabled={busy || reason.trim().length < 10}
+                  onClick={() =>
+                    void run(async () => {
+                      await request(`/${r.id}/decisions`, 'POST', {
+                        version: r.version,
+                        decision,
+                        reason,
+                      });
+                    })
+                  }
+                >
+                  {decision === 'APPROVED' ? 'Approve' : 'Reject'}
+                </Button>
+              ))
+            : ['PENDING', 'APPROVED'].includes(r.state) && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busy || reason.trim().length < 10}
+                  onClick={() =>
+                    void run(async () => {
+                      await request(`/${r.id}/decisions`, 'POST', {
+                        version: r.version,
+                        decision: 'WITHDRAWN',
+                        reason,
+                      });
+                    })
+                  }
+                >
+                  Withdraw
+                </Button>
+              )}
+        </div>
+      </li>
+    ));
+  }
+
+  async function more(review: boolean) {
+    const generation = epoch.current;
+    const current = review ? queueCursor : cursor;
+    if (!current) return;
+    const page = await request(
+      `?after=${encodeURIComponent(current)}${review ? '&queue=true' : ''}`,
+    );
+    if (epoch.current !== generation) return;
+    if (review) {
+      setQueue((q) => [...q, ...page.items]);
+      setQueueCursor(page.nextAfter);
+    } else {
+      setRules((q) => [...q, ...page.items]);
+      setCursor(page.nextAfter);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Private annual reminders</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <section className="space-y-4" aria-label="Annual recurring reminders">
+          <p className="text-xs text-slate-600">
+            Own Gregorian general events only; independent approval required. Cultural recurrence is
+            unavailable. Annual reminders begin in the year after the source event.
+          </p>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const chosen = sources.find((ev) => ev.id === source);
+              if (!chosen || sessionLoading) return;
+              void run(async () => {
+                await request('', 'POST', {
+                  sourceEventId: source,
+                  sourceVersion: chosen.version,
+                  localTime: time,
+                  leapDayPolicy: policy,
+                  sourceRef: reference,
+                  consent,
+                });
+              });
+            }}
+          >
+            <fieldset disabled={busy || sessionLoading || !accessToken} className="grid gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Source event" htmlFor="recurrence-source" required>
+                  <Select
+                    id="recurrence-source"
+                    required
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                  >
+                    <option value="">Select</option>
+                    {sources.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.title} · v{ev.version}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Nepal time" htmlFor="recurrence-time" required>
+                  <Input
+                    id="recurrence-time"
+                    required
+                    type="time"
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                  />
+                </Field>
+                <Field label="Leap-day policy" htmlFor="recurrence-leap" required>
+                  <Select
+                    id="recurrence-leap"
+                    required
+                    value={policy}
+                    onChange={(e) => setPolicy(e.target.value)}
+                  >
+                    <option value="">Choose explicitly</option>
+                    <option value="SKIP_YEAR">Skip non-leap year</option>
+                    <option value="FEBRUARY_28">February 28</option>
+                    <option value="MARCH_01">March 1</option>
+                  </Select>
+                </Field>
+                <Field label="Date evidence reference" htmlFor="recurrence-ref" required>
+                  <Input
+                    id="recurrence-ref"
+                    required
+                    minLength={10}
+                    maxLength={500}
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  required
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                <span>I consent to private annual reminders</span>
+              </label>
+              <div>
+                <Button size="sm" variant="primary" type="submit" disabled={busy || !accessToken}>
+                  Propose for approval
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+
+          <Field
+            label="Review or withdrawal reason"
+            htmlFor="recurrence-reason"
+            hint="Minimum 10 characters."
+          >
+            <Input
+              id="recurrence-reason"
+              minLength={10}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+
+          {message && <Alert variant="error">{message}</Alert>}
+          {preview && (
+            <Alert variant="info">
+              {preview.year}: {preview.startsAt ?? 'No occurrence this year'} ·{' '}
+              {preview.deliveryEnabled ? 'Approved and current' : 'Delivery blocked'} ·{' '}
+              {preview.ruleVersion}
+            </Alert>
+          )}
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-slate-900">My proposals</h3>
+            <ul className="space-y-2">{rows(rules, false)}</ul>
+            {cursor && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => more(false), false)}>
+                More proposals
+              </Button>
+            )}
+          </div>
+
+          {isReviewer && (
+            <div className="space-y-2 border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-semibold text-slate-900">Independent review queue</h3>
+              <ul className="space-y-2">{rows(queue, true)}</ul>
+              {queueCursor && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run(() => more(true), false)}
+                >
+                  More reviews
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+      </CardContent>
+    </Card>
+  );
 }

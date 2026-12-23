@@ -8,7 +8,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // 1. Load login page
     await page.goto('/login');
     await expect(page).toHaveTitle(/Nepali Bansawali/i);
-    await expect(page.locator('#login-heading')).toHaveText('नेपाली वंशावली');
+    await expect(page.locator('#login-heading')).toHaveText('Nepali Bansawali');
     await expect(page.locator('#login-heading')).toBeVisible();
 
     // 2. Enter non-admin mobile number
@@ -20,7 +20,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     await page.click('button[type="submit"]');
 
     // Wait for OTP input step
-    await expect(page.locator('text=प्रमाणीकरण कोड (Verification OTP)')).toBeVisible();
+    await expect(page.locator('text=Verification code')).toBeVisible();
 
     // 3. Fetch simulated test OTP from test endpoint
     const otpRes = await page.request.get(`${API_BASE}/auth/test-otp?phoneNumber=+977${nonAdminPhone}`);
@@ -33,11 +33,11 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     await page.click('button[type="submit"]');
 
     // 5. Assert bilingual Access Denied screen
-    await expect(page.locator('text=पहुँच अस्वीकृत (Access Denied)')).toBeVisible();
-    await expect(page.locator('text=कुनै पनि प्रशासनिक भूमिका')).toBeVisible();
+    await expect(page.locator('text=Access denied')).toBeVisible();
+    await expect(page.locator('text=does not have an administrative role')).toBeVisible();
 
     // 6. Click "Try Another Account" to reset form
-    await page.click('button:has-text("अन्य नम्बरबाट प्रयास गर्नुहोस्")');
+    await page.click('button:has-text("Try another account")');
     await expect(page.locator('input[type="tel"]')).toBeVisible();
   });
 
@@ -54,7 +54,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     await page.click('button[type="submit"]');
 
     // Wait for OTP input step
-    await expect(page.locator('text=प्रमाणीकरण कोड (Verification OTP)')).toBeVisible();
+    await expect(page.locator('text=Verification code')).toBeVisible();
 
     // 3. Fetch simulated OTP
     const otpRes = await page.request.get(`${API_BASE}/auth/test-otp?phoneNumber=+977${adminPhone}`);
@@ -68,9 +68,9 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
 
     // 5. Verify redirection to dashboard
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
-    await expect(page.locator('text=सक्रिय (Active)')).toBeVisible();
+    await expect(page.locator('text=Active')).toBeVisible();
 
     // 6. Verify refresh token cookie security properties
     const cookies = await context.cookies(API_BASE);
@@ -85,11 +85,11 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
 
     // 7. Session Restoration across page reload
     await page.reload();
-    await expect(page.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
 
     // 8. Logout
-    await page.click('button:has-text("लगआउट (Logout)")');
+    await page.click('button:has-text("Logout")');
     await expect(page).toHaveURL(/\/login/);
 
     // 9. Confirm session invalidated (unauthenticated user visiting / is redirected to /login)
@@ -107,7 +107,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     });
     await page.fill('input[type="tel"]', adminPhone);
     await page.click('button[type="submit"]');
-    await expect(page.locator('text=प्रमाणीकरण कोड (Verification OTP)')).toBeVisible();
+    await expect(page.locator('text=Verification code')).toBeVisible();
 
     const otpRes = await page.request.get(`${API_BASE}/auth/test-otp?phoneNumber=+977${adminPhone}`);
     const { otp } = await otpRes.json();
@@ -123,12 +123,12 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // Refresh token credential MUST be omitted from browser JSON response
     expect(verifyJson.refreshToken).toBeUndefined();
 
-    await expect(page.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
 
     // 2. Open Tab 2 in the same browser context (shares HttpOnly cookie)
     const page2 = await context.newPage();
     await page2.goto('/');
-    await expect(page2.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page2.locator('text=Executive Dashboard')).toBeVisible();
 
     // 3. Count refresh network requests across both tabs during concurrent execution
     let refreshRequestCount = 0;
@@ -185,12 +185,12 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     expect(refreshJson.refreshToken).toBeUndefined();
 
     // Assert session continuity on both tabs
-    await expect(page.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
-    await expect(page2.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
+    await expect(page2.locator('text=Executive Dashboard')).toBeVisible();
 
     // 4. Test cross-tab logout WITHOUT requiring a manual reload
     // Tab 1 initiates logout -> BroadcastChannel/storage event notifies Tab 2 -> Tab 2 automatically navigates to /login
-    await page.click('button:has-text("लगआउट (Logout)")');
+    await page.click('button:has-text("Logout")');
     await expect(page).toHaveURL(/\/login/);
 
     // Tab 2 must redirect to /login automatically without calling page2.reload()
@@ -209,13 +209,13 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     });
     await page.fill('input[type="tel"]', adminPhone);
     await page.click('button[type="submit"]');
-    await expect(page.locator('text=प्रमाणीकरण कोड (Verification OTP)')).toBeVisible();
+    await expect(page.locator('text=Verification code')).toBeVisible();
 
     const otpRes = await page.request.get(`${API_BASE}/auth/test-otp?phoneNumber=+977${adminPhone}`);
     const { otp } = await otpRes.json();
     await page.fill('input[type="text"]', otp);
     await page.click('button[type="submit"]');
-    await expect(page.locator('text=ड्यासवोर्ड सारांश (Executive Dashboard)')).toBeVisible();
+    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
 
     // 2. Capture the initial refresh token credential before rotation using Playwright test tooling
     const cookiesBefore = await context.cookies(API_BASE);

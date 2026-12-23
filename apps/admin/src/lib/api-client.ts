@@ -145,7 +145,7 @@ export class ApiClient {
 
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.messageNepali || data.message || 'OTP request failed');
+      throw new Error(data.message || data.messageNepali || 'OTP request failed');
     }
     return data;
   }
@@ -160,7 +160,7 @@ export class ApiClient {
 
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.messageNepali || data.message || 'OTP verification failed');
+      throw new Error(data.message || data.messageNepali || 'OTP verification failed');
     }
     return data;
   }
@@ -175,7 +175,7 @@ export class ApiClient {
 
     const data = await res.json().catch(()=>({}));
     if (!res.ok) {
-      throw new SessionRefreshError(res.status,data.messageNepali || data.message || 'Token refresh failed');
+      throw new SessionRefreshError(res.status,data.message || data.messageNepali || 'Token refresh failed');
     }
     return data;
   }
@@ -223,7 +223,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Search failed');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Search failed');
     return data;
   }
 
@@ -233,7 +233,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to fetch person');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to fetch person');
     return data;
   }
 
@@ -251,7 +251,7 @@ export class ApiClient {
       },
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load family tree');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load family tree');
     return data;
   }
 
@@ -270,7 +270,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to create person');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to create person');
     return data;
   }
 
@@ -282,7 +282,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to update person');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to update person');
     return data;
   }
 
@@ -294,7 +294,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to archive person');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to archive person');
   }
 
   static async addParentLink(
@@ -310,7 +310,7 @@ export class ApiClient {
       body: JSON.stringify({ parentId, parentType }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to add parent link');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to add parent link');
   }
 
   static async removeParentLink(childId: string, parentId: string, token: string): Promise<void> {
@@ -320,7 +320,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to remove parent link');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to remove parent link');
   }
 
   static async addSpouseLink(
@@ -337,7 +337,7 @@ export class ApiClient {
       body: JSON.stringify({ spouseId, status, marriageDateBs }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to add spouse link');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to add spouse link');
   }
 
   static async removeSpouseLink(personId: string, spouseId: string, token: string): Promise<void> {
@@ -347,7 +347,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to remove spouse link');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to remove spouse link');
   }
 
   // --- Duplicate Detection & Merge ---
@@ -359,7 +359,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to evaluate duplicates');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to evaluate duplicates');
     return data;
   }
 
@@ -378,7 +378,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load duplicate queue');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load duplicate queue');
     return data;
   }
 
@@ -396,7 +396,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load comparison');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load comparison');
     return data;
   }
 
@@ -412,7 +412,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to resolve candidate');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to resolve candidate');
     return data;
   }
 
@@ -424,7 +424,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to execute merge');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to execute merge');
     return data;
   }
 
@@ -440,7 +440,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to export data');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to export data');
     return data;
   }
 
@@ -455,7 +455,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load claims');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load claims');
     return data;
   }
 
@@ -467,7 +467,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Tier 1 review failed');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Tier 1 review failed');
     return data;
   }
 
@@ -479,7 +479,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Tier 2 approval failed');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Tier 2 approval failed');
     return data;
   }
 
@@ -499,7 +499,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Dispute resolution failed');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Dispute resolution failed');
     return data;
   }
 
@@ -525,7 +525,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load change requests');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load change requests');
     return data;
   }
 
@@ -537,7 +537,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Change request review failed');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Change request review failed');
     return data;
   }
 
@@ -601,7 +601,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load calendar events');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load calendar events');
     return data;
   }
 
@@ -613,7 +613,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to create calendar event');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to create calendar event');
     return data;
   }
 
@@ -626,7 +626,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to update profile');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to update profile');
     return data;
   }
 
@@ -636,7 +636,7 @@ export class ApiClient {
       credentials: 'include',
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to load profile');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to load profile');
     return data;
   }
 
@@ -648,7 +648,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to update privacy settings');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to update privacy settings');
     return data;
   }
 
@@ -660,7 +660,7 @@ export class ApiClient {
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.messageNepali || data.message || 'Failed to update preferences');
+    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Failed to update preferences');
     return data;
   }
 }

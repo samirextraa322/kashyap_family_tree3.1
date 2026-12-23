@@ -1,8 +1,147 @@
 import { useState } from 'react';
-export function ChatReports({call,roles,download}:{download:(id:string)=>Promise<void>;call:(path:string,method?:string,body?:unknown)=>Promise<any>;roles:string[]}){
- const [rows,setRows]=useState<any[]>([]),[error,setError]=useState(''),[note,setNote]=useState(''),[selected,setSelected]=useState(''),[busy,setBusy]=useState(false);
- if(!roles.some(r=>['SUPER_ADMIN','CENTRAL_ADMIN','COMMUNITY_MODERATOR'].includes(r)))return null;
- async function load(){setBusy(true);setError('');try{setRows(await call('/reports'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function resolve(decision:string){setBusy(true);setError('');try{await call(`/reports/${selected}/resolve`,'POST',{decision,note});setSelected('');setNote('');setRows(await call('/reports'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- return <section className="border rounded p-3 space-y-2"><button disabled={busy} onClick={()=>void load()}>सन्देश उजुरी समीक्षा (Review message reports)</button>{error&&<p role="alert">{error}</p>}{rows.map(r=><article key={r.id} className="border rounded p-2"><p className="whitespace-pre-wrap break-words">{r.isDeleted?'Message removed':r.content}</p><p className="whitespace-pre-wrap break-words">{r.reason}</p><p>{r.status}</p>{r.hasAttachment&&<button disabled={busy} onClick={()=>void download(r.id).catch(e=>setError((e as Error).message))}>डाउनलोड (Download reported attachment)</button>}{r.status==='OPEN'&&<button onClick={()=>{setSelected(r.id);setNote('');}}>समीक्षा (Review)</button>}</article>)}{selected&&<form onSubmit={e=>{e.preventDefault();void resolve('DISMISSED');}}><label>समीक्षा टिप्पणी (Review note)<textarea required maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} className="block border p-2 w-full"/></label><button disabled={busy||!note.trim()}>खारेज (Dismiss report)</button><button type="button" disabled={busy||!note.trim()} onClick={()=>{if(confirm('Remove the reported message for all participants?'))void resolve('REMOVED');}}>सन्देश हटाउनुहोस् (Remove message)</button><button type="button" onClick={()=>setSelected('')}>रद्द (Cancel)</button></form>}</section>;
+import { formatEnumLabel } from '../../lib/format';
+import { Alert, Badge, Button, Card, CardContent, Field, Textarea } from '../../components/ui';
+
+interface ChatReportRow {
+  id: string;
+  isDeleted: boolean;
+  content: string;
+  reason: string;
+  status: string;
+  hasAttachment?: boolean;
+}
+
+export function ChatReports({
+  call,
+  roles,
+  download,
+}: {
+  download: (id: string) => Promise<void>;
+  call: (path: string, method?: string, body?: unknown) => Promise<any>;
+  roles: string[];
+}) {
+  const [rows, setRows] = useState<ChatReportRow[]>([]);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [selected, setSelected] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r))) {
+    return null;
+  }
+
+  async function load() {
+    setBusy(true);
+    setError('');
+    try {
+      setRows(await call('/reports'));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resolve(decision: string) {
+    setBusy(true);
+    setError('');
+    try {
+      await call(`/reports/${selected}/resolve`, 'POST', { decision, note });
+      setSelected('');
+      setNote('');
+      setRows(await call('/reports'));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardContent className="space-y-3">
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
+          Review message reports
+        </Button>
+        {error && <Alert variant="error">{error}</Alert>}
+        {rows.map((r) => (
+          <article
+            key={r.id}
+            className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+          >
+            <p className="whitespace-pre-wrap break-words text-slate-900">
+              {r.isDeleted ? 'Message removed' : r.content}
+            </p>
+            <p className="whitespace-pre-wrap break-words text-xs text-slate-600">{r.reason}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={r.status === 'OPEN' ? 'warning' : 'neutral'}>
+                {formatEnumLabel(r.status)}
+              </Badge>
+              {r.hasAttachment && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void download(r.id).catch((e) => setError((e as Error).message))}
+                >
+                  Download reported attachment
+                </Button>
+              )}
+              {r.status === 'OPEN' && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    setSelected(r.id);
+                    setNote('');
+                  }}
+                >
+                  Review
+                </Button>
+              )}
+            </div>
+          </article>
+        ))}
+        {selected && (
+          <form
+            className="space-y-3 border-t border-slate-200 pt-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void resolve('DISMISSED');
+            }}
+          >
+            <Field label="Review note" htmlFor="chat-report-note" required>
+              <Textarea
+                id="chat-report-note"
+                required
+                maxLength={1000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" type="submit" disabled={busy || !note.trim()}>
+                Dismiss report
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy || !note.trim()}
+                onClick={() => {
+                  if (confirm('Remove the reported message for all participants?')) {
+                    void resolve('REMOVED');
+                  }
+                }}
+              >
+                Remove message
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected('')}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
 }

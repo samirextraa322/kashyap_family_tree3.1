@@ -2,9 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Role } from '@kashyap/contracts';
 import { ApiClient } from '../../lib/api-client';
 import { useAuth } from '../../context/auth-context';
+import { Alert, Button, Card, CardContent } from '../../components/ui';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -33,8 +35,12 @@ export default function LoginPage() {
   // If already logged in as admin, redirect to dashboard
   useEffect(() => {
     if (user && isAdmin) {
-      const next=new URLSearchParams(window.location.search).get('next');
-      router.push(next==='/cultural'||next==='/lookup'||next==='/branches'||next==='/imports'?`/mfa?next=${next}`:'/mfa');
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.push(
+        next === '/cultural' || next === '/lookup' || next === '/branches' || next === '/imports'
+          ? `/mfa?next=${next}`
+          : '/mfa',
+      );
     }
   }, [user, isAdmin, router]);
 
@@ -53,12 +59,14 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const res = await ApiClient.requestOtp(emailMethod ? { email: phoneNumber.trim() } : { phoneNumber });
+      const res = await ApiClient.requestOtp(
+        emailMethod ? { email: phoneNumber.trim() } : { phoneNumber },
+      );
       setOtpSessionId(res.otpSessionId);
       setCooldown(res.cooldownSeconds || 60);
       setStep('OTP');
-    } catch (err: any) {
-      setError(err.message || 'OTP अनुरोध असफल भयो (Failed to request OTP)');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to request verification code');
     } finally {
       setIsSubmitting(false);
     }
@@ -70,23 +78,34 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const session = await ApiClient.verifyOtp({
-        otpSessionId,
-        code: otpCode,
-        deviceInfo: {
-          deviceId: 'web-browser',
-          platform: 'web',
-          appVersion: '1.0.0',
+      const session = await ApiClient.verifyOtp(
+        {
+          otpSessionId,
+          code: otpCode,
+          deviceInfo: {
+            deviceId: 'web-browser',
+            platform: 'web',
+            appVersion: '1.0.0',
+          },
         },
-      }, emailMethod);
+        emailMethod,
+      );
 
       const hasAdminPrivilege =
         session.user.roles.includes(Role.SUPER_ADMIN) ||
         session.user.roles.includes(Role.CENTRAL_ADMIN) ||
         session.user.roles.includes(Role.BRANCH_ADMIN);
 
-      const culturalEntry=new URLSearchParams(window.location.search).get('next')==='/cultural'&&session.user.roles.some(r=>r!==Role.GUEST&&r!==Role.REGISTERED_USER);
-      const lookupEntry=new URLSearchParams(window.location.search).get('next')==='/lookup'&&session.user.roles.some(r=>[Role.SUPER_ADMIN,Role.CENTRAL_ADMIN,Role.BRANCH_ADMIN,Role.BRANCH_VERIFIER].includes(r));
+      const culturalEntry =
+        new URLSearchParams(window.location.search).get('next') === '/cultural' &&
+        session.user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
+      const lookupEntry =
+        new URLSearchParams(window.location.search).get('next') === '/lookup' &&
+        session.user.roles.some((r) =>
+          [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(
+            r,
+          ),
+        );
       if (!hasAdminPrivilege && !culturalEntry && !lookupEntry) {
         setPendingUserPhone(session.user.phoneNumber);
         setStep('ACCESS_DENIED');
@@ -94,10 +113,14 @@ export default function LoginPage() {
       }
 
       login(session);
-      const next=new URLSearchParams(window.location.search).get('next');
-      router.push(next==='/cultural'||next==='/lookup'||next==='/branches'||next==='/imports'?`/mfa?next=${next}`:'/mfa');
-    } catch (err: any) {
-      setError(err.message || 'ओटिपी प्रमाणीकरण असफल भयो (Verification failed)');
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.push(
+        next === '/cultural' || next === '/lookup' || next === '/branches' || next === '/imports'
+          ? `/mfa?next=${next}`
+          : '/mfa',
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -109,177 +132,212 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const res = await ApiClient.requestOtp(emailMethod ? { email: phoneNumber.trim() } : { phoneNumber });
+      const res = await ApiClient.requestOtp(
+        emailMethod ? { email: phoneNumber.trim() } : { phoneNumber },
+      );
       setOtpSessionId(res.otpSessionId);
       setCooldown(res.cooldownSeconds || 60);
-    } catch (err: any) {
-      setError(err.message || 'ओटिपी पुन: पठाउन सकिएन');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not resend verification code');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <section aria-labelledby="login-heading" className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
-      {/* Brand Header */}
+    <section
+      aria-labelledby="login-heading"
+      className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12"
+    >
       <div className="mb-8 text-center">
-        <div className="w-16 h-16 rounded-full bg-saffron-600 text-white text-2xl font-bold flex items-center justify-center mx-auto shadow-md mb-3">
-          क
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-maroon-700 text-lg font-bold text-white shadow-sm ring-2 ring-gold-500/40">
+          NB
         </div>
-        <h1 id="login-heading" className="text-2xl font-bold text-slate-800">नेपाली वंशावली</h1>
-        <p className="text-sm text-slate-500 mt-1">प्रशासनिक पोर्टल (Central Administration Portal)</p>
+        <h1 id="login-heading" className="text-2xl font-bold tracking-tight text-slate-900">
+          Nepali Bansawali
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">Central Administration Portal</p>
       </div>
 
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
-        {error && (
-          <div id="login-error" role="alert" className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
-            <p className="font-semibold">त्रुटि (Error):</p>
-            <p>{error}</p>
-          </div>
-        )}
+      <Card className="w-full max-w-md shadow-sm">
+        <CardContent className="p-6 sm:p-8">
+          {error && (
+            <Alert id="login-error" variant="error" title="Error" className="mb-6">
+              {error}
+            </Alert>
+          )}
 
-        {step === 'PHONE' && (
-          <form onSubmit={handleRequestOtp} aria-busy={isSubmitting} className="space-y-6">
-            {!emailPilot && <button type="button" disabled={isSubmitting} onClick={() => {
-              setEmailMethod(!emailMethod); setPhoneNumber(''); setError(null);
-            }} className="text-sm underline">
-              {emailMethod ? 'मोबाइलबाट प्रवेश (Continue with mobile)' : 'इमेलबाट प्रवेश (Continue with email)'}
-            </button>}
-            <div>
-              <label htmlFor="login-phone" className="block text-sm font-semibold text-slate-700 mb-2">
-                {emailMethod ? 'इमेल (Email address)' : 'मोबाइल नम्बर (Mobile Number)'}
-              </label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm font-medium">
-                  {emailMethod ? '@' : '+977'}
-                </span>
-                <input
-                  id="login-phone"
-                  ref={phoneInput}
-                  autoComplete={emailMethod ? "email" : "tel-national"}
-                  inputMode={emailMethod ? "email" : "tel"}
-                  aria-describedby={error ? 'phone-help login-error' : 'phone-help'}
-                  aria-invalid={Boolean(error)}
-                  disabled={isSubmitting}
-                  type={emailMethod ? "email" : "tel"}
-                  required
-                  placeholder={emailMethod ? "name@example.com" : "98XXXXXXXX"}
-                  value={emailMethod ? phoneNumber : phoneNumber.replace(/^\+977/, '')}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="w-full pl-16 pr-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent text-slate-900 font-mono text-base"
-                />
-              </div>
-              <p id="phone-help" className="text-xs text-slate-600 mt-2">
-                {emailMethod ? 'प्रमाणित इमेलबाट प्रवेश गर्नुहोस् (Use your verified email).' : 'नेपालको १०-अंकीय मोबाइल नम्बर प्रविष्ट गर्नुहोस् (९८ वा ९७ बाट सुरु भएको)।'}
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting || !phoneNumber.trim()}
-              className="w-full py-3 px-4 bg-saffron-600 hover:bg-saffron-700 text-white font-bold rounded-xl shadow transition duration-150 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            >
-              {isSubmitting ? 'पठाउँदै... (Sending...)' : 'ओटिपी कोड पठाउनुहोस् (Send OTP)'}
-            </button>
-          </form>
-        )}
-
-        {step === 'OTP' && (
-          <form onSubmit={handleVerifyOtp} aria-busy={isSubmitting} className="space-y-6">
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                <label htmlFor="login-otp" className="text-sm font-semibold text-slate-700">
-                  प्रमाणीकरण कोड (Verification OTP)
-                </label>
+          {step === 'PHONE' && (
+            <form onSubmit={handleRequestOtp} aria-busy={isSubmitting} className="space-y-5">
+              {!emailPilot && (
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => { setStep('PHONE'); setOtpCode(''); setOtpSessionId(''); setError(null); }}
-                  className="text-xs text-saffron-600 hover:underline"
+                  onClick={() => {
+                    setEmailMethod(!emailMethod);
+                    setPhoneNumber('');
+                    setError(null);
+                  }}
+                  className="text-xs font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-900"
                 >
-                  नम्बर परिवर्तन गर्नुहोस् (Change)
+                  {emailMethod ? 'Continue with mobile' : 'Continue with email'}
                 </button>
+              )}
+
+              <div>
+                <label
+                  htmlFor="login-phone"
+                  className="mb-1.5 block text-sm font-medium text-slate-700"
+                >
+                  {emailMethod ? 'Email address' : 'Mobile number'}
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-sm font-medium text-slate-500">
+                    {emailMethod ? '@' : '+977'}
+                  </span>
+                  <input
+                    id="login-phone"
+                    ref={phoneInput}
+                    autoComplete={emailMethod ? 'email' : 'tel-national'}
+                    inputMode={emailMethod ? 'email' : 'tel'}
+                    aria-describedby={error ? 'phone-help login-error' : 'phone-help'}
+                    aria-invalid={Boolean(error)}
+                    disabled={isSubmitting}
+                    type={emailMethod ? 'email' : 'tel'}
+                    required
+                    placeholder={emailMethod ? 'name@example.com' : '98XXXXXXXX'}
+                    value={emailMethod ? phoneNumber : phoneNumber.replace(/^\+977/, '')}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-14 pr-4 font-mono text-base text-slate-900 placeholder:text-slate-400 focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 disabled:bg-slate-50"
+                  />
+                </div>
+                <p id="phone-help" className="mt-2 text-xs text-slate-600">
+                  {emailMethod
+                    ? 'Enter your verified administrator email address.'
+                    : 'Enter a 10-digit Nepal mobile number starting with 98 or 97.'}
+                </p>
               </div>
 
-              <input
-                id="login-otp"
-                ref={otpInput}
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                aria-describedby={error ? 'otp-help login-error' : 'otp-help'}
-                aria-invalid={Boolean(error)}
-                disabled={isSubmitting}
-                type="text"
-                required
-                maxLength={6}
-                placeholder="6-अंकको कोड"
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                className="w-full px-4 py-3 text-center tracking-widest text-2xl font-bold rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent text-slate-900 font-mono"
-              />
-              <p id="otp-help" className="text-xs text-slate-600 mt-2 text-center">
-                {phoneNumber} मा पठाइएको ६ अंकको कोड प्रविष्ट गर्नुहोस्।
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting || otpCode.length !== 6}
-              className="w-full py-3 px-4 bg-saffron-600 hover:bg-saffron-700 text-white font-bold rounded-xl shadow transition duration-150 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            >
-              {isSubmitting ? 'प्रमाणीकरण हुँदैछ...' : 'प्रवेश गर्नुहोस् (Verify & Log In)'}
-            </button>
-
-            <div className="text-center pt-2">
-              <button
-                type="button"
-                onClick={handleResendOtp}
-                disabled={cooldown > 0 || isSubmitting}
-                className="text-xs font-semibold text-slate-600 hover:text-saffron-600 disabled:text-slate-400 disabled:cursor-not-allowed"
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={isSubmitting || !phoneNumber.trim()}
+                className="w-full"
               >
-                {cooldown > 0
-                  ? `पुन: पठाउनुहोस् (${cooldown} सेकेन्ड)`
-                  : 'कोड आएन? पुन: पठाउनुहोस् (Resend OTP)'}
-              </button>
-            </div>
-          </form>
-        )}
+                {isSubmitting ? 'Sending code...' : 'Send OTP'}
+              </Button>
+            </form>
+          )}
 
-        {step === 'ACCESS_DENIED' && (
-          <div className="space-y-6 text-center">
-            <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto text-xl font-bold">
-              !
-            </div>
-            <div>
-              <h2 ref={deniedHeading} tabIndex={-1} className="text-lg font-bold text-slate-800">
-                पहुँच अस्वीकृत (Access Denied)
-              </h2>
-              <p className="text-sm text-slate-600 mt-2">
-                मोबाइल नम्बर <span className="font-mono font-bold text-slate-800">{pendingUserPhone}</span> लाई कुनै पनि प्रशासनिक भूमिका (Super Admin, Central Admin वा Branch Admin) प्रदान गरिएको छैन।
-              </p>
-              <p className="text-xs text-slate-500 mt-3">
-                प्रशासनिक पहुँच प्राप्त गर्नका लागि केन्द्रीय प्रशासकसँग सम्पर्क गर्नुहोस्।
-              </p>
-            </div>
+          {step === 'OTP' && (
+            <form onSubmit={handleVerifyOtp} aria-busy={isSubmitting} className="space-y-5">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="login-otp" className="text-sm font-medium text-slate-700">
+                    Verification code
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setStep('PHONE');
+                      setOtpCode('');
+                      setOtpSessionId('');
+                      setError(null);
+                    }}
+                    className="text-xs font-medium text-maroon-700 hover:underline"
+                  >
+                    Change
+                  </button>
+                </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setStep('PHONE');
-                setOtpCode('');
-                setPendingUserPhone(null);
-              }}
-              className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl text-sm transition"
-            >
-              अन्य नम्बरबाट प्रयास गर्नुहोस् (Try Another Account)
-            </button>
-          </div>
-        )}
-      </div>
+                <input
+                  id="login-otp"
+                  ref={otpInput}
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  aria-describedby={error ? 'otp-help login-error' : 'otp-help'}
+                  aria-invalid={Boolean(error)}
+                  disabled={isSubmitting}
+                  type="text"
+                  required
+                  maxLength={6}
+                  placeholder="6-digit code"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  className="block w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-center font-mono text-2xl font-bold tracking-[0.25em] text-slate-900 placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 disabled:bg-slate-50"
+                />
+                <p id="otp-help" className="mt-2 text-center text-xs text-slate-600">
+                  Enter the 6-digit code sent to <span className="font-mono">{phoneNumber}</span>.
+                </p>
+              </div>
 
-      <div className="mt-8 text-center text-xs text-slate-400">
-        <p>सुरक्षित खाता पहुँच (Secure account access)</p>
-        <p className="mt-1">Nepali Bansawali Administration</p>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={isSubmitting || otpCode.length !== 6}
+                className="w-full"
+              >
+                {isSubmitting ? 'Verifying...' : 'Verify and sign in'}
+              </Button>
+
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={cooldown > 0 || isSubmitting}
+                  className="text-xs font-medium text-slate-600 hover:text-maroon-700 disabled:cursor-not-allowed disabled:text-slate-400"
+                >
+                  {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend OTP'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {step === 'ACCESS_DENIED' && (
+            <div className="space-y-5 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-2">
+                <h2
+                  ref={deniedHeading}
+                  tabIndex={-1}
+                  className="text-lg font-bold text-slate-900 focus:outline-none"
+                >
+                  Access denied
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Account <span className="font-mono font-semibold text-slate-900">{pendingUserPhone}</span>{' '}
+                  does not have an administrative role (Super Admin, Central Admin, or Branch Admin).
+                </p>
+                <p className="text-xs text-slate-500">
+                  Contact a central administrator to request portal access.
+                </p>
+              </div>
+
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  setStep('PHONE');
+                  setOtpCode('');
+                  setPendingUserPhone(null);
+                }}
+              >
+                Try another account
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="mt-6 flex items-center gap-1.5 text-xs text-slate-500">
+        <ShieldCheck className="h-3.5 w-3.5 text-maroon-700" aria-hidden="true" />
+        <span>Protected administrator sign-in</span>
       </div>
     </section>
   );

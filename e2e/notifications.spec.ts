@@ -3,8 +3,8 @@ import { login, API, headers } from './helpers/auth';
 
 test('Notification preferences persist across browser reload and inbox remains session scoped',async({page,browser})=>{
   await login(page);await page.goto('/notifications');
-  await expect(page.getByRole('heading',{name:'सूचनाहरू (Notifications)'})).toBeVisible();
-  const toggle=page.getByRole('checkbox',{name:'सन्देश (Messages)'});
+  await expect(page.getByRole('heading',{name:'Notifications'})).toBeVisible();
+  const toggle=page.getByRole('checkbox',{name:'Messages'});
   const initial=await toggle.isChecked();
   try{
     const update=page.waitForResponse(r=>r.url().endsWith('/notifications/preferences')&&r.request().method()==='PATCH');
@@ -24,8 +24,8 @@ test('Notification preferences persist across browser reload and inbox remains s
 
 test('An authorized branch follow persists after reload and can be unfollowed',async({page})=>{
   await login(page);await page.goto('/follows');
-  await expect(page.getByRole('heading',{name:'अनुसरण (Follow manager)'})).toBeVisible();
-  const branch=page.getByRole('combobox',{name:'शाखा (Branch)'});
+  await expect(page.getByRole('heading',{name:'Follow manager'})).toBeVisible();
+  const branch=page.getByRole('combobox',{name:'Branch'});
   await expect(branch.locator('option').nth(1)).toBeAttached();
   await branch.selectOption({index:1});
   const id=await branch.inputValue();

@@ -1,10 +1,154 @@
 'use client';
-import {useState} from 'react';
-import {ApiClient} from '../../lib/api-client';
-export function CommentCases({token,postId}:{token:string;postId:string}){
- const [page,setPage]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- async function load(before?:string){setBusy(true);setError('');try{setPage(await ApiClient.community(`/posts/${postId}/comment-reports${before?`?before=${encodeURIComponent(before)}`:''}`,token));}catch(e){setPage(null);setError((e as Error).message);}finally{setBusy(false);}}
- async function review(sequence:string,decision:string){const notes=window.prompt('Comment case review notes (at least 5 characters)');if(!notes)return;setBusy(true);setError('');try{await ApiClient.community(`/posts/${postId}/comment-reports/${sequence}/review`,token,'POST',{decision,notes});await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function restore(c:any){const reason=window.prompt('Comment restoration reason (at least 5 characters)');if(!reason)return;setBusy(true);setError('');try{await ApiClient.community(`/posts/${postId}/comments/${c.commentId}/restore`,token,'POST',{version:c.moderationVersion,reason});await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- return <details><summary>Comment report cases</summary><button disabled={busy} onClick={()=>void load()}>Load latest comment cases</button>{error&&<p role="alert">{error}</p>}{page&&<><ul>{page.items.map((c:any)=><li key={c.sequence} className="border p-3"><p>{c.content}</p><p>{c.category} · {c.reason}</p><p>{c.status} · {c.reviewNotes}</p>{c.removed&&<p>Removal: {c.removalKind} · version {c.moderationVersion}</p>}{c.canRestore&&<button disabled={busy} onClick={()=>void restore(c)}>Restore comment</button>}{c.status==='OPEN'&&!c.removed&&<><button disabled={busy} onClick={()=>void review(c.sequence,'KEEP')}>Keep comment</button><button disabled={busy} onClick={()=>void review(c.sequence,'REMOVE')}>Remove reported comment</button></>}</li>)}</ul>{!page.items.length&&<p>No eligible comment cases.</p>}<button disabled={busy||!page.nextBefore} onClick={()=>void load(page.nextBefore)}>Older comment cases</button></>}</details>;
+
+import { useState } from 'react';
+import { ApiClient } from '../../lib/api-client';
+import { formatEnumLabel } from '../../lib/format';
+import { Alert, Button } from '../../components/ui';
+
+interface CommentCase {
+  sequence: string;
+  commentId: string;
+  content: string;
+  category: string;
+  reason: string;
+  status: string;
+  reviewNotes?: string | null;
+  removed?: boolean;
+  removalKind?: string;
+  moderationVersion?: number;
+  canRestore?: boolean;
+}
+
+export function CommentCases({ token, postId }: { token: string; postId: string }) {
+  const [page, setPage] = useState<{ items: CommentCase[]; nextBefore: string | null } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function load(before?: string) {
+    setBusy(true);
+    setError('');
+    try {
+      setPage(
+        await ApiClient.community(
+          `/posts/${postId}/comment-reports${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+          token,
+        ),
+      );
+    } catch (e) {
+      setPage(null);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function review(sequence: string, decision: string) {
+    const notes = window.prompt('Comment case review notes (at least 5 characters)');
+    if (!notes) return;
+    setBusy(true);
+    setError('');
+    try {
+      await ApiClient.community(
+        `/posts/${postId}/comment-reports/${sequence}/review`,
+        token,
+        'POST',
+        { decision, notes },
+      );
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restore(c: CommentCase) {
+    const reason = window.prompt('Comment restoration reason (at least 5 characters)');
+    if (!reason) return;
+    setBusy(true);
+    setError('');
+    try {
+      await ApiClient.community(`/posts/${postId}/comments/${c.commentId}/restore`, token, 'POST', {
+        version: c.moderationVersion,
+        reason,
+      });
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-slate-900">Comment report cases</summary>
+      <div className="mt-3 space-y-3">
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
+          Load latest comment cases
+        </Button>
+        {error && <Alert variant="error">{error}</Alert>}
+        {page && (
+          <>
+            <ul className="space-y-2">
+              {page.items.map((c) => (
+                <li key={c.sequence} className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+                  <p>{c.content}</p>
+                  <p className="text-xs text-slate-600">
+                    {formatEnumLabel(c.category)} · {c.reason}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    {formatEnumLabel(c.status)} {c.reviewNotes ? `· ${c.reviewNotes}` : ''}
+                  </p>
+                  {c.removed && (
+                    <p className="text-xs text-red-700">
+                      Removal: {formatEnumLabel(c.removalKind)} · version {c.moderationVersion}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {c.canRestore && (
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore(c)}>
+                        Restore comment
+                      </Button>
+                    )}
+                    {c.status === 'OPEN' && !c.removed && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void review(c.sequence, 'KEEP')}
+                        >
+                          Keep comment
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={busy}
+                          onClick={() => void review(c.sequence, 'REMOVE')}
+                        >
+                          Remove reported comment
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {!page.items.length && (
+              <p className="text-xs text-slate-600">No eligible comment cases.</p>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !page.nextBefore}
+              onClick={() => void load(page.nextBefore!)}
+            >
+              Older comment cases
+            </Button>
+          </>
+        )}
+      </div>
+    </details>
+  );
 }

@@ -4,7 +4,7 @@ import { API, login, headers } from './helpers/auth';
 const posts='**/chat/conversations/*/messages';
 async function room(page:Page){
  await login(page,'9800000002');await page.goto('/chat');
- await expect(page.getByRole('heading',{name:'सन्देश (Messages)',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Messages',exact:true})).toBeVisible();
  const branches=await page.request.get(`${API}/genealogy/branches`);expect(branches.ok()).toBeTruthy();
  const branch=(await branches.json()).find((b:any)=>b.code==='KASKI');
  const response=await page.request.post(`${API}/chat/conversations`,{headers:await headers(page),data:{type:'FAMILY_BRANCH',branchId:branch.id,title:`Outbox ${randomUUID()}`}});
@@ -12,7 +12,7 @@ async function room(page:Page){
  await page.getByRole('button',{name:'Refresh conversations',exact:true}).click();
  await page.getByRole('button',{name:new RegExp(group.title)}).click();await expect(page.getByRole('status')).toHaveText('Live');return group;
 }
-async function compose(page:Page,content:string){await page.getByLabel('सन्देश (Your message)',{exact:true}).fill(content);await page.getByRole('button',{name:'पठाउनुहोस् (Send)',exact:true}).click();}
+async function compose(page:Page,content:string){await page.getByLabel('Your message',{exact:true}).fill(content);await page.getByRole('button',{name:'Send',exact:true}).click();}
 async function envelope(page:Page){return page.evaluate(async()=>{
  const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('kashyap_chat_outbox_v1',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
  try{return await new Promise<any>((resolve,reject)=>{const r=db.transaction('state').objectStore('state').get('queue');r.onsuccess=()=>resolve(r.result?{extractable:r.result.key.extractable,algorithm:r.result.key.algorithm.name,cipher:Array.from(new Uint8Array(r.result.data))}:null);r.onerror=()=>reject(r.error);});}finally{db.close();}
@@ -59,7 +59,7 @@ test('Storage failure retains the composer and sends no network message',async({
  await page.addInitScript(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args:Parameters<typeof original>){if(this.transaction.db.name==='kashyap_chat_outbox_v1')throw new DOMException('Test full disk','QuotaExceededError');return original.apply(this,args);};});
  await room(page);let attempts=0;page.on('request',request=>{if(request.method()==='POST'&&/\/chat\/conversations\/[^/]+\/messages$/.test(request.url()))attempts++;});
  const content=`Unpersisted fictional intent ${randomUUID()}`;await compose(page,content);
- await expect(page.getByRole('alert')).toBeVisible();await expect(page.getByRole('textbox',{name:'सन्देश (Your message)',exact:true})).toHaveValue(content);expect(attempts).toBe(0);
+ await expect(page.getByRole('alert')).toBeVisible();await expect(page.getByRole('textbox',{name:'Your message',exact:true})).toHaveValue(content);expect(attempts).toBe(0);
 });
 
 

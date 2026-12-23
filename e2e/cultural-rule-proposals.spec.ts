@@ -24,10 +24,10 @@ test('authenticated proposer records a bounded private proposal and reloads its 
   await expect(page).toHaveURL(/\/cultural\/rule-proposals$/);
   const form = page.getByRole('form', { name: 'New rule proposal' });
   const term = `Fictional proposal ${randomUUID()}`;
-  await form.getByLabel('सम्बन्ध पथ (Path code)', { exact: true }).fill('F.B');
-  await form.getByLabel('नेपाली शब्द (Nepali term)', { exact: true }).fill('काल्पनिक परीक्षण शब्द');
-  await form.getByLabel('अङ्ग्रेजी शब्द (English term)', { exact: true }).fill(term);
-  await form.getByLabel('कारण र स्रोत (Rationale and source)', { exact: true }).fill('Fictional source for private workflow acceptance only.');
+  await form.getByLabel('Path code', { exact: true }).fill('F.B');
+  await form.getByLabel('Nepali term', { exact: true }).fill('काल्पनिक परीक्षण शब्द');
+  await form.getByLabel('English term', { exact: true }).fill(term);
+  await form.getByLabel('Rationale and source', { exact: true }).fill('Fictional source for private workflow acceptance only.');
   const response = page.waitForResponse(r => new URL(r.url()).pathname === routePath && r.request().method() === 'POST');
   await form.getByRole('button', { name: /Record proposal/ }).click();
   const recorded = await response;
@@ -67,7 +67,7 @@ test('review and final decision requests use the signed-in actor and exact separ
     await route.fulfill({ json: path.endsWith('/history') ? [event] : path === routePath ? { items: [state], nextBefore: null } : state });
   });
   await page.goto(routePath); await inspect(page);
-  await page.getByLabel('निर्णय टिप्पणी (Decision notes)', { exact: true }).fill('Explicit fictional independent review');
+  await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional independent review');
   await page.getByRole('button', { name: /Request review endorsement/ }).click();
   await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('REVIEWED');
   expect(posts[0]).toEqual({ path: `${routePath}/review`, body: { ruleId: id, reviewerUserId: user.id,
@@ -76,7 +76,7 @@ test('review and final decision requests use the signed-in actor and exact separ
   await expect(page.getByRole('button', { name: /Request final approval/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer, reviewerNotes: 'Different independent reviewer' };
   await page.getByRole('button', { name: /Reload current proposals/ }).click(); await inspect(page);
-  await page.getByLabel('निर्णय टिप्पणी (Decision notes)', { exact: true }).fill('Explicit fictional final rejection');
+  await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional final rejection');
   await page.getByRole('button', { name: /Request final rejection/ }).click();
   await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('REJECTED');
   expect(posts[1]).toEqual({ path: `${routePath}/decide`, body: { ruleId: id, seniorAuthorityUserId: user.id,
@@ -84,7 +84,7 @@ test('review and final decision requests use the signed-in actor and exact separ
   await expect(page.getByRole('button', { name: /Request review|Request final/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer };
   await page.getByRole('button', { name: /Reload current proposals/ }).click(); await inspect(page);
-  await page.getByLabel('निर्णय टिप्पणी (Decision notes)', { exact: true }).fill('Explicit fictional proposal-only approval');
+  await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional proposal-only approval');
   await page.getByRole('button', { name: /Request final approval/ }).click();
   await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('APPROVED');
   expect(posts[2]).toEqual({ path: `${routePath}/decide`, body: { ruleId: id, seniorAuthorityUserId: user.id,
@@ -105,7 +105,7 @@ test('server authority denial removes private decisions and requires reload with
   });
   await page.goto(routePath); await inspect(page);
   await expect(page.getByText(/Super Admin alone grants no cultural authority/)).toBeVisible();
-  await page.getByLabel('निर्णय टिप्पणी (Decision notes)', { exact: true }).fill('Explicit request subject to actual server authority');
+  await page.getByLabel('Decision notes', { exact: true }).fill('Explicit request subject to actual server authority');
   await page.getByRole('button', { name: /Request review endorsement/ }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Action unconfirmed' })).toContainText('Action unconfirmed');
   await expect(page.getByText('Private authority and authenticator diagnostics', { exact: true })).toHaveCount(0);
@@ -115,7 +115,7 @@ test('server authority denial removes private decisions and requires reload with
   await expect(page.getByRole('link', { name: /Authenticator verification/ })).toHaveAttribute('href', '/mfa');
   expect(posts).toBe(1);
   await page.getByRole('button', { name: /Reload current proposals/ }).click();
-  await expect(page.getByText('हेर्न मिल्ने प्रस्ताव छैन (No accessible proposals).', { exact: true })).toBeVisible();
+  await expect(page.getByText('No accessible proposals.', { exact: true })).toBeVisible();
   await expect(page.getByRole('form', { name: 'New rule proposal' }).getByRole('button')).toBeEnabled();
 });
 
@@ -137,7 +137,7 @@ test('late private detail and history cannot repopulate a replaced authenticatio
   await arrived;
   try {
     await page.evaluate(async () => { localStorage.setItem('kashyap_token_refreshed_at', '0'); await (window as any).__kashyap_refreshSession(); });
-    await expect(page.getByText('हेर्न मिल्ने प्रस्ताव छैन (No accessible proposals).', { exact: true })).toBeVisible();
+    await expect(page.getByText('No accessible proposals.', { exact: true })).toBeVisible();
     const complete = page.waitForResponse(r => new URL(r.url()).pathname === `${routePath}/${id}/history`);
     release(); await (await complete).finished();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -209,7 +209,7 @@ for (const invalid of ['acknowledgement', 'reload'] as const) {
         : { ...fixture, id: mutated && invalid === 'reload' ? reviewer : id } });
     });
     await page.goto(routePath); await inspect(page);
-    await page.getByLabel('निर्णय टिप्पणी (Decision notes)', { exact: true }).fill('Fictional identity mismatch regression');
+    await page.getByLabel('Decision notes', { exact: true }).fill('Fictional identity mismatch regression');
     await page.getByRole('button', { name: /Request review endorsement/ }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Action unconfirmed' })).toContainText('Action unconfirmed');
     await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toHaveCount(0);

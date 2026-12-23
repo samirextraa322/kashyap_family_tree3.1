@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { ApiClient } from '../../lib/api-client';
+import { Button } from '../../components/ui';
 
 interface EvidenceAsset {
   id: string;
@@ -43,7 +45,9 @@ export function ReviewEvidence({ requestId, token }: { requestId: string; token:
       const link = document.createElement('a');
       link.href = url;
       const extensions: Record<string, string> = {
-        'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp',
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/webp': '.webp',
       };
       link.download = `request-evidence-${asset.id}${extensions[asset.mimeType] ?? ''}`;
       document.body.appendChild(link);
@@ -60,16 +64,32 @@ export function ReviewEvidence({ requestId, token }: { requestId: string; token:
 
   return (
     <section className="space-y-2 text-sm">
-      <h4 className="font-semibold">निजी प्रमाण (Private evidence)</h4>
-      {unavailable && <p role="status">प्रमाण उपलब्ध छैन (Evidence unavailable)</p>}
-      {!unavailable && !assets && <p role="status">लोड हुँदैछ (Loading evidence)</p>}
-      {assets?.length === 0 && <p>प्रमाण संलग्न छैन (No available attachments)</p>}
-      {assets?.map((asset, index) => (
-        <button key={asset.id} type="button" disabled={downloading} onClick={() => void download(asset)}
-          className="mr-2 rounded border px-2 py-1 text-indigo-700 disabled:opacity-50">
-          प्रमाण डाउनलोड (Download evidence) {index + 1}
-        </button>
-      ))}
+      <h4 className="font-semibold text-slate-900">Private evidence</h4>
+      {unavailable && (
+        <p role="status" className="text-red-700">
+          Evidence unavailable
+        </p>
+      )}
+      {!unavailable && !assets && (
+        <p role="status" className="text-slate-600">
+          Loading evidence
+        </p>
+      )}
+      {assets?.length === 0 && <p className="text-slate-600">No available attachments</p>}
+      <div className="flex flex-wrap gap-2">
+        {assets?.map((asset, index) => (
+          <Button
+            key={asset.id}
+            size="sm"
+            variant="outline"
+            disabled={downloading}
+            onClick={() => void download(asset)}
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Download evidence {index + 1}
+          </Button>
+        ))}
+      </div>
     </section>
   );
 }

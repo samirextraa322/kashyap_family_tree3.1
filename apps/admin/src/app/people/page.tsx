@@ -2,8 +2,29 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { Plus, X } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
+import { formatEnumLabel } from '../../lib/format';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableWrapper,
+  Textarea,
+} from '../../components/ui';
 import {
   PersonSearchItemDto,
   Gender,
@@ -11,31 +32,32 @@ import {
   PrivacyVisibility,
 } from '@kashyap/contracts';
 
+const DEFAULT_LAST_NAME_NE = 'अधिकारी';
+
 export default function PeoplePage() {
   const { accessToken } = useAuth();
   const token = accessToken;
 
-  // Search & Filter state
   const [query, setQuery] = useState('');
   const [branchId, setBranchId] = useState('');
   const [generation, setGeneration] = useState<string>('');
   const [livingStatus, setLivingStatus] = useState<string>('');
-  const [gender, setGender] = useState<string>('');
+  const [gender] = useState<string>('');
   const [page, setPage] = useState(1);
   const [limit] = useState(15);
 
-  // Data state
   const [items, setItems] = useState<PersonSearchItemDto[]>([]);
   const [total, setTotal] = useState(0);
-  const [branches, setBranches] = useState<Array<{ id: string; nameNepali: string; nameEnglish: string; code: string }>>([]);
+  const [branches, setBranches] = useState<
+    Array<{ id: string; nameNepali: string; nameEnglish: string; code: string }>
+  >([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Add Person Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [addForm, setAddForm] = useState({
     firstNameNepali: '',
-    lastNameNepali: 'अधिकारी',
+    lastNameNepali: DEFAULT_LAST_NAME_NE,
     firstNameEnglish: '',
     lastNameEnglish: 'Adhikari',
     gender: Gender.MALE,
@@ -47,12 +69,13 @@ export default function PeoplePage() {
     privacyVisibility: PrivacyVisibility.PUBLIC,
     allowDuplicateOverride: false,
   });
-  const [duplicateWarnings, setDuplicateWarnings] = useState<any[]>([]);
-  const [evaluatingDuplicates, setEvaluatingDuplicates] = useState(false);
+  const [duplicateWarnings, setDuplicateWarnings] = useState<
+    Array<{ person?: PersonSearchItemDto; score?: number }>
+  >([]);
+  const [, setEvaluatingDuplicates] = useState(false);
   const [creatingPerson, setCreatingPerson] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // Export state
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -84,18 +107,17 @@ export default function PeoplePage() {
       );
       setItems(res.items);
       setTotal(res.total);
-    } catch (err: any) {
-      setError(err.message || 'व्यक्तिहरूको सूची लोड गर्न सकिएन');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load people directory');
     } finally {
       setLoading(false);
     }
   }, [query, branchId, generation, livingStatus, gender, page, limit, token]);
 
   useEffect(() => {
-    fetchPersons();
+    void fetchPersons();
   }, [fetchPersons]);
 
-  // Debounced duplicate evaluation
   useEffect(() => {
     if (!showAddModal || (!addForm.firstNameNepali && !addForm.firstNameEnglish)) {
       setDuplicateWarnings([]);
@@ -159,7 +181,7 @@ export default function PeoplePage() {
     e.preventDefault();
     if (!token) return;
     if (!addForm.justificationReason.trim()) {
-      setModalError('दर्ताको औचित्य (Justification Reason) अनिवार्य छ');
+      setModalError('Justification reason is required.');
       return;
     }
     setCreatingPerson(true);
@@ -204,7 +226,7 @@ export default function PeoplePage() {
       setShowAddModal(false);
       setAddForm({
         firstNameNepali: '',
-        lastNameNepali: 'अधिकारी',
+        lastNameNepali: DEFAULT_LAST_NAME_NE,
         firstNameEnglish: '',
         lastNameEnglish: 'Adhikari',
         gender: Gender.MALE,
@@ -216,9 +238,9 @@ export default function PeoplePage() {
         privacyVisibility: PrivacyVisibility.PUBLIC,
         allowDuplicateOverride: false,
       });
-      fetchPersons();
-    } catch (err: any) {
-      setModalError(err.message || 'व्यक्ति सिर्जना गर्न असफल भयो');
+      void fetchPersons();
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to create person');
     } finally {
       setCreatingPerson(false);
     }
@@ -242,7 +264,7 @@ export default function PeoplePage() {
           : [
               'id,primaryNameNepali,primaryNameEnglish,branchId,generation,livingStatus',
               ...(res.persons || []).map(
-                (p: any) =>
+                (p) =>
                   `"${p.id}","${p.primaryNameNepali || ''}","${p.primaryNameEnglish || ''}","${
                     p.branchId || ''
                   }","${p.generation || ''}","${p.livingStatus || ''}"`,
@@ -257,8 +279,8 @@ export default function PeoplePage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-    } catch (err: any) {
-      alert(`Export failed: ${err.message}`);
+    } catch (err: unknown) {
+      alert(`Export failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
       setExporting(false);
     }
@@ -268,426 +290,374 @@ export default function PeoplePage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800">वंशावली सूची (People Directory)</h2>
-          <p className="text-sm text-slate-500">
-            वंशावलीका सदस्यहरूको द्वैभाषिक खोजी, दर्ता तथा विवरण व्यवस्थापन
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex rounded-lg border border-slate-300 bg-white overflow-hidden shadow-sm">
-            <button
-              onClick={() => handleExport('json')}
-              disabled={exporting}
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 border-r border-slate-200"
-            >
-              Export JSON
-            </button>
-            <button
-              onClick={() => handleExport('csv')}
-              disabled={exporting}
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              Export CSV
-            </button>
-          </div>
-
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 bg-saffron-600 hover:bg-saffron-700 text-white text-sm font-semibold rounded-lg shadow-sm transition flex items-center gap-2"
-          >
-            <span>+</span> नयाँ व्यक्ति थप्नुहोस् (Add Person)
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Family records"
+        title="People Directory"
+        description="Search, register, and manage genealogy records across branches and generations."
+        actions={
+          <>
+            <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-white">
+              <button
+                type="button"
+                onClick={() => void handleExport('json')}
+                disabled={exporting}
+                className="border-r border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExport('csv')}
+                disabled={exporting}
+                className="px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Export CSV
+              </button>
+            </div>
+            <Button variant="primary" size="sm" onClick={() => setShowAddModal(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add Person
+            </Button>
+          </>
+        }
+      />
 
       {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="lg:col-span-2">
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              द्वैभाषिक खोज (Bilingual Search)
-            </label>
-            <input
-              type="text"
-              placeholder="नाम वा ठेगाना (Nepali / English)..."
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-saffron-500"
-            />
-          </div>
+      <Card>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="lg:col-span-2">
+              <Field label="Bilingual Search" htmlFor="people-search">
+                <Input
+                  id="people-search"
+                  type="text"
+                  placeholder="Name or location (Nepali / English)..."
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
+                />
+              </Field>
+            </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">शाखा (Branch)</label>
-            <select
-              value={branchId}
-              onChange={(e) => {
-                setBranchId(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-saffron-500"
-            >
-              <option value="">सबै शाखाहरू (All Branches)</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.nameNepali} ({b.nameEnglish})
-                </option>
-              ))}
-            </select>
-          </div>
+            <Field label="Branch" htmlFor="people-branch">
+              <Select
+                id="people-branch"
+                value={branchId}
+                onChange={(e) => {
+                  setBranchId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nameNepali} ({b.nameEnglish})
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">पुस्ता (Generation)</label>
-            <input
-              type="number"
-              placeholder="उदा. 4"
-              value={generation}
-              onChange={(e) => {
-                setGeneration(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-saffron-500"
-            />
-          </div>
+            <Field label="Generation" htmlFor="people-generation">
+              <Input
+                id="people-generation"
+                type="number"
+                placeholder="e.g. 4"
+                value={generation}
+                onChange={(e) => {
+                  setGeneration(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </Field>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">स्थिति (Living Status)</label>
-            <select
-              value={livingStatus}
-              onChange={(e) => {
-                setLivingStatus(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-saffron-500"
-            >
-              <option value="">सबै (All)</option>
-              <option value={LivingStatus.LIVING}>जीवित (Living)</option>
-              <option value={LivingStatus.DECEASED}>दिवंगत (Deceased)</option>
-            </select>
+            <Field label="Living Status" htmlFor="people-status">
+              <Select
+                id="people-status"
+                value={livingStatus}
+                onChange={(e) => {
+                  setLivingStatus(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All</option>
+                <option value={LivingStatus.LIVING}>Living</option>
+                <option value={LivingStatus.DECEASED}>Deceased</option>
+              </Select>
+            </Field>
           </div>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      {/* Error state */}
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="error">{error}</Alert>}
 
       {/* Directory Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-slate-600 font-semibold">
-              <tr>
-                <th className="px-4 py-3">नाम (Full Name)</th>
-                <th className="px-4 py-3">शाखा (Branch)</th>
-                <th className="px-4 py-3">पुस्ता (Gen)</th>
-                <th className="px-4 py-3">लिङ्ग (Gender)</th>
-                <th className="px-4 py-3">स्थिति (Status)</th>
-                <th className="px-4 py-3 text-right">कार्यहरू (Actions)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    विवरण लोड हुँदैछ (Loading)...
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    कुनै व्यक्ति फेला परेन (No persons found).
-                  </td>
-                </tr>
-              ) : (
-                items.map((person) => (
-                  <tr key={person.id} className="hover:bg-slate-50 transition">
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{person.primaryNameNepali}</div>
-                      {person.primaryNameEnglish && (
-                        <div className="text-xs text-slate-500">{person.primaryNameEnglish}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {person.branchName || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700 font-mono">
-                      {person.generation ? `G${person.generation}` : '-'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
-                        {person.gender === Gender.MALE
-                          ? 'पुरुष (M)'
-                          : person.gender === Gender.FEMALE
-                          ? 'महिला (F)'
-                          : 'अन्य'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                          person.livingStatus === LivingStatus.LIVING
-                            ? 'bg-green-100 text-green-800'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {person.livingStatus === LivingStatus.LIVING ? 'जीवित' : 'दिवंगत'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-2">
-                      <Link
-                        href={`/people/${person.id}`}
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-800 transition"
-                      >
-                        विवरण (Profile)
-                      </Link>
-                      <Link
-                        href={`/tree?focus=${person.id}`}
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-saffron-50 hover:bg-saffron-100 text-saffron-800 transition"
-                      >
-                        रुखमा हेर्नुहोस् (Tree)
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+      <TableWrapper>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>Full Name</TableHeaderCell>
+              <TableHeaderCell>Branch</TableHeaderCell>
+              <TableHeaderCell>Gen</TableHeaderCell>
+              <TableHeaderCell>Gender</TableHeaderCell>
+              <TableHeaderCell>Status</TableHeaderCell>
+              <TableHeaderCell className="text-right">Actions</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-8 text-center text-slate-500">
+                  Loading...
+                </TableCell>
+              </TableRow>
+            ) : items.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-8 text-center text-slate-500">
+                  No persons found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              items.map((person) => (
+                <TableRow key={person.id}>
+                  <TableCell>
+                    <div lang="ne" className="font-semibold text-slate-900">
+                      {person.primaryNameNepali}
+                    </div>
+                    {person.primaryNameEnglish && (
+                      <div className="text-xs text-slate-500">{person.primaryNameEnglish}</div>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-slate-700">{person.branchName || '—'}</TableCell>
+                  <TableCell className="font-mono text-slate-700">
+                    {person.generation ? `G${person.generation}` : '—'}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="neutral">{formatEnumLabel(person.gender)}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={person.livingStatus === LivingStatus.LIVING ? 'success' : 'neutral'}
+                    >
+                      {formatEnumLabel(person.livingStatus)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-right space-x-2">
+                    <Link
+                      href={`/people/${person.id}`}
+                      className="inline-flex rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-200"
+                    >
+                      Profile
+                    </Link>
+                    <Link
+                      href={`/tree?focus=${person.id}`}
+                      className="inline-flex rounded-md bg-maroon-50 px-2.5 py-1 text-xs font-medium text-maroon-800 hover:bg-maroon-100"
+                    >
+                      Tree
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
 
-        {/* Pagination */}
-        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
           <div>
-            कुल <strong>{total}</strong> जना मध्ये <strong>{(page - 1) * limit + 1}</strong> देखि{' '}
-            <strong>{Math.min(page * limit, total)}</strong> सम्म
+            Showing <strong>{total === 0 ? 0 : (page - 1) * limit + 1}</strong>–
+            <strong>{Math.min(page * limit, total)}</strong> of <strong>{total}</strong>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              className="px-3 py-1 bg-white border border-slate-300 rounded font-medium disabled:opacity-50 hover:bg-slate-100"
             >
-              अघिल्लो (Prev)
-            </button>
+              Prev
+            </Button>
             <span className="font-semibold">
               {page} / {totalPages}
             </span>
-            <button
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages}
-              className="px-3 py-1 bg-white border border-slate-300 rounded font-medium disabled:opacity-50 hover:bg-slate-100"
             >
-              पछिल्लो (Next)
-            </button>
+              Next
+            </Button>
           </div>
         </div>
-      </div>
+      </TableWrapper>
 
       {/* Add Person Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h3 className="text-lg font-bold text-slate-900">
-                नयाँ व्यक्ति दर्ता (Register New Person)
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Register New Person"
+            className="my-8 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">Register New Person</h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-xl font-bold"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
-                ✕
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
             {modalError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+              <Alert variant="error" className="mb-4">
                 {modalError}
-              </div>
+              </Alert>
             )}
 
-            {/* Live Duplicate Warning Box */}
             {duplicateWarnings.length > 0 && (
-              <div className="mb-4 p-4 bg-amber-50 border border-amber-300 rounded-xl">
-                <div className="flex items-center gap-2 text-amber-900 font-bold text-xs mb-2">
-                  <span className="text-base">⚠️</span>
-                  <span>सम्भावित दोहोरिएको रेकर्ड भेटियो (Potential Duplicates Detected):</span>
-                </div>
-                <div className="space-y-2 max-h-36 overflow-y-auto">
+              <div className="mb-4 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                <p className="text-xs font-bold text-amber-900">Potential Duplicates Detected:</p>
+                <div className="max-h-36 space-y-2 overflow-y-auto">
                   {duplicateWarnings.map((m, idx) => (
                     <div
                       key={idx}
-                      className="bg-white p-2.5 rounded-lg border border-amber-200 text-xs flex items-center justify-between"
+                      className="flex items-center justify-between rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
                     >
                       <div>
-                        <span className="font-bold text-slate-800">{m.person?.primaryNameNepali}</span>{' '}
-                        <span className="text-slate-500">({m.person?.primaryNameEnglish || 'N/A'})</span>
+                        <span lang="ne" className="font-bold text-slate-800">
+                          {m.person?.primaryNameNepali}
+                        </span>{' '}
+                        <span className="text-slate-500">
+                          ({m.person?.primaryNameEnglish || 'N/A'})
+                        </span>
                         <div className="text-[11px] text-slate-600">
-                          शाखा: {m.person?.branchName || '-'} | पुस्ता: G{m.person?.generation || '?'}
+                          Branch: {m.person?.branchName || '—'} · Gen: G{m.person?.generation || '?'}
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded font-bold bg-amber-100 text-amber-900 text-[11px]">
-                        {Math.round((m.score || 0) * 100)}% Match
-                      </span>
+                      <Badge variant="warning">{Math.round((m.score || 0) * 100)}% Match</Badge>
                     </div>
                   ))}
                 </div>
-                <label className="flex items-center gap-2 text-xs font-semibold text-amber-950 cursor-pointer pt-2 border-t border-amber-200 mt-2">
+                <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-xs font-semibold text-amber-950">
                   <input
                     type="checkbox"
                     checked={addForm.allowDuplicateOverride}
-                    onChange={(e) => setAddForm({ ...addForm, allowDuplicateOverride: e.target.checked })}
-                    className="rounded text-saffron-600 focus:ring-saffron-500"
+                    onChange={(e) =>
+                      setAddForm({ ...addForm, allowDuplicateOverride: e.target.checked })
+                    }
+                    className="rounded text-maroon-700 focus:ring-maroon-600"
                   />
-                  <span>म पुष्टि गर्दछु कि यो फरक व्यक्ति हो (Allow Duplicate Override)</span>
+                  <span>I confirm this is a different person (Allow Duplicate Override)</span>
                 </label>
               </div>
             )}
 
             <form onSubmit={handleCreatePerson} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    पहिलो नाम (नेपाली) *
-                  </label>
-                  <input
-                    type="text"
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="First name in Nepali" htmlFor="add-first-ne" required>
+                  <Input
+                    id="add-first-ne"
+                    lang="ne"
                     required
-                    placeholder="उदा. राम प्रसाद"
                     value={addForm.firstNameNepali}
                     onChange={(e) => setAddForm({ ...addForm, firstNameNepali: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    थर (नेपाली) *
-                  </label>
-                  <input
-                    type="text"
+                </Field>
+                <Field label="Last name in Nepali" htmlFor="add-last-ne" required>
+                  <Input
+                    id="add-last-ne"
+                    lang="ne"
                     required
                     value={addForm.lastNameNepali}
                     onChange={(e) => setAddForm({ ...addForm, lastNameNepali: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    First Name (English)
-                  </label>
-                  <input
-                    type="text"
+                </Field>
+                <Field label="First name in English" htmlFor="add-first-en">
+                  <Input
+                    id="add-first-en"
                     placeholder="e.g. Ram Prasad"
                     value={addForm.firstNameEnglish}
                     onChange={(e) => setAddForm({ ...addForm, firstNameEnglish: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Last Name (English)
-                  </label>
-                  <input
-                    type="text"
+                </Field>
+                <Field label="Last name in English" htmlFor="add-last-en">
+                  <Input
+                    id="add-last-en"
                     value={addForm.lastNameEnglish}
                     onChange={(e) => setAddForm({ ...addForm, lastNameEnglish: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">लिङ्ग (Gender) *</label>
-                  <select
+                </Field>
+                <Field label="Gender" htmlFor="add-gender" required>
+                  <Select
+                    id="add-gender"
                     value={addForm.gender}
                     onChange={(e) => setAddForm({ ...addForm, gender: e.target.value as Gender })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   >
-                    <option value={Gender.MALE}>पुरुष (Male)</option>
-                    <option value={Gender.FEMALE}>महिला (Female)</option>
-                    <option value={Gender.OTHER}>अन्य (Other)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">शाखा (Branch) *</label>
-                  <select
+                    <option value={Gender.MALE}>Male</option>
+                    <option value={Gender.FEMALE}>Female</option>
+                    <option value={Gender.OTHER}>Other</option>
+                  </Select>
+                </Field>
+                <Field label="Branch" htmlFor="add-branch" required>
+                  <Select
+                    id="add-branch"
                     required
                     value={addForm.branchId}
                     onChange={(e) => setAddForm({ ...addForm, branchId: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.nameNepali} ({b.nameEnglish})
                       </option>
                     ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">पुस्ता (Generation) *</label>
-                  <input
+                  </Select>
+                </Field>
+                <Field label="Generation" htmlFor="add-gen" required>
+                  <Input
+                    id="add-gen"
                     type="number"
                     required
                     value={addForm.generation}
-                    onChange={(e) => setAddForm({ ...addForm, generation: parseInt(e.target.value, 10) || 1 })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
+                    onChange={(e) =>
+                      setAddForm({ ...addForm, generation: parseInt(e.target.value, 10) || 1 })
+                    }
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    जन्म मिति वि.सं. (DOB BS)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="YYYY-MM-DD (उदा. 2045-04-12)"
+                </Field>
+                <Field label="Date of birth (BS)" htmlFor="add-dob-bs">
+                  <Input
+                    id="add-dob-bs"
+                    placeholder="YYYY-MM-DD (e.g. 2045-04-12)"
                     value={addForm.birthDateBs}
                     onChange={(e) => setAddForm({ ...addForm, birthDateBs: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-saffron-500"
                   />
-                </div>
+                </Field>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-amber-900 mb-1">
-                  दर्ताको औचित्य / प्रशासनिक निर्णय (Justification Reason) *
-                </label>
-                <textarea
+              <Field label="Justification Reason" htmlFor="add-justification" required>
+                <Textarea
+                  id="add-justification"
                   required
                   rows={2}
-                  placeholder="उदा. स्थानीय शाखा वंशावली संकलन विवरण अनुसार दर्ता गरिएको..."
+                  placeholder="Enter the administrative source or reason for adding this record..."
                   value={addForm.justificationReason}
-                  onChange={(e) => setAddForm({ ...addForm, justificationReason: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-saffron-500"
+                  onChange={(e) =>
+                    setAddForm({ ...addForm, justificationReason: e.target.value })
+                  }
                 />
-              </div>
+              </Field>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-100"
-                >
-                  रद्द गर्नुहोस् (Cancel)
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingPerson}
-                  className="px-5 py-2 bg-saffron-600 hover:bg-saffron-700 text-white text-sm font-semibold rounded-lg shadow transition disabled:opacity-50"
-                >
-                  {creatingPerson ? 'दर्ता हुँदैछ...' : 'सुरक्षित गर्नुहोस् (Save Person)'}
-                </button>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <Button variant="outline" onClick={() => setShowAddModal(false)}>
+                  Cancel
+                </Button>
+                <Button variant="primary" type="submit" disabled={creatingPerson}>
+                  {creatingPerson ? 'Saving...' : 'Save Person'}
+                </Button>
               </div>
             </form>
           </div>

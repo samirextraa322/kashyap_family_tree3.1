@@ -4,7 +4,7 @@ import { login, headers, API } from './helpers/auth';
 test('an older real event-list response cannot erase a newly created gathering', async ({ page }) => {
   await login(page);await page.goto('/calendar');
   const createButton=page.getByRole('button',{name:/Create Event/i});await expect(createButton).toBeEnabled();
-  await expect(page.getByText('कार्यक्रमहरू लोड हुँदैछन्...', {exact:true})).toHaveCount(0);
+  await expect(page.getByText('Loading events...', {exact:true})).toHaveCount(0);
   let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
   let entered!:()=>void;const captured=new Promise<void>(resolve=>{entered=resolve;});
   let held=false,capturedToken='';const eventList=(url:URL)=>url.pathname==='/calendar/events';
@@ -20,10 +20,10 @@ test('an older real event-list response cannot erase a newly created gathering',
     expect(capturedToken).toBe(tokenBefore.Authorization);
     await createButton.click();const create=page.getByRole('dialog',{name:'Create event',exact:true});
     const title=`Fictional list ordering ${Date.now()}`;
-    await create.getByPlaceholder('उदा: कुल पूजा २०८३').fill(title);
+    await create.getByPlaceholder('e.g. Kul Puja BS 2083').fill(title);
     await create.getByRole('combobox',{name:/Date source/}).selectOption('AD');
     await create.getByLabel(/Gregorian date and time/).fill(new Date(Date.now()+86400000*3).toISOString().slice(0,16));
-    await create.getByRole('button',{name:'सिर्जना गर्नुहोस् (Save)',exact:true}).click();
+    await create.getByRole('button',{name:'Save',exact:true}).click();
     const card=page.getByRole('article',{name:title,exact:true});await expect(card).toBeVisible();
     expect(await headers(page)).toEqual(tokenBefore);
     const delayed=page.waitForResponse(r=>new URL(r.url()).pathname==='/calendar/events'&&r.request().method()==='GET');
@@ -41,13 +41,13 @@ test('organizer creates an AD gathering, edits its revision and cancels RSVP', a
   await page.getByRole('button', { name: /Create Event/i }).click();
   const create = page.getByRole('dialog', { name: 'Create event', exact: true });
   const title = `Fictional calendar acceptance ${Date.now()}`;
-  await create.getByPlaceholder('उदा: कुल पूजा २०८३').fill(title);
+  await create.getByPlaceholder('e.g. Kul Puja BS 2083').fill(title);
   await create.getByRole('combobox',{name:'Event type',exact:true}).selectOption('GENERAL_EVENT');
   await create.getByRole('combobox', { name: /Date source/ }).selectOption('AD');
   const start = new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 16);
   await create.getByLabel(/Gregorian date and time/).fill(start);
   await create.getByLabel(/One hour before/).check();
-  await create.getByRole('button', { name: 'सिर्जना गर्नुहोस् (Save)', exact: true }).click();
+  await create.getByRole('button', { name: 'Save', exact: true }).click();
   let card = page.getByRole('article', { name: title, exact: true });
   await expect(card).toBeVisible();
   const response = await page.request.get(`${API}/calendar/events`, { headers: await headers(page) });
@@ -74,7 +74,7 @@ test('organizer creates an AD gathering, edits its revision and cancels RSVP', a
   await edit.getByRole('button', { name: /Cancel event/ }).click();
   await expect(card.getByRole('status')).toContainText('Cancelled');
   await expect(card.getByRole('button', { name: /Going/ })).toBeDisabled();
-  await page.getByText('सबै कार्यक्रम हेर्नुहोस् (Browse all calendar events)',{exact:true}).click();
+  await page.getByText('Browse all calendar events',{exact:true}).click();
   const browse=page.getByRole('region',{name:'Browse all calendar events',exact:true});
   await browse.getByRole('button',{name:'Latest calendar events'}).click();
   await expect(browse).toContainText(`${title} updated`);
