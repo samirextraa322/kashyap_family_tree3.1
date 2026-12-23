@@ -12,10 +12,17 @@ import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
 import 'social_membership.dart';
 import '../localization/launch_copy.dart';
+import '../localization/member_name.dart';
 import '../services/calendar_time.dart';
 import '../widgets/heritage.dart';
 import '../localization/chat_group_labels.dart';
 import 'calendar_event_detail_screen.dart';
+
+/// Private chats are titled by the other person; the server sends no name when it may not be shown.
+String _conversationTitle(Map<dynamic, dynamic> row, bool nepali) => row['type'] == 'DIRECT'
+    ? memberName(row, 'partnerName', nepali: nepali) ??
+        (nepali ? 'निजी कुराकानी' : 'Private conversation')
+    : row['title'] as String;
 
 class ChatScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -181,7 +188,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final admitted = _access == SocialAccess.admitted;
     final query = _query.text.trim().toLowerCase();
     final matching = _conversations.where((row) =>
-        (row['title'] as String).toLowerCase().contains(query));
+        [_conversationTitle(row, context.usesNepali), row['partnerNameNepali'], row['partnerNameEnglish']]
+            .any((name) => name is String && name.toLowerCase().contains(query)));
     final locale = MaterialLocalizations.of(context);
     final purpose = context.launchText(
       ne: 'प्रमाणित सदस्यसँग निजी सन्देश पठाउनुहोस् र पारिवारिक समूहमा कुराकानी गर्नुहोस्।',
@@ -287,7 +295,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _conversationTile(Map<String, dynamic> row, MaterialLocalizations locale) {
-    final title = row['title'] as String;
+    final title = _conversationTitle(row, context.usesNepali);
     final unread = row['unreadCount'] as int? ?? 0;
     final date = DateTime.tryParse(row['updatedAt']?.toString() ?? '')?.toLocal();
     final group = row['type'] != 'DIRECT';
@@ -911,7 +919,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final groupLabels = chatGroupLabels(nepali: usesNepali);
     final outboxLabels = chatOutboxLabels(nepali: usesNepali);
-    return Scaffold(appBar:AppBar(title:Text(widget.conversation['title'] as String,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
+    return Scaffold(appBar:AppBar(title:Text(_conversationTitle(widget.conversation,context.usesNepali),maxLines:1,overflow:TextOverflow.ellipsis),actions:[
     if (_callsEnabled) ...[
       IconButton(tooltip:copy(ne:'भ्वाइस कल सुरु गर्नुहोस्',en:'Start voice call'),onPressed:_callBusy?null:()=>_refreshCall('START','VOICE'),icon:const Icon(Icons.call)),
       IconButton(tooltip:copy(ne:'भिडियो कल सुरु गर्नुहोस्',en:'Start video call'),onPressed:_callBusy?null:()=>_refreshCall('START','VIDEO'),icon:const Icon(Icons.videocam)),

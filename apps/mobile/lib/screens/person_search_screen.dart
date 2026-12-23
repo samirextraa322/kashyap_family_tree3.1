@@ -332,6 +332,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   }
 
   Widget _tabBody() {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
     if (_tab == 2) {
       return ChatScreen(
           // A new sign-in gets a fresh inbox instead of the previous session's state.

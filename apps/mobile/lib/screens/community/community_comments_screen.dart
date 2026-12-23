@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../comment_cases_screen.dart';
@@ -213,7 +214,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                 ..._comments.map((c) {
                   final comment = c as Map;
                   final authorTime = communityAuthorAndTime(
-                    authorName: comment['authorName'],
+                    authorName: memberName(comment, 'authorName',
+                        nepali: context.usesNepali),
                     createdAt: comment['createdAt'],
                     nepali: usesNepali,
                   );

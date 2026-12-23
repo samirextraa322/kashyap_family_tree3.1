@@ -171,7 +171,7 @@ String? communityNoticeText(String? key, {required bool nepali}) =>
 String communityNumber(int value, {required bool nepali}) =>
     _digits(value, nepali: nepali);
 
-/// Unused import guard is not needed; re-export only what callers use.
+/// "Name · time" line of a post or comment.
 String communityAuthorAndTime({
   required Object? authorName,
   required Object? createdAt,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../localization/member_name.dart';
 import '../../theme/app_theme.dart';
 import 'community_format.dart';
 
@@ -146,7 +147,8 @@ class CommunityPostCard extends StatelessWidget {
     final isPublished = status == 'PUBLISHED';
     final menuItems = _buildMenuItems(context);
     final authorTime = communityAuthorAndTime(
-      authorName: post['authorName'],
+      authorName: memberName(post, 'authorName',
+                        nepali: context.usesNepali),
       createdAt: post['createdAt'],
       nepali: usesNepali,
       now: now,
