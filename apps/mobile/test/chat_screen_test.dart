@@ -174,14 +174,18 @@ void main(){
     await _closeChat(tester);
   });
 
-  testWidgets('One-to-one chat shows no names or avatars above bubbles', (tester) async {
+  testWidgets('One-to-one chat shows the face once, in the header only', (tester) async {
     await _openChat(tester, type: 'DIRECT', messages: [
       _message('a1', 'asha', 1, 'Hello from Asha', name: 'Asha Test'),
       _message('v1', 'viewer', 2, 'Hello back'),
     ]);
     expect(find.text('Asha Test'), findsNothing);
     expect(find.text('Member'), findsNothing);
-    expect(find.byType(HeritageAvatar), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.byType(HeritageAvatar)),
+        findsOneWidget);
+    expect(find.byType(HeritageAvatar), findsOneWidget);
     expect(find.text('Sent'), findsOneWidget);
     await _closeChat(tester);
   });
