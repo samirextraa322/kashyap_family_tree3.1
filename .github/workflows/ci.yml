@@ -419,6 +419,18 @@ jobs:
           available=$(df --output=avail -BM "$HOME" | tail -1 | tr -dc '0-9')
           echo "Free disk space: ${available} MB"
           if [ "$available" -lt 12000 ]; then echo "::error::Only ${available} MB free; the emulator and app build need about 12000 MB"; exit 1; fi
+      # Run 51397921788 lost its runner while Gradle built beside the 4 GB emulator, API and database.
+      - name: Add swap for the emulator and app build on the disposable runner
+        run: |
+          free -m
+          sudo swapoff -a
+          sudo rm -f /mnt/kashyap-swap /kashyap-swap
+          sudo fallocate -l 6G /kashyap-swap
+          sudo chmod 600 /kashyap-swap
+          sudo mkswap /kashyap-swap
+          sudo swapon /kashyap-swap
+          free -m
+          df -h "$HOME"
       - name: Verify SDK packages with bounded archive recovery and retained diagnostics
         run: |
           export ANDROID_USER_HOME="$RUNNER_TEMP/kashyap-android-user"
@@ -431,6 +443,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m/' apps/mobile/android/gradle.properties
+          printf '\nkotlin.compiler.execution.strategy=in-process\norg.gradle.workers.max=2\n' >> apps/mobile/android/gradle.properties
       - name: Install, launch and verify the Android app
         uses: reactivecircus/android-emulator-runner@v2
         with:
