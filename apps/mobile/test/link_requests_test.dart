@@ -14,6 +14,7 @@ Map<String, dynamic> linkRequest(String id,
         {String status = 'proposed',
         String side = 'child',
         String? childPersonId = 'child-1',
+        String? childName,
         String? parentAcceptedAt,
         String? childAcceptedAt}) =>
     {
@@ -21,6 +22,7 @@ Map<String, dynamic> linkRequest(String id,
       'kind': 'parent_child',
       'parentPersonId': 'parent-1',
       'childPersonId': childPersonId,
+      'childName': childName,
       'viewerSide': side,
       'parentRole': 'BIOLOGICAL',
       'status': status,
@@ -245,6 +247,77 @@ void main() {
         isNull);
     expect(find.byKey(const Key('link-decline-r1')), findsOneWidget);
     expect(find.textContaining('name is not available'), findsOneWidget);
+  });
+
+  testWidgets('a newcomer with childName enables Confirm and shows self-reported note',
+      (tester) async {
+    final paths = <String>[];
+    final api = fakeApi(
+        incoming: [
+          linkRequest('r1',
+              side: 'parent',
+              childPersonId: null,
+              childName: '  Ravi Test  ')
+        ],
+        onPost: (write) async {
+          paths.add(write.url.path);
+          return jsonResponse(linkRequest('r1',
+              side: 'parent', childPersonId: null, status: 'committed'));
+        });
+    await show(tester, api);
+    expect(find.text('Ravi Test is your child (biological)'), findsOneWidget);
+    expect(
+        find.text(
+            'This person is not in the family tree yet and gave this name themselves. Confirm only if you know them.'),
+        findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('link-confirm-r1')))
+            .onPressed,
+        isNotNull);
+    expect(find.textContaining('name is not available'), findsNothing);
+    await press(tester, const Key('link-confirm-r1'));
+    expect(find.text('Ravi Test is your child (biological)'), findsNWidgets(2));
+    expect(
+        find.text(
+            'This person is not in the family tree yet and gave this name themselves. Confirm only if you know them.'),
+        findsNWidgets(2));
+    await tester.tap(find.byKey(yes));
+    await tester.pumpAndSettle();
+    expect(paths, ['/genealogy/link-requests/r1/accept']);
+  });
+
+  testWidgets('a newcomer with blank childName still disables Confirm',
+      (tester) async {
+    await show(
+        tester,
+        fakeApi(incoming: [
+          linkRequest('r1',
+              side: 'parent', childPersonId: null, childName: '   ')
+        ]));
+    expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('link-confirm-r1')))
+            .onPressed,
+        isNull);
+    expect(find.byKey(const Key('link-decline-r1')), findsOneWidget);
+    expect(find.textContaining('name is not available'), findsOneWidget);
+    expect(find.textContaining('gave this name themselves'), findsNothing);
+  });
+
+  testWidgets('a linked child ignores childName and uses the person record',
+      (tester) async {
+    await show(
+        tester,
+        fakeApi(incoming: [
+          linkRequest('r1',
+              side: 'parent',
+              childPersonId: 'child-1',
+              childName: 'Wrong Self Report')
+        ]));
+    expect(find.text('Sita Test is your child (biological)'), findsOneWidget);
+    expect(find.textContaining('Wrong Self Report'), findsNothing);
+    expect(find.textContaining('gave this name themselves'), findsNothing);
   });
 
   testWidgets('finished and unknown statuses offer no action', (tester) async {

@@ -10,6 +10,7 @@ class LinkRequest {
     required this.id,
     required this.parentPersonId,
     required this.childPersonId,
+    this.childName,
     required this.viewerSide,
     required this.parentRole,
     required this.status,
@@ -21,6 +22,7 @@ class LinkRequest {
         raw['id'] is! String ||
         raw['parentPersonId'] is! String ||
         raw['childPersonId'] is! String? ||
+        raw['childName'] is! String? ||
         (raw['viewerSide'] != 'parent' && raw['viewerSide'] != 'child') ||
         raw['parentRole'] is! String ||
         raw['status'] is! String ||
@@ -29,10 +31,16 @@ class LinkRequest {
       throw const FormatException('Malformed link request');
     }
     final side = raw['viewerSide'] as String;
+    final rawChildName = raw['childName'] as String?;
+    final childName = rawChildName?.trim();
     return LinkRequest(
       id: raw['id'] as String,
       parentPersonId: raw['parentPersonId'] as String,
       childPersonId: raw['childPersonId'] as String?,
+      childName:
+          (raw['childPersonId'] == null && childName != null && childName.isNotEmpty)
+              ? childName
+              : null,
       viewerSide: side,
       parentRole: raw['parentRole'] as String,
       status: raw['status'] as String,
@@ -46,6 +54,9 @@ class LinkRequest {
 
   /// Null while a child who is not yet in the tree is asking to join it.
   final String? childPersonId;
+
+  /// Self-reported full name for a newcomer when [childPersonId] is null.
+  final String? childName;
   final String viewerSide;
   final String parentRole;
   final String status;
@@ -248,7 +259,18 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     }
   }
 
+  bool _usesSelfReportedName(LinkRequest request) =>
+      request.viewerSide == 'parent' &&
+      request.childPersonId == null &&
+      request.childName != null;
+
+  String _selfReportedNote() => context.launchText(
+        ne: 'यो व्यक्ति अझै वंशावलीमा छैनन् र यो नाम आफैंले दिएका हुन्। चिन्नुहुन्छ भने मात्र पुष्टि गर्नुहोस्।',
+        en: 'This person is not in the family tree yet and gave this name themselves. Confirm only if you know them.',
+      );
+
   String? _name(LinkRequest request) {
+    if (_usesSelfReportedName(request)) return request.childName;
     final name = _names[request.otherPersonId];
     if (name == null) return null;
     return context.usesNepali
@@ -321,7 +343,18 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(title),
-        content: Text(relationship),
+        content: _usesSelfReportedName(request)
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(relationship),
+                  const SizedBox(height: 8),
+                  Text(_selfReportedNote(),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
+              )
+            : Text(relationship),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -381,6 +414,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   Widget _card(LinkRequest request, {required bool incoming}) {
     final copy = context.launchText;
     final canConfirm = request.actionable && !request.viewerAccepted;
+    final selfReported = _usesSelfReportedName(request);
     // Nobody is asked to confirm a relative the app cannot name.
     final unnamed = incoming && _name(request) == null;
     return Card(
@@ -389,6 +423,12 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_relationship(request)),
+              if (selfReported)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_selfReportedNote(),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
               const SizedBox(height: 4),
               Text(_statusLabel(request),
                   style: Theme.of(context).textTheme.bodySmall),

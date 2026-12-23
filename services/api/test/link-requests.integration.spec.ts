@@ -643,4 +643,223 @@ describe('E3-3 Mutual-consent link requests (hosted integration)', () => {
       .expect(429);
     expect(hitDailyLimit.headers['retry-after']).toBeDefined();
   });
+
+  it('GEN-06-NAME: exposes newcomer childName only to both parties, excludes it from storage/audits/inbox, and clears it after commit', async () => {
+    const newcomerName = 'Prakash Fictional';
+    const parentAcct = await users.findOrCreateByPhone('+9779843200001');
+    await users.setPhoneVerified(parentAcct.id, true);
+    await users.assignRole(parentAcct.id, Role.VERIFIED_MEMBER, branch1Id);
+    const parentPerson = await persons.createPerson(
+      {
+        branch_id: branch1Id,
+        generation: 4,
+        gender: Gender.MALE,
+        living_status: LivingStatus.LIVING,
+        birth_date_ad: '1980-05-10',
+        profile_visibility: PrivacyVisibility.PUBLIC,
+        is_claimed: true,
+        claimed_user_id: parentAcct.id,
+      },
+      [{ language: 'en', first_name: 'Suresh', last_name: 'Fictional', full_name: 'Suresh Fictional', is_primary: true }],
+    );
+    await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [parentPerson.id, parentAcct.id]);
+    const parentToken = await tokenFor(parentAcct.id);
+
+    const childAcct = await users.findOrCreateByPhone('+9779843200002');
+    await users.setPhoneVerified(childAcct.id, true);
+    await users.assignRole(childAcct.id, Role.REGISTERED_USER, null);
+    await db.query('UPDATE user_accounts SET unlinked_profile = $1 WHERE id = $2', [
+      JSON.stringify({
+        personalProfile: {
+          fullName: `  ${newcomerName}  `,
+          nameLanguage: 'en',
+          birthDate: { calendar: 'AD', value: '2007-05-10' },
+        },
+      }),
+      childAcct.id,
+    ]);
+    const childToken = await tokenFor(childAcct.id);
+
+    const createKey = randomUUID();
+    const created = await request(app.getHttpServer())
+      .post('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${childToken}`)
+      .set('Idempotency-Key', createKey)
+      .send({ targetPersonId: parentPerson.id, relation: 'PARENT_OF_ME' })
+      .expect(201);
+    const reqId = created.body.id as string;
+    expect(created.body.childPersonId).toBeNull();
+    expect(created.body.childName).toBe(newcomerName);
+
+    // Replay returns hydrated name, while stored receipt holds childName: null.
+    const replayed = await request(app.getHttpServer())
+      .post('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${childToken}`)
+      .set('Idempotency-Key', createKey)
+      .send({ targetPersonId: parentPerson.id, relation: 'PARENT_OF_ME' })
+      .expect(201);
+    expect(replayed.body.childName).toBe(newcomerName);
+
+    // Both parties see the exact same trimmed name; outsider sees neither request nor name.
+    const parentList = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${parentToken}`)
+      .expect(200);
+    expect(parentList.body.incoming.find((r: { id: string }) => r.id === reqId)?.childName).toBe(newcomerName);
+
+    const childList = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${childToken}`)
+      .expect(200);
+    expect(childList.body.outgoing.find((r: { id: string }) => r.id === reqId)?.childName).toBe(newcomerName);
+
+    const outsiderList = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${outsiderToken}`)
+      .expect(200);
+    expect(JSON.stringify(outsiderList.body)).not.toContain(reqId);
+    expect(JSON.stringify(outsiderList.body)).not.toContain(newcomerName);
+
+    // Suspended account gives null childName.
+    await db.query('UPDATE user_accounts SET is_suspended = TRUE WHERE id = $1', [childAcct.id]);
+    const whileSuspended = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${parentToken}`)
+      .expect(200);
+    expect(whileSuspended.body.incoming.find((r: { id: string }) => r.id === reqId)?.childName).toBeNull();
+    await db.query('UPDATE user_accounts SET is_suspended = FALSE WHERE id = $1', [childAcct.id]);
+
+    // Blank fullName gives null childName.
+    await db.query(
+      `UPDATE user_accounts
+       SET unlinked_profile = jsonb_set(unlinked_profile, '{personalProfile,fullName}', '"   "'::jsonb)
+       WHERE id = $1`,
+      [childAcct.id],
+    );
+    const whileBlank = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${parentToken}`)
+      .expect(200);
+    expect(whileBlank.body.incoming.find((r: { id: string }) => r.id === reqId)?.childName).toBeNull();
+    await db.query(
+      `UPDATE user_accounts
+       SET unlinked_profile = jsonb_set(unlinked_profile, '{personalProfile,fullName}', $2::jsonb)
+       WHERE id = $1`,
+      [childAcct.id, JSON.stringify(`  ${newcomerName}  `)],
+    );
+
+    // First acceptance then commit.
+    const acceptKey1 = randomUUID();
+    const half = await request(app.getHttpServer())
+      .post(`/genealogy/link-requests/${reqId}/accept`)
+      .set('Authorization', `Bearer ${childToken}`)
+      .set('Idempotency-Key', acceptKey1)
+      .expect(200);
+    expect(half.body.childName).toBe(newcomerName);
+
+    const committed = await request(app.getHttpServer())
+      .post(`/genealogy/link-requests/${reqId}/accept`)
+      .set('Authorization', `Bearer ${parentToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .expect(200);
+    expect(committed.body.status).toBe('committed');
+    expect(committed.body.createdPersonId).toBeTruthy();
+    expect(committed.body.childName).toBeNull();
+
+    const afterCommitList = await request(app.getHttpServer())
+      .get('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${parentToken}`)
+      .expect(200);
+    expect(afterCommitList.body.incoming.find((r: { id: string }) => r.id === reqId)?.childName).toBeNull();
+
+    // Replay of pre-commit create receipt also returns null once child has a Person.
+    const replayAfterCommit = await request(app.getHttpServer())
+      .post('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${childToken}`)
+      .set('Idempotency-Key', createKey)
+      .send({ targetPersonId: parentPerson.id, relation: 'PARENT_OF_ME' })
+      .expect(201);
+    expect(replayAfterCommit.body.childName).toBeNull();
+
+    // Privacy check: name is absent from receipts, audit_outbox, audit_logs, and notification_inbox.
+    const receiptRows = (
+      await db.query<{ response_json: { childName: string | null } }>(
+        `SELECT response_json FROM link_request_receipts WHERE idempotency_key = $1 OR idempotency_key = $2`,
+        [createKey, acceptKey1],
+      )
+    ).rows;
+    expect(receiptRows.length).toBeGreaterThanOrEqual(2);
+    for (const r of receiptRows) {
+      expect(r.response_json.childName).toBeNull();
+      expect(JSON.stringify(r.response_json)).not.toContain(newcomerName);
+    }
+
+    const outboxRows = (
+      await db.query<{ id: string; old_value: unknown; new_value: unknown }>(
+        `SELECT id, old_value, new_value FROM audit_outbox WHERE entity_type = 'LINK_REQUEST' AND entity_id = $1`,
+        [reqId],
+      )
+    ).rows;
+    for (const row of outboxRows) {
+      expect(JSON.stringify(row)).not.toContain(newcomerName);
+    }
+
+    const auditLogRows = (
+      await db.query<{ old_value: unknown; new_value: unknown }>(
+        `SELECT old_value, new_value FROM audit_logs WHERE entity_type = 'LINK_REQUEST' AND entity_id = $1`,
+        [reqId],
+      )
+    ).rows;
+    for (const row of auditLogRows) {
+      expect(JSON.stringify(row)).not.toContain(newcomerName);
+    }
+
+    const inboxRows = (
+      await db.query<{ message: string }>(
+        `SELECT ni.message FROM notification_inbox ni
+         JOIN audit_outbox ao ON ao.id = ni.outbox_id
+         WHERE ao.entity_type = 'LINK_REQUEST' AND ao.entity_id = $1`,
+        [reqId],
+      )
+    ).rows;
+    for (const row of inboxRows) {
+      expect(row.message).not.toContain(newcomerName);
+    }
+
+    // Linked child request always gives childName: null.
+    const linkedChildAcct = await users.findOrCreateByPhone('+9779843200003');
+    await users.setPhoneVerified(linkedChildAcct.id, true);
+    await users.assignRole(linkedChildAcct.id, Role.VERIFIED_MEMBER, branch1Id);
+    const linkedChildPerson = await persons.createPerson(
+      {
+        branch_id: branch1Id,
+        generation: 5,
+        gender: Gender.FEMALE,
+        living_status: LivingStatus.LIVING,
+        birth_date_ad: '2006-05-10',
+        profile_visibility: PrivacyVisibility.PUBLIC,
+        is_claimed: true,
+        claimed_user_id: linkedChildAcct.id,
+      },
+      [{ language: 'en', first_name: 'Kiran', last_name: 'Fictional', full_name: 'Kiran Fictional', is_primary: true }],
+    );
+    await db.query('UPDATE user_accounts SET person_id = $1, unlinked_profile = $2 WHERE id = $3', [
+      linkedChildPerson.id,
+      JSON.stringify({
+        personalProfile: {
+          fullName: 'Should Not Appear',
+          nameLanguage: 'en',
+          birthDate: { calendar: 'AD', value: '2006-05-10' },
+        },
+      }),
+      linkedChildAcct.id,
+    ]);
+    const linkedCreated = await request(app.getHttpServer())
+      .post('/genealogy/link-requests')
+      .set('Authorization', `Bearer ${parentToken}`)
+      .send({ targetPersonId: linkedChildPerson.id, relation: 'CHILD_OF_ME' })
+      .expect(201);
+    expect(linkedCreated.body.childPersonId).toBe(linkedChildPerson.id);
+    expect(linkedCreated.body.childName).toBeNull();
+  });
 });
