@@ -31,7 +31,7 @@ Use a **separate, empty** Supabase database for staging. Don't point staging at 
    - The **Endpoint** is shown on the same page, in the form `https://<project-ref>.storage.supabase.co/storage/v1/s3`. The **Region** is shown there too, for example `ap-south-1`.
    - The app won't start in production mode without this.
    - Treat these keys like the database password: they give full access to the bucket.
-4. **Resend.** Have your API key and the sender address you verified (for example `Kashyap Bansawali <no-reply@your-domain>`).
+4. **Resend.** Have your API key and the sender address you verified. Use the plain address only (for example `no-reply@your-domain`); the app adds the name itself, so `Name <address>` is rejected.
 
 ## Step 2: create the service from the Blueprint
 
@@ -44,7 +44,7 @@ Use a **separate, empty** Supabase database for staging. Don't point staging at 
 | `DATABASE_URL` | Supabase session-pooler URI from step 1 |
 | `REDIS_URL` | Upstash `rediss://` URL |
 | `RESEND_API_KEY` | Your Resend key |
-| `EMAIL_SENDER` | Your verified sender |
+| `EMAIL_SENDER` | Your verified sender, plain address only (`no-reply@your-domain`) |
 | `MEDIA_S3_ENDPOINT` | Supabase S3 endpoint, `https://<project-ref>.storage.supabase.co/storage/v1/s3` |
 | `MEDIA_S3_BUCKET` | Bucket name |
 | `MEDIA_S3_REGION` | Region shown on the S3 Connection page |
@@ -71,7 +71,9 @@ Free services sleep after 15 minutes without traffic. While asleep, reminders an
 
 ## Step 5: make yourself the first admin
 
-1. Sign in once from the app (or with `POST /auth/email/request` and `POST /auth/email/verify`) using an allowlisted email. This creates your account.
+1. The first sign-in needs a temporary switch. While `AUTH_ACCESS_INVITES_ENFORCED=true`, the allowlist is ignored and a new database has no invites, so nobody gets a code (audit event `ACCESS_INVITE_DENIED`). In Render, open **Environment**, set `AUTH_ACCESS_INVITES_ENFORCED` to `false`, and save. Only allowlisted emails can sign in meanwhile. After step 2, set it back to `true`: existing accounts keep access.
+
+   Then sign in once from the app (or with `POST /auth/email/request` and `POST /auth/email/verify`) using an allowlisted email. This creates your account.
 2. In the Supabase **SQL editor** for the staging database, run the query below. Use your own email.
 
 ```sql
