@@ -9,6 +9,17 @@ import 'package:kashyap_mobile/screens/comment_cases_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show MemorySessionStore;
 
+Future<void> _openPostMenu(
+  WidgetTester tester,
+  String postId,
+  String itemLabel,
+) async {
+  await tester.tap(find.byKey(ValueKey('post-menu-$postId')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(itemLabel));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('Unverified membership hides feed actions and offers retry',
       (tester) async {
@@ -136,7 +147,9 @@ void main() {
     service.setAuthToken('reply-session'); addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Comments (1)')); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('post-comments-post-id'))); await tester.pumpAndSettle();
+    expect(find.text('Older comments'), findsNothing);
+    expect(find.text('Latest comments'), findsNothing);
     await tester.tap(find.text('Reply')); await tester.pumpAndSettle();
     expect(find.text('Replying to: Fictional parent'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'Fictional child'); await tester.pump();
@@ -163,13 +176,15 @@ void main() {
     }));
     service.setAuthToken('page-session'); addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service))); await tester.pumpAndSettle();
-    await tester.tap(find.text('Comments (2)')); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('post-comments-post-id'))); await tester.pumpAndSettle();
     expect(find.text('Reply to: Older parent'),findsOneWidget);
+    expect(find.text('Latest comments'), findsNothing);
     await tester.tap(find.text('Older comments')); await tester.pumpAndSettle();
     expect(requests.last,'before=cursor-id'); expect(find.text('Older parent'),findsOneWidget);
-    expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Older comments')).onPressed,isNull);
+    expect(find.text('Older comments'), findsNothing);
     await tester.tap(find.text('Latest comments')); await tester.pumpAndSettle();
     expect(requests.last,''); expect(find.text('Older parent'),findsNothing);
+    expect(find.text('Latest comments'), findsNothing);
   });
   testWidgets('Comment removal requires a reason and reloads retained child with unavailable parent', (tester) async {
     tester.view.physicalSize = const Size(1200,1800); tester.view.devicePixelRatio = 1;
@@ -185,7 +200,7 @@ void main() {
     }));
     service.setAuthToken('removal-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Comments (2)'));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('post-comments-post-id')));await tester.pumpAndSettle();
     expect(find.byTooltip('Remove comment'),findsOneWidget);
     await tester.tap(find.byTooltip('Remove comment'));await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm comment removal')).onPressed,isNull);
@@ -239,7 +254,7 @@ void main() {
       expect(request.headers['Authorization'], 'Bearer community-session');
       if (request.method == 'POST') {
         submitted = jsonDecode(request.body) as Map<String, dynamic>;
-        return http.Response('{"id":"new-post"}', 201);
+        return http.Response('{"id":"new-post","moderationStatus":"PENDING"}', 201);
       }
       if (request.method == 'PUT') { liked = (jsonDecode(request.body) as Map)['liked'] as bool; return http.Response('{}', 200); }
       return http.Response(jsonEncode([{'id':'post-id','title':'Fictional discussion','content':'A fictional message',
@@ -249,16 +264,17 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('♡ 0 · Like'));await tester.pumpAndSettle();
-    expect(find.text('♥ 1 · Like'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('post-like-post-id')));await tester.pumpAndSettle();
+    expect(find.text('1'), findsOneWidget);
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
     await tester.tap(find.byTooltip('Create post'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'Fictional title');
     await tester.enterText(find.byType(TextFormField).at(1), 'Fictional body');
-    await tester.ensureVisible(find.text('Submit for review'));
-    await tester.tap(find.text('Submit for review'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Post'));
+    await tester.tap(find.text('Post'));await tester.pumpAndSettle();
     expect(submitted, {'title':'Fictional title','content':'Fictional body','category':'DISCUSSION'});
     expect(submitted!.containsKey('authorUserId'), isFalse);
-    expect(find.textContaining('Submitted for independent moderation'), findsOneWidget);
+    expect(find.text('Sent for review. It will appear once approved.'), findsOneWidget);
   });
   testWidgets('Author edits carry the viewed version and reason; history retains both snapshots', (tester) async {
     Map<String,dynamic>? edited;
@@ -269,7 +285,7 @@ void main() {
       if (request.method == 'PUT') {
         edited = jsonDecode(request.body) as Map<String,dynamic>;
         content = edited!['content'] as String; status = 'PENDING';
-        return http.Response('{}',200);
+        return http.Response('{"moderationStatus":"PENDING"}',200);
       }
       if (request.url.path.endsWith('/revisions')) {
         return http.Response(jsonEncode([
@@ -282,15 +298,17 @@ void main() {
     }));
     service.setAuthToken('revision-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Edit');
     expect(find.text('Original fictional message'),findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(1),'Updated fictional message');
     await tester.enterText(find.byType(TextFormField).at(2),'Correct gathering details');
-    await tester.ensureVisible(find.text('Submit for review'));
-    await tester.tap(find.text('Submit for review'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Post'));
+    await tester.tap(find.text('Post'));await tester.pumpAndSettle();
     expect(edited,{'title':'Fictional discussion','content':'Updated fictional message','category':'DISCUSSION','version':2,'reason':'Correct gathering details'});
-    expect(find.text('PENDING'),findsOneWidget);expect(find.text('♡ 0 · Like'),findsNothing);
-    await tester.tap(find.text('Revision history'));await tester.pumpAndSettle();
+    expect(find.text('Waiting for review'),findsOneWidget);
+    expect(find.text('PENDING'),findsNothing);
+    expect(find.byKey(const ValueKey('post-like-post-id')),findsNothing);
+    await _openPostMenu(tester, 'post-id', 'Revision history');
     expect(find.text('Original fictional message'),findsOneWidget);expect(find.text('Updated fictional message'),findsOneWidget);
     expect(find.text('Reason: Correct gathering details'),findsOneWidget);
   });
@@ -305,7 +323,7 @@ void main() {
     }));
     service.setAuthToken('history-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Moderation history'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Moderation history');
     expect(find.text('Fictional review reason'),findsOneWidget);
     expect(find.text('Appeal: RESOLVED'),findsOneWidget);
     expect(find.text('Fictional appeal explanation'),findsOneWidget);
@@ -325,7 +343,7 @@ void main() {
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"image-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Add image'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Add image');
     await tester.tap(find.text('Choose image'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Fictional image reason');await tester.pump();
     await tester.tap(find.text('Submit image for review'));await tester.pumpAndSettle();
@@ -337,19 +355,20 @@ void main() {
   testWidgets('Locality sharing carries explicit consent and the viewed version without a phone payload', (tester) async {
     Map? submitted;
     final service=GenealogyApiService(sessionStore:MemorySessionStore(),client:MockClient((request) async {
-      if(request.method=='PUT'){submitted=jsonDecode(request.body) as Map;return http.Response('{"version":6}',200);}
+      if(request.method=='PUT'){submitted=jsonDecode(request.body) as Map;return http.Response('{"version":6,"moderationStatus":"PENDING"}',200);}
       return http.Response(jsonEncode([{'id':'post-id','title':'Fictional sharing','content':'Fictional content','moderationStatus':'PUBLISHED','version':5,'canEdit':true,'sharing':{'localityVisibility':'PRIVATE','contactVisibility':'PRIVATE','contactConsent':false}}]),200);
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"sharing-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Location/contact sharing'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Location/contact sharing');
     expect(tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).every((tile)=>!tile.value),isTrue);
     await tester.enterText(find.byType(TextField).at(0),'Kaski');await tester.enterText(find.byType(TextField).at(1),'Pokhara');
     await tester.tap(find.text('Share approximate locality with verified post readers'));await tester.pump();
     await tester.enterText(find.byType(TextField).at(2),'Share approximate locality');await tester.pump();
-    await tester.ensureVisible(find.text('Save sharing for review'));await tester.tap(find.text('Save sharing for review'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save sharing'));await tester.tap(find.text('Save sharing'));await tester.pumpAndSettle();
     expect(submitted,{'version':5,'reason':'Share approximate locality','locality':{'district':'Kaski','municipality':'Pokhara'},'localityVisibility':'VERIFIED_COMMUNITY','contactVisibility':'PRIVATE','contactConsent':false});
     expect(submitted!.containsKey('phoneNumber'),isFalse);
+    expect(find.text('Sent for review. It will appear once approved.'), findsOneWidget);
   });
 
   testWidgets('Moderator sees private report evidence and escalation sends viewed version', (tester) async {
@@ -362,15 +381,16 @@ void main() {
     }));
     service.setAuthToken('case-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('Report evidence'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Report evidence');
     expect(find.text('Fictional private report concern'),findsOneWidget);
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Older reports')).onPressed,isNull);
     await tester.pageBack();await tester.pumpAndSettle();
-    await tester.tap(find.text('Escalate to central'));await tester.pumpAndSettle();
+    await _openPostMenu(tester, 'post-id', 'Escalate to central');
     await tester.enterText(find.byType(TextField),'Fictional central review request');await tester.pump();
     await tester.tap(find.text('Submit escalation'));await tester.pumpAndSettle();
     expect(submitted,{'version':7,'reason':'Fictional central review request'});
     expect(find.text('Escalated: awaiting independent central review.'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('post-menu-post-id')));await tester.pumpAndSettle();
     expect(find.text('Review'),findsNothing);
   });
 

@@ -24,6 +24,7 @@ import 'official_notices_screen.dart';
 import 'follow_manager_screen.dart';
 import 'authenticator_screen.dart';
 import 'person_invitation_screen.dart';
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
 
@@ -63,6 +64,39 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   int _tab = 0;
   String? _treeId;
   bool _familyLinkConfirmed = false;
+  String? _myPersonId;
+  int _myPersonSession = -1;
+  bool _loadingMyPersonId = false;
+
+  String? get _currentMyPersonId =>
+      _myPersonSession == widget.apiService.pushSessionGeneration
+          ? _myPersonId
+          : null;
+
+  Future<void> _loadMyPersonIdForTree() async {
+    final session = widget.apiService.pushSessionGeneration;
+    if (_loadingMyPersonId || widget.apiService.authToken == null) return;
+    _loadingMyPersonId = true;
+    try {
+      final profile = await widget.apiService.getMyProfile();
+      if (!mounted || widget.apiService.pushSessionGeneration != session) {
+        return;
+      }
+      final raw = profile['personId'];
+      final id = raw is String && raw.isNotEmpty ? raw : null;
+      setState(() {
+        _myPersonSession = session;
+        _myPersonId = id;
+        if (_tab == 1 && !_canFindFamily && _treeId == null && id != null) {
+          _treeId = id;
+        }
+      });
+    } catch (_) {
+      // Fall back to person chooser on the Tree tab.
+    } finally {
+      _loadingMyPersonId = false;
+    }
+  }
 
   bool get _canFindFamily =>
       widget.canFindFamily &&
@@ -241,9 +275,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
               }
               _tab = index;
               if (index == 1) {
-                _treeId = _canFindFamily ? null : _selectedPerson?.id;
+                final selfId = _currentMyPersonId;
+                _treeId = _canFindFamily
+                    ? null
+                    : (selfId ?? _selectedPerson?.id);
               }
             });
+            if (index == 1 &&
+                !_canFindFamily &&
+                _treeId == null &&
+                widget.apiService.authToken != null) {
+              _loadMyPersonIdForTree();
+            }
             if (index == 0 &&
                 _directory.isEmpty &&
                 _searchController.text.isEmpty) {
@@ -520,7 +563,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
         context,
         MaterialPageRoute(
             builder: (_) => PersonDetailScreen(
-                personId: person.id, apiService: widget.apiService)));
+                personId: person.id,
+                apiService: widget.apiService,
+                viewerPersonId: _currentMyPersonId)));
   }
 
   void _openTree(String? personId) {
@@ -735,28 +780,36 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                             }
                           },
                           leading: HeritageAvatar(
-                              name: person.displayName(context.usesNepali),
+                              name: person.displayName(usesNepali),
                               deceased:
                                   person.livingStatus == LivingStatus.deceased),
-                          title: Text(person.displayName(context.usesNepali),
+                          title: Text(person.displayName(usesNepali),
                               style: Theme.of(context).textTheme.titleMedium),
-                          subtitle: Text(
-                              [
-                                if (person.secondaryName(context.usesNepali)
-                                    case final other?)
-                                  other,
-                                if (person.branchName?.isNotEmpty == true)
-                                  person.branchName!,
-                                if (person.generation case final generation?)
-                                  context.launchText(
-                                      ne: '$generation औँ पुस्ता',
-                                      en: 'Generation $generation'),
-                                if (person.livingStatus ==
-                                    LivingStatus.deceased)
-                                  context.launchText(
-                                      ne: 'दिवंगत', en: 'Deceased'),
-                              ].join(' · '),
-                              style: Theme.of(context).textTheme.bodySmall),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (person.secondaryName(usesNepali)
+                                  case final other?)
+                                Text(other,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall),
+                              if ([
+                                    if (person.branchName?.isNotEmpty == true)
+                                      person.branchName!,
+                                    if (person.generation case final generation?)
+                                      copy(
+                                          ne: 'पुस्ता ${context.bsNumber(generation)}',
+                                          en: 'Generation $generation'),
+                                    if (person.livingStatus ==
+                                        LivingStatus.deceased)
+                                      copy(ne: 'दिवंगत', en: 'Deceased'),
+                                  ]
+                                  case final meta when meta.isNotEmpty)
+                                Text(meta.join(' · '),
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall),
+                            ],
+                          ),
                           trailing: const Icon(Icons.chevron_right, size: 18),
                         ),
                         if (discovery &&
@@ -789,6 +842,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                 onSignIn: widget.onSignIn,
                 onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
                 onViewVerification: _openVerification,
+                onMyPersonId: (id) {
+                  _myPersonSession = widget.apiService.pushSessionGeneration;
+                  _myPersonId = id;
+                },
                 onNotices: () => Navigator.push(
                     context,
                     MaterialPageRoute(

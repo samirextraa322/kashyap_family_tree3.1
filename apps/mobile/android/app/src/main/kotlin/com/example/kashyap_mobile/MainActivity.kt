@@ -6,6 +6,7 @@ import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
 import java.io.File
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -177,6 +178,35 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
+            if (call.method != "shareText") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val text = call.argument<String>("text")?.trim().orEmpty()
+            val chooserTitle = call.argument<String>("chooserTitle")?.trim().orEmpty()
+            if (text.isEmpty()) {
+                result.error("INVALID", "Share text is empty", null)
+                return@setMethodCallHandler
+            }
+            try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                if (sendIntent.resolveActivity(packageManager) == null) {
+                    result.error("NO_APP", "No app available to share", null)
+                    return@setMethodCallHandler
+                }
+                val chooser = Intent.createChooser(sendIntent, chooserTitle.ifEmpty { null })
+                startActivity(chooser)
+                result.success(true)
+            } catch (_: ActivityNotFoundException) {
+                result.error("NO_APP", "No app available to share", null)
+            } catch (_: Exception) {
+                result.error("SHARE_FAILED", "Could not open share sheet", null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/oem_battery").setMethodCallHandler { call, result ->
             when (call.method) {
                 "getDeviceBrand" -> result.success(mapOf(

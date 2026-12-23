@@ -1,0 +1,1247 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../localization/launch_copy.dart';
+import '../../services/genealogy_api_service.dart';
+import 'community_format.dart';
+
+const communityReelChannel = MethodChannel('kashyap/chat_attachments');
+
+class CommunityPostEditor extends StatefulWidget {
+  const CommunityPostEditor({super.key, this.post});
+
+  final Map? post;
+
+  @override
+  State<CommunityPostEditor> createState() => _CommunityPostEditorState();
+}
+
+class _CommunityPostEditorState extends State<CommunityPostEditor> {
+  final _title = TextEditingController();
+  final _content = TextEditingController();
+  final _reason = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  String _category = 'DISCUSSION';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.post != null) {
+      _title.text = widget.post!['title'] as String;
+      _content.text = widget.post!['content'] as String;
+      _category = widget.post!['category'] as String;
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _content.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final needsPreReviewNote = isReviewedCommunityCategory(_category);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.post == null
+              ? copy(ne: 'नयाँ पोस्ट', en: 'New post')
+              : copy(ne: 'सम्पादन', en: 'Edit post'),
+        ),
+      ),
+      body: Form(
+        key: _form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _title,
+              maxLength: 180,
+              decoration: InputDecoration(
+                labelText: copy(ne: 'शीर्षक', en: 'Title'),
+              ),
+              validator: (v) =>
+                  v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null,
+            ),
+            TextFormField(
+              controller: _content,
+              maxLength: 10000,
+              minLines: 4,
+              maxLines: 8,
+              decoration: InputDecoration(
+                labelText: copy(ne: 'सन्देश', en: 'Message'),
+              ),
+              validator: (v) =>
+                  v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null,
+            ),
+            if (widget.post != null) ...[
+              Text(
+                copy(
+                  ne: 'परिवर्तनहरू प्रकाशनअघि स्वतन्त्र समीक्षा आवश्यक हुन्छ।',
+                  en: 'Changes require independent review before publication.',
+                ),
+              ),
+              TextFormField(
+                controller: _reason,
+                maxLength: 1000,
+                decoration: InputDecoration(
+                  labelText: copy(ne: 'सम्पादनको कारण', en: 'Edit reason'),
+                ),
+                validator: (v) => v!.trim().length < 5
+                    ? copy(
+                        ne: 'कम्तीमा ५ अक्षर आवश्यक छ',
+                        en: 'At least 5 characters required',
+                      )
+                    : null,
+              ),
+            ],
+            DropdownButtonFormField<String>(
+              initialValue: _category,
+              decoration: InputDecoration(
+                labelText: copy(ne: 'प्रकार', en: 'Category'),
+              ),
+              items: [
+                if (widget.post?['category'] == 'ANNOUNCEMENT')
+                  DropdownMenuItem(
+                    value: 'ANNOUNCEMENT',
+                    child: Text(copy(ne: 'सूचना', en: 'Announcement')),
+                  ),
+                DropdownMenuItem(
+                  value: 'DISCUSSION',
+                  child: Text(copy(ne: 'छलफल', en: 'Discussion')),
+                ),
+                DropdownMenuItem(
+                  value: 'RITUAL',
+                  child: Text(copy(ne: 'परम्परा', en: 'Tradition')),
+                ),
+                DropdownMenuItem(
+                  value: 'ACHIEVEMENT',
+                  child: Text(copy(ne: 'उपलब्धि', en: 'Achievement')),
+                ),
+                DropdownMenuItem(
+                  value: 'MISSING_PERSON',
+                  child: Text(copy(ne: 'हराएको व्यक्ति', en: 'Missing person')),
+                ),
+                DropdownMenuItem(
+                  value: 'PROPERTY_ROOM',
+                  child: Text(
+                    copy(ne: 'घर / कोठा उपलब्धता', en: 'Property / room'),
+                  ),
+                ),
+                DropdownMenuItem(
+                  value: 'ASSISTANCE',
+                  child: Text(copy(ne: 'सहयोग अनुरोध', en: 'Assistance')),
+                ),
+                DropdownMenuItem(
+                  value: 'COMMUNITY_PROGRAM',
+                  child: Text(
+                    copy(ne: 'सामुदायिक कार्यक्रम', en: 'Community program'),
+                  ),
+                ),
+              ],
+              onChanged: (v) => setState(() => _category = v!),
+            ),
+            if (needsPreReviewNote)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.info_outline, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              copy(
+                                ne: 'सुरक्षाका लागि यो प्रकारका पोस्ट प्रकाशित हुनुअघि जाँच गरिन्छ।',
+                                en: 'Posts in this category are checked before they appear.',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () {
+                if (_form.currentState!.validate()) {
+                  Navigator.pop(context, {
+                    'title': _title.text.trim(),
+                    'content': _content.text.trim(),
+                    'category': _category,
+                    if (widget.post != null) 'version': widget.post!['version'],
+                    if (widget.post != null) 'reason': _reason.text.trim(),
+                  });
+                }
+              },
+              child: Text(copy(ne: 'पोस्ट गर्नुहोस्', en: 'Post')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CommunityReviewEditor extends StatefulWidget {
+  const CommunityReviewEditor({
+    super.key,
+    required this.title,
+    required this.review,
+    this.appeal = false,
+    this.mediaChange = false,
+    this.escalate = false,
+  });
+
+  final String title;
+  final bool review;
+  final bool appeal;
+  final bool mediaChange;
+  final bool escalate;
+
+  @override
+  State<CommunityReviewEditor> createState() => _CommunityReviewEditorState();
+}
+
+class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
+  final _notes = TextEditingController();
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.escalate
+              ? copy(ne: 'केन्द्रीय समीक्षा', en: 'Escalate to central')
+              : widget.mediaChange
+                  ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
+                  : widget.review
+                      ? copy(ne: 'समीक्षा', en: 'Review')
+                      : widget.appeal
+                          ? copy(ne: 'अपिल', en: 'Appeal')
+                          : copy(ne: 'रिपोर्ट', en: 'Report'),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(widget.title),
+          TextField(
+            controller: _notes,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 1000,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: copy(ne: 'कारण', en: 'Reason / notes'),
+            ),
+          ),
+          if (widget.review)
+            Wrap(
+              spacing: 12,
+              children: ['PUBLISHED', 'REJECTED']
+                  .map(
+                    (decision) => FilledButton(
+                      onPressed: _notes.text.trim().length < 5
+                          ? null
+                          : () => Navigator.pop(context, {
+                                'decision': decision,
+                                'notes': _notes.text.trim(),
+                              }),
+                      child: Text(
+                        decision == 'PUBLISHED'
+                            ? copy(ne: 'प्रकाशित गर्नुहोस्', en: 'Publish')
+                            : copy(ne: 'अस्वीकृत गर्नुहोस्', en: 'Reject'),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            )
+          else
+            FilledButton(
+              onPressed: _notes.text.trim().length < 5
+                  ? null
+                  : () => Navigator.pop(context, {'reason': _notes.text.trim()}),
+              child: Text(
+                widget.escalate
+                    ? copy(
+                        ne: 'केन्द्रीय समीक्षामा पठाउनुहोस्',
+                        en: 'Submit escalation',
+                      )
+                    : widget.mediaChange
+                        ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
+                        : widget.appeal
+                            ? copy(ne: 'अपिल पठाउनुहोस्', en: 'Submit appeal')
+                            : copy(
+                                ne: 'रिपोर्ट पठाउनुहोस्',
+                                en: 'Submit report',
+                              ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class CommunityRevisionScreen extends StatefulWidget {
+  const CommunityRevisionScreen({
+    super.key,
+    required this.api,
+    required this.post,
+  });
+
+  final GenealogyApiService api;
+  final Map post;
+
+  @override
+  State<CommunityRevisionScreen> createState() =>
+      _CommunityRevisionScreenState();
+}
+
+class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
+  List<dynamic> _rows = [];
+  String? _error;
+  int _page = 1;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(1);
+  }
+
+  Future<void> _load(int page) async {
+    setState(() => _loading = true);
+    try {
+      final rows = await widget.api.requestJson(
+        '/community/posts/${widget.post['id']}/revisions?page=$page',
+      );
+      if (mounted) {
+        setState(() {
+          _rows = rows as List;
+          _page = page;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _download(Map media) async {
+    final owner = widget.api.chatAccountId;
+    if (owner == null) return;
+    try {
+      final response = await widget.api.communityMedia(
+        '/posts/${widget.post['id']}/media/${media['assetId']}?variant=display',
+        owner,
+      );
+      if (!mounted || widget.api.chatAccountId != owner) return;
+      await communityReelChannel.invokeMethod('save', {
+        'dataBase64': base64Encode(response.bodyBytes),
+        'mimeType': 'image/webp',
+        'fileName': 'community-revision.webp',
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            copy(
+              ne: 'समीक्षाका लागि सामग्रीका संस्करणहरू सुरक्षित राखिन्छन्। इतिहास सुरु हुनुअघिका पुराना सम्पादनहरू उपलब्ध छैनन्।',
+              en: 'Content versions are retained for review. Older edits before history was enabled are unavailable.',
+            ),
+          ),
+          if (_error != null)
+            Text(_error!, style: const TextStyle(color: Colors.red)),
+          if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else
+            ..._rows.map(
+              (r) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "${copy(ne: 'संस्करण', en: 'Version')} ${r['version']} · ${r['title']}",
+                      ),
+                      Text(r['content'] as String),
+                      Text(r['category'] as String),
+                      Text("${copy(ne: 'कारण', en: 'Reason')}: ${r['reason']}"),
+                      Text(r['createdAt'].toString()),
+                      if (r['locality'] != null)
+                        Text(
+                          "${copy(ne: 'स्थान', en: 'Locality')}: ${r['locality']['district']} · ${r['locality']['municipality']} · ${r['localityVisibility']}",
+                        ),
+                      if (r['contactVisibility'] != null)
+                        Text(
+                          "${copy(ne: 'सम्पर्क साझेदारी', en: 'Contact sharing')}: ${r['contactVisibility']}",
+                        ),
+                      ...((r['media'] as List?) ?? []).map(
+                        (m) => TextButton(
+                          onPressed: () => _download(m as Map),
+                          child: Text(
+                            copy(ne: 'संस्करण तस्बिर', en: 'Revision image'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: _loading || _page == 1 ? null : () => _load(_page - 1),
+                child: Text(copy(ne: 'नयाँ संस्करण', en: 'Newer versions')),
+              ),
+              TextButton(
+                onPressed:
+                    _loading || _rows.length < 50 ? null : () => _load(_page + 1),
+                child: Text(copy(ne: 'पुराना संस्करण', en: 'Older versions')),
+              ),
+              if (_error != null)
+                TextButton(
+                  onPressed: _loading ? null : () => _load(_page),
+                  child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CommunityModerationHistoryScreen extends StatefulWidget {
+  const CommunityModerationHistoryScreen({
+    super.key,
+    required this.api,
+    required this.post,
+  });
+
+  final GenealogyApiService api;
+  final Map post;
+
+  @override
+  State<CommunityModerationHistoryScreen> createState() =>
+      _CommunityModerationHistoryScreenState();
+}
+
+class _CommunityModerationHistoryScreenState
+    extends State<CommunityModerationHistoryScreen> {
+  List<dynamic> _items = [];
+  int? _next;
+  int? _cursor;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(null);
+  }
+
+  Future<void> _load(int? cursor) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _cursor = cursor;
+    });
+    try {
+      final result = await widget.api.requestJson(
+        '/community/posts/${widget.post['id']}/moderation-history${cursor == null ? '' : '?beforeVersion=$cursor'}',
+      ) as Map;
+      if (mounted) {
+        setState(() {
+          _items = result['items'] as List;
+          _next = result['nextBeforeVersion'] as int?;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _items = [];
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history')),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_error != null) ...[
+                  Text(_error!),
+                  TextButton(
+                    onPressed: () => _load(_cursor),
+                    child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                  ),
+                ] else ...[
+                  if (_items.isEmpty)
+                    Text(
+                      copy(
+                        ne: 'कुनै निर्णय अभिलेख छैन।',
+                        en: 'No recorded decisions.',
+                      ),
+                    ),
+                  ..._items.map(
+                    (d) => Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "${copy(ne: 'संस्करण', en: 'Version')} ${d['version']} · ${d['decision']}",
+                            ),
+                            Text(d['notes'] as String),
+                            Text(d['createdAt'] as String),
+                            if (d['appeal'] != null) ...[
+                              Text(
+                                "${copy(ne: 'अपिल', en: 'Appeal')}: ${d['appeal']['status']}",
+                              ),
+                              Text(d['appeal']['reason'] as String),
+                              Text(d['appeal']['createdAt'] as String),
+                              if (d['appeal']['resolvedAt'] != null)
+                                Text(d['appeal']['resolvedAt'] as String),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _load(null),
+                    child: Text(
+                      copy(ne: 'पछिल्ला निर्णय', en: 'Latest decisions'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _next == null ? null : () => _load(_next),
+                    child: Text(
+                      copy(ne: 'पुराना निर्णय', en: 'Older decisions'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class CommunityImageEditor extends StatefulWidget {
+  const CommunityImageEditor({
+    super.key,
+    required this.api,
+    required this.post,
+  });
+
+  final GenealogyApiService api;
+  final Map post;
+
+  @override
+  State<CommunityImageEditor> createState() => _CommunityImageEditorState();
+}
+
+class _CommunityImageEditorState extends State<CommunityImageEditor> {
+  final _reason = TextEditingController();
+  Map<String, String>? _file;
+  Map<String, dynamic>? _body;
+  String? _error;
+  String? _owner;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _owner = widget.api.chatAccountId;
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    try {
+      final file = await communityReelChannel.invokeMapMethod<String, String>(
+        'pick',
+      );
+      if (file == null) return;
+      if (!['image/png', 'image/jpeg', 'image/webp'].contains(file['mimeType']) ||
+          (file['dataBase64']?.length ?? 0) > 6990508) {
+        throw Exception('Choose PNG, JPEG or WebP up to 5 MB');
+      }
+      if (mounted) {
+        setState(() => _file = Map<String, String>.from(file));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  Future<void> _submit() async {
+    setState(() => _busy = true);
+    try {
+      if (_owner == null) {
+        throw StateError('Sign in to upload an image');
+      }
+      if (_body == null) {
+        final random = Random.secure();
+        final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        final h = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+        final id =
+            '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+        _body = {
+          ..._file!,
+          'version': widget.post['version'],
+          'reason': _reason.text.trim(),
+          'clientUploadId': id,
+        };
+      }
+      await widget.api.communityMedia(
+        '/posts/${widget.post['id']}/media',
+        _owner!,
+        method: 'POST',
+        data: _body,
+      );
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            copy(
+              ne: '५ MB सम्मको PNG, JPEG वा WebP। तस्बिर परिवर्तनमा स्वतन्त्र समीक्षा आवश्यक हुन्छ।',
+              en: 'PNG, JPEG or WebP up to 5 MB. Image changes require independent review. Feed downloads remove image metadata.',
+            ),
+          ),
+          if (_error != null) Text(_error!),
+          TextButton(
+            onPressed: _busy || _body != null ? null : _pick,
+            child: Text(
+              _file == null
+                  ? copy(ne: 'तस्बिर छान्नुहोस्', en: 'Choose image')
+                  : copy(ne: 'तस्बिर चयन गरियो', en: 'Image selected'),
+            ),
+          ),
+          TextField(
+            controller: _reason,
+            enabled: !_busy && _body == null,
+            maxLength: 1000,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: copy(
+                ne: 'तस्बिर परिवर्तन कारण',
+                en: 'Image change reason',
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: _busy ||
+                    (_body == null &&
+                        (_file == null || _reason.text.trim().length < 5))
+                ? null
+                : _submit,
+            child: Text(
+              _body == null
+                  ? copy(
+                      ne: 'समीक्षाको लागि पठाउनुहोस्',
+                      en: 'Submit image for review',
+                    )
+                  : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry image upload'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CommunitySharingEditor extends StatefulWidget {
+  const CommunitySharingEditor({super.key, required this.post});
+
+  final Map post;
+
+  @override
+  State<CommunitySharingEditor> createState() => _CommunitySharingEditorState();
+}
+
+class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
+  final _district = TextEditingController();
+  final _municipality = TextEditingController();
+  final _reason = TextEditingController();
+  bool _shareLocality = false;
+  bool _shareContact = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _district.text = widget.post['locality']?['district'] as String? ?? '';
+    _municipality.text =
+        widget.post['locality']?['municipality'] as String? ?? '';
+    _shareLocality =
+        widget.post['sharing']?['localityVisibility'] == 'VERIFIED_COMMUNITY';
+    _shareContact = widget.post['sharing']?['contactConsent'] == true;
+  }
+
+  @override
+  void dispose() {
+    _district.dispose();
+    _municipality.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final needsPreReviewNote =
+        isReviewedCommunityCategory(widget.post['category'] as String?);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          copy(ne: 'स्थान / सम्पर्क', en: 'Location/contact sharing'),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            copy(
+              ne: 'जिल्ला र नगरपालिकाको नाम मात्र; घर नम्बर, ठेगाना वा निर्देशांक नराख्नुहोस्। निजी स्थान तपाईं र समीक्षकलाई मात्र देखिन्छ।',
+              en: 'District and municipality names only; no street address, house numbers or coordinates. Private locality is visible to you and scoped moderators.',
+            ),
+          ),
+          TextField(
+            controller: _district,
+            maxLength: 80,
+            decoration: InputDecoration(
+              labelText: copy(ne: 'जिल्ला', en: 'District'),
+            ),
+          ),
+          TextField(
+            controller: _municipality,
+            maxLength: 80,
+            decoration: InputDecoration(
+              labelText: copy(ne: 'नगरपालिका', en: 'Municipality'),
+            ),
+          ),
+          SwitchListTile(
+            title: Text(
+              copy(
+                ne: 'प्रमाणित पाठकसँग अनुमानित स्थान साझा गर्नुहोस्',
+                en: 'Share approximate locality with verified post readers',
+              ),
+            ),
+            value: _shareLocality,
+            onChanged: (v) => setState(() => _shareLocality = v),
+          ),
+          SwitchListTile(
+            title: Text(
+              copy(
+                ne: 'प्रमाणित पाठकसँग मेरो फोन नम्बर साझा गर्न सहमत छु',
+                en: 'I consent to share my verified phone with verified post readers',
+              ),
+            ),
+            value: _shareContact,
+            onChanged: (v) => setState(() => _shareContact = v),
+          ),
+          Text(
+            copy(
+              ne: 'स्थान र सम्पर्क साझेदारी हालको गोपनीयता सेटिङअनुसार हुन्छ। फोन नम्बर संस्करण इतिहासमा राखिँदैन।',
+              en: 'Location/contact sharing follows current profile address/contact privacy and adult-profile protection. Phone numbers are not copied into revision history.',
+            ),
+          ),
+          if (needsPreReviewNote)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                copy(
+                  ne: 'सुरक्षाका लागि यो प्रकारका पोस्ट प्रकाशित हुनुअघि जाँच गरिन्छ।',
+                  en: 'Posts in this category are checked before they appear.',
+                ),
+              ),
+            ),
+          TextField(
+            controller: _reason,
+            maxLength: 1000,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: copy(ne: 'कारण', en: 'Sharing change reason'),
+            ),
+          ),
+          FilledButton(
+            onPressed: _reason.text.trim().length < 5
+                ? null
+                : () => Navigator.pop(context, {
+                      'version': widget.post['version'],
+                      'reason': _reason.text.trim(),
+                      'locality': _district.text.trim().isEmpty &&
+                              _municipality.text.trim().isEmpty
+                          ? null
+                          : {
+                              'district': _district.text.trim(),
+                              'municipality': _municipality.text.trim(),
+                            },
+                      'localityVisibility': _shareLocality
+                          ? 'VERIFIED_COMMUNITY'
+                          : 'PRIVATE',
+                      'contactVisibility': _shareContact
+                          ? 'VERIFIED_COMMUNITY'
+                          : 'PRIVATE',
+                      'contactConsent': _shareContact,
+                    }),
+            child: Text(
+              copy(ne: 'साझेदारी सुरक्षित गर्नुहोस्', en: 'Save sharing'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CommunityReportEvidenceScreen extends StatefulWidget {
+  const CommunityReportEvidenceScreen({
+    super.key,
+    required this.api,
+    required this.post,
+  });
+
+  final GenealogyApiService api;
+  final Map post;
+
+  @override
+  State<CommunityReportEvidenceScreen> createState() =>
+      _CommunityReportEvidenceScreenState();
+}
+
+class _CommunityReportEvidenceScreenState
+    extends State<CommunityReportEvidenceScreen> {
+  Map? _page;
+  String? _error;
+  String? _before;
+  String? _beforeEscalation;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({String? before, String? beforeEscalation}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _before = before;
+      _beforeEscalation = beforeEscalation;
+    });
+    final query = Uri(
+      queryParameters: {
+        if (before != null) 'before': before,
+        if (beforeEscalation != null) 'beforeEscalation': beforeEscalation,
+      },
+    ).query;
+    try {
+      final result = await widget.api.requestJson(
+        '/community/posts/${widget.post['id']}/reports?$query',
+      ) as Map;
+      if (mounted) {
+        setState(() => _page = result);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _page = null;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(copy(ne: 'रिपोर्ट प्रमाण', en: 'Report evidence')),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_error != null) ...[
+                  Text(_error!),
+                  TextButton(
+                    onPressed: () => _load(
+                      before: _before,
+                      beforeEscalation: _beforeEscalation,
+                    ),
+                    child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                  ),
+                ],
+                if (_page != null) ...[
+                  Text(
+                    copy(
+                      ne: "हालको पोस्ट संस्करण: ${_page!['version']}। रिपोर्टकर्ताको पहिचान गोप्य रहन्छ।",
+                      en: "Current post version: ${_page!['version']}. Reporter identities are private. Inspect revision and moderation history before deciding.",
+                    ),
+                  ),
+                  Text(copy(ne: 'रिपोर्टहरू', en: 'Reports')),
+                  if ((_page!['reports']['items'] as List).isEmpty)
+                    Text(
+                      copy(
+                        ne: 'कुनै रिपोर्ट अभिलेख छैन।',
+                        en: 'No recorded reports.',
+                      ),
+                    ),
+                  ...(_page!['reports']['items'] as List).map(
+                    (r) => Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "${r['status']} · ${copy(ne: 'रिपोर्ट संस्करण', en: 'Reported version')}: ${r['reportedVersion'] ?? copy(ne: 'उपलब्ध छैन', en: 'Unavailable for historical report')}",
+                            ),
+                            Text(r['reason'] as String),
+                            Text(r['createdAt'] as String),
+                            if (r['reviewNotes'] != null)
+                              Text(
+                                "${copy(ne: 'निर्णय', en: 'Resolution')}: ${r['reviewNotes']}",
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _page!['reports']['nextBefore'] == null
+                        ? null
+                        : () => _load(
+                              before: _page!['reports']['nextBefore'] as String,
+                              beforeEscalation: _beforeEscalation,
+                            ),
+                    child: Text(copy(ne: 'पुराना रिपोर्ट', en: 'Older reports')),
+                  ),
+                  Text(copy(ne: 'केन्द्रीय समीक्षा', en: 'Central escalations')),
+                  if ((_page!['escalations']['items'] as List).isEmpty)
+                    Text(
+                      copy(
+                        ne: 'कुनै केन्द्रीय समीक्षा अभिलेख छैन।',
+                        en: 'No recorded escalations.',
+                      ),
+                    ),
+                  ...(_page!['escalations']['items'] as List).map(
+                    (r) => Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "${r['status']} · ${copy(ne: 'पेश संस्करण', en: 'Submitted version')}: ${r['submittedVersion']}",
+                            ),
+                            Text(r['reason'] as String),
+                            Text(r['createdAt'] as String),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _page!['escalations']['nextBefore'] == null
+                        ? null
+                        : () => _load(
+                              before: _before,
+                              beforeEscalation: _page!['escalations']
+                                  ['nextBefore'] as String,
+                            ),
+                    child: Text(
+                      copy(
+                        ne: 'पुराना केन्द्रीय समीक्षा',
+                        en: 'Older escalations',
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _load(),
+                    child: Text(
+                      copy(ne: 'पछिल्ला प्रमाण', en: 'Latest evidence'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class CommunityReelEditor extends StatefulWidget {
+  const CommunityReelEditor({super.key, required this.api});
+
+  final GenealogyApiService api;
+
+  @override
+  State<CommunityReelEditor> createState() => _CommunityReelEditorState();
+}
+
+class _CommunityReelEditorState extends State<CommunityReelEditor> {
+  final _caption = TextEditingController();
+  late final String? _owner;
+  late final int _session;
+  Uint8List? _video;
+  bool _comments = true;
+  bool _busy = false;
+  String? _error;
+  String? _uploadId;
+  double _uploadProgress = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final api = widget.api;
+    _owner = api.chatAccountId;
+    _session = api.pushSessionGeneration;
+  }
+
+  @override
+  void dispose() {
+    _caption.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final picked =
+          await communityReelChannel.invokeMethod<Uint8List>('pickReel');
+      if (mounted && picked != null) setState(() => _video = picked);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _newUploadId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<void> _upload() async {
+    final owner = _owner;
+    final video = _video;
+    final caption = _caption.text.trim();
+    if (owner == null || video == null || caption.isEmpty) {
+      setState(() => _error = 'Sign in, choose a video and add a caption');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _uploadProgress = 0;
+    });
+    try {
+      await widget.api.uploadCommunityReel(
+        owner: owner,
+        session: _session,
+        uploadId: _uploadId ??= _newUploadId(),
+        caption: caption,
+        commentsEnabled: _comments,
+        video: video,
+        onProgress: (value) {
+          if (mounted && _busy) setState(() => _uploadProgress = value);
+        },
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(title: Text(copy(ne: 'नयाँ भिडियो', en: 'New reel'))),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            copy(
+              ne: 'सामुदायिक दर्शक · MP4 · अधिकतम ५ मिनेट र २० MiB',
+              en: 'Community audience · MP4 · Up to 5 minutes and 20 MiB',
+            ),
+          ),
+          OutlinedButton(
+            onPressed: _busy || _uploadId != null ? null : _pick,
+            child: Text(
+              _video == null
+                  ? copy(ne: 'भिडियो छान्नुहोस्', en: 'Choose video')
+                  : copy(
+                      ne: 'अर्को भिडियो छान्नुहोस्',
+                      en: 'Replace selected video',
+                    ),
+            ),
+          ),
+          TextField(
+            controller: _caption,
+            enabled: !_busy && _uploadId == null,
+            maxLength: 2000,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: copy(ne: 'विवरण', en: 'Caption'),
+            ),
+          ),
+          SwitchListTile(
+            title: Text(
+              copy(ne: 'टिप्पणी अनुमति दिनुहोस्', en: 'Allow comments'),
+            ),
+            value: _comments,
+            onChanged: _busy || _uploadId != null
+                ? null
+                : (value) => setState(() => _comments = value),
+          ),
+          if (_busy && _uploadId != null) ...[
+            LinearProgressIndicator(
+              value: _uploadProgress < 1 ? _uploadProgress : null,
+            ),
+            Text(
+              _uploadProgress < 1
+                  ? copy(ne: 'भिडियो अपलोड हुँदैछ…', en: 'Uploading video…')
+                  : copy(
+                      ne: 'भिडियो जाँच हुँदैछ…',
+                      en: 'Scanning and validating video…',
+                    ),
+            ),
+          ],
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          FilledButton(
+            onPressed: _busy ? null : _upload,
+            child: Text(
+              _uploadId == null
+                  ? copy(
+                      ne: 'समीक्षाको लागि पठाउनुहोस्',
+                      en: 'Send for moderation',
+                    )
+                  : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry upload'),
+            ),
+          ),
+          if (!_busy && _uploadId != null)
+            TextButton(
+              onPressed: () => setState(() => _uploadId = null),
+              child: Text(
+                copy(
+                  ne: 'पठाउनुअघि मस्यौदा सम्पादन गर्नुहोस्',
+                  en: 'Edit draft before sending',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

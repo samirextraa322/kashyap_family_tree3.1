@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/person.dart';
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/calendar_time.dart';
@@ -13,6 +14,7 @@ class HomeDashboard extends StatefulWidget {
   final ValueChanged<String?> onTree;
   final VoidCallback onCalendar, onNotices, onCulture, onProfile, onMessages;
   final VoidCallback? onSignIn, onFindFamily, onViewVerification;
+  final ValueChanged<String?>? onMyPersonId;
   const HomeDashboard(
       {super.key,
       required this.api,
@@ -26,6 +28,7 @@ class HomeDashboard extends StatefulWidget {
       this.onSignIn,
       this.onFindFamily,
       this.onViewVerification,
+      this.onMyPersonId,
       required this.onMessages});
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
@@ -89,6 +92,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
       if (!_current) return;
       setState(() => _profile = profile);
       final id = profile['personId'];
+      widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
         final person = await widget.api.getPerson(id);
@@ -168,18 +172,23 @@ class _HomeDashboardState extends State<HomeDashboard> {
     final pending = _claimStatus != null;
     final needsCorrection = _claimStatus == 'CORRECTION_REQUESTED';
     final personalName = personal is Map ? personal['fullName'] : null;
-    final name = !linked && personalName is String
-        ? personalName
+    String pickName(Object? preferred, Object? fallback) {
+      final p = preferred is String ? preferred.trim() : '';
+      if (p.isNotEmpty) return p;
+      return fallback is String ? fallback.trim() : '';
+    }
+
+    final name = !linked &&
+            personalName is String &&
+            personalName.trim().isNotEmpty
+        ? personalName.trim()
         : person is Map
-            ? (person[context.usesNepali
-                        ? 'primaryNameNepali'
-                        : 'primaryNameEnglish'] ??
-                    person['primaryNameNepali'] ??
-                    person['primaryNameEnglish'] ??
-                    '')
-                .toString()
-            : personal is Map
-                ? (personal['fullName'] ?? '').toString()
+            ? pickName(
+                person[usesNepali ? 'primaryNameNepali' : 'primaryNameEnglish'],
+                person[usesNepali ? 'primaryNameEnglish' : 'primaryNameNepali'],
+              )
+            : personalName is String
+                ? personalName.trim()
                 : '';
     final people = authenticated && linked
         ? _family
@@ -419,7 +428,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
                             if (p.generation != null)
                               Text(
                                   copy(
-                                      ne: 'पुस्ता ${p.generation}',
+                                      ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
                                       en: 'Generation ${p.generation}'),
                                   style: Theme.of(context).textTheme.bodySmall),
                           ])));

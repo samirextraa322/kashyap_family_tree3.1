@@ -45,12 +45,18 @@ Future<void> listView(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> tapNode(WidgetTester tester, String key) async {
-  final control = find.byKey(ValueKey(key));
-  await tester.scrollUntilVisible(control, 180,
+Future<void> tapNode(WidgetTester tester, String cardId, String key) async {
+  final card = find.byKey(ValueKey('tree-node-$cardId'));
+  await tester.scrollUntilVisible(card, 180,
     scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
   // ensureVisible can jump the scroll position without laying out the next
   // frame. Complete that layout before deriving the control's tap position.
+  await tester.pumpAndSettle();
+  expect(card.hitTestable(), findsOneWidget);
+  await tester.tap(card);
+  await tester.pumpAndSettle();
+  final control = find.byKey(ValueKey(key));
+  await tester.ensureVisible(control);
   await tester.pumpAndSettle();
   expect(control.hitTestable(), findsOneWidget);
   await tester.tap(control);
@@ -67,10 +73,10 @@ void main() {
     expect(find.text('spouse'), findsOneWidget);
     expect(api.calls, [(id: 'root', ancestors: 2, descendants: 2)]);
     await listView(tester);
-    await tapNode(tester, 'tree-focus-parent');
+    await tapNode(tester, 'parent', 'tree-focus-parent');
     expect(find.text('sibling'), findsOneWidget);
     expect(api.calls.last, (id: 'parent', ancestors: 2, descendants: 2));
-    await tapNode(tester, 'tree-detail-sibling');
+    await tapNode(tester, 'sibling', 'tree-detail-sibling');
     expect(api.details, ['sibling']);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -85,7 +91,7 @@ void main() {
     await tester.pumpWidget(screen(api, scale: 2));
     await tester.pumpAndSettle();
     await listView(tester);
-    await tapNode(tester, 'tree-ancestors-grandparent');
+    await tapNode(tester, 'grandparent', 'tree-ancestors-grandparent');
     await tester.scrollUntilVisible(find.text('great-grandparent'), 180,
       scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     expect(find.text('great-grandparent'), findsOneWidget);
@@ -102,7 +108,7 @@ void main() {
     await tester.pumpWidget(screen(api, scale: 2));
     await tester.pumpAndSettle();
     await listView(tester);
-    await tapNode(tester, 'tree-focus-parent');
+    await tapNode(tester, 'parent', 'tree-focus-parent');
     expect(api.calls.last.id, 'parent');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -118,7 +124,7 @@ void main() {
       if (failing) throw StateError('private source detail must not be shown');
       return node(id, children: [node('fresh-child')]);
     };
-    await tapNode(tester, 'tree-descendants-grandchild');
+    await tapNode(tester, 'grandchild', 'tree-descendants-grandchild');
     expect(find.text('root'), findsNothing);
     expect(find.textContaining('private source detail'), findsNothing);
     expect(api.calls.last.id, 'grandchild');
