@@ -1116,6 +1116,19 @@ class GalleryApi extends GenealogyApiService {
       if (path.endsWith('/tree')) {
         return _json(fixture.treeFor(personId));
       }
+      if (path.endsWith('/path')) {
+        return _json({
+          'path': {
+            'nodes': const [
+              {'personId': GalleryFixture.mePersonId},
+              {'personId': GalleryFixture.hariPersonId},
+              {'personId': 'p-devi'},
+            ],
+            'steps': const ['parent', 'parent'],
+            'hops': 2,
+          },
+        });
+      }
       if (path.endsWith('/memorial')) {
         return _json({
           'personId': personId,
@@ -1182,6 +1195,36 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path.startsWith('/notifications/') && method == 'POST') {
       return _json({'success': true});
+    }
+    if (path == '/notifications/preferences') {
+      return _json(const {
+        'preferences': {'events': true, 'birthdays': true, 'chat': true},
+      });
+    }
+    if (path.endsWith('/comments/browse')) {
+      return _json({
+        'items': [
+          {
+            'id': 'c-1',
+            'authorNameNepali': 'हरि अधिकारी',
+            'authorNameEnglish': 'Hari Adhikari',
+            'content': fixture.nepali
+                ? 'मसँग हजुरबुबाको एउटा तस्बिर छ, शनिबार ल्याउँछु।'
+                : 'I have one of grandfather. I will bring it on Saturday.',
+            'createdAt': '2026-12-23T10:00:00Z',
+            'canRemove': false,
+          },
+          {
+            'id': 'c-2',
+            'authorNameNepali': 'सीता अधिकारी',
+            'authorNameEnglish': 'Sita Adhikari',
+            'content': fixture.nepali ? 'धेरै राम्रो!' : 'Wonderful!',
+            'createdAt': '2026-12-23T08:00:00Z',
+            'canRemove': true,
+          },
+        ],
+        'nextBefore': null,
+      });
     }
     if (path == '/community/posts') {
       return _json(fixture.communityPosts);

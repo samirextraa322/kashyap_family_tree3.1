@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
 
 const _allowedKinshipSteps = {'parent', 'child', 'spouse'};
 
@@ -74,7 +76,7 @@ class KinshipPathModel {
 String kinshipStepLabel(String step, {required bool nepali}) => switch (step) {
       'parent' => nepali ? 'अभिभावक' : 'parent',
       'child' => nepali ? 'सन्तान' : 'child',
-      'spouse' => nepali ? 'दम्पती' : 'spouse',
+      'spouse' => nepali ? 'जीवनसाथी' : 'spouse',
       _ => nepali ? 'सम्बन्ध उपलब्ध छैन' : 'connection unavailable',
     };
 
@@ -103,6 +105,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
   bool _failed = false;
   KinshipPathModel? _path;
   Map<String, String> _resolvedNames = {};
+  Map<String, PersonDetail> _people = {};
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -119,6 +122,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       setState(() {
         _path = null;
         _resolvedNames = {};
+        _people = {};
         _loading = false;
         _failed = true;
         _notFound = false;
@@ -140,6 +144,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       _failed = false;
       _path = null;
       _resolvedNames = {};
+      _people = {};
     });
     try {
       final raw = await widget.api.requestJson(
@@ -148,11 +153,11 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       if (!_current) return;
       final parsed = KinshipPathModel.parse(raw);
       final names = <String, String>{};
+      final people = <String, PersonDetail>{};
       final idsToFetch = <String>{};
       for (var i = 0; i < parsed.nodes.length; i++) {
         final node = parsed.nodes[i];
         if (i == 0 || node.hidden || node.personId == null) continue;
-        if (node.personId == widget.targetPersonId) continue;
         idsToFetch.add(node.personId!);
       }
       if (!mounted || !_current) return;
@@ -161,6 +166,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
         idsToFetch.map((id) async {
           try {
             final person = await widget.api.getPerson(id);
+            people[id] = person;
             final name = person.displayName(usesNepali).trim();
             if (name.isNotEmpty) {
               names[id] = name;
@@ -174,6 +180,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       setState(() {
         _path = parsed;
         _resolvedNames = names;
+        _people = people;
         _loading = false;
       });
     } catch (error) {
@@ -201,9 +208,24 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
     return copy(ne: 'गोप्य परिवारका सदस्य', en: 'Private family member');
   }
 
+  /// "Hari's parent": who this person is to the one just above. A neutral step,
+  /// never a kinship term.
+  String _link(BuildContext context, int index) {
+    final step =
+        kinshipStepLabel(_path!.steps[index - 1], nepali: context.usesNepali);
+    if (index == 1) {
+      return context.launchText(ne: 'तपाईंको $step', en: 'Your $step');
+    }
+    final above = _path!.nodes[index - 1];
+    if (above.hidden || !_resolvedNames.containsKey(above.personId)) {
+      return context.launchText(ne: 'उहाँको $step', en: 'Their $step');
+    }
+    final name = _nodeLabel(context, above, index - 1);
+    return context.launchText(ne: '${name}को $step', en: '$name’s $step');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final usesNepali = context.usesNepali;
     final copy = context.launchText;
     return SafeArea(
       child: SingleChildScrollView(
@@ -266,25 +288,22 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
             ] else ...[
               Text(
                 copy(
-                  ne: 'प्रमाणित अभिभावक, सन्तान वा दम्पती सम्बन्धको क्रम:',
-                  en: 'Confirmed steps between you using parent, child, or spouse links:',
+                  ne: 'परिवारले पुष्टि गरेका सम्बन्धहरू।',
+                  en: 'Through links your family has confirmed.',
                 ),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
               for (var i = 0; i < _path!.nodes.length; i++) ...[
+                if (i > 0) const _Line(),
                 _ChainNodeCard(
+                  api: widget.api,
+                  person: _people[_path!.nodes[i].personId],
                   label: _nodeLabel(context, _path!.nodes[i], i),
+                  link: i == 0 ? null : _link(context, i),
                   hidden: i != 0 && _path!.nodes[i].hidden,
                   isEndpoint: i == 0 || i == _path!.nodes.length - 1,
                 ),
-                if (i < _path!.steps.length)
-                  _StepConnector(
-                    label: kinshipStepLabel(
-                      _path!.steps[i],
-                      nepali: usesNepali,
-                    ),
-                  ),
               ],
             ],
           ],
@@ -296,81 +315,87 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
 
 class _ChainNodeCard extends StatelessWidget {
   const _ChainNodeCard({
+    required this.api,
     required this.label,
     required this.hidden,
     required this.isEndpoint,
+    this.person,
+    this.link,
   });
 
+  final GenealogyApiService api;
+  final PersonDetail? person;
   final String label;
+  final String? link;
   final bool hidden;
   final bool isEndpoint;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: isEndpoint ? AppTheme.softPeach : AppTheme.stone,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            hidden ? Icons.lock_outline : Icons.person_outline,
-            color: hidden ? AppTheme.textMuted : AppTheme.heritageBrown,
-            size: 20,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: isEndpoint ? FontWeight.w600 : FontWeight.w500,
-                    color: hidden ? AppTheme.textMuted : AppTheme.textDark,
+    final theme = Theme.of(context).textTheme;
+    final shown = person;
+    return MergeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: isEndpoint ? AppTheme.softPeach : AppTheme.stone,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          children: [
+            if (hidden)
+              const SizedBox.square(
+                dimension: 44,
+                child: Icon(Icons.lock_outline,
+                    color: AppTheme.textMuted, size: 20),
+              )
+            else if (shown != null)
+              PersonAvatar(
+                api: api,
+                personId: shown.id,
+                photoVersion: shown.photoVersion,
+                name: label,
+                size: 44,
+                deceased: shown.livingStatus == LivingStatus.deceased,
+              )
+            else
+              HeritageAvatar(name: label, size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: theme.bodyLarge?.copyWith(
+                      fontWeight:
+                          isEndpoint ? FontWeight.w600 : FontWeight.w500,
+                      color: hidden ? AppTheme.textMuted : AppTheme.textDark,
+                    ),
                   ),
+                  if (link != null) Text(link!, style: theme.bodySmall),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StepConnector extends StatelessWidget {
-  const _StepConnector({required this.label});
-
-  final String label;
+/// The gold family line between two people, as in the tree.
+class _Line extends StatelessWidget {
+  const _Line();
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          const SizedBox(width: 18),
-          Container(
-            width: 2,
-            height: 28,
-            color: AppTheme.branch,
-          ),
-          const SizedBox(width: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppTheme.warmCream,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.outline),
-            ),
-            child: Text(
-              '↓ $label',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppTheme.heritageBrown,
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(left: 35),
+          width: 2,
+          height: 18,
+          color: AppTheme.branch,
+        ),
+      );
 }

@@ -7,6 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
+import 'package:kashyap_mobile/screens/settings_screen.dart';
+import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
+import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
+import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
+import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
@@ -461,6 +467,67 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    _registerShot(
+      name: '27-how-related',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(Scaffold(
+              body: KinshipPathSheet(
+                  api: api,
+                  targetPersonId: 'p-devi',
+                  targetDisplayName: _tabLabel(code, 'Devi Adhikari', 'देवी अधिकारी'),
+                  onOpenFamilyConnections: () {})), locale: locale));
+      },
+    );
+
+    _registerShot(
+      name: '28-comments',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(CommunityCommentsScreen(api: api, post: {
+              'id': 'post-1',
+              'title': _tabLabel(code, 'Old Bhaktapur photos', 'भक्तपुर घरका पुराना तस्बिर'),
+              'commentsEnabled': true,
+              'moderationStatus': 'PUBLISHED',
+            }), locale: locale));
+      },
+    );
+
+    _registerShot(
+      name: '29-settings',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(SettingsScreen(api: api), locale: locale));
+      },
+    );
+
+    _registerShot(
+      name: '30-change-request',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(ChangeRequestScreen(
+                personId: GalleryFixture.hariPersonId,
+                personName: _tabLabel(code, 'Hari Adhikari', 'हरि अधिकारी'),
+                apiService: api), locale: locale));
+      },
+    );
+
+    _registerShot(
+      name: '31-add-relative',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(LinkRequestCreateScreen(api: api, ownPersonId: GalleryFixture.mePersonId), locale: locale));
+      },
+    );
+
+    _registerShot(
+      name: '32-notification-settings',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(NotificationSettingsScreen(apiService: api), locale: locale));
       },
     );
 

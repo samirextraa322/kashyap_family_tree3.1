@@ -531,9 +531,9 @@ void main() {
       expect(find.text('You'), findsOneWidget);
       expect(find.text('Private family member'), findsOneWidget);
       expect(find.text('Gita Mid'), findsOneWidget);
-      expect(find.text('↓ parent'), findsOneWidget);
-      expect(find.text('↓ spouse'), findsOneWidget);
-      expect(find.text('↓ child'), findsOneWidget);
+      expect(find.text('Your parent'), findsOneWidget);
+      expect(find.text('Their spouse'), findsOneWidget);
+      expect(find.text('Gita Mid’s child'), findsOneWidget);
 
       const forbiddenTerms = [
         'kaka',
