@@ -391,6 +391,8 @@ export interface LinkRequestDto {
   kind: 'parent_child';
   parentPersonId: string;
   childPersonId: string | null;
+  /** Self-reported fullName when childPersonId is null and the newcomer has no Person; null otherwise or when unavailable. */
+  childName: string | null;
   childAccountId: string | null;
   proposerAccountId: string;
   proposerRelation: LinkRequestRelation;

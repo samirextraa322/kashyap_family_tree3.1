@@ -89,7 +89,7 @@ adb('shell', 'am', 'start', '-W', '-n',
     package + '/com.example.kashyap_mobile.MainActivity')
 tap('Enter Development Preview', contains=True)
 tap('Open navigation menu')
-messages = 'सन्देश (Messages)'
+messages = 'Messages'
 # Drawer entries are lazy. Scroll within the left drawer until Messages is exposed.
 screen = adb('shell', 'wm', 'size').decode()
 width, height = map(int, re.findall(r'(\d+)x(\d+)', screen)[-1])

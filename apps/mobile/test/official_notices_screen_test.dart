@@ -180,7 +180,7 @@ void main() {
     await mountNotices(tester, api);
     await tester.pumpAndSettle();
     expect(find.textContaining('No official notices available'), findsOneWidget);
-    await tester.tap(find.byTooltip('सूचनाहरू पुनः लोड गर्नुहोस् (Refresh official notices)'));
+    await tester.tap(find.byTooltip('Refresh official notices'));
     await tester.pumpAndSettle();
     expect(calls, 2);
     await unmountNotices(tester);
@@ -272,11 +272,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Notices unavailable'), findsOneWidget);
     expect(find.textContaining('private diagnostic'), findsNothing);
-    await tapVisible(tester, find.text('फेरि प्रयास गर्नुहोस् (Retry)'));
+    await tapVisible(tester, find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Notices unavailable'), findsOneWidget);
     expect(find.text('Untrusted title'), findsNothing);
-    await tapVisible(tester, find.text('फेरि प्रयास गर्नुहोस् (Retry)'));
+    await tapVisible(tester, find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Recovered notice'), findsOneWidget);
     await unmountNotices(tester);

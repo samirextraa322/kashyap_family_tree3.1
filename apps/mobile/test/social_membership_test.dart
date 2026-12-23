@@ -156,7 +156,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Create branch group'));
         await tester.pumpAndSettle();
-        expect(find.text('शाखा समूह (Branch group)'), findsOneWidget);
+        expect(find.text('Branch group'), findsOneWidget);
         await capture(tester, '10-branch-group-verified');
         Navigator.of(tester.element(find.byType(AlertDialog))).pop();
         await tester.pumpAndSettle();

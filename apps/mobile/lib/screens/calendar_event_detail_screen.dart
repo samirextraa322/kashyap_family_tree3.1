@@ -28,8 +28,34 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   Map<String, dynamic>? _event;
   List<Map<String, dynamic>>? _history;
   bool _busy = false, _historyFailed = false;
-  String? _error;
+  String? _errorKey;
+  int? _eventGroupErrorStatus;
   int _epoch = 0;
+
+  String? _errorMessage(BuildContext context) {
+    final copy = context.launchText;
+    return switch (_errorKey) {
+      'sessionChanged' => calendarSessionChangedMessage(nepali: context.usesNepali),
+      'eventUnavailable' => copy(
+          ne: 'कार्यक्रम उपलब्ध छैन वा हेर्ने अनुमति छैन।',
+          en: 'Event unavailable or access denied.',
+        ),
+      'rsvpFailed' => copy(
+          ne: 'उपस्थिति सुरक्षित भएन। फेरि लोड गर्नुहोस्।',
+          en: 'RSVP not confirmed. Reload before retrying.',
+        ),
+      'actionFailed' => copy(
+          ne: 'कार्य पुष्टि भएन। पुनः लोड गर्नुहोस्।',
+          en: 'Action unconfirmed. Reload.',
+        ),
+      'organizerUnavailable' => copy(
+          ne: 'आयोजकसँग कुराकानी उपलब्ध छैन।',
+          en: 'Organizer conversation unavailable.',
+        ),
+      'eventGroupError' => _eventGroupErrorMessage(context, _eventGroupErrorStatus),
+      _ => null,
+    };
+  }
   @override
   void initState() {
     super.initState();
@@ -41,7 +67,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     _epoch++;
     _event = null;
     _history = null;
-    _error = calendarSessionChanged;
+    _errorKey = 'sessionChanged';
+    _eventGroupErrorStatus = null;
     _busy = false;
   }
 
@@ -52,7 +79,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _busy = true;
       _event = null;
       _history = null;
-      _error = null;
+      _errorKey = null;
+      _eventGroupErrorStatus = null;
       _historyFailed = false;
     });
     try {
@@ -73,8 +101,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       }
     } catch (_) {
       if (checkCalendarSession() && epoch == _epoch) {
-        setState(() => _error =
-            'कार्यक्रम उपलब्ध छैन वा हेर्ने अनुमति छैन। (Event unavailable or access denied.)');
+        setState(() => _errorKey = 'eventUnavailable');
       }
     } finally {
       if (checkCalendarSession() && epoch == _epoch) {
@@ -92,8 +119,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     } catch (_) {
       if (checkCalendarSession()) {
         setState(() {
-          _error =
-              'उपस्थिति सुरक्षित भएन। फेरि लोड गर्नुहोस्। (RSVP not confirmed. Reload before retrying.)';
+          _errorKey = 'rsvpFailed';
           _busy = false;
         });
       }
@@ -105,13 +131,13 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (_busy || _event == null || !checkCalendarSession()) return;
     setState(() => _busy = true);
     try { await action(_event!); if (checkCalendarSession()) await _load(); }
-    catch (_) { if (checkCalendarSession()) setState(() { _busy=false; _error='कार्य पुष्टि भएन। पुनः लोड गर्नुहोस्। (Action unconfirmed. Reload.)'; }); }
+    catch (_) { if (checkCalendarSession()) setState(() { _busy=false; _errorKey='actionFailed'; }); }
   }
 
   Future<void> _messageOrganizer() async {
     final userId = widget.api.chatAccountId;
     if (_busy || userId == null || !checkCalendarSession()) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _errorKey = null; _eventGroupErrorStatus = null; });
     try {
       final conversation = await widget.api.requestJson(
         '/chat/event-organizers/${Uri.encodeComponent(widget.eventId)}', method: 'POST',
@@ -128,7 +154,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       if (checkCalendarSession()) await _load();
     } catch (_) {
       if (checkCalendarSession()) {
-        setState(() => _error = 'आयोजकसँग कुराकानी उपलब्ध छैन। (Organizer conversation unavailable.)');
+        setState(() => _errorKey = 'organizerUnavailable');
       }
     } finally {
       if (checkCalendarSession()) setState(() => _busy = false);
@@ -161,7 +187,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (_busy || userId == null || !checkCalendarSession()) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _errorKey = null;
+      _eventGroupErrorStatus = null;
     });
     try {
       final conversation = await widget.api.requestJson(
@@ -196,12 +223,17 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       if (checkCalendarSession()) await _load();
     } on ApiRequestException catch (error) {
       if (mounted && checkCalendarSession()) {
-        setState(
-            () => _error = _eventGroupErrorMessage(context, error.statusCode));
+        setState(() {
+          _errorKey = 'eventGroupError';
+          _eventGroupErrorStatus = error.statusCode;
+        });
       }
     } catch (_) {
       if (mounted && checkCalendarSession()) {
-        setState(() => _error = _eventGroupErrorMessage(context, null));
+        setState(() {
+          _errorKey = 'eventGroupError';
+          _eventGroupErrorStatus = null;
+        });
       }
     } finally {
       if (checkCalendarSession()) setState(() => _busy = false);
@@ -210,34 +242,37 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
 
   @override
   Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final errorMessage = _errorMessage(context);
     final event = _event;
     return Scaffold(
         appBar: AppBar(
-            title: const Text('कार्यक्रम विवरण (Event details)'),
+            title: Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
             actions: [
               IconButton(
-                  tooltip: 'Reload event',
+                  tooltip: copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Reload event'),
                   onPressed: _busy || !calendarSessionCurrent ? null : _load,
                   icon: const Icon(Icons.refresh)),
             ]),
         body: !calendarSessionCurrent
-            ? const Center(child: Text(calendarSessionChanged))
+            ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
             : ListView(padding: const EdgeInsets.all(20), children: [
                 if (_busy) const LinearProgressIndicator(),
-                if (_error != null)
+                if (errorMessage != null)
                   HeritageEmpty(
                       icon: Icons.event_busy_outlined,
-                      message: _error!,
+                      message: errorMessage,
                       action: TextButton(
                           onPressed: _busy ? null : _load,
-                          child: const Text('Retry'))),
+                          child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')))),
                 if (event != null) ...[
                   HeritageHeading(event['title'] as String,
                       icon: Icons.event_outlined),
                   if (event['canMessageOrganizer'] == true && widget.api.chatAccountId != null)
                     OutlinedButton.icon(onPressed: _busy ? null : _messageOrganizer,
                       icon: const Icon(Icons.chat_outlined),
-                      label: const Text('आयोजकलाई सन्देश · Message organizer')),
+                      label: Text(copy(ne: 'आयोजकलाई सन्देश', en: 'Message organizer'))),
                   Card(
                       child: Padding(
                           padding: const EdgeInsets.all(18),
@@ -245,12 +280,13 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(event['lifecycleState'] == 'CANCELLED'
-                                    ? 'रद्द भएको (Cancelled)'
-                                    : 'सक्रिय (Active)'),
+                                    ? copy(ne: 'रद्द भएको', en: 'Cancelled')
+                                    : copy(ne: 'सक्रिय', en: 'Active')),
                                 const SizedBox(height: 12),
                                 if (event['startsAt'] is String)
                                   Text(formatNepalInstant(
-                                      event['startsAt'] as String)),
+                                      event['startsAt'] as String,
+                                      nepali: usesNepali)),
                                 if (event['startsAt'] is String &&
                                     event['isAllDay'] != true &&
                                     event['deviceLocal'] is Map &&
@@ -269,11 +305,12 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                                   ),
                                 if (event['solarDate'] is String)
                                   Text(
-                                      'विक्रम संवत् (BS): ${event['solarDate']}'),
+                                      '${copy(ne: 'विक्रम संवत्', en: 'BS')}: ${event['solarDate']}'),
                                 if (event['startsAt'] == null &&
                                     event['solarDate'] == null)
-                                  const Text(
-                                      'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन (Tithi-based; date conversion unavailable)'),
+                                  Text(copy(
+                                      ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
+                                      en: 'Tithi-based; date conversion unavailable')),
                                 if (event['description'] is String &&
                                     event['description'].isNotEmpty)
                                   Padding(
@@ -285,18 +322,20 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                                   Padding(
                                       padding: const EdgeInsets.only(top: 12),
                                       child: Text(
-                                          'स्थान (Venue): ${event['location']}')),
+                                          '${copy(ne: 'स्थान', en: 'Venue')}: ${event['location']}')),
                                 if (event['rsvpCounts'] is Map)
-                                  Text(
-                                      'उपस्थिति (Attendance): ${event['rsvpCounts']['going']} Going · ${event['rsvpCounts']['maybe']} Maybe · ${event['rsvpCounts']['declined']} Declined'
-                                      '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} awaiting reply' : ''}'),
+                                  Text(copy(
+                                      ne: 'उपस्थिति: ${event['rsvpCounts']['going']} जानेछु · ${event['rsvpCounts']['maybe']} सम्भवतः · ${event['rsvpCounts']['declined']} जान्न'
+                                          '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} जवाफ बाँकी' : ''}',
+                                      en: 'Attendance: ${event['rsvpCounts']['going']} Going · ${event['rsvpCounts']['maybe']} Maybe · ${event['rsvpCounts']['declined']} Declined'
+                                          '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} awaiting reply' : ''}')),
                               ]))),
                   if (event['lifecycleState'] != 'CANCELLED')
                     Wrap(spacing: 8, children: [
-                      for (final option in const {
-                        'GOING': 'जानेछु (Going)',
-                        'MAYBE': 'सम्भवतः (Maybe)',
-                        'DECLINED': 'जान्न (Decline)'
+                      for (final option in {
+                        'GOING': copy(ne: 'जानेछु', en: 'Going'),
+                        'MAYBE': copy(ne: 'सम्भवतः', en: 'Maybe'),
+                        'DECLINED': copy(ne: 'जान्न', en: 'Decline')
                       }.entries)
                         ChoiceChip(
                             key: ValueKey('detail-rsvp-${option.key}'),
@@ -313,7 +352,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                           key: const ValueKey('detail-create-event-group'),
                           onPressed: _busy ? null : _createEventGroup,
                           icon: const Icon(Icons.groups_outlined),
-                          label: Text(context.launchText(
+                          label: Text(copy(
                             ne: 'कार्यक्रम समूह बनाउनुहोस्',
                             en: 'Create event group',
                           )),
@@ -325,27 +364,28 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                           TextButton(
                               onPressed:
                                   _busy ? null : () => _manage(widget.onEdit!),
-                              child: const Text('सम्पादन (Edit event)')),
+                              child: Text(copy(ne: 'सम्पादन', en: 'Edit event'))),
                         if (widget.onCancel != null)
                           TextButton(
                               onPressed: _busy
                                   ? null
                                   : () => _manage(widget.onCancel!),
                               child:
-                                  const Text('रद्द गर्नुहोस् (Cancel event)')),
+                                  Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event'))),
                       ]),
-                    const HeritageHeading('कार्यक्रम इतिहास · Event history',
+                    HeritageHeading(copy(ne: 'कार्यक्रम इतिहास', en: 'Event history'),
                         icon: Icons.history),
                     if (_historyFailed)
-                      const Text('इतिहास उपलब्ध छैन। (History unavailable.)'),
+                      Text(copy(ne: 'इतिहास उपलब्ध छैन।', en: 'History unavailable.')),
                     if (_history != null && _history!.isEmpty)
-                      const Text('इतिहास खाली छ। (No history.)'),
+                      Text(copy(ne: 'इतिहास खाली छ।', en: 'No history.')),
                     for (final row in _history ?? <Map<String, dynamic>>[])
                       Card(
                           child: ListTile(
                         title: Text('v${row['version']} · ${row['action']}'),
                         subtitle: Text(row['createdAt'] is String
-                            ? formatNepalInstant(row['createdAt'] as String)
+                            ? formatNepalInstant(row['createdAt'] as String,
+                                nepali: usesNepali)
                             : ''),
                       )),
                   ],

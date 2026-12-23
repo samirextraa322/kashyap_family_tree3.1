@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
 class ProfilePhotoEditor extends StatefulWidget {
@@ -15,13 +16,37 @@ class ProfilePhotoEditor extends StatefulWidget {
 }
 class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
   static const channel=MethodChannel('kashyap/chat_attachments');
-  String? _owner,_asset,_mime,_encoded,_error;
-  String _status='';bool _busy=false;
+  String? _owner, _asset, _mime, _encoded, _errorKey;
+  String _status = '';
+  bool _busy = false;
   Uint8List? _thumbnail;
   ui.Image? _preview;
   Timer? _timer;
-  int _generation=0;
-  Map<String,int> _crop={'left':0,'top':0,'width':10000,'height':10000};
+  int _generation = 0;
+  Map<String, int> _crop = {'left': 0, 'top': 0, 'width': 10000, 'height': 10000};
+  String _errorMessage(BuildContext context, String key) {
+    final copy = context.launchText;
+    switch (key) {
+      case 'unavailable':
+        return copy(ne: 'फोटो उपलब्ध छैन', en: 'Photo unavailable');
+      case 'signIn':
+        return copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in first');
+      case 'invalidImage':
+        return copy(
+            ne: 'मान्य JPEG, PNG वा WebP छान्नुहोस्',
+            en: 'Choose a valid JPEG, PNG or WebP');
+      case 'uploadFailed':
+        return copy(
+            ne: 'फोटो सुरक्षित भएन। पुनः प्रयास गर्नुहोस्',
+            en: 'Photo upload failed; retry');
+      case 'removeFailed':
+        return copy(ne: 'फोटो हटाउन सकिएन', en: 'Could not remove photo');
+      case 'retryFailed':
+        return copy(ne: 'पुनः प्रयास असफल भयो', en: 'Retry unavailable');
+      default:
+        return key;
+    }
+  }
   @override void initState(){super.initState();_owner=widget.api.chatAccountId;_asset=widget.initialAsset;if(_asset!=null){unawaited(_check());}}
   @override void didUpdateWidget(ProfilePhotoEditor old){super.didUpdateWidget(old);if(old.initialAsset!=widget.initialAsset){_asset=widget.initialAsset;_thumbnail=null;_timer?.cancel();if(_asset!=null){unawaited(_check());}}}
   bool _current(int generation)=>mounted&&generation==_generation&&_owner!=null&&widget.api.chatAccountId==_owner;
@@ -36,14 +61,14 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
         final response=await widget.api.downloadProfilePhoto(asset,owner);
         if(_current(generation)&&_asset==asset){setState(()=>_thumbnail=response.bodyBytes);}
       }else if(_status=='PENDING'){_timer?.cancel();_timer=Timer(const Duration(seconds:3),()=>unawaited(_check()));}
-    }catch(error){if(_current(generation)){setState(()=>_error='फोटो उपलब्ध छैन / Photo unavailable');}}
+    }catch(error){if(_current(generation)){setState(()=>_errorKey='unavailable');}}
   }
   Future<void> _choose() async {
     final generation=++_generation;final nextOwner=widget.api.chatAccountId;
     if(nextOwner!=_owner){_asset=null;_thumbnail=null;_encoded=null;final previous=_preview;_preview=null;WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});}
     _owner=nextOwner;
-    if(_owner==null){setState(()=>_error='साइन इन गर्नुहोस् / Sign in first');return;}
-    setState((){_busy=true;_error=null;});ui.Image? decoded;
+    if(_owner==null){setState(()=>_errorKey='signIn');return;}
+    setState((){_busy=true;_errorKey=null;});ui.Image? decoded;
     try{
       final file=await channel.invokeMapMethod<String,dynamic>('pickProfile');
       if(!_current(generation)||file==null){return;}
@@ -64,12 +89,12 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
       final previous=_preview;
       setState((){_preview=decoded;_mime=mime as String;_encoded=encoded;_crop={'left':0,'top':0,'width':10000,'height':10000};});
       WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});
-    }catch(error){decoded?.dispose();if(_current(generation)){setState(()=>_error='मान्य JPEG, PNG वा WebP छान्नुहोस् / Choose a valid JPEG, PNG or WebP');}}
+    }catch(error){decoded?.dispose();if(_current(generation)){setState(()=>_errorKey='invalidImage');}}
     finally{if(_current(generation)){setState(()=>_busy=false);}}
   }
   Future<void> _upload() async {
     final generation=_generation,owner=_owner;if(owner==null||_encoded==null||_busy){return;}
-    setState((){_busy=true;_error=null;});
+    setState((){_busy=true;_errorKey=null;});
     try{
       final result=await widget.api.profilePhotoRequest('/photo',owner,method:'POST',data:{'mimeType':_mime,'dataBase64':_encoded,'crop':_crop});
       if(!_current(generation)){return;}
@@ -77,38 +102,42 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
       setState((){_asset=result['assetId'] as String;_status='PENDING';_preview=null;_encoded=null;_thumbnail=null;});
       WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});
       unawaited(_check());
-    }catch(error){if(_current(generation)){setState(()=>_error='फोटो सुरक्षित भएन। पुनः प्रयास गर्नुहोस् / Photo upload failed; retry');}}
+    }catch(error){if(_current(generation)){setState(()=>_errorKey='uploadFailed');}}
     finally{if(_current(generation)){setState(()=>_busy=false);}}
   }
   Future<void> _remove() async {
     final generation=_generation,owner=_owner;if(owner==null){return;}
     setState(()=>_busy=true);
-    try{final result=await widget.api.profilePhotoRequest('/photo',owner,method:'DELETE');if(_current(generation)){_timer?.cancel();setState((){_asset=null;_thumbnail=null;_status=result['retainedForEvidence']==true?'प्रमाणका लागि राखिएको छ / Retained as evidence':'';});}}
-    catch(error){if(_current(generation)){setState(()=>_error='फोटो हटाउन सकिएन / Could not remove photo');}}
+    try{final result=await widget.api.profilePhotoRequest('/photo',owner,method:'DELETE');if(_current(generation)){_timer?.cancel();setState((){_asset=null;_thumbnail=null;_status=result['retainedForEvidence']==true?'RETAINED_EVIDENCE':'';});}}
+    catch(error){if(_current(generation)){setState(()=>_errorKey='removeFailed');}}
     finally{if(_current(generation)){setState(()=>_busy=false);}}
   }
-  Future<void> _retry() async {final generation=_generation,owner=_owner,asset=_asset;if(owner==null||asset==null){return;}try{await widget.api.profilePhotoRequest('/media/$asset/retry',owner,method:'POST');if(_current(generation)){setState((){_error=null;_status='PENDING';});unawaited(_check());}}catch(error){if(_current(generation)){setState(()=>_error='पुनः प्रयास असफल भयो / Retry unavailable');}}}
-  @override Widget build(BuildContext context){if(_owner!=widget.api.chatAccountId){return const Text('खाता बदलिएको छ / Account changed');}if(widget.readOnly){return ClipRRect(borderRadius:BorderRadius.circular(10),child:_thumbnail==null
+  Future<void> _retry() async {final generation=_generation,owner=_owner,asset=_asset;if(owner==null||asset==null){return;}try{await widget.api.profilePhotoRequest('/media/$asset/retry',owner,method:'POST');if(_current(generation)){setState((){_errorKey=null;_status='PENDING';});unawaited(_check());}}catch(error){if(_current(generation)){setState(()=>_errorKey='retryFailed');}}}
+  @override Widget build(BuildContext context){
+    final copy = context.launchText;
+    if(_owner!=widget.api.chatAccountId){return Text(copy(ne:'खाता बदलिएको छ',en:'Account changed'));}
+    if(widget.readOnly){return ClipRRect(borderRadius:BorderRadius.circular(10),child:_thumbnail==null
       ? const SizedBox(width:88,height:88,child:ColoredBox(color:Color(0xFFF4E8D8),child:Icon(Icons.person_outline,size:44,color:Color(0xFF68452C))))
       : Image.memory(_thumbnail!,width:88,height:88,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.person_outline,size:44)));}
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('प्रोफाइल फोटो / Profile photo',style:TextStyle(fontWeight:FontWeight.bold)),
+    Text(copy(ne:'प्रोफाइल फोटो',en:'Profile photo'),style:const TextStyle(fontWeight:FontWeight.bold)),
     const SizedBox(height:8),
-    _thumbnail==null?const CircleAvatar(radius:32,child:Text('क')):Image.memory(_thumbnail!,width:96,height:96,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Text('Photo unavailable')),
-    if(_status.isNotEmpty)Text(_status=='PENDING'?'फोटो तयार हुँदैछ / Processing photo':_status=='FAILED'?'फोटो तयार भएन / Processing failed':_status=='READY'?'फोटो तयार छ / Photo ready':_status),
-    if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
-    TextButton(key:const Key('choose-profile-photo'),onPressed:_busy?null:_choose,child:const Text('फोटो छान्नुहोस् / Choose photo')),
+    _thumbnail==null?CircleAvatar(radius:32,child:Text(copy(ne:'क',en:'A'))):Image.memory(_thumbnail!,width:96,height:96,fit:BoxFit.cover,errorBuilder:(_,__,___)=>Text(copy(ne:'फोटो उपलब्ध छैन',en:'Photo unavailable'))),
+    if(_status.isNotEmpty)Text(_status=='PENDING'?copy(ne:'फोटो तयार हुँदैछ',en:'Processing photo'):_status=='FAILED'?copy(ne:'फोटो तयार भएन',en:'Processing failed'):_status=='READY'?copy(ne:'फोटो तयार छ',en:'Photo ready'):_status=='RETAINED_EVIDENCE'?copy(ne:'प्रमाणका लागि राखिएको छ',en:'Retained as evidence'):_status),
+    if(_errorKey!=null)Text(_errorMessage(context,_errorKey!),style:const TextStyle(color:Colors.red)),
+    TextButton(key:const Key('choose-profile-photo'),onPressed:_busy?null:_choose,child:Text(copy(ne:'फोटो छान्नुहोस्',en:'Choose photo'))),
     if(_preview!=null)...[
       _cropPreview(_preview!),
-      const Text('फ्रेम सार्नुहोस् वा कुनाहरू तान्नुहोस् / Drag the frame or its corners'),
+      Text(copy(ne:'फ्रेम सार्नुहोस् वा कुनाहरू तान्नुहोस्',en:'Drag the frame or its corners')),
       TextButton(onPressed:_busy?null:()=>setState(() {
         _crop={'left':0,'top':0,'width':10000,'height':10000};
-      }),child:const Text('पूरै फोटो / Reset crop')),
-      TextButton(key:const Key('save-profile-photo'),onPressed:_busy?null:_upload,child:const Text('काटेर सुरक्षित गर्नुहोस् / Save cropped photo')),
-      TextButton(onPressed:_busy?null:(){final previous=_preview;setState((){_preview=null;_encoded=null;});WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});},child:const Text('रद्द गर्नुहोस् / Cancel')),
+      }),child:Text(copy(ne:'पूरै फोटो',en:'Reset crop'))),
+      TextButton(key:const Key('save-profile-photo'),onPressed:_busy?null:_upload,child:Text(copy(ne:'काटेर सुरक्षित गर्नुहोस्',en:'Save cropped photo'))),
+      TextButton(onPressed:_busy?null:(){final previous=_preview;setState((){_preview=null;_encoded=null;});WidgetsBinding.instance.addPostFrameCallback((_){previous?.dispose();});},child:Text(copy(ne:'रद्द गर्नुहोस्',en:'Cancel'))),
     ],
-    if(_asset!=null)...[TextButton(onPressed:_busy?null:_remove,child:const Text('फोटो हटाउनुहोस् / Remove photo')),if(_status=='FAILED'||_status=='NOT_SCHEDULED'||_error!=null)TextButton(onPressed:_busy?null:_retry,child:const Text('पुनः प्रयास / Retry processing'))],
-  ])));}
+    if(_asset!=null)...[TextButton(onPressed:_busy?null:_remove,child:Text(copy(ne:'फोटो हटाउनुहोस्',en:'Remove photo'))),if(_status=='FAILED'||_status=='NOT_SCHEDULED'||_errorKey!=null)TextButton(onPressed:_busy?null:_retry,child:Text(copy(ne:'पुनः प्रयास',en:'Retry processing')))],
+  ])));
+  }
   Widget _cropPreview(ui.Image image) => LayoutBuilder(builder: (context, constraints) {
     final scale=math.min(math.min(constraints.maxWidth, 300)/image.width, 300/image.height);
     final width=image.width*scale, height=image.height*scale;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
 
@@ -17,16 +18,32 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
   void clearCalendarSession() {
     _expired=true; _items=[]; _next=null; _preview=null;
     _reference.clear(); _reason.clear(); _time.clear(); _year.clear();
-    _consent=false; _policy=null; _busy=false; _error=calendarSessionChanged;
+    _consent=false; _policy=null; _busy=false; _errorKey='sessionChanged'; _errorText=null;
   }
   final _reference = TextEditingController();
   final _reason = TextEditingController();
   final _time = TextEditingController(text: '09:00');
   final _year = TextEditingController();
-  String? _owner, _policy, _next, _error;
+  String? _owner, _policy, _next, _errorKey, _errorText;
   bool _busy = false, _queue = false, _consent = false, _expired = false;
   List<dynamic> _items = [];
   Map? _preview;
+
+  String? _errorMessage(BuildContext context) {
+    final copy = context.launchText;
+    return switch (_errorKey) {
+      'sessionChanged' => calendarSessionChangedMessage(nepali: context.usesNepali),
+      'proposeRequired' => copy(
+          ne: 'सहमति, नीति, समय र प्रमाण आवश्यक',
+          en: 'Consent, policy, time and evidence required',
+        ),
+      'reasonShort' => copy(
+          ne: 'कारण कम्तीमा १० अक्षर',
+          en: 'Reason needs at least 10 characters',
+        ),
+      _ => _errorText,
+    };
+  }
 
   @override
   void initState() {
@@ -54,14 +71,14 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
   }
   Future<void> _run(Future<void> Function() action) async {
     if (_busy || !_current()) return;
-    setState(() { _busy = true; _error = null; _preview = null; });
+    setState(() { _busy = true; _errorKey = null; _errorText = null; _preview = null; });
     try { await action(); }
-    catch (e) { if (_current()) setState(() => _error = e.toString()); }
+    catch (e) { if (_current()) setState(() { _errorKey = null; _errorText = e.toString(); }); }
     finally { if (_current()) setState(() => _busy = false); }
   }
   Future<void> _propose() async {
     if (!_consent || _policy == null || _reference.text.trim().length < 10 || !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(_time.text)) {
-      setState(() => _error = 'सहमति, नीति, समय र प्रमाण आवश्यक (Consent, policy, time and evidence required)'); return;
+      setState(() { _errorKey = 'proposeRequired'; _errorText = null; }); return;
     }
     await _request('', data: {'sourceEventId': widget.source!['id'], 'sourceVersion': widget.source!['version'], 'localTime': _time.text, 'leapDayPolicy': _policy, 'sourceRef': _reference.text.trim(), 'consent': true});
     if (!_current()) return;
@@ -70,52 +87,60 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
   }
   Future<void> _decide(Map row, String decision) async {
     final reason = _reason.text.trim();
-    if (reason.length < 10) { setState(() => _error = 'कारण कम्तीमा १० अक्षर (Reason needs at least 10 characters)'); return; }
+    if (reason.length < 10) { setState(() { _errorKey = 'reasonShort'; _errorText = null; }); return; }
     await _request('/${row['id']}/decisions', data: {'version': row['version'], 'decision': decision, 'reason': reason});
     await _load();
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('वार्षिक निजी सम्झना (Annual reminders)')),
-    body: !calendarSessionCurrent ? const Center(child: Text(calendarSessionChanged)) : ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('स्वतन्त्र स्वीकृति पछि मूल कार्यक्रमको अर्को वर्षदेखि निजी सम्झना। तिथि तथा सांस्कृतिक नियम उपलब्ध छैनन्। (Private reminders start the year after the source event, after independent approval. Cultural recurrence is unavailable.)'),
-      if (_error != null) Text(_error!, key: const ValueKey('recurrence-error'), style: const TextStyle(color: Colors.red)),
+  Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final errorMessage = _errorMessage(context);
+    return Scaffold(
+    appBar: AppBar(title: Text(copy(ne: 'वार्षिक निजी सम्झना', en: 'Annual reminders'))),
+    body: !calendarSessionCurrent ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali))) : ListView(padding: const EdgeInsets.all(16), children: [
+      Text(copy(
+        ne: 'स्वतन्त्र स्वीकृति पछि मूल कार्यक्रमको अर्को वर्षदेखि निजी सम्झना। तिथि तथा सांस्कृतिक नियम उपलब्ध छैनन्।',
+        en: 'Private reminders start the year after the source event, after independent approval. Cultural recurrence is unavailable.',
+      )),
+      if (errorMessage != null) Text(errorMessage, key: const ValueKey('recurrence-error'), style: const TextStyle(color: Colors.red)),
       if (_busy) const LinearProgressIndicator(),
       if (!_expired) ...[
         if (widget.source != null) ...[
           Text('${widget.source!['title']} · v${widget.source!['version']}'),
-          TextField(controller: _time, enabled: !_busy, decoration: const InputDecoration(labelText: 'नेपाल समय HH:mm (Nepal time)')),
-          DropdownButtonFormField<String>(initialValue: _policy, decoration: const InputDecoration(labelText: 'फेब्रुअरी २९ नीति (Leap-day policy)'), items: const [
-            DropdownMenuItem(value: 'SKIP_YEAR', child: Text('वर्ष छोड्ने (Skip non-leap year)')),
-            DropdownMenuItem(value: 'FEBRUARY_28', child: Text('फेब्रुअरी २८ (February 28)')),
-            DropdownMenuItem(value: 'MARCH_01', child: Text('मार्च १ (March 1)')),
+          TextField(controller: _time, enabled: !_busy, decoration: InputDecoration(labelText: copy(ne: 'नेपाल समय HH:mm', en: 'Nepal time HH:mm'))),
+          DropdownButtonFormField<String>(initialValue: _policy, decoration: InputDecoration(labelText: copy(ne: 'फेब्रुअरी २९ नीति', en: 'Leap-day policy')), items: [
+            DropdownMenuItem(value: 'SKIP_YEAR', child: Text(copy(ne: 'वर्ष छोड्ने', en: 'Skip non-leap year'))),
+            DropdownMenuItem(value: 'FEBRUARY_28', child: Text(copy(ne: 'फेब्रुअरी २८', en: 'February 28'))),
+            DropdownMenuItem(value: 'MARCH_01', child: Text(copy(ne: 'मार्च १', en: 'March 1'))),
           ], onChanged: _busy ? null : (v) => setState(() => _policy = v)),
-          TextField(controller: _reference, enabled: !_busy, maxLength: 500, decoration: const InputDecoration(labelText: 'मिति प्रमाण सन्दर्भ (Date evidence reference)')),
-          CheckboxListTile(value: _consent, title: const Text('निजी सम्झनामा सहमति (Consent to private reminders)'), onChanged: _busy ? null : (v) => setState(() => _consent = v ?? false)),
-          TextButton(onPressed: _busy ? null : () => _run(_propose), child: const Text('स्वीकृतिका लागि प्रस्ताव (Propose for approval)')),
+          TextField(controller: _reference, enabled: !_busy, maxLength: 500, decoration: InputDecoration(labelText: copy(ne: 'मिति प्रमाण सन्दर्भ', en: 'Date evidence reference'))),
+          CheckboxListTile(value: _consent, title: Text(copy(ne: 'निजी सम्झनामा सहमति', en: 'Consent to private reminders')), onChanged: _busy ? null : (v) => setState(() => _consent = v ?? false)),
+          TextButton(onPressed: _busy ? null : () => _run(_propose), child: Text(copy(ne: 'स्वीकृतिका लागि प्रस्ताव', en: 'Propose for approval'))),
         ],
-        SwitchListTile(value: _queue, title: const Text('स्वतन्त्र समीक्षा (Independent review queue)'), subtitle: const Text('अधिकृत Super Admin मात्र (Authorized Super Admin only)'), onChanged: _busy ? null : (v) { setState(() { _queue = v; _items = []; _next = null; }); _run(() => _load()); }),
-        TextField(controller: _reason, enabled: !_busy, maxLength: 1000, decoration: const InputDecoration(labelText: 'निर्णय वा फिर्ताको कारण (Decision or withdrawal reason)')),
-        TextField(controller: _year, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'AD वर्ष 2000–2090 (Preview year)')),
-        TextButton(onPressed: _busy ? null : () => _run(() => _load()), child: const Text('पुनः लोड (Reload proposals)')),
-        if (_preview != null) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? 'यो वर्ष सम्झना छैन (No occurrence)'} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? 'पठाउन योग्य (Delivery eligible)' : 'पठाइँदैन (Delivery blocked)'}', key: const ValueKey('recurrence-preview')),
+        SwitchListTile(value: _queue, title: Text(copy(ne: 'स्वतन्त्र समीक्षा', en: 'Independent review queue')), subtitle: Text(copy(ne: 'अधिकृत Super Admin मात्र', en: 'Authorized Super Admin only')), onChanged: _busy ? null : (v) { setState(() { _queue = v; _items = []; _next = null; }); _run(() => _load()); }),
+        TextField(controller: _reason, enabled: !_busy, maxLength: 1000, decoration: InputDecoration(labelText: copy(ne: 'निर्णय वा फिर्ताको कारण', en: 'Decision or withdrawal reason'))),
+        TextField(controller: _year, enabled: !_busy, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: copy(ne: 'AD वर्ष 2000–2090', en: 'Preview year (AD 2000–2090)'))),
+        TextButton(onPressed: _busy ? null : () => _run(() => _load()), child: Text(copy(ne: 'पुनः लोड', en: 'Reload proposals'))),
+        if (_preview != null) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? copy(ne: 'यो वर्ष सम्झना छैन', en: 'No occurrence')} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? copy(ne: 'पठाउन योग्य', en: 'Delivery eligible') : copy(ne: 'पठाइँदैन', en: 'Delivery blocked')}', key: const ValueKey('recurrence-preview')),
         ..._items.map((row) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${row['source_date']} · ${row['local_time']} Asia/Kathmandu · ${row['leap_policy']} · ${row['state']} · v${row['version']}'),
           Text('${row['source_ref']}'),
-          Text('मूल कार्यक्रम (Source): ${row['source_event_id']} · v${row['source_version']}'),
+          Text('${copy(ne: 'मूल कार्यक्रम', en: 'Source')}: ${row['source_event_id']} · v${row['source_version']}'),
           Wrap(children: [
             TextButton(onPressed: _busy ? null : () => _run(() async {
               final year = _year.text.trim();
               if (!RegExp(r'^\d{4}$').hasMatch(year) || int.parse(year) < 2000 || int.parse(year) > 2090) throw const FormatException('Supported AD year required');
               final preview = await _request('/${row['id']}/preview?year=$year') as Map;
               if (_current()) setState(() => _preview = preview);
-            }), child: const Text('पूर्वावलोकन (Preview)')),
-            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision)), child: Text(decision == 'APPROVED' ? 'स्वीकृत (Approve)' : 'अस्वीकृत (Reject)')))
-            else if (['PENDING', 'APPROVED'].contains(row['state'])) TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, 'WITHDRAWN')), child: const Text('सहमति फिर्ता (Withdraw)')),
+            }), child: Text(copy(ne: 'पूर्वावलोकन', en: 'Preview'))),
+            if (_queue) ...['APPROVED', 'REJECTED'].map((decision) => TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, decision)), child: Text(decision == 'APPROVED' ? copy(ne: 'स्वीकृत', en: 'Approve') : copy(ne: 'अस्वीकृत', en: 'Reject'))))
+            else if (['PENDING', 'APPROVED'].contains(row['state'])) TextButton(onPressed: _busy ? null : () => _run(() => _decide(row as Map, 'WITHDRAWN')), child: Text(copy(ne: 'सहमति फिर्ता', en: 'Withdraw'))),
           ]),
         ])))),
-        if (_next != null) TextButton(onPressed: _busy ? null : () => _run(() => _load(more: true)), child: const Text('थप प्रस्ताव (More proposals)')),
+        if (_next != null) TextButton(onPressed: _busy ? null : () => _run(() => _load(more: true)), child: Text(copy(ne: 'थप प्रस्ताव', en: 'More proposals'))),
       ],
     ]),
   );
+  }
 }

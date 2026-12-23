@@ -14,13 +14,19 @@ import 'sign_in_screen.dart';
 import 'authenticator_screen.dart';
 import 'read_only_tree_screen.dart';
 import 'person_invitation_screen.dart';
+import 'link_requests_screen.dart';
 
 class MemberAccountScreen extends StatefulWidget {
   final GenealogyApiService api;
   final VoidCallback? onSignIn;
   final Future<void> Function()? onSignOut;
+  final ValueChanged<Locale>? onLanguageSelected;
   const MemberAccountScreen(
-      {super.key, required this.api, this.onSignIn, this.onSignOut});
+      {super.key,
+      required this.api,
+      this.onSignIn,
+      this.onSignOut,
+      this.onLanguageSelected});
   @override
   State<MemberAccountScreen> createState() => _MemberAccountScreenState();
 }
@@ -95,6 +101,40 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       trailing: const Icon(Icons.chevron_right, size: 18),
       onTap: action);
 
+  Widget _languageTile(BuildContext context) {
+    final selectedCode =
+        Localizations.maybeLocaleOf(context)?.languageCode == 'ne'
+            ? 'ne'
+            : 'en';
+    final onSelected = widget.onLanguageSelected;
+    // Kept bilingual for discoverability regardless of the active language.
+    return ListTile(
+      leading: const Icon(Icons.language, size: 21),
+      title: const Text('भाषा / Language', style: TextStyle(fontSize: 13)),
+      trailing: Wrap(
+        spacing: 8,
+        children: [
+          ChoiceChip(
+            key: const ValueKey('profile-language-ne'),
+            label: const Text('नेपाली'),
+            selected: selectedCode == 'ne',
+            onSelected: onSelected == null
+                ? null
+                : (_) => onSelected(const Locale('ne')),
+          ),
+          ChoiceChip(
+            key: const ValueKey('profile-language-en'),
+            label: const Text('English'),
+            selected: selectedCode == 'en',
+            onSelected: onSelected == null
+                ? null
+                : (_) => onSelected(const Locale('en')),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -110,15 +150,24 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
               AppBar(title: Text(copy(ne: 'मेरो प्रोफाइल', en: 'My profile'))),
           body: Padding(
               padding: const EdgeInsets.all(24),
-              child: HeritageEmpty(
-                  icon: Icons.person_outline,
-                  message: copy(
-                      ne: 'आफ्नो प्रोफाइल हेर्न साइन इन गर्नुहोस्।',
-                      en: 'Sign in to view your profile.'),
-                  action: TextButton(
-                      onPressed: widget.onSignIn,
-                      child: Text(
-                          copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in'))))));
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HeritageEmpty(
+                      icon: Icons.person_outline,
+                      message: copy(
+                          ne: 'आफ्नो प्रोफाइल हेर्न साइन इन गर्नुहोस्।',
+                          en: 'Sign in to view your profile.'),
+                      action: TextButton(
+                          onPressed: widget.onSignIn,
+                          child: Text(
+                              copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in')))),
+                  if (widget.onLanguageSelected != null) ...[
+                    const SizedBox(height: 16),
+                    Card(child: _languageTile(context)),
+                  ],
+                ],
+              )));
     }
     final person = _profile?['person'] as Map? ?? {};
     final personalProfile = _profile?['personalProfile'];
@@ -188,8 +237,9 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                               .bodySmall),
                                       if (person['generation'] != null)
                                         Chip(
-                                            label: Text(
-                                                'पुस्ता · Generation ${person['generation']}')),
+                                            label: Text(copy(
+                                                ne: 'पुस्ता ${person['generation']}',
+                                                en: 'Generation ${person['generation']}'))),
                                     ])))),
                         if (personId == null)
                           Card(
@@ -222,11 +272,13 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ],
                             ),
                           ),
-                        const HeritageHeading('खाता · Account'),
+                        HeritageHeading(copy(ne: 'खाता', en: 'Account')),
                         Card(
                             child: _link(
                                 Icons.edit_note,
-                                'मेरा संशोधनहरू (My change requests)',
+                                copy(
+                                    ne: 'मेरा संशोधनहरू',
+                                    en: 'My change requests'),
                                 () => _open(
                                     MyChangeRequestsScreen(api: widget.api)))),
                         Card(
@@ -254,31 +306,37 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                           if (_profile?['isPhoneVerified'] == true)
                             _link(
                                 Icons.mail_outline,
-                                'इमेल जोड्नुहोस् (Link email)',
+                                copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
                                 () => _open(SignInScreen(
                                     apiService: widget.api,
                                     linkEmail: true,
                                     onSignedIn: () => Navigator.pop(context),
                                     onBrowsePublic: () {}))),
                         ])),
-                        const HeritageHeading(
-                            'व्यक्तिगत विवरण · Personal information'),
+                        HeritageHeading(copy(
+                            ne: 'व्यक्तिगत विवरण', en: 'Personal information')),
                         Card(
                             child: Column(children: [
                           if (_profile!['personId'] == null &&
                               selfBirth is Map &&
                               selfBirth['value'] is String)
-                            _detail(Icons.cake_outlined, 'जन्म (Born)',
+                            _detail(
+                                Icons.cake_outlined,
+                                copy(ne: 'जन्म', en: 'Born'),
                                 '${selfBirth['value']} ${selfBirth['calendar']}'),
                           if (person['birthDateBs'] != null ||
                               person['birthYearBs'] != null)
-                            _detail(Icons.cake_outlined, 'जन्म (Born)',
-                                '${person['birthDateBs'] ?? person['birthYearBs']} BS'),
+                            _detail(
+                                Icons.cake_outlined,
+                                copy(ne: 'जन्म', en: 'Born'),
+                                '${person['birthDateBs'] ?? person['birthYearBs']} ${copy(ne: 'वि.सं.', en: 'BS')}'),
                           _detail(
                               Icons.location_on_outlined,
-                              'ठेगाना (Address)',
+                              copy(ne: 'ठेगाना', en: 'Address'),
                               person['currentAddress']?.toString()),
-                          _detail(Icons.work_outline, 'पेशा (Occupation)',
+                          _detail(
+                              Icons.work_outline,
+                              copy(ne: 'पेशा', en: 'Occupation'),
                               person['occupation']?.toString()),
                           if (phone.isNotEmpty)
                             ListTile(
@@ -306,44 +364,54 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ),
                             ),
                         ])),
-                        const HeritageHeading('वंशावली · Genealogy'),
+                        HeritageHeading(copy(ne: 'वंशावली', en: 'Genealogy')),
                         Card(
                             child: Column(children: [
+                          _link(
+                              Icons.family_restroom,
+                              copy(
+                                  ne: 'पारिवारिक सम्बन्ध',
+                                  en: 'Family connections'),
+                              () => _open(LinkRequestsScreen(api: widget.api))),
                           if (personId != null)
                             _link(
                                 Icons.account_tree_outlined,
-                                'मेरो रुख (My tree)',
+                                copy(ne: 'मेरो रुख', en: 'My tree'),
                                 () => _open(ReadOnlyTreeScreen(
                                     rootPersonId: personId,
                                     apiService: widget.api))),
                           _link(
                               Icons.people_outline,
-                              'पछ्याउने सूची (Following)',
+                              copy(ne: 'पछ्याउने सूची', en: 'Following'),
                               () => _open(
                                   FollowManagerScreen(apiService: widget.api))),
                         ])),
-                        const HeritageHeading('सेटिङ · Settings'),
+                        HeritageHeading(copy(ne: 'सेटिङ', en: 'Settings')),
                         Card(
                             child: Column(children: [
+                          _languageTile(context),
                           _link(
                               Icons.devices_outlined,
-                              'मेरा उपकरणहरू (My devices)',
+                              copy(ne: 'मेरा उपकरणहरू', en: 'My devices'),
                               () => _open(DeviceSessionsScreen(
                                   apiService: widget.api))),
                           _link(
                               Icons.security_outlined,
-                              'Security verification',
+                              copy(
+                                  ne: 'सुरक्षा प्रमाणीकरण',
+                                  en: 'Security verification'),
                               () => _open(AuthenticatorScreen(
                                   apiService: widget.api,
                                   enrollmentRequested: true,
                                   manageCredentials: true,
-                                  child: () => const Scaffold(
+                                  child: () => Scaffold(
                                       body: Center(
-                                          child: Text(
-                                              'Security verification complete.')))))),
+                                          child: Text(copy(
+                                              ne: 'सुरक्षा प्रमाणीकरण पूरा भयो।',
+                                              en: 'Security verification complete.'))))))),
                           _link(
                               Icons.policy_outlined,
-                              'नीति र सहमति (Policies)',
+                              copy(ne: 'नीति र सहमति', en: 'Policies'),
                               () => _open(PolicyAcknowledgementsScreen(
                                   api: widget.api))),
                         ])),
@@ -352,25 +420,28 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             onPressed: widget.onSignOut == null
                                 ? null
                                 : () async {
+                                    final logoutError = copy(
+                                        ne: 'सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
+                                        en: 'Server logout could not be confirmed.');
                                     try {
                                       await widget.onSignOut!();
                                     } catch (_) {
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context)
-                                            .showSnackBar(const SnackBar(
-                                                content: Text(
-                                                    'Server logout could not be confirmed.')));
+                                            .showSnackBar(SnackBar(
+                                                content: Text(logoutError)));
                                       }
                                     }
                                   },
                             icon: const Icon(Icons.logout),
-                            label: const Text('साइन आउट (Log out)')),
+                            label: Text(copy(ne: 'साइन आउट', en: 'Log out'))),
                       ]));
   }
 
   Widget _detail(IconData icon, String title, String? value) => ListTile(
       leading: Icon(icon, size: 18),
       title: Text(title, style: Theme.of(context).textTheme.bodySmall),
-      subtitle: Text(
-          value?.isNotEmpty == true ? value! : 'उपलब्ध छैन (Not provided)'));
+      subtitle: Text(value?.isNotEmpty == true
+          ? value!
+          : context.launchText(ne: 'उपलब्ध छैन', en: 'Not provided')));
 }

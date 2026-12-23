@@ -109,13 +109,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'हरि');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('हरि प्रसाद अधिकारी (परीक्षण)'));
+      await tester.tap(find.text('Hari Prasad Adhikari (Synthetic Test)'));
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('दाबी प्रमाणीकरण (Profile Claims)'));
+      await tester.tap(find.text('Profile Claims'));
       await tester.pumpAndSettle();
       expect(tester.widget<ClaimProfileScreen>(find.byType(ClaimProfileScreen)).personId, 'p-201');
     });

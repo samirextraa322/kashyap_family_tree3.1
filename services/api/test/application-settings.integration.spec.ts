@@ -39,6 +39,18 @@ describe('Typed bounded settings with durable authority and calendar enforcement
   await db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='SUPER_ADMIN'",[admin.id]);try{await request(app.getHttpServer()).get('/admin/settings').set(auth()).expect(403);}finally{await users.assignRole(admin.id,Role.SUPER_ADMIN);}
   await users.setPhoneVerified(admin.id,false);try{await request(app.getHttpServer()).get('/admin/settings').set(auth()).expect(403);}finally{await users.setPhoneVerified(admin.id,true);}
  });
+ it('accepts a Super Admin verified by email only, and refuses one with no verified contact',async()=>{
+  await users.setPhoneVerified(admin.id,false);
+  try{
+   await request(app.getHttpServer()).get('/admin/settings').set(auth()).expect(403);
+   await db.query("INSERT INTO account_email_identities(email,user_id) VALUES('settings-admin@example.test',$1)",[admin.id]);
+   for(const path of ['/admin/settings','/admin/branches'])await request(app.getHttpServer()).get(path).set(auth()).expect(200);
+   await db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='SUPER_ADMIN'",[admin.id]);
+   await request(app.getHttpServer()).get('/admin/settings').set(auth()).expect(403);
+  }finally{
+   await users.assignRole(admin.id,Role.SUPER_ADMIN);await db.query('DELETE FROM account_email_identities WHERE user_id=$1',[admin.id]);await users.setPhoneVerified(admin.id,true);
+  }
+ });
  it('rejects arbitrary keys, coercion, unsafe values and unversioned/no-op changes',async()=>{
   for(const value of ['5',true,0,101,1.5,[],null])await request(app.getHttpServer()).patch(`/admin/settings/${key}`).set(auth()).send({value,version:1,reason}).expect(400);
   for(const body of [{value:5,reason},{value:5,version:1,reason:'short'},{value:5,version:1,reason,actorId:member.id},{value:100,version:1,reason}])await request(app.getHttpServer()).patch(`/admin/settings/${key}`).set(auth()).send(body).expect(400);

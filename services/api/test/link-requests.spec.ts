@@ -522,4 +522,447 @@ describe('E3-3 Mutual-consent link requests & G-13 eligibility (unit)', () => {
       expect(queries.some((q) => q.includes('INSERT INTO notification_inbox'))).toBe(true);
     });
   });
+
+  describe('GEN-06-NAME: newcomer childName exposure & privacy', () => {
+    const childPersonId = '99999999-9999-4999-8999-999999999999';
+    const secondRequestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const newPersonId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const newcomerName = 'Ravi Adhikari';
+
+    function makeChildNameMocks(opts: {
+      childAccount?: Record<string, unknown>;
+      childPerson?: Record<string, unknown> | null;
+      listRows?: Array<Record<string, unknown>>;
+      requestRow?: Record<string, unknown>;
+      receipts?: Map<string, { payload_hash: string; response_json: unknown }>;
+    } = {}) {
+      const receipts = opts.receipts ?? new Map<string, { payload_hash: string; response_json: unknown }>();
+      const executed: Array<{ sql: string; params: unknown[] }> = [];
+      const auditIntents: Array<Record<string, unknown>> = [];
+      const analyticsEvents: Array<unknown[]> = [];
+      const inboxInserts: Array<{ sql: string; params: unknown[] }> = [];
+
+      const parentPerson = {
+        id: anilPersonId,
+        branch_id: branchId,
+        generation: 4,
+        gender: 'MALE',
+        living_status: 'LIVING',
+        birth_year_bs: 2045,
+        birth_date_ad_text: '1978-05-10',
+        profile_visibility: 'PUBLIC',
+        is_archived: false,
+        is_claimed: true,
+        claimed_user_id: anilAccountId,
+      };
+      const parentAccount = {
+        id: anilAccountId,
+        person_id: anilPersonId,
+        is_phone_verified: true,
+        has_verified_email: false,
+        is_active: true,
+        is_suspended: false,
+        deleted_at: null,
+        unlinked_profile: {},
+        created_at: new Date('2026-12-01T00:00:00.000Z'),
+      };
+      const childAccount: Record<string, unknown> = opts.childAccount ?? {
+        id: raviAccountId,
+        person_id: null,
+        is_phone_verified: true,
+        has_verified_email: false,
+        is_active: true,
+        is_suspended: false,
+        deleted_at: null,
+        unlinked_profile: {
+          personalProfile: {
+            fullName: `  ${newcomerName}  `,
+            nameLanguage: 'en',
+            birthDate: { calendar: 'AD', value: '2007-05-10' },
+            fatherName: 'Should Not Leak',
+          },
+        },
+        created_at: new Date('2026-12-08T00:00:00.000Z'),
+      };
+      let currentRequest: Record<string, unknown> = {
+        id: requestId,
+        kind: 'parent_child',
+        parent_person_id: anilPersonId,
+        parent_account_id: anilAccountId,
+        child_person_id: null,
+        child_account_id: raviAccountId,
+        proposer_account_id: raviAccountId,
+        proposer_relation: 'PARENT_OF_ME',
+        parent_role: 'BIOLOGICAL',
+        parent_accepted_at: null,
+        child_accepted_at: null,
+        status: 'proposed',
+        expires_at: new Date('2027-01-10T00:00:00.000Z'),
+        committed_edge_id: null,
+        created_person_id: null,
+        match_score: null,
+        review_reason: null,
+        review_candidate_ids: null,
+        review_candidates: null,
+        decided_by: null,
+        decided_at: null,
+        created_at: new Date('2026-12-20T00:00:00.000Z'),
+        updated_at: new Date('2026-12-20T00:00:00.000Z'),
+        ...(opts.requestRow ?? {}),
+      };
+
+      const computeChildNameFromAccount = (acct: Record<string, unknown>): string | null => {
+        if (acct.person_id !== null || acct.is_suspended || acct.deleted_at) return null;
+        const pp = (acct.unlinked_profile as { personalProfile?: { fullName?: unknown } } | null)?.personalProfile;
+        if (typeof pp?.fullName !== 'string') return null;
+        const trimmed = pp.fullName.trim();
+        return trimmed.length > 0 ? trimmed : null;
+      };
+
+      const tx = {
+        query: jest.fn(async (sql: string, params: unknown[] = []) => {
+          executed.push({ sql, params });
+          if (
+            sql.includes('pg_advisory_xact_lock') ||
+            sql.includes('SET LOCAL lock_timeout') ||
+            sql.includes('SAVEPOINT') ||
+            sql.includes('graph_state')
+          ) {
+            return { rows: [] };
+          }
+          if (sql.includes('INSERT INTO notification_inbox')) {
+            inboxInserts.push({ sql, params });
+            return { rows: [] };
+          }
+          if (sql.includes('FROM link_request_receipts')) {
+            const key = `${String(params[0])}|${String(params[1])}|${String(params[2])}`;
+            const hit = receipts.get(key);
+            return { rows: hit ? [hit] : [] };
+          }
+          if (sql.includes('INSERT INTO link_request_receipts')) {
+            const key = `${String(params[0])}|${String(params[1])}|${String(params[2])}`;
+            receipts.set(key, {
+              payload_hash: String(params[3]),
+              response_json: JSON.parse(String(params[5])) as unknown,
+            });
+            return { rows: [] };
+          }
+          if (sql.includes('AS child_name') && sql.includes('FROM user_accounts') && sql.includes('WHERE id = $1')) {
+            const id = params[0];
+            const acct = id === childAccount.id ? childAccount : id === parentAccount.id ? parentAccount : null;
+            return { rows: acct ? [{ child_name: computeChildNameFromAccount(acct) }] : [] };
+          }
+          if (sql.includes('FROM user_accounts u') && sql.includes('WHERE u.id = $1')) {
+            const id = params[0];
+            if (id === parentAccount.id) return { rows: [parentAccount] };
+            if (id === childAccount.id) return { rows: [childAccount] };
+            return { rows: [] };
+          }
+          if (sql.includes('FROM persons') && sql.includes('WHERE id = $1')) {
+            if (params[0] === anilPersonId) return { rows: [parentPerson] };
+            if (opts.childPerson && params[0] === opts.childPerson.id) return { rows: [opts.childPerson] };
+            return { rows: [] };
+          }
+          if (sql.includes('FROM person_names WHERE person_id')) {
+            return { rows: [{ full_name: 'Anil Adhikari' }] };
+          }
+          if (sql.includes('FROM link_requests lr') && sql.includes('LEFT JOIN user_accounts cu')) {
+            const callerId = String(params[0]);
+            const source = opts.listRows ?? [currentRequest];
+            const visible = source.filter(
+              (r) =>
+                r.parent_account_id === callerId ||
+                r.child_account_id === callerId ||
+                (r.child_person_id !== null && r.linked_child_account_id === callerId),
+            );
+            return {
+              rows: visible.map((r) => ({
+                ...r,
+                child_name:
+                  r.child_person_id === null &&
+                  r.created_person_id === null &&
+                  r.child_account_id === childAccount.id
+                    ? computeChildNameFromAccount(childAccount)
+                    : null,
+              })),
+            };
+          }
+          if (sql.includes('FROM link_requests lr') && sql.includes('WHERE lr.id = $1')) {
+            return { rows: [{ ...currentRequest }] };
+          }
+          if (sql.includes('FROM link_requests') && sql.includes("status IN ('proposed', 'half_accepted', 'committing')")) {
+            return { rows: sql.includes('count(*)') ? [{ count: 0 }] : [] };
+          }
+          if (sql.includes('FROM link_requests') && sql.includes('created_at >= $2')) {
+            return { rows: [{ count: 0 }] };
+          }
+          if (sql.includes('INSERT INTO link_requests')) {
+            currentRequest = {
+              ...currentRequest,
+              child_person_id: params[2],
+              child_account_id: params[3],
+              proposer_account_id: params[4],
+              proposer_relation: params[5],
+              parent_role: params[6],
+              status: params[7],
+              review_reason: params[8],
+              created_person_id: null,
+              updated_at: new Date('2026-12-20T00:00:00.000Z'),
+            };
+            return { rows: [{ ...currentRequest }] };
+          }
+          if (sql.includes('INSERT INTO persons')) return { rows: [{ id: newPersonId }] };
+          if (sql.includes('INSERT INTO profile_claims')) return { rows: [{ id: 'claim-1' }] };
+          if (sql.includes('INSERT INTO parent_links')) return { rows: [{ id: 'edge-1' }] };
+          if (sql.includes('INSERT INTO link_samples')) return { rows: [{ id: 'sample-1' }] };
+          if (sql.includes('UPDATE user_accounts SET person_id = $1')) {
+            childAccount.person_id = params[0];
+            return { rows: [] };
+          }
+          if (sql.includes('UPDATE link_requests')) {
+            if (sql.includes("status = 'half_accepted'")) {
+              const side = params[1];
+              currentRequest = {
+                ...currentRequest,
+                parent_accepted_at: side === 'parent' ? params[2] : currentRequest.parent_accepted_at,
+                child_accepted_at: side === 'child' ? params[2] : currentRequest.child_accepted_at,
+                status: 'half_accepted',
+                updated_at: params[2],
+              };
+            } else if (sql.includes("status = 'committing'")) {
+              const side = params[1];
+              currentRequest = {
+                ...currentRequest,
+                parent_accepted_at: side === 'parent' ? params[2] : currentRequest.parent_accepted_at,
+                child_accepted_at: side === 'child' ? params[2] : currentRequest.child_accepted_at,
+                status: 'committing',
+                updated_at: params[2],
+              };
+            } else if (sql.includes("status = 'committed'")) {
+              currentRequest = {
+                ...currentRequest,
+                status: 'committed',
+                created_person_id: params[1],
+                committed_edge_id: params[2],
+                updated_at: params[6],
+              };
+            } else if (sql.includes("status = 'declined'")) {
+              currentRequest = { ...currentRequest, status: 'declined', updated_at: params[2] };
+            } else if (sql.includes("status = 'withdrawn'")) {
+              currentRequest = { ...currentRequest, status: 'withdrawn', updated_at: params[2] };
+            }
+            return { rows: [{ ...currentRequest }] };
+          }
+          return { rows: [] };
+        }),
+      };
+
+      const db = {
+        query: jest.fn((sql: string, params: unknown[] = []) => tx.query(sql, params)),
+        transaction: jest.fn(async (fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
+      };
+      const audit = {
+        recordAuditIntent: jest.fn(async (intent: Record<string, unknown>) => {
+          auditIntents.push(intent);
+          return { id: `outbox-${auditIntents.length}` };
+        }),
+      };
+      const analytics = {
+        record: jest.fn((...args: unknown[]) => {
+          analyticsEvents.push(args);
+        }),
+      };
+      const service = new LinkService(
+        db as never,
+        audit as never,
+        { acquireGraphMutationLock: jest.fn(async () => undefined), checkWouldCreateCycle: jest.fn(async () => false) } as never,
+        { assignRole: jest.fn(async () => undefined) } as never,
+        { distance: jest.fn(async () => null), distancesFrom: jest.fn(async () => new Map()) } as never,
+        { isRecordVisible: jest.fn(() => true) } as never,
+        { isKnownMinor: jest.fn(async () => false) } as never,
+        { mutualConsentBranches: jest.fn(async () => 'ALL' as const), matchingAutoProposeThreshold: jest.fn(async () => 0.8) } as never,
+        analytics as never,
+      );
+
+      return { service, db, executed, receipts, auditIntents, analyticsEvents, inboxInserts, childAccount };
+    }
+
+    it('returns trimmed childName to both parent and child, in one list query, and hides the request from a third account', async () => {
+      const { service, db } = makeChildNameMocks();
+
+      const parentList = await service.listMine({ id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never);
+      expect(db.query).toHaveBeenCalledTimes(1);
+      expect(parentList.incoming).toHaveLength(1);
+      expect(parentList.incoming[0].childName).toBe(newcomerName);
+      expect(parentList.incoming[0]).not.toHaveProperty('fatherName');
+
+      const childList = await service.listMine({ id: raviAccountId, roles: [Role.REGISTERED_USER] } as never);
+      expect(childList.outgoing).toHaveLength(1);
+      expect(childList.outgoing[0].childName).toBe(newcomerName);
+
+      const outsiderList = await service.listMine({ id: outsiderAccountId, roles: [Role.VERIFIED_MEMBER] } as never);
+      expect(outsiderList.incoming).toHaveLength(0);
+      expect(outsiderList.outgoing).toHaveLength(0);
+    });
+
+    it('returns null childName when childPersonId is set, when fullName is blank/missing, or when account is suspended/deleted', async () => {
+      const linked = makeChildNameMocks({
+        listRows: [
+          {
+            id: secondRequestId,
+            kind: 'parent_child',
+            parent_person_id: anilPersonId,
+            parent_account_id: anilAccountId,
+            child_person_id: childPersonId,
+            child_account_id: null,
+            linked_child_account_id: raviAccountId,
+            proposer_account_id: raviAccountId,
+            proposer_relation: 'PARENT_OF_ME',
+            parent_role: 'BIOLOGICAL',
+            parent_accepted_at: null,
+            child_accepted_at: null,
+            status: 'proposed',
+            expires_at: new Date('2027-01-10T00:00:00.000Z'),
+            committed_edge_id: null,
+            created_person_id: null,
+            review_reason: null,
+            created_at: new Date('2026-12-20T00:00:00.000Z'),
+            updated_at: new Date('2026-12-20T00:00:00.000Z'),
+          },
+        ],
+      });
+      const linkedRes = await linked.service.listMine({ id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never);
+      expect(linkedRes.incoming[0].childName).toBeNull();
+
+      for (const unlinked_profile of [
+        { personalProfile: { fullName: '   ', nameLanguage: 'en', birthDate: { calendar: 'AD', value: '2007-05-10' } } },
+        { personalProfile: { nameLanguage: 'en', birthDate: { calendar: 'AD', value: '2007-05-10' } } },
+        {},
+      ]) {
+        const blank = makeChildNameMocks({
+          childAccount: {
+            id: raviAccountId,
+            person_id: null,
+            is_phone_verified: true,
+            has_verified_email: false,
+            is_active: true,
+            is_suspended: false,
+            deleted_at: null,
+            unlinked_profile,
+          },
+        });
+        const res = await blank.service.listMine({ id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never);
+        expect(res.incoming[0].childName).toBeNull();
+      }
+
+      for (const statusOverride of [{ is_suspended: true }, { deleted_at: new Date('2026-12-21T00:00:00.000Z') }]) {
+        const inactive = makeChildNameMocks({
+          childAccount: {
+            id: raviAccountId,
+            person_id: null,
+            is_phone_verified: true,
+            has_verified_email: false,
+            is_active: true,
+            is_suspended: false,
+            deleted_at: null,
+            unlinked_profile: {
+              personalProfile: {
+                fullName: newcomerName,
+                nameLanguage: 'en',
+                birthDate: { calendar: 'AD', value: '2007-05-10' },
+              },
+            },
+            ...statusOverride,
+          },
+        });
+        const res = await inactive.service.listMine({ id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never);
+        expect(res.incoming[0].childName).toBeNull();
+      }
+    });
+
+    it('keeps childName out of audit, outbox, inbox, analytics, and stored idempotency rows across propose/accept/decline/withdraw and replays', async () => {
+      const m = makeChildNameMocks();
+      const childActor = { id: raviAccountId, roles: [Role.REGISTERED_USER] } as never;
+      const parentActor = { id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never;
+
+      const created = await m.service.propose(childActor, { targetPersonId: anilPersonId, relation: 'PARENT_OF_ME' }, 'k-create');
+      expect(created.childName).toBe(newcomerName);
+
+      const replayedCreate = await m.service.propose(childActor, { targetPersonId: anilPersonId, relation: 'PARENT_OF_ME' }, 'k-create');
+      expect(replayedCreate.childName).toBe(newcomerName);
+
+      const accepted1 = await m.service.accept(childActor, requestId, 'k-accept1');
+      expect(accepted1.status).toBe('half_accepted');
+      expect(accepted1.childName).toBe(newcomerName);
+
+      const replayedAccept1 = await m.service.accept(childActor, requestId, 'k-accept1');
+      expect(replayedAccept1.childName).toBe(newcomerName);
+
+      for (const receipt of m.receipts.values()) {
+        expect((receipt.response_json as { childName: string | null }).childName).toBeNull();
+        expect(JSON.stringify(receipt.response_json)).not.toContain(newcomerName);
+      }
+
+      // Decline and withdraw replays also hydrate while storing childName: null.
+      const declined = await m.service.decline(parentActor, requestId, 'k-decline');
+      expect(declined.status).toBe('declined');
+      expect(declined.childName).toBe(newcomerName);
+      const replayedDecline = await m.service.decline(parentActor, requestId, 'k-decline');
+      expect(replayedDecline.childName).toBe(newcomerName);
+
+      // Reset to proposed to exercise withdraw + receipt privacy.
+      const w = makeChildNameMocks();
+      const withdrawn = await w.service.withdraw(childActor, requestId, 'k-withdraw');
+      expect(withdrawn.status).toBe('withdrawn');
+      expect(withdrawn.childName).toBe(newcomerName);
+      const replayedWithdraw = await w.service.withdraw(childActor, requestId, 'k-withdraw');
+      expect(replayedWithdraw.childName).toBe(newcomerName);
+
+      for (const receipt of [...m.receipts.values(), ...w.receipts.values()]) {
+        expect((receipt.response_json as { childName: string | null }).childName).toBeNull();
+        expect(JSON.stringify(receipt.response_json)).not.toContain(newcomerName);
+      }
+      for (const entry of [...m.auditIntents, ...w.auditIntents]) {
+        expect(JSON.stringify(entry)).not.toContain(newcomerName);
+      }
+      for (const item of [...m.inboxInserts, ...w.inboxInserts]) {
+        expect(JSON.stringify(item.params)).not.toContain(newcomerName);
+      }
+      for (const ev of [...m.analyticsEvents, ...w.analyticsEvents]) {
+        expect(JSON.stringify(ev)).not.toContain(newcomerName);
+      }
+    });
+
+    it('returns null childName after commit (and on list and replay after commit)', async () => {
+      const m = makeChildNameMocks({
+        requestRow: {
+          status: 'half_accepted',
+          child_accepted_at: new Date('2026-12-20T00:00:00.000Z'),
+        },
+      });
+      const childActor = { id: raviAccountId, roles: [Role.REGISTERED_USER] } as never;
+      const parentActor = { id: anilAccountId, roles: [Role.VERIFIED_MEMBER] } as never;
+
+      // Save a create receipt before commit (stored with childName: null).
+      await m.service.propose(childActor, { targetPersonId: anilPersonId, relation: 'PARENT_OF_ME' }, 'k-pre');
+
+      const committed = await m.service.accept(parentActor, requestId, 'k-commit');
+      expect(committed.status).toBe('committed');
+      expect(committed.createdPersonId).toBe(newPersonId);
+      expect(committed.childName).toBeNull();
+
+      // List after commit also returns null even though child_person_id remains NULL in DB.
+      const parentList = await m.service.listMine(parentActor);
+      expect(parentList.incoming[0].childName).toBeNull();
+
+      // Replay of pre-commit create receipt also returns null now that the child account has a Person.
+      const replayedAfterCommit = await m.service.propose(childActor, { targetPersonId: anilPersonId, relation: 'PARENT_OF_ME' }, 'k-pre');
+      expect(replayedAfterCommit.childName).toBeNull();
+
+      for (const receipt of m.receipts.values()) {
+        expect((receipt.response_json as { childName: string | null }).childName).toBeNull();
+        expect(JSON.stringify(receipt.response_json)).not.toContain(newcomerName);
+      }
+    });
+  });
 });

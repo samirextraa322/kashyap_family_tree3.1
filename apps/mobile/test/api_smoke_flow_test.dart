@@ -163,17 +163,17 @@ void main() {
 
       // Verify search results rendered
       expect(find.text('Nepali Bansawali'), findsOneWidget);
-      expect(find.text('कृष्ण बहादुर अधिकारी (परीक्षण)'), findsOneWidget);
-      expect(find.text('हरि प्रसाद अधिकारी (परीक्षण)'), findsOneWidget);
+      expect(find.text('Krishna Bahadur Adhikari (Synthetic Test)'), findsOneWidget);
+      expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
 
       // 2. Tap on Person Result -> Navigate to PersonDetailScreen
-      await tester.tap(find.text('कृष्ण बहादुर अधिकारी (परीक्षण)'));
+      await tester.tap(find.text('Krishna Bahadur Adhikari (Synthetic Test)'));
       await tester.pumpAndSettle();
 
       // Verify PersonDetailScreen loaded with relative sections
-      expect(find.text('अभिभावकहरू (Parents)'), findsOneWidget);
-      expect(find.text('दम्पती (Spouses)'), findsOneWidget);
-      expect(find.text('सन्तानहरू (Children) (1)'), findsOneWidget);
+      expect(find.text('Parents'), findsOneWidget);
+      expect(find.text('Spouses'), findsOneWidget);
+      expect(find.text('Children (1)'), findsOneWidget);
       expect(find.text('सरिता अधिकारी (परीक्षण)'), findsOneWidget);
       expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
 
@@ -182,7 +182,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify ReadOnlyTreeScreen renders ancestor, focus, and child nodes
-      expect(find.text('वंशावली रुख (Family Tree)'), findsOneWidget);
+      expect(find.text('Family Tree'), findsOneWidget);
       expect(find.text('हरि प्रसाद अधिकारी (परीक्षण)'), findsOneWidget);
       expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
     });

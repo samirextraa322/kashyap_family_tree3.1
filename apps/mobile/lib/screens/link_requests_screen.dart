@@ -1,0 +1,548 @@
+import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
+import '../services/genealogy_api_service.dart';
+import '../widgets/heritage.dart';
+import 'link_request_create_screen.dart';
+
+/// One parent-child link request as the server describes it to the viewer.
+class LinkRequest {
+  const LinkRequest({
+    required this.id,
+    required this.parentPersonId,
+    required this.childPersonId,
+    this.childName,
+    required this.viewerSide,
+    required this.parentRole,
+    required this.status,
+    required this.viewerAccepted,
+  });
+
+  factory LinkRequest.parse(Object? raw) {
+    if (raw is! Map ||
+        raw['id'] is! String ||
+        raw['parentPersonId'] is! String ||
+        raw['childPersonId'] is! String? ||
+        raw['childName'] is! String? ||
+        (raw['viewerSide'] != 'parent' && raw['viewerSide'] != 'child') ||
+        raw['parentRole'] is! String ||
+        raw['status'] is! String ||
+        raw['parentAcceptedAt'] is! String? ||
+        raw['childAcceptedAt'] is! String?) {
+      throw const FormatException('Malformed link request');
+    }
+    final side = raw['viewerSide'] as String;
+    final rawChildName = raw['childName'] as String?;
+    final childName = rawChildName?.trim();
+    return LinkRequest(
+      id: raw['id'] as String,
+      parentPersonId: raw['parentPersonId'] as String,
+      childPersonId: raw['childPersonId'] as String?,
+      childName:
+          (raw['childPersonId'] == null && childName != null && childName.isNotEmpty)
+              ? childName
+              : null,
+      viewerSide: side,
+      parentRole: raw['parentRole'] as String,
+      status: raw['status'] as String,
+      viewerAccepted:
+          raw[side == 'parent' ? 'parentAcceptedAt' : 'childAcceptedAt'] != null,
+    );
+  }
+
+  final String id;
+  final String parentPersonId;
+
+  /// Null while a child who is not yet in the tree is asking to join it.
+  final String? childPersonId;
+
+  /// Self-reported full name for a newcomer when [childPersonId] is null.
+  final String? childName;
+  final String viewerSide;
+  final String parentRole;
+  final String status;
+  final bool viewerAccepted;
+
+  String? get otherPersonId =>
+      viewerSide == 'parent' ? childPersonId : parentPersonId;
+
+  /// The server lets either side act only in these states.
+  bool get actionable => status == 'proposed' || status == 'half_accepted';
+
+  bool get open =>
+      actionable || status == 'committing' || status == 'needs_review';
+}
+
+/// Friendly text for a failed link request call. Server text is never shown.
+String linkRequestFailure(BuildContext context, Object error) {
+  final code = error is ApiRequestException ? error.errorCode : null;
+  final status = error is ApiRequestException ? error.statusCode : null;
+  final copy = context.launchText;
+  return switch (code) {
+    'ACCOUNT_INACTIVE' => copy(
+        ne: 'यो खाता सक्रिय छैन।', en: 'This account is not active.'),
+    'ACCOUNT_NOT_VERIFIED' => copy(
+        ne: 'पहिले आफ्नो इमेल वा फोन प्रमाणित गर्नुहोस्।',
+        en: 'Verify your email or phone first.'),
+    'MINOR_NOT_ALLOWED' => copy(
+        ne: 'यो काम १८ वर्षदेखि मात्र गर्न सकिन्छ।',
+        en: 'This is available from age 18.'),
+    'DOB_REQUIRED' => copy(
+        ne: 'दुवै जनाको पूरा जन्म मिति (ई.सं.) चाहिन्छ। आफ्नो प्रोफाइल जाँच्नुहोस्।',
+        en: 'A full AD date of birth is needed for both people. Check your profile.'),
+    'COUNTERPART_INELIGIBLE' => copy(
+        ne: 'ती व्यक्तिसँग अहिले यसरी जोडिन मिल्दैन। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
+        en: 'That person cannot be connected this way. Use a change request.'),
+    'PARENT_NOT_LINKED' => copy(
+        ne: 'अभिभावकको खाता वंशावलीसँग जोडिएको हुनुपर्छ। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
+        en: 'The parent needs an account linked to the family tree. Use a change request.'),
+    'UNCLAIMED_PERSON_OUT_OF_SCOPE' => copy(
+        ne: 'ती व्यक्तिको खाता छैन। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
+        en: 'That person has no account. Use a change request.'),
+    'GEN_3001' => copy(
+        ne: 'त्यो व्यक्ति भेटिएन वा तपाईंले हेर्न मिल्दैन।',
+        en: 'That person was not found or is not visible to you.'),
+    'GEN_3002' => copy(
+        ne: 'आफैंसँग सम्बन्ध जोड्न मिल्दैन।',
+        en: 'You cannot connect to yourself.'),
+    'GEN_3004' => copy(
+        ne: 'यो सम्बन्ध वंशावलीमा पहिल्यै छ।',
+        en: 'This relationship is already in the family tree.'),
+    'LINK_REQUEST_ALREADY_OPEN' => copy(
+        ne: 'यो सम्बन्धको अनुरोध पहिल्यै खुला छ।',
+        en: 'A request for this relationship is already open.'),
+    'LINK_REQUEST_NOT_FOUND' => copy(
+        ne: 'यो अनुरोध अब उपलब्ध छैन।',
+        en: 'This request is no longer available.'),
+    'INVALID_LINK_REQUEST_STATE' => copy(
+        ne: 'यो अनुरोधको स्थिति बदलिसकेको छ।',
+        en: 'This request has already changed.'),
+    'LINK_REQUEST_EXPIRED' => copy(
+        ne: 'यो अनुरोधको म्याद सकियो।', en: 'This request has expired.'),
+    'ALREADY_ACCEPTED' => copy(
+        ne: 'तपाईंले पहिल्यै पुष्टि गरिसक्नुभएको छ।',
+        en: 'You have already confirmed this.'),
+    'ONLY_PROPOSER_CAN_WITHDRAW' => copy(
+        ne: 'अनुरोध पठाउनेले मात्र फिर्ता लिन सक्छन्।',
+        en: 'Only the person who sent it can withdraw it.'),
+    'IDEMPOTENCY_KEY_REUSED' => copy(
+        ne: 'यो अनुरोध दोहोरियो। पृष्ठ बन्द गरेर फेरि खोल्नुहोस्।',
+        en: 'This request was repeated. Close the page and open it again.'),
+    'SYS_9003' => copy(
+        ne: 'धेरै अनुरोध पठाइयो। पछि फेरि प्रयास गर्नुहोस्।',
+        en: 'Too many requests. Try again later.'),
+    _ => status == 503
+        ? copy(
+            ne: 'सर्भर व्यस्त छ। केही क्षणपछि फेरि प्रयास गर्नुहोस्।',
+            en: 'The server is busy. Try again in a moment.')
+        : copy(
+            ne: 'अहिले काम पूरा भएन। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+            en: 'That did not go through. Wait a moment and try again.'),
+  };
+}
+
+/// Relatives confirm their own parent-child relationship here.
+class LinkRequestsScreen extends StatefulWidget {
+  const LinkRequestsScreen({super.key, required this.api});
+  final GenealogyApiService api;
+  @override
+  State<LinkRequestsScreen> createState() => _LinkRequestsScreenState();
+}
+
+class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
+  late final int _session;
+  List<LinkRequest> _incoming = [];
+  List<LinkRequest> _outgoing = [];
+  Map<String, Map<String, String>> _names = {};
+  String? _personId;
+  String? _error;
+  String? _sent;
+  bool _loading = true;
+  bool _loadFailed = false;
+  bool _loaded = false;
+  bool _busy = false;
+  int _loadSerial = 0;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_changed);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    widget.api.sessionChanges.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted && !_current) {
+      setState(() {
+        _incoming = [];
+        _outgoing = [];
+        _names = {};
+        _personId = null;
+        _error = null;
+        _sent = null;
+      });
+    }
+  }
+
+  Future<void> _load() async {
+    if (!_current) return;
+    final serial = ++_loadSerial;
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    try {
+      final profile = await widget.api.getMyProfile();
+      if (!_current || serial != _loadSerial) return;
+      final result = await widget.api.requestJson('/genealogy/link-requests');
+      if (!_current || serial != _loadSerial) return;
+      final personId = profile['personId'];
+      if (personId is! String? ||
+          result is! Map ||
+          result['incoming'] is! List ||
+          result['outgoing'] is! List) {
+        throw const FormatException('Malformed link request list');
+      }
+      final incoming =
+          (result['incoming'] as List).map(LinkRequest.parse).toList();
+      final outgoing =
+          (result['outgoing'] as List).map(LinkRequest.parse).toList();
+      final ids = <String>{
+        for (final request in [...incoming, ...outgoing])
+          if (request.otherPersonId != null) request.otherPersonId!,
+      };
+      final names = <String, Map<String, String>>{};
+      await Future.wait(ids.map((id) async {
+        final name = await _personName(id);
+        if (name.isNotEmpty) names[id] = name;
+      }));
+      if (!_current || serial != _loadSerial) return;
+      setState(() {
+        _personId = personId;
+        _incoming = incoming;
+        _outgoing = outgoing;
+        _names = names;
+        _loading = false;
+        _loaded = true;
+      });
+    } catch (_) {
+      if (_current && serial == _loadSerial) {
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
+    }
+  }
+
+  /// Empty when this account may not see the person or has no usable name.
+  Future<Map<String, String>> _personName(String id) async {
+    try {
+      final result = await widget.api
+          .requestJson('/genealogy/people/${Uri.encodeComponent(id)}');
+      if (result is! Map) return const {};
+      final ne = result['primaryNameNepali'];
+      final en = result['primaryNameEnglish'];
+      return {
+        if (ne is String && ne.trim().isNotEmpty && ne != 'अज्ञात') 'ne': ne,
+        if (en is String && en.trim().isNotEmpty && en != 'Unknown') 'en': en,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  bool _usesSelfReportedName(LinkRequest request) =>
+      request.viewerSide == 'parent' &&
+      request.childPersonId == null &&
+      request.childName != null;
+
+  String _selfReportedNote() => context.launchText(
+        ne: 'यो व्यक्ति अझै वंशावलीमा छैनन् र यो नाम आफैंले दिएका हुन्। चिन्नुहुन्छ भने मात्र पुष्टि गर्नुहोस्।',
+        en: 'This person is not in the family tree yet and gave this name themselves. Confirm only if you know them.',
+      );
+
+  String? _name(LinkRequest request) {
+    if (_usesSelfReportedName(request)) return request.childName;
+    final name = _names[request.otherPersonId];
+    if (name == null) return null;
+    return context.usesNepali
+        ? name['ne'] ?? name['en']
+        : name['en'] ?? name['ne'];
+  }
+
+  String _relationship(LinkRequest request) {
+    final copy = context.launchText;
+    final name = _name(request) ??
+        copy(ne: 'नाम उपलब्ध नभएको व्यक्ति', en: 'A person with no name shown');
+    final role = switch (request.parentRole) {
+      'BIOLOGICAL' => copy(ne: 'जैविक', en: 'biological'),
+      'ADOPTIVE' => copy(ne: 'दत्तक', en: 'adoptive'),
+      _ => copy(ne: 'प्रकार उपलब्ध छैन', en: 'type unavailable'),
+    };
+    return request.viewerSide == 'child'
+        ? copy(
+            ne: '$name तपाईंको अभिभावक ($role)',
+            en: '$name is your parent ($role)')
+        : copy(
+            ne: '$name तपाईंको सन्तान ($role)',
+            en: '$name is your child ($role)');
+  }
+
+  String _statusLabel(LinkRequest request) {
+    final copy = context.launchText;
+    return switch (request.status) {
+      'proposed' || 'half_accepted' => request.viewerAccepted
+          ? copy(
+              ne: 'अर्को पक्षको पुष्टि बाँकी',
+              en: 'Waiting for the other person')
+          : copy(ne: 'तपाईंको पुष्टि बाँकी', en: 'Waiting for you to confirm'),
+      'committing' => copy(ne: 'प्रक्रियामा', en: 'Being completed'),
+      'needs_review' => copy(
+          ne: 'प्रमाणीकरणकर्ताको समीक्षामा', en: 'With a verifier for review'),
+      'committed' => copy(ne: 'जोडियो', en: 'Connected'),
+      'declined' => copy(ne: 'अस्वीकार गरियो', en: 'Declined'),
+      'withdrawn' => copy(ne: 'फिर्ता लिइयो', en: 'Withdrawn'),
+      'expired' => copy(ne: 'म्याद सकियो', en: 'Expired'),
+      'reverted' => copy(ne: 'सम्बन्ध हटाइयो', en: 'Reversed after review'),
+      _ => copy(ne: 'स्थिति उपलब्ध छैन', en: 'Status unavailable'),
+    };
+  }
+
+  Future<void> _act(LinkRequest request, String action) async {
+    if (!_current || _busy) return;
+    final copy = context.launchText;
+    final relationship = _relationship(request);
+    final (title, yes) = switch (action) {
+      'accept' => (
+          copy(ne: 'यो सम्बन्ध पुष्टि गर्ने?', en: 'Confirm this relationship?'),
+          copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm')
+        ),
+      'decline' => (
+          copy(ne: 'यो अनुरोध अस्वीकार गर्ने?', en: 'Decline this request?'),
+          copy(ne: 'अस्वीकार गर्नुहोस्', en: 'Decline')
+        ),
+      _ => (
+          copy(ne: 'यो अनुरोध फिर्ता लिने?', en: 'Withdraw this request?'),
+          copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw')
+        ),
+    };
+    setState(() {
+      _busy = true;
+      _error = null;
+      _sent = null;
+    });
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: _usesSelfReportedName(request)
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(relationship),
+                  const SizedBox(height: 8),
+                  Text(_selfReportedNote(),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
+              )
+            : Text(relationship),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+          FilledButton(
+              key: const Key('link-dialog-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(yes)),
+        ],
+      ),
+    );
+    if (!_current) return;
+    if (confirmed != true) {
+      setState(() => _busy = false);
+      return;
+    }
+    try {
+      await widget.api.requestJson(
+          '/genealogy/link-requests/${Uri.encodeComponent(request.id)}/$action',
+          method: 'POST');
+    } catch (error) {
+      if (mounted && _current) {
+        setState(() => _error = linkRequestFailure(context, error));
+      }
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
+  Future<void> _add() async {
+    if (!_current || _busy) return;
+    final status = await Navigator.push<String>(
+        context,
+        MaterialPageRoute<String>(
+            builder: (_) => LinkRequestCreateScreen(
+                api: widget.api, ownPersonId: _personId)));
+    if (!mounted || !_current || status == null) return;
+    final copy = context.launchText;
+    setState(() {
+      _error = null;
+      _sent = switch (status) {
+        'needs_review' => copy(
+            ne: 'अनुरोध प्रमाणीकरणकर्ताको समीक्षामा पठाइयो।',
+            en: 'Your request was sent to a verifier for review.'),
+        'unconfirmed' => copy(
+            ne: 'अनुरोध पठाइयो, तर तपाईंको पुष्टि बाँकी छ। तल पुष्टि गर्नुहोस्।',
+            en: 'Sent, but your own confirmation is still needed. Confirm it below.'),
+        _ => copy(
+            ne: 'अनुरोध पठाइयो। अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
+            en: 'Request sent. The other person must confirm it.'),
+      };
+    });
+    await _load();
+  }
+
+  Widget _card(LinkRequest request, {required bool incoming}) {
+    final copy = context.launchText;
+    final canConfirm = request.actionable && !request.viewerAccepted;
+    final selfReported = _usesSelfReportedName(request);
+    // Nobody is asked to confirm a relative the app cannot name.
+    final unnamed = incoming && _name(request) == null;
+    return Card(
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_relationship(request)),
+              if (selfReported)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_selfReportedNote(),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              const SizedBox(height: 4),
+              Text(_statusLabel(request),
+                  style: Theme.of(context).textTheme.bodySmall),
+              if (canConfirm && unnamed)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(copy(
+                      ne: 'नाम देखिन नसकेकाले यहाँबाट पुष्टि गर्न मिल्दैन।',
+                      en: 'This cannot be confirmed here because the name is not available.')),
+                ),
+              if (request.actionable)
+                Wrap(spacing: 8, children: [
+                  if (canConfirm)
+                    FilledButton(
+                        key: Key('link-confirm-${request.id}'),
+                        onPressed: _busy || unnamed
+                            ? null
+                            : () => _act(request, 'accept'),
+                        child:
+                            Text(copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm'))),
+                  if (incoming)
+                    TextButton(
+                        key: Key('link-decline-${request.id}'),
+                        onPressed:
+                            _busy ? null : () => _act(request, 'decline'),
+                        child: Text(
+                            copy(ne: 'अस्वीकार गर्नुहोस्', en: 'Decline')))
+                  else
+                    TextButton(
+                        key: Key('link-withdraw-${request.id}'),
+                        onPressed:
+                            _busy ? null : () => _act(request, 'withdraw'),
+                        child:
+                            Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw'))),
+                ]),
+            ])));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    if (!_current) {
+      return Scaffold(
+          body: Center(
+              child:
+                  Text(copy(ne: 'सत्र बदलियो।', en: 'Your session changed.'))));
+    }
+    final incoming = _incoming.where((r) => r.open).toList();
+    final outgoing = _outgoing.where((r) => r.open).toList();
+    final finishedIncoming = _incoming.where((r) => !r.open).toList();
+    final finishedOutgoing = _outgoing.where((r) => !r.open).toList();
+    return Scaffold(
+        appBar: AppBar(
+            title:
+                Text(copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'))),
+        body: SafeArea(
+            child: HeritagePaper(
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                    children: [
+              FilledButton.icon(
+                  key: const Key('link-add'),
+                  onPressed: _loaded && !_busy ? _add : null,
+                  icon: const Icon(Icons.person_add_alt),
+                  label: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
+              if (_sent != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(liveRegion: true, child: Text(_sent!))),
+              if (_error != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_error!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error)))),
+              if (incoming.isNotEmpty) ...[
+                HeritageHeading(
+                    copy(ne: 'तपाईंलाई आएका', en: 'Sent to you')),
+                for (final request in incoming)
+                  _card(request, incoming: true),
+              ],
+              if (outgoing.isNotEmpty) ...[
+                HeritageHeading(copy(ne: 'तपाईंले पठाएका', en: 'Sent by you')),
+                for (final request in outgoing)
+                  _card(request, incoming: false),
+              ],
+              if (finishedIncoming.isNotEmpty ||
+                  finishedOutgoing.isNotEmpty) ...[
+                HeritageHeading(copy(ne: 'सकिएका', en: 'Finished')),
+                for (final request in finishedIncoming)
+                  _card(request, incoming: true),
+                for (final request in finishedOutgoing)
+                  _card(request, incoming: false),
+              ],
+              if (_loading)
+                const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator()))
+              else if (_loadFailed) ...[
+                Text(copy(
+                    ne: 'अनुरोधहरू देखाउन सकिएन।',
+                    en: 'Could not show your requests.')),
+                TextButton(
+                    key: const Key('link-retry'),
+                    onPressed: _load,
+                    child: Text(copy(ne: 'फेरि प्रयास', en: 'Try again'))),
+              ] else if (_incoming.isEmpty && _outgoing.isEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(copy(
+                        ne: 'अहिलेसम्म कुनै अनुरोध छैन।',
+                        en: 'No requests yet.'))),
+            ]))));
+  }
+}

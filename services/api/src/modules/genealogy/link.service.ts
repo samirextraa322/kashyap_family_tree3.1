@@ -113,6 +113,7 @@ export interface LinkRequestRow {
   created_at: Date | string;
   updated_at: Date | string;
   linked_child_account_id?: string | null;
+  child_name?: string | null;
 }
 
 export interface AccountEligibilityRow {
@@ -158,6 +159,30 @@ function hashPayload(value: unknown): string {
 function toIso(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   return new Date(value).toISOString();
+}
+
+function extractNewcomerChildName(unlinkedProfile: unknown): string | null {
+  let profileRaw = unlinkedProfile;
+  if (typeof profileRaw === 'string') {
+    try {
+      profileRaw = JSON.parse(profileRaw) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  const fullName = (profileRaw as { personalProfile?: { fullName?: unknown } } | null)?.personalProfile?.fullName;
+  if (typeof fullName !== 'string') return null;
+  const trimmed = fullName.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function newcomerChildNameFromAccount(
+  row: Pick<LinkRequestRow, 'child_person_id' | 'created_person_id'>,
+  account: Pick<AccountEligibilityRow, 'person_id' | 'is_suspended' | 'deleted_at' | 'unlinked_profile'> | null | undefined,
+): string | null {
+  if (!account || row.child_person_id !== null || row.created_person_id !== null) return null;
+  if (account.person_id !== null || account.is_suspended || account.deleted_at) return null;
+  return extractNewcomerChildName(account.unlinked_profile);
 }
 
 export function neutralLinkInboxMessage(action: string): string {
@@ -253,13 +278,21 @@ export class LinkService {
     }
   }
 
-  private mapDto(row: LinkRequestRow, viewerAccountId: string): LinkRequestDto {
+  private mapDto(row: LinkRequestRow, viewerAccountId: string, childName: string | null = null): LinkRequestDto {
     const viewerSide: 'parent' | 'child' = row.parent_account_id === viewerAccountId ? 'parent' : 'child';
+    const resolvedChildName =
+      row.child_person_id === null &&
+      row.created_person_id === null &&
+      typeof childName === 'string' &&
+      childName.trim().length > 0
+        ? childName.trim()
+        : null;
     return {
       id: row.id,
       kind: 'parent_child',
       parentPersonId: row.parent_person_id,
       childPersonId: row.child_person_id,
+      childName: resolvedChildName,
       childAccountId: row.child_account_id,
       proposerAccountId: row.proposer_account_id,
       proposerRelation: row.proposer_relation,
@@ -275,6 +308,43 @@ export class LinkService {
       createdAt: new Date(row.created_at).toISOString(),
       updatedAt: new Date(row.updated_at).toISOString(),
     };
+  }
+
+  private async loadNewcomerChildName(tx: Queryable, childAccountId: string): Promise<string | null> {
+    const res = await tx.query<{ child_name: string | null }>(
+      `SELECT CASE
+                WHEN person_id IS NULL
+                 AND is_suspended = FALSE
+                 AND deleted_at IS NULL
+                 AND jsonb_typeof(unlinked_profile->'personalProfile'->'fullName') = 'string'
+                THEN NULLIF(BTRIM(unlinked_profile->'personalProfile'->>'fullName'), '')
+                ELSE NULL
+              END AS child_name
+       FROM user_accounts
+       WHERE id = $1`,
+      [childAccountId],
+    );
+    const name = res.rows[0]?.child_name;
+    if (typeof name !== 'string') return null;
+    const trimmed = name.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  private async resolveRowChildName(
+    tx: Queryable,
+    row: Pick<LinkRequestRow, 'child_person_id' | 'created_person_id' | 'child_account_id'>,
+  ): Promise<string | null> {
+    if (row.child_person_id !== null || row.created_person_id !== null || !row.child_account_id) {
+      return null;
+    }
+    return this.loadNewcomerChildName(tx, row.child_account_id);
+  }
+
+  private async hydrateChildName(tx: Queryable, dto: LinkRequestDto): Promise<LinkRequestDto> {
+    if (dto.childPersonId !== null || dto.createdPersonId !== null || !dto.childAccountId) {
+      return { ...dto, childName: null };
+    }
+    return { ...dto, childName: await this.loadNewcomerChildName(tx, dto.childAccountId) };
   }
 
   private async loadAccount(tx: Queryable, accountId: string, forUpdate = false): Promise<AccountEligibilityRow | null> {
@@ -602,14 +672,16 @@ export class LinkService {
     idempotencyKey: string | undefined,
     payloadHash: string,
     statusCode: number,
-    response: unknown,
+    response: LinkRequestDto,
   ): Promise<void> {
     if (!idempotencyKey) return;
+    // Never persist the newcomer's self-reported name in stored idempotency responses; hydrate on replay.
+    const stored: LinkRequestDto = { ...response, childName: null };
     await tx.query(
       `INSERT INTO link_request_receipts (account_id, route, idempotency_key, payload_hash, status_code, response_json)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (account_id, route, idempotency_key) DO NOTHING`,
-      [accountId, route, idempotencyKey, payloadHash, statusCode, JSON.stringify(response)],
+      [accountId, route, idempotencyKey, payloadHash, statusCode, JSON.stringify(stored)],
     );
   }
 
@@ -695,7 +767,7 @@ export class LinkService {
         payloadHash,
       );
       if (replay) {
-        return { dto: replay, analyticsStart: false };
+        return { dto: await this.hydrateChildName(tx, replay), analyticsStart: false };
       }
 
       const callerAccount = await this.loadAccount(tx, actor.id);
@@ -945,7 +1017,7 @@ export class LinkService {
         ],
       );
       const row = inserted.rows[0];
-      const mapped = this.mapDto(row, actor.id);
+      const mapped = this.mapDto(row, actor.id, newcomerChildNameFromAccount(row, childAccount));
 
       const counterpartId = actor.id === parentAccount.id ? childAccount.id : parentAccount.id;
       const action = initialStatus === 'proposed' ? 'LINK_REQUEST_PROPOSED' : 'LINK_REQUEST_NEEDS_REVIEW';
@@ -988,9 +1060,21 @@ export class LinkService {
 
   async listMine(actor: AuthenticatedUser): Promise<LinkRequestListResponseDto> {
     const res = await this.db.query<LinkRequestRow>(
-      `SELECT lr.*, cp.claimed_user_id AS linked_child_account_id
+      `SELECT lr.*,
+              cp.claimed_user_id AS linked_child_account_id,
+              CASE
+                WHEN lr.child_person_id IS NULL
+                 AND lr.created_person_id IS NULL
+                 AND cu.person_id IS NULL
+                 AND cu.is_suspended = FALSE
+                 AND cu.deleted_at IS NULL
+                 AND jsonb_typeof(cu.unlinked_profile->'personalProfile'->'fullName') = 'string'
+                THEN NULLIF(BTRIM(cu.unlinked_profile->'personalProfile'->>'fullName'), '')
+                ELSE NULL
+              END AS child_name
        FROM link_requests lr
        LEFT JOIN persons cp ON cp.id = lr.child_person_id
+       LEFT JOIN user_accounts cu ON cu.id = lr.child_account_id AND lr.child_person_id IS NULL
        WHERE lr.parent_account_id = $1
           OR lr.child_account_id = $1
           OR cp.claimed_user_id = $1
@@ -1001,7 +1085,7 @@ export class LinkService {
     const incoming: LinkRequestDto[] = [];
     const outgoing: LinkRequestDto[] = [];
     for (const row of res.rows) {
-      const dto = this.mapDto(row, actor.id);
+      const dto = this.mapDto(row, actor.id, row.child_name ?? null);
       if (row.proposer_account_id === actor.id) {
         outgoing.push(dto);
       } else {
@@ -1025,7 +1109,7 @@ export class LinkService {
     const { dto, committedChildAccountId } = await this.transaction(async (tx) => {
       const replay = await this.checkIdempotencyReplay<LinkRequestDto>(tx, actor.id, route, idempotencyKey, payloadHash);
       if (replay) {
-        return { dto: replay, committedChildAccountId: null as string | null };
+        return { dto: await this.hydrateChildName(tx, replay), committedChildAccountId: null as string | null };
       }
 
       const row = (
@@ -1096,7 +1180,8 @@ export class LinkService {
           [row.id, side, now.toISOString()],
         );
         const updated = { ...updatedRes.rows[0], linked_child_account_id: row.linked_child_account_id };
-        const mapped = this.mapDto(updated, actor.id);
+        const childName = await this.resolveRowChildName(tx, updated);
+        const mapped = this.mapDto(updated, actor.id, childName);
 
         const { parentAccountId, childAccountId } = this.resolveParties(updated);
         const otherId = actor.id === parentAccountId ? childAccountId : parentAccountId;
@@ -1129,7 +1214,7 @@ export class LinkService {
       );
 
       const committed = await this.commitInTransaction(tx, row.id, actor.id, now);
-      const mapped = this.mapDto(committed.row, actor.id);
+      const mapped = this.mapDto(committed.row, actor.id, committed.childName);
       await this.saveIdempotencyReceipt(tx, actor.id, route, idempotencyKey, payloadHash, 200, mapped);
 
       return {
@@ -1153,12 +1238,12 @@ export class LinkService {
     const now = this.now(options?.now);
     if (options?.tx) {
       const result = await this.commitInTransaction(options.tx, requestId, options.acceptorId ?? null, now);
-      return this.mapDto(result.row, result.row.proposer_account_id);
+      return this.mapDto(result.row, result.row.proposer_account_id, result.childName);
     }
     const { dto, committedChildAccountId } = await this.transaction(async (tx) => {
       const result = await this.commitInTransaction(tx, requestId, options?.acceptorId ?? null, now);
       return {
-        dto: this.mapDto(result.row, result.row.proposer_account_id),
+        dto: this.mapDto(result.row, result.row.proposer_account_id, result.childName),
         committedChildAccountId: result.row.status === 'committed' ? result.childAccountId : null,
       };
     });
@@ -1229,7 +1314,7 @@ export class LinkService {
     requestId: string,
     acceptorId: string | null,
     now: Date,
-  ): Promise<{ row: LinkRequestRow; childAccountId: string }> {
+  ): Promise<{ row: LinkRequestRow; childAccountId: string; childName: string | null }> {
     // Fixed lock order (Spec §2 #4): request -> Person(s) -> account(s).
     const row = (
       await tx.query<LinkRequestRow>(
@@ -1283,10 +1368,14 @@ export class LinkService {
     const parentAccount = await this.loadAccount(tx, row.parent_account_id, false);
     const resolvedChildAccountId = targetChildAccountId ?? '';
 
-    const failReview = async (reason: string) => ({
-      row: await this.markNeedsReviewInTx(tx, row, reason, acceptorId, now),
-      childAccountId: resolvedChildAccountId,
-    });
+    const failReview = async (reason: string) => {
+      const updated = await this.markNeedsReviewInTx(tx, row, reason, acceptorId, now);
+      return {
+        row: updated,
+        childAccountId: resolvedChildAccountId,
+        childName: newcomerChildNameFromAccount(updated, childAccount),
+      };
+    };
 
     if (
       !parentPerson ||
@@ -1492,7 +1581,11 @@ export class LinkService {
           candidates: matchedCandidates,
           topScore: matchedCandidates[0].score,
         });
-        return { row: updated, childAccountId: childAccount.id };
+        return {
+          row: updated,
+          childAccountId: childAccount.id,
+          childName: newcomerChildNameFromAccount(updated, childAccount),
+        };
       }
       reportCandidates.sort((a, b) => b.score - a.score || a.personId.localeCompare(b.personId));
     }
@@ -1705,7 +1798,7 @@ export class LinkService {
 
       await insertNeutralLinkInboxItems(tx, outbox.id, 'LINK_REQUEST_COMMITTED', [parentAccount.id, childAccount.id]);
       await tx.query('RELEASE SAVEPOINT link_commit_work');
-      return { row: committedRow, childAccountId: childAccount.id };
+      return { row: committedRow, childAccountId: childAccount.id, childName: null };
     } catch {
       await tx.query('ROLLBACK TO SAVEPOINT link_commit_work');
       await tx.query('RELEASE SAVEPOINT link_commit_work');
@@ -1839,7 +1932,7 @@ export class LinkService {
 
     return this.transaction(async (tx) => {
       const replay = await this.checkIdempotencyReplay<LinkRequestDto>(tx, actor.id, route, idempotencyKey, payloadHash);
-      if (replay) return replay;
+      if (replay) return this.hydrateChildName(tx, replay);
 
       const row = (
         await tx.query<LinkRequestRow>(
@@ -1892,7 +1985,8 @@ export class LinkService {
         )
       ).rows[0];
       const full = { ...updated, linked_child_account_id: row.linked_child_account_id };
-      const mapped = this.mapDto(full, actor.id);
+      const childName = await this.resolveRowChildName(tx, full);
+      const mapped = this.mapDto(full, actor.id, childName);
 
       const { parentAccountId, childAccountId } = this.resolveParties(full);
       const otherId = actor.id === parentAccountId ? childAccountId : parentAccountId;
@@ -1926,7 +2020,7 @@ export class LinkService {
 
     return this.transaction(async (tx) => {
       const replay = await this.checkIdempotencyReplay<LinkRequestDto>(tx, actor.id, route, idempotencyKey, payloadHash);
-      if (replay) return replay;
+      if (replay) return this.hydrateChildName(tx, replay);
 
       const row = (
         await tx.query<LinkRequestRow>(
@@ -1988,7 +2082,8 @@ export class LinkService {
         )
       ).rows[0];
       const full = { ...updated, linked_child_account_id: row.linked_child_account_id };
-      const mapped = this.mapDto(full, actor.id);
+      const childName = await this.resolveRowChildName(tx, full);
+      const mapped = this.mapDto(full, actor.id, childName);
 
       const { parentAccountId, childAccountId } = this.resolveParties(full);
       const otherId = actor.id === parentAccountId ? childAccountId : parentAccountId;

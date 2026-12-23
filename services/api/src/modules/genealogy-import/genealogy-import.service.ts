@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { GenealogyImportPayload, GenealogyImportBatch, GenealogyImportDetail, GenealogyImportReport, GenealogyImportRun } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -15,11 +16,7 @@ const gates=['APPROVED_FIELD_MAPPING','ACCEPTED_SOURCE_EVIDENCE','BRANCH_AUTHORI
 @Injectable()
 export class GenealogyImportService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository){}
- async authorize(userId:string,tx:PoolClient){
-  const rows=(await tx.query(`SELECT u.id FROM user_accounts u JOIN user_roles r ON r.user_id=u.id AND r.role='SUPER_ADMIN'
-   WHERE u.id=$1 AND u.is_active=TRUE AND u.is_phone_verified=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL FOR SHARE OF u,r`,[userId])).rows;
-  if(!rows.length)throw new ForbiddenException('Current phone-verified Super Admin authority required');
- }
+ async authorize(userId:string,tx:PoolClient) { await requireCurrentSuperAdmin(tx, userId); }
  private async evidence(tx:PoolClient,userId:string,id:string,action:string,data:any){await this.audit.recordAuditIntent({action,entityType:'GENEALOGY_IMPORT',entityId:id,actorId:userId,newValue:data},tx);}
  private dto(r:any):GenealogyImportBatch{return {id:r.id,datasetKey:r.dataset_key,branchId:r.branch_id,sourceHash:r.source_hash,sourceDescription:r.source_description,createdBy:r.created_by,createdAt:r.created_at,persons:r.person_count,parentLinks:r.parent_count};}
  private run(r:any):GenealogyImportRun{return {id:r.id,sequence:r.sequence,createdAt:r.created_at,actorId:r.actor_id,reason:r.reason,report:r.report};}

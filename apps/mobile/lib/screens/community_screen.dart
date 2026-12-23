@@ -29,7 +29,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   bool _reels = false;
   bool _reelsEnabled = false;
   bool _loading = true, _busy = false, _queue = false;
-  String? _error, _notice;
+  String? _error, _noticeKey;
   bool _canCompose = false, _canModerate = true;
   SocialAccess _access = SocialAccess.checking;
   int _loadRevision = 0;
@@ -58,7 +58,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       _access = SocialAccess.signedOut;
       _canCompose = false;
       _loading = false;
-      _error = _notice = null;
+      _error = _noticeKey = null;
     });
   }
 
@@ -158,7 +158,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     if (result == null || !mounted) { return; }
     await _action(() async {
       await widget.apiService.requestJson('/community/posts', method: 'POST', data: result);
-      if (mounted) { setState(() => _notice = 'समीक्षामा पठाइयो (Submitted for independent moderation)'); }
+      if (mounted) { setState(() => _noticeKey = 'submitted'); }
     });
   }
 
@@ -168,7 +168,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     if (result == null || !mounted) { return; }
     await _action(() async {
       await widget.apiService.requestJson('/community/posts/${post['id']}', method: 'PUT', data: result);
-      if (mounted) { setState(() => _notice = 'Changes submitted for independent moderation'); }
+      if (mounted) { setState(() => _noticeKey = 'changesSubmitted'); }
     });
   }
 
@@ -238,29 +238,45 @@ class _CommunityScreenState extends State<CommunityScreen> {
       builder: (_) => _ReelEditor(api: widget.apiService),
     ));
     if (_current && uploaded == true) {
-      setState(() => _notice = 'भिडियो अपलोड भयो, प्रशोधन हुँदैछ (Reel uploaded and processing)');
+      setState(() => _noticeKey = 'reelProcessing');
       await _load();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final noticeText = switch (_noticeKey) {
+      'submitted' => copy(
+          ne: 'समीक्षामा पठाइयो',
+          en: 'Submitted for independent moderation',
+        ),
+      'changesSubmitted' => copy(
+          ne: 'परिवर्तनहरू स्वतन्त्र समीक्षामा पठाइयो',
+          en: 'Changes submitted for independent moderation',
+        ),
+      'reelProcessing' => copy(
+          ne: 'भिडियो अपलोड भयो, प्रशोधन हुँदैछ',
+          en: 'Reel uploaded and processing',
+        ),
+      _ => null,
+    };
     final admitted = _access == SocialAccess.admitted;
     final showMembership = !admitted && _error == null;
     final compose = _reels
-        ? context.launchText(ne: 'रिल अपलोड गर्नुहोस्', en: 'Upload reel')
-        : context.launchText(ne: 'पोस्ट लेख्नुहोस्', en: 'Create post');
+        ? copy(ne: 'रिल अपलोड गर्नुहोस्', en: 'Upload reel')
+        : copy(ne: 'पोस्ट लेख्नुहोस्', en: 'Create post');
     final purpose = _reels
-        ? context.launchText(
+        ? copy(
             ne: 'परिवारका छोटा भिडियो र सम्झनाहरू हेर्नुहोस्।',
             en: 'Watch and share short videos from family members.')
-        : context.launchText(
+        : copy(
             ne: 'पारिवारिक सूचना, समाचार र सम्झनाहरू हेर्नुहोस्।',
             en: 'See announcements, updates, and memories shared by family members.');
     return Scaffold(
     appBar: AppBar(title: Text(widget.reelsOnly
-      ? context.launchText(ne: 'रिल्स', en: 'Reels')
-      : context.launchText(ne: 'समुदाय', en: 'Community')), actions: [
+      ? copy(ne: 'रिल्स', en: 'Reels')
+      : copy(ne: 'समुदाय', en: 'Community')), actions: [
       IconButton(tooltip: MaterialLocalizations.of(context).refreshIndicatorSemanticLabel, onPressed: _busy || _loading ? null : _load, icon: const Icon(Icons.refresh)),
     ]),
     floatingActionButton: !_canCompose || _loading ? null : FloatingActionButton.extended(
@@ -286,32 +302,32 @@ class _CommunityScreenState extends State<CommunityScreen> {
           message: _error!,
           action: TextButton(onPressed: _busy ? null : _load,
                         child: Text(_reels
-              ? context.launchText(ne: 'रिल्स फेरि लोड गर्नुहोस्', en: 'Retry reels')
-              : context.launchText(ne: 'समुदाय फेरि लोड गर्नुहोस्', en: 'Retry community'))),
+              ? copy(ne: 'रिल्स फेरि लोड गर्नुहोस्', en: 'Retry reels')
+              : copy(ne: 'समुदाय फेरि लोड गर्नुहोस्', en: 'Retry community'))),
         ),
-        if (admitted && _notice != null) Text(_notice!, style: const TextStyle(color: Colors.green)),
+        if (admitted && noticeText != null) Text(noticeText, style: const TextStyle(color: Colors.green)),
         if (!widget.reelsOnly && (admitted || (_reels && !showMembership))) Wrap(spacing: 8, children: [
-          ChoiceChip(label: const Text('समाचार (Feed)'), selected: !_queue && !_reels, onSelected: _busy ? null : (_) => _selectFeed()),
-          if (_reelsEnabled) ChoiceChip(label: const Text('भिडियो (Reels)'), selected: _reels, onSelected: _busy ? null : (_) => _selectFeed(reels: true)),
+          ChoiceChip(label: Text(copy(ne: 'समाचार', en: 'Feed')), selected: !_queue && !_reels, onSelected: _busy ? null : (_) => _selectFeed()),
+          if (_reelsEnabled) ChoiceChip(label: Text(copy(ne: 'भिडियो', en: 'Reels')), selected: _reels, onSelected: _busy ? null : (_) => _selectFeed(reels: true)),
           if (_canModerate && _error == null)
-            ChoiceChip(label: const Text('समीक्षा (Moderation)'), selected: _queue, onSelected: _busy ? null : (_) => _selectFeed(queue: true)),
+            ChoiceChip(label: Text(copy(ne: 'समीक्षा', en: 'Moderation')), selected: _queue, onSelected: _busy ? null : (_) => _selectFeed(queue: true)),
         ]),
         if (admitted && !_queue)
           HeritageHeading(
-            _reels ? context.launchText(ne: 'पारिवारिक भिडियो', en: 'Family reels')
-                : context.launchText(ne: 'हाम्रो समुदाय', en: 'Our community'),
+            _reels ? copy(ne: 'पारिवारिक भिडियो', en: 'Family reels')
+                : copy(ne: 'हाम्रो समुदाय', en: 'Our community'),
             subtitle: purpose,
             icon: _reels ? Icons.video_library_outlined : Icons.groups_outlined,
           ),
         if (admitted && _posts.isEmpty && _error == null) HeritageEmpty(
           icon: _reels ? Icons.video_library_outlined : Icons.forum_outlined,
           message: _reels
-              ? context.launchText(
+              ? copy(
                   ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
                   en: 'No family reels to show yet. New videos go through moderation.')
               : _queue
-                  ? context.launchText(ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।', en: 'No posts awaiting review')
-                  : context.launchText(
+                  ? copy(ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।', en: 'No posts awaiting review')
+                  : copy(
                       ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
                       en: 'No posts yet. Share a family update to get started.')),
         ..._posts.map((p) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
@@ -319,66 +335,66 @@ class _CommunityScreenState extends State<CommunityScreen> {
             Text(p['title'] as String, style: Theme.of(context).textTheme.titleMedium),
             Padding(padding:const EdgeInsets.only(top:8),child:Chip(label:Text(p['moderationStatus'] as String, style: Theme.of(context).textTheme.labelSmall))),
             const SizedBox(height: 8), Text(p['content'] as String),
-            if (p['moderationOutcome'] != null) Text('Moderation: ${p['moderationOutcome']['decision']} · ${p['moderationOutcome']['notes']}'),
-            if (p['locality'] != null) Text("स्थान (Approximate locality): ${p['locality']['district']} · ${p['locality']['municipality']}"),
-            if (p['contactPhone'] != null) Text("सम्पर्क (Shared contact): ${p['contactPhone']}"),
-            if (p['escalated'] == true) const Text('Escalated: awaiting independent central review.'),
-            if (p['appealReason'] != null) Text('Appeal: ${p['appealReason']}'),
+            if (p['moderationOutcome'] != null) Text('${copy(ne: 'समीक्षा', en: 'Moderation')}: ${p['moderationOutcome']['decision']} · ${p['moderationOutcome']['notes']}'),
+            if (p['locality'] != null) Text("${copy(ne: 'स्थान', en: 'Approximate locality')}: ${p['locality']['district']} · ${p['locality']['municipality']}"),
+            if (p['contactPhone'] != null) Text("${copy(ne: 'सम्पर्क', en: 'Shared contact')}: ${p['contactPhone']}"),
+            if (p['escalated'] == true) Text(copy(ne: 'माथिल्लो समीक्षामा: स्वतन्त्र केन्द्रीय समीक्षाको पर्खाइमा।', en: 'Escalated: awaiting independent central review.')),
+            if (p['appealReason'] != null) Text('${copy(ne: 'अपिल', en: 'Appeal')}: ${p['appealReason']}'),
             if ((_reelsEnabled || widget.reelsOnly) && p['reel'] != null)
               if (p['reel']['status'] == 'PROCESSING')
-                const Chip(
-                  avatar: Icon(Icons.hourglass_top, size: 16),
-                  label: Text('भिडियो तयार हुँदैछ (Processing)'),
+                Chip(
+                  avatar: const Icon(Icons.hourglass_top, size: 16),
+                  label: Text(copy(ne: 'भिडियो तयार हुँदैछ', en: 'Processing')),
                 )
               else if (p['reel']['status'] == 'FAILED')
-                const Chip(
-                  avatar: Icon(Icons.error_outline, size: 16),
-                  label: Text('भिडियो प्रशोधन असफल भयो (Processing failed)'),
+                Chip(
+                  avatar: const Icon(Icons.error_outline, size: 16),
+                  label: Text(copy(ne: 'भिडियो प्रशोधन असफल भयो', en: 'Processing failed')),
                 )
               else
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _playReel(p['id'] as String),
                   icon: const Icon(Icons.play_arrow),
-                  label: Text('Play reel · ${((p['reel']['durationSeconds'] as num?) ?? 0).ceil()} s'),
+                  label: Text('${copy(ne: 'भिडियो चलाउनुहोस्', en: 'Play reel')} · ${((p['reel']['durationSeconds'] as num?) ?? 0).ceil()} s'),
                 ),
             const Divider(),
             Wrap(spacing: 8, children: [
-              if (p['canAppeal'] == true) TextButton(onPressed: _busy ? null : () => _reason(p as Map, appeal: true), child: const Text('अपिल (Appeal)')),
+              if (p['canAppeal'] == true) TextButton(onPressed: _busy ? null : () => _reason(p as Map, appeal: true), child: Text(copy(ne: 'अपिल', en: 'Appeal'))),
               if (p['moderationStatus'] == 'PUBLISHED') ...[
                 TextButton(onPressed: _busy ? null : () => _action(() async {
                   await widget.apiService.requestJson('/community/posts/${p['id']}/like', method: 'PUT', data: {'liked': p['isLiked'] != true});
-                }), child: Text('${p['isLiked'] == true ? '♥' : '♡'} ${p['likesCount']} · Like')),
+                }), child: Text('${p['isLiked'] == true ? '♥' : '♡'} ${p['likesCount']} · ${copy(ne: 'मन पर्‍यो', en: 'Like')}')),
                 if (p['commentsEnabled'] != false) TextButton(onPressed: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => _CommentsScreen(api: widget.apiService, post: p as Map)));
                   if (mounted) { await _load(); }
-                }, child: Text('टिप्पणी (${p['commentsCount']})')),
-                TextButton(onPressed: _busy ? null : () => _reason(p as Map), child: const Text('रिपोर्ट (Report)')),
+                }, child: Text('${copy(ne: 'टिप्पणी', en: 'Comments')} (${p['commentsCount']})')),
+                TextButton(onPressed: _busy ? null : () => _reason(p as Map), child: Text(copy(ne: 'रिपोर्ट', en: 'Report'))),
               ],
               if (p['canModerate'] == true && p['moderationStatus'] == 'PENDING')
-                TextButton(onPressed: _busy ? null : () => _reason(p as Map, review: true), child: const Text('Review')),
-              if (p['canViewReports'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context,MaterialPageRoute(builder: (_) => _ReportEvidenceScreen(api:widget.apiService,post:p as Map))),child:const Text('रिपोर्ट प्रमाण (Report evidence)')),
-              if (p['canEscalate'] == true) TextButton(onPressed: _busy ? null : () => _reason(p as Map,escalate:true),child:const Text('केन्द्रीय समीक्षा (Escalate to central)')),
-              if (p['canEdit'] == true) TextButton(onPressed: _busy ? null : () => _edit(p as Map), child: const Text('सम्पादन (Edit)')),
-              if (p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => _RevisionScreen(api: widget.apiService, post: p as Map))), child: const Text('Revision history')),
-              if (p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => _ModerationHistoryScreen(api: widget.apiService, post: p as Map))), child: const Text('समीक्षा इतिहास (Moderation history)')),
-              if (p['media'] != null) TextButton(onPressed: _busy ? null : () => _image(p as Map), child: const Text('तस्बिर (Download image)')),
-              if (p['media'] != null && p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => _image(p as Map,original:true), child: const Text('Original image')),
+                TextButton(onPressed: _busy ? null : () => _reason(p as Map, review: true), child: Text(copy(ne: 'समीक्षा', en: 'Review'))),
+              if (p['canViewReports'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context,MaterialPageRoute(builder: (_) => _ReportEvidenceScreen(api:widget.apiService,post:p as Map))),child:Text(copy(ne:'रिपोर्ट प्रमाण',en:'Report evidence'))),
+              if (p['canEscalate'] == true) TextButton(onPressed: _busy ? null : () => _reason(p as Map,escalate:true),child:Text(copy(ne:'केन्द्रीय समीक्षा',en:'Escalate to central'))),
+              if (p['canEdit'] == true) TextButton(onPressed: _busy ? null : () => _edit(p as Map), child: Text(copy(ne: 'सम्पादन', en: 'Edit'))),
+              if (p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => _RevisionScreen(api: widget.apiService, post: p as Map))), child: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history'))),
+              if (p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => _ModerationHistoryScreen(api: widget.apiService, post: p as Map))), child: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history'))),
+              if (p['media'] != null) TextButton(onPressed: _busy ? null : () => _image(p as Map), child: Text(copy(ne: 'तस्बिर डाउनलोड', en: 'Download image'))),
+              if (p['media'] != null && p['canViewRevisions'] == true) TextButton(onPressed: _busy ? null : () => _image(p as Map,original:true), child: Text(copy(ne: 'मूल तस्बिर', en: 'Original image'))),
               if (p['media'] != null && p['canEdit'] == true) ...[
-                TextButton(onPressed: _busy ? null : () => _image(p as Map,remove:true), child: const Text('Remove image')),
-                TextButton(onPressed: _busy ? null : () => _image(p as Map,retry:true), child: const Text('Retry image processing')),
+                TextButton(onPressed: _busy ? null : () => _image(p as Map,remove:true), child: Text(copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image'))),
+                TextButton(onPressed: _busy ? null : () => _image(p as Map,retry:true), child: Text(copy(ne: 'तस्बिर प्रशोधन पुनः प्रयास', en: 'Retry image processing'))),
               ],
-              if (p['reel'] == null && p['media'] == null && p['canEdit'] == true) TextButton(onPressed: _busy ? null : () => _uploadImage(p as Map), child: const Text('तस्बिर थप्नुहोस् (Add image)')),
-              if (p['canEdit'] == true) TextButton(onPressed:_busy?null:()=>_sharing(p as Map),child:const Text('स्थान / सम्पर्क (Location/contact sharing)')),
+              if (p['reel'] == null && p['media'] == null && p['canEdit'] == true) TextButton(onPressed: _busy ? null : () => _uploadImage(p as Map), child: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image'))),
+              if (p['canEdit'] == true) TextButton(onPressed:_busy?null:()=>_sharing(p as Map),child:Text(copy(ne:'स्थान / सम्पर्क',en:'Location/contact sharing'))),
               if (p['canDelete'] == true) TextButton(onPressed: _busy ? null : () async {
                 final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-                  title: const Text('पोस्ट हटाउने? (Remove post?)'), actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+                  title: Text(copy(ne: 'पोस्ट हटाउने?', en: 'Remove post?')), actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(copy(ne: 'रद्द', en: 'Cancel'))),
+                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove'))),
                   ]));
                 if (confirmed == true && mounted) { await _action(() async {
                   await widget.apiService.requestJson('/community/posts/${p['id']}', method: 'DELETE');
                 }); }
-              }, child: const Text('हटाउनुहोस् (Remove)')),
+              }, child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove'))),
             ]),
           ])))),
       ])),
@@ -401,25 +417,28 @@ class _PostEditorState extends State<_PostEditor> {
   @override
   void dispose() { _title.dispose(); _content.dispose(); _reason.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(widget.post == null ? 'नयाँ पोस्ट (New post)' : 'सम्पादन (Edit post)')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(appBar: AppBar(title: Text(widget.post == null ? copy(ne: 'नयाँ पोस्ट', en: 'New post') : copy(ne: 'सम्पादन', en: 'Edit post'))),
     body: Form(key: _form, child: ListView(padding: const EdgeInsets.all(16), children: [
-      TextFormField(controller: _title, maxLength: 180, decoration: const InputDecoration(labelText: 'शीर्षक (Title)'), validator: (v) => v!.trim().isEmpty ? 'Required' : null),
-      TextFormField(controller: _content, maxLength: 10000, minLines: 4, maxLines: 8, decoration: const InputDecoration(labelText: 'सन्देश (Message)'), validator: (v) => v!.trim().isEmpty ? 'Required' : null),
-      if (widget.post != null) ...[const Text('Changes require independent review before publication.'), TextFormField(controller: _reason, maxLength: 1000, decoration: const InputDecoration(labelText: 'Edit reason'), validator: (v) => v!.trim().length < 5 ? 'At least 5 characters required' : null)],
-      DropdownButtonFormField<String>(initialValue: _category, decoration: const InputDecoration(labelText: 'प्रकार (Category)'), items: [
-        if (widget.post?['category'] == 'ANNOUNCEMENT') const DropdownMenuItem(value: 'ANNOUNCEMENT', child: Text('सूचना (Announcement)')),
-        const DropdownMenuItem(value: 'DISCUSSION', child: Text('छलफल (Discussion)')),
-        const DropdownMenuItem(value: 'RITUAL', child: Text('परम्परा (Tradition)')),
-        const DropdownMenuItem(value: 'ACHIEVEMENT', child: Text('उपलब्धि (Achievement)')),
-        const DropdownMenuItem(value: 'MISSING_PERSON', child: Text('हराएको व्यक्ति (Missing person)')),
-        const DropdownMenuItem(value: 'PROPERTY_ROOM', child: Text('घर / कोठा उपलब्धता (Property / room)')),
-        const DropdownMenuItem(value: 'ASSISTANCE', child: Text('सहयोग अनुरोध (Assistance)')),
-        const DropdownMenuItem(value: 'COMMUNITY_PROGRAM', child: Text('सामुदायिक कार्यक्रम (Community program)')),
+      TextFormField(controller: _title, maxLength: 180, decoration: InputDecoration(labelText: copy(ne: 'शीर्षक', en: 'Title')), validator: (v) => v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null),
+      TextFormField(controller: _content, maxLength: 10000, minLines: 4, maxLines: 8, decoration: InputDecoration(labelText: copy(ne: 'सन्देश', en: 'Message')), validator: (v) => v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null),
+      if (widget.post != null) ...[Text(copy(ne: 'परिवर्तनहरू प्रकाशनअघि स्वतन्त्र समीक्षा आवश्यक हुन्छ।', en: 'Changes require independent review before publication.')), TextFormField(controller: _reason, maxLength: 1000, decoration: InputDecoration(labelText: copy(ne: 'सम्पादनको कारण', en: 'Edit reason')), validator: (v) => v!.trim().length < 5 ? copy(ne: 'कम्तीमा ५ अक्षर आवश्यक छ', en: 'At least 5 characters required') : null)],
+      DropdownButtonFormField<String>(initialValue: _category, decoration: InputDecoration(labelText: copy(ne: 'प्रकार', en: 'Category')), items: [
+        if (widget.post?['category'] == 'ANNOUNCEMENT') DropdownMenuItem(value: 'ANNOUNCEMENT', child: Text(copy(ne: 'सूचना', en: 'Announcement'))),
+        DropdownMenuItem(value: 'DISCUSSION', child: Text(copy(ne: 'छलफल', en: 'Discussion'))),
+        DropdownMenuItem(value: 'RITUAL', child: Text(copy(ne: 'परम्परा', en: 'Tradition'))),
+        DropdownMenuItem(value: 'ACHIEVEMENT', child: Text(copy(ne: 'उपलब्धि', en: 'Achievement'))),
+        DropdownMenuItem(value: 'MISSING_PERSON', child: Text(copy(ne: 'हराएको व्यक्ति', en: 'Missing person'))),
+        DropdownMenuItem(value: 'PROPERTY_ROOM', child: Text(copy(ne: 'घर / कोठा उपलब्धता', en: 'Property / room'))),
+        DropdownMenuItem(value: 'ASSISTANCE', child: Text(copy(ne: 'सहयोग अनुरोध', en: 'Assistance'))),
+        DropdownMenuItem(value: 'COMMUNITY_PROGRAM', child: Text(copy(ne: 'सामुदायिक कार्यक्रम', en: 'Community program'))),
       ], onChanged: (v) => setState(() => _category = v!)),
       const SizedBox(height: 20), FilledButton(onPressed: () {
         if (_form.currentState!.validate()) { Navigator.pop(context, {'title': _title.text.trim(), 'content': _content.text.trim(), 'category': _category, if (widget.post != null) 'version': widget.post!['version'], if (widget.post != null) 'reason': _reason.text.trim()}); }
-      }, child: const Text('समीक्षामा पठाउनुहोस् (Submit for review)')),
+      }, child: Text(copy(ne: 'समीक्षामा पठाउनुहोस्', en: 'Submit for review'))),
     ])));
+  }
 }
 
 class _ReviewEditor extends StatefulWidget {
@@ -437,14 +456,17 @@ class _ReviewEditorState extends State<_ReviewEditor> {
   @override
   void dispose() { _notes.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(widget.escalate ? 'केन्द्रीय समीक्षा (Escalate to central)' : widget.mediaChange ? 'तस्बिर हटाउनुहोस् (Remove image)' : widget.review ? 'समीक्षा (Review)' : widget.appeal ? 'अपिल (Appeal)' : 'रिपोर्ट (Report)')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(appBar: AppBar(title: Text(widget.escalate ? copy(ne: 'केन्द्रीय समीक्षा', en: 'Escalate to central') : widget.mediaChange ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image') : widget.review ? copy(ne: 'समीक्षा', en: 'Review') : widget.appeal ? copy(ne: 'अपिल', en: 'Appeal') : copy(ne: 'रिपोर्ट', en: 'Report'))),
     body: ListView(padding: const EdgeInsets.all(16), children: [Text(widget.title),
-      TextField(controller: _notes, minLines: 3, maxLines: 6, maxLength: 1000, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'कारण (Reason / notes)')),
+      TextField(controller: _notes, minLines: 3, maxLines: 6, maxLength: 1000, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason / notes'))),
       if (widget.review) Wrap(spacing: 12, children: ['PUBLISHED', 'REJECTED'].map((decision) => FilledButton(
         onPressed: _notes.text.trim().length < 5 ? null : () => Navigator.pop(context, {'decision': decision, 'notes': _notes.text.trim()}),
-        child: Text(decision == 'PUBLISHED' ? 'Publish' : 'Reject'))).toList())
-      else FilledButton(onPressed: _notes.text.trim().length < 5 ? null : () => Navigator.pop(context, {'reason': _notes.text.trim()}), child: Text(widget.escalate ? 'Submit escalation' : widget.mediaChange ? 'Remove image' : widget.appeal ? 'Submit appeal' : 'Submit report')),
+        child: Text(decision == 'PUBLISHED' ? copy(ne: 'प्रकाशित गर्नुहोस्', en: 'Publish') : copy(ne: 'अस्वीकृत गर्नुहोस्', en: 'Reject')))).toList())
+      else FilledButton(onPressed: _notes.text.trim().length < 5 ? null : () => Navigator.pop(context, {'reason': _notes.text.trim()}), child: Text(widget.escalate ? copy(ne: 'केन्द्रीय समीक्षामा पठाउनुहोस्', en: 'Submit escalation') : widget.mediaChange ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image') : widget.appeal ? copy(ne: 'अपिल पठाउनुहोस्', en: 'Submit appeal') : copy(ne: 'रिपोर्ट पठाउनुहोस्', en: 'Submit report'))),
     ]));
+  }
 }
 
 class _CommentsScreen extends StatefulWidget {
@@ -491,8 +513,12 @@ class _CommentsScreenState extends State<_CommentsScreen> {
   Future<void> _report(Map comment) async {
     final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReportEditor()));
     if(!mounted||result==null){return;}
+    final submittedMsg = context.launchText(
+      ne: 'टिप्पणी रिपोर्ट स्वतन्त्र समीक्षाका लागि पठाइयो।',
+      en: 'Comment report submitted for independent review.',
+    );
     setState(()=>_busy=true);
-    try{await widget.api.requestJson('/community/posts/${widget.post['id']}/comments/${comment['id']}/flag',method:'POST',data:Map<String,dynamic>.from(result));if(mounted){setState(()=>_error=null);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Comment report submitted for independent review.')));}}
+    try{await widget.api.requestJson('/community/posts/${widget.post['id']}/comments/${comment['id']}/flag',method:'POST',data:Map<String,dynamic>.from(result));if(mounted){setState(()=>_error=null);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(submittedMsg)));}}
     catch(e){if(mounted){setState(()=>_error=e.toString());}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
@@ -508,29 +534,32 @@ class _CommentsScreenState extends State<_CommentsScreen> {
     finally { if (mounted) { setState(() => _busy = false); } }
   }
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('टिप्पणी (Comments)'),actions:[if(widget.post['canViewReports']==true)IconButton(tooltip:'Comment report cases',onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CommentCasesScreen(api:widget.api,postId:widget.post['id'] as String))),icon:const Icon(Icons.fact_check_outlined))]),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(appBar: AppBar(title: Text(copy(ne: 'टिप्पणी', en: 'Comments')),actions:[if(widget.post['canViewReports']==true)IconButton(tooltip:copy(ne:'टिप्पणी रिपोर्ट प्रकरणहरू',en:'Comment report cases'),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CommentCasesScreen(api:widget.api,postId:widget.post['id'] as String))),icon:const Icon(Icons.fact_check_outlined))]),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
       ..._comments.map((c) => ListTile(
         title: Text(c['content'] as String),
-        subtitle: c['parentCommentId'] == null ? null : Text('Reply to: ${c['parentContent'] ?? 'Parent comment unavailable'}'),
+        subtitle: c['parentCommentId'] == null ? null : Text('${copy(ne: 'जवाफ', en: 'Reply to')}: ${c['parentContent'] ?? copy(ne: 'मूल टिप्पणी उपलब्ध छैन', en: 'Parent comment unavailable')}'),
         trailing: Row(mainAxisSize:MainAxisSize.min, children:[
-          TextButton(onPressed: _busy || _loading ? null : () => setState(() => _replyTo = c as Map), child: const Text('जवाफ (Reply)')),
-          IconButton(tooltip:'Report comment',onPressed:_busy || _loading ? null : () => _report(c as Map),icon:const Icon(Icons.flag_outlined)),
-          if(c['canRemove']==true) IconButton(tooltip:'Remove comment',onPressed:_busy || _loading ? null : () => _remove(c as Map),icon:const Icon(Icons.delete_outline)),
+          TextButton(onPressed: _busy || _loading ? null : () => setState(() => _replyTo = c as Map), child: Text(copy(ne: 'जवाफ', en: 'Reply'))),
+          IconButton(tooltip:copy(ne:'टिप्पणी रिपोर्ट',en:'Report comment'),onPressed:_busy || _loading ? null : () => _report(c as Map),icon:const Icon(Icons.flag_outlined)),
+          if(c['canRemove']==true) IconButton(tooltip:copy(ne:'टिप्पणी हटाउनुहोस्',en:'Remove comment'),onPressed:_busy || _loading ? null : () => _remove(c as Map),icon:const Icon(Icons.delete_outline)),
         ]),
       )),
-      Text('Newest comments first · ${_comments.length} loaded'),
-      TextButton(onPressed: _busy || _loading || _before == null ? null : () => _load(older:true), child: const Text('Older comments')),
-      TextButton(onPressed: _busy || _loading ? null : () => _load(), child: const Text('Latest comments')),
+      Text(copy(ne: 'नयाँ टिप्पणी पहिले · ${_comments.length} लोड भयो', en: 'Newest comments first · ${_comments.length} loaded')),
+      TextButton(onPressed: _busy || _loading || _before == null ? null : () => _load(older:true), child: Text(copy(ne: 'पुराना टिप्पणी', en: 'Older comments'))),
+      TextButton(onPressed: _busy || _loading ? null : () => _load(), child: Text(copy(ne: 'नयाँ टिप्पणी', en: 'Latest comments'))),
       if (_loading) const LinearProgressIndicator(),
       if (_replyTo != null) ...[
-        Text('Replying to: ${_replyTo!['content']}'),
-        TextButton(onPressed: _busy || _loading ? null : () => setState(() => _replyTo = null), child: const Text('Cancel reply')),
+        Text('${copy(ne: 'जवाफ दिइँदै', en: 'Replying to')}: ${_replyTo!['content']}'),
+        TextButton(onPressed: _busy || _loading ? null : () => setState(() => _replyTo = null), child: Text(copy(ne: 'जवाफ रद्द', en: 'Cancel reply'))),
       ],
-      TextField(controller: _text, maxLength: 2000, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Your comment')),
-      FilledButton(onPressed: _busy || _loading || _text.text.trim().isEmpty ? null : _send, child: const Text('पठाउनुहोस् (Send comment)')),
+      TextField(controller: _text, maxLength: 2000, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: copy(ne: 'तपाईंको टिप्पणी', en: 'Your comment'))),
+      FilledButton(onPressed: _busy || _loading || _text.text.trim().isEmpty ? null : _send, child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send comment'))),
     ]));
+  }
 }
 
 class _CommentRemovalReasonScreen extends StatefulWidget {
@@ -543,11 +572,14 @@ class _CommentRemovalReasonScreenState extends State<_CommentRemovalReasonScreen
   @override
   void dispose() { _reason.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Scaffold(appBar:AppBar(title:const Text('Remove comment')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    const Text('Remove this comment from the conversation. Replies remain; the original is retained for governed records.'),
-    TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState(() {}),decoration:const InputDecoration(labelText:'Comment removal reason')),
-    FilledButton(onPressed:_reason.text.trim().length<5 ? null : () => Navigator.pop(context,_reason.text.trim()),child:const Text('Confirm comment removal')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(appBar:AppBar(title:Text(copy(ne:'टिप्पणी हटाउनुहोस्',en:'Remove comment'))),body:ListView(padding:const EdgeInsets.all(16),children:[
+    Text(copy(ne:'यो टिप्पणी कुराकानीबाट हटाउनुहोस्। जवाफहरू रहन्छन् र मूल विवरण अभिलेखका लागि सुरक्षित रहन्छ।',en:'Remove this comment from the conversation. Replies remain; the original is retained for governed records.')),
+    TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState(() {}),decoration:InputDecoration(labelText:copy(ne:'हटाउने कारण',en:'Comment removal reason'))),
+    FilledButton(onPressed:_reason.text.trim().length<5 ? null : () => Navigator.pop(context,_reason.text.trim()),child:Text(copy(ne:'टिप्पणी हटाउने पुष्टि',en:'Confirm comment removal'))),
   ]));
+  }
 }
 
 class _RevisionScreen extends StatefulWidget {
@@ -581,23 +613,26 @@ class _RevisionScreenState extends State<_RevisionScreen> {
     }catch(e){if(mounted){setState(()=>_error=e.toString());}}
   }
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Revision history')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(appBar: AppBar(title: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history'))),
     body: ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Content versions are retained for review. Older edits before history was enabled are unavailable.'),
+      Text(copy(ne: 'समीक्षाका लागि सामग्रीका संस्करणहरू सुरक्षित राखिन्छन्। इतिहास सुरु हुनुअघिका पुराना सम्पादनहरू उपलब्ध छैनन्।', en: 'Content versions are retained for review. Older edits before history was enabled are unavailable.')),
       if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
       if (_loading) const Center(child: CircularProgressIndicator())
       else ..._rows.map((r) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Version ${r['version']} · ${r['title']}'), Text(r['content'] as String), Text(r['category'] as String), Text('Reason: ${r['reason']}'), Text(r['createdAt'].toString()),
-        if(r['locality']!=null)Text("Locality: ${r['locality']['district']} · ${r['locality']['municipality']} · ${r['localityVisibility']}"),
-        if(r['contactVisibility']!=null)Text("Contact sharing: ${r['contactVisibility']}"),
-        ...((r['media'] as List?) ?? []).map((m)=>TextButton(onPressed:()=>_download(m as Map),child:const Text('Revision image'))),
+        Text("${copy(ne: 'संस्करण', en: 'Version')} ${r['version']} · ${r['title']}"), Text(r['content'] as String), Text(r['category'] as String), Text("${copy(ne: 'कारण', en: 'Reason')}: ${r['reason']}"), Text(r['createdAt'].toString()),
+        if(r['locality']!=null)Text("${copy(ne: 'स्थान', en: 'Locality')}: ${r['locality']['district']} · ${r['locality']['municipality']} · ${r['localityVisibility']}"),
+        if(r['contactVisibility']!=null)Text("${copy(ne: 'सम्पर्क साझेदारी', en: 'Contact sharing')}: ${r['contactVisibility']}"),
+        ...((r['media'] as List?) ?? []).map((m)=>TextButton(onPressed:()=>_download(m as Map),child:Text(copy(ne:'संस्करण तस्बिर',en:'Revision image')))),
       ])))),
       Wrap(spacing: 8, children: [
-        TextButton(onPressed: _loading || _page == 1 ? null : () => _load(_page - 1), child: const Text('Newer versions')),
-        TextButton(onPressed: _loading || _rows.length < 50 ? null : () => _load(_page + 1), child: const Text('Older versions')),
-        if (_error != null) TextButton(onPressed: _loading ? null : () => _load(_page), child: const Text('Retry')),
+        TextButton(onPressed: _loading || _page == 1 ? null : () => _load(_page - 1), child: Text(copy(ne: 'नयाँ संस्करण', en: 'Newer versions'))),
+        TextButton(onPressed: _loading || _rows.length < 50 ? null : () => _load(_page + 1), child: Text(copy(ne: 'पुराना संस्करण', en: 'Older versions'))),
+        if (_error != null) TextButton(onPressed: _loading ? null : () => _load(_page), child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
       ]),
     ]));
+  }
 }
 
 class _ModerationHistoryScreen extends StatefulWidget {
@@ -622,21 +657,24 @@ class _ModerationHistoryScreenState extends State<_ModerationHistoryScreen> {
     } catch (e) { if (mounted) { setState(() { _error = e.toString(); _items = []; _loading = false; }); } }
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('समीक्षा इतिहास (Moderation history)')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+    appBar: AppBar(title: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history'))),
     body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
-      if (_error != null) ...[Text(_error!), TextButton(onPressed: () => _load(_cursor), child: const Text('Retry'))]
+      if (_error != null) ...[Text(_error!), TextButton(onPressed: () => _load(_cursor), child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')))]
       else ...[
-        if (_items.isEmpty) const Text('No recorded decisions.'),
+        if (_items.isEmpty) Text(copy(ne: 'कुनै निर्णय अभिलेख छैन।', en: 'No recorded decisions.')),
         ..._items.map((d) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text("Version ${d['version']} · ${d['decision']}"), Text(d['notes'] as String), Text(d['createdAt'] as String),
-          if (d['appeal'] != null) ...[Text("Appeal: ${d['appeal']['status']}"), Text(d['appeal']['reason'] as String), Text(d['appeal']['createdAt'] as String), if (d['appeal']['resolvedAt'] != null) Text(d['appeal']['resolvedAt'] as String)],
+          Text("${copy(ne: 'संस्करण', en: 'Version')} ${d['version']} · ${d['decision']}"), Text(d['notes'] as String), Text(d['createdAt'] as String),
+          if (d['appeal'] != null) ...[Text("${copy(ne: 'अपिल', en: 'Appeal')}: ${d['appeal']['status']}"), Text(d['appeal']['reason'] as String), Text(d['appeal']['createdAt'] as String), if (d['appeal']['resolvedAt'] != null) Text(d['appeal']['resolvedAt'] as String)],
         ])))),
-        TextButton(onPressed: () => _load(null), child: const Text('Latest decisions')),
-        TextButton(onPressed: _next == null ? null : () => _load(_next), child: const Text('Older decisions')),
+        TextButton(onPressed: () => _load(null), child: Text(copy(ne: 'पछिल्ला निर्णय', en: 'Latest decisions'))),
+        TextButton(onPressed: _next == null ? null : () => _load(_next), child: Text(copy(ne: 'पुराना निर्णय', en: 'Older decisions'))),
       ],
     ]),
   );
+  }
 }
 
 class _CommunityImageEditor extends StatefulWidget {
@@ -679,14 +717,17 @@ class _CommunityImageEditorState extends State<_CommunityImageEditor> {
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  @override
- Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('तस्बिर थप्नुहोस् (Add image)')),
+ Widget build(BuildContext context){
+  final copy = context.launchText;
+  return Scaffold(appBar:AppBar(title:Text(copy(ne:'तस्बिर थप्नुहोस्',en:'Add image'))),
   body:ListView(padding:const EdgeInsets.all(16),children:[
-   const Text('PNG, JPEG or WebP up to 5 MB. Image changes require independent review. Feed downloads remove image metadata.'),
+   Text(copy(ne:'५ MB सम्मको PNG, JPEG वा WebP। तस्बिर परिवर्तनमा स्वतन्त्र समीक्षा आवश्यक हुन्छ।',en:'PNG, JPEG or WebP up to 5 MB. Image changes require independent review. Feed downloads remove image metadata.')),
    if(_error!=null)Text(_error!),
-   TextButton(onPressed:_busy||_body!=null?null:_pick,child:Text(_file==null?'Choose image':'Image selected')),
-   TextField(controller:_reason,enabled:!_busy&&_body==null,maxLength:1000,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Image change reason')),
-   FilledButton(onPressed:_busy||(_body==null&&(_file==null||_reason.text.trim().length<5))?null:_submit,child:Text(_body==null?'Submit image for review':'Retry image upload')),
+   TextButton(onPressed:_busy||_body!=null?null:_pick,child:Text(_file==null?copy(ne:'तस्बिर छान्नुहोस्',en:'Choose image'):copy(ne:'तस्बिर चयन गरियो',en:'Image selected'))),
+   TextField(controller:_reason,enabled:!_busy&&_body==null,maxLength:1000,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:copy(ne:'तस्बिर परिवर्तन कारण',en:'Image change reason'))),
+   FilledButton(onPressed:_busy||(_body==null&&(_file==null||_reason.text.trim().length<5))?null:_submit,child:Text(_body==null?copy(ne:'समीक्षाको लागि पठाउनुहोस्',en:'Submit image for review'):copy(ne:'पुनः अपलोड गर्नुहोस्',en:'Retry image upload'))),
   ]));
+ }
 }
 
 class _CommunitySharingEditor extends StatefulWidget {
@@ -703,17 +744,20 @@ class _CommunitySharingEditorState extends State<_CommunitySharingEditor> {
  @override
  void dispose(){_district.dispose();_municipality.dispose();_reason.dispose();super.dispose();}
  @override
- Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('स्थान / सम्पर्क (Location/contact sharing)')),
+ Widget build(BuildContext context){
+  final copy = context.launchText;
+  return Scaffold(appBar:AppBar(title:Text(copy(ne:'स्थान / सम्पर्क',en:'Location/contact sharing'))),
   body:ListView(padding:const EdgeInsets.all(16),children:[
-   const Text('District and municipality names only; no street address, house numbers or coordinates. Private locality is visible to you and scoped moderators.'),
-   TextField(controller:_district,maxLength:80,decoration:const InputDecoration(labelText:'जिल्ला (District)')),
-   TextField(controller:_municipality,maxLength:80,decoration:const InputDecoration(labelText:'नगरपालिका (Municipality)')),
-   SwitchListTile(title:const Text('Share approximate locality with verified post readers'),value:_shareLocality,onChanged:(v)=>setState(()=>_shareLocality=v)),
-   SwitchListTile(title:const Text('I consent to share my verified phone with verified post readers'),value:_shareContact,onChanged:(v)=>setState(()=>_shareContact=v)),
-   const Text('Location/contact sharing follows current profile address/contact privacy and adult-profile protection. Changes require independent review. Phone numbers are not copied into revision history.'),
-   TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'कारण (Sharing change reason)')),
-   FilledButton(onPressed:_reason.text.trim().length<5?null:()=>Navigator.pop(context,{'version':widget.post['version'],'reason':_reason.text.trim(),'locality':_district.text.trim().isEmpty&&_municipality.text.trim().isEmpty?null:{'district':_district.text.trim(),'municipality':_municipality.text.trim()},'localityVisibility':_shareLocality?'VERIFIED_COMMUNITY':'PRIVATE','contactVisibility':_shareContact?'VERIFIED_COMMUNITY':'PRIVATE','contactConsent':_shareContact}),child:const Text('Save sharing for review')),
+   Text(copy(ne:'जिल्ला र नगरपालिकाको नाम मात्र; घर नम्बर, ठेगाना वा निर्देशांक नराख्नुहोस्। निजी स्थान तपाईं र समीक्षकलाई मात्र देखिन्छ।',en:'District and municipality names only; no street address, house numbers or coordinates. Private locality is visible to you and scoped moderators.')),
+   TextField(controller:_district,maxLength:80,decoration:InputDecoration(labelText:copy(ne:'जिल्ला',en:'District'))),
+   TextField(controller:_municipality,maxLength:80,decoration:InputDecoration(labelText:copy(ne:'नगरपालिका',en:'Municipality'))),
+   SwitchListTile(title:Text(copy(ne:'प्रमाणित पाठकसँग अनुमानित स्थान साझा गर्नुहोस्',en:'Share approximate locality with verified post readers')),value:_shareLocality,onChanged:(v)=>setState(()=>_shareLocality=v)),
+   SwitchListTile(title:Text(copy(ne:'प्रमाणित पाठकसँग मेरो फोन नम्बर साझा गर्न सहमत छु',en:'I consent to share my verified phone with verified post readers')),value:_shareContact,onChanged:(v)=>setState(()=>_shareContact=v)),
+   Text(copy(ne:'स्थान र सम्पर्क साझेदारी हालको गोपनीयता सेटिङअनुसार हुन्छ। परिवर्तनमा स्वतन्त्र समीक्षा आवश्यक हुन्छ।',en:'Location/contact sharing follows current profile address/contact privacy and adult-profile protection. Changes require independent review. Phone numbers are not copied into revision history.')),
+   TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:copy(ne:'कारण',en:'Sharing change reason'))),
+   FilledButton(onPressed:_reason.text.trim().length<5?null:()=>Navigator.pop(context,{'version':widget.post['version'],'reason':_reason.text.trim(),'locality':_district.text.trim().isEmpty&&_municipality.text.trim().isEmpty?null:{'district':_district.text.trim(),'municipality':_municipality.text.trim()},'localityVisibility':_shareLocality?'VERIFIED_COMMUNITY':'PRIVATE','contactVisibility':_shareContact?'VERIFIED_COMMUNITY':'PRIVATE','contactConsent':_shareContact}),child:Text(copy(ne:'समीक्षाको लागि सुरक्षित गर्नुहोस्',en:'Save sharing for review'))),
   ]));
+ }
 }
 
 class _ReportEvidenceScreen extends StatefulWidget {
@@ -739,23 +783,26 @@ class _ReportEvidenceScreenState extends State<_ReportEvidenceScreen> {
     finally{if(mounted){setState(()=>_loading=false);}}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('रिपोर्ट प्रमाण (Report evidence)')),body:_loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
-    if(_error!=null)...[Text(_error!),TextButton(onPressed:()=>_load(before:_before,beforeEscalation:_beforeEscalation),child:const Text('Retry'))],
+  Widget build(BuildContext context){
+    final copy = context.launchText;
+    return Scaffold(appBar:AppBar(title:Text(copy(ne:'रिपोर्ट प्रमाण',en:'Report evidence'))),body:_loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+    if(_error!=null)...[Text(_error!),TextButton(onPressed:()=>_load(before:_before,beforeEscalation:_beforeEscalation),child:Text(copy(ne:'पुनः प्रयास',en:'Retry')))],
     if(_page!=null)...[
-      Text("Current post version: ${_page!['version']}. Reporter identities are private. Inspect revision and moderation history before deciding."),
-      const Text('Reports'),
-      if((_page!['reports']['items'] as List).isEmpty)const Text('No recorded reports.'),
+      Text(copy(ne:"हालको पोस्ट संस्करण: ${_page!['version']}। रिपोर्टकर्ताको पहिचान गोप्य रहन्छ।",en:"Current post version: ${_page!['version']}. Reporter identities are private. Inspect revision and moderation history before deciding.")),
+      Text(copy(ne:'रिपोर्टहरू',en:'Reports')),
+      if((_page!['reports']['items'] as List).isEmpty)Text(copy(ne:'कुनै रिपोर्ट अभिलेख छैन।',en:'No recorded reports.')),
       ...(_page!['reports']['items'] as List).map((r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text("${r['status']} · Reported version: ${r['reportedVersion']??'Unavailable for historical report'}"),Text(r['reason'] as String),Text(r['createdAt'] as String),if(r['reviewNotes']!=null)Text("Resolution: ${r['reviewNotes']}"),
+        Text("${r['status']} · ${copy(ne:'रिपोर्ट संस्करण',en:'Reported version')}: ${r['reportedVersion']??copy(ne:'उपलब्ध छैन',en:'Unavailable for historical report')}"),Text(r['reason'] as String),Text(r['createdAt'] as String),if(r['reviewNotes']!=null)Text("${copy(ne:'निर्णय',en:'Resolution')}: ${r['reviewNotes']}"),
       ])))),
-      TextButton(onPressed:_page!['reports']['nextBefore']==null?null:()=>_load(before:_page!['reports']['nextBefore'] as String,beforeEscalation:_beforeEscalation),child:const Text('Older reports')),
-      const Text('Central escalations'),
-      if((_page!['escalations']['items'] as List).isEmpty)const Text('No recorded escalations.'),
-      ...(_page!['escalations']['items'] as List).map((r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text("${r['status']} · Submitted version: ${r['submittedVersion']}"),Text(r['reason'] as String),Text(r['createdAt'] as String)])))),
-      TextButton(onPressed:_page!['escalations']['nextBefore']==null?null:()=>_load(before:_before,beforeEscalation:_page!['escalations']['nextBefore'] as String),child:const Text('Older escalations')),
-      TextButton(onPressed:()=>_load(),child:const Text('Latest evidence')),
+      TextButton(onPressed:_page!['reports']['nextBefore']==null?null:()=>_load(before:_page!['reports']['nextBefore'] as String,beforeEscalation:_beforeEscalation),child:Text(copy(ne:'पुराना रिपोर्ट',en:'Older reports'))),
+      Text(copy(ne:'केन्द्रीय समीक्षा',en:'Central escalations')),
+      if((_page!['escalations']['items'] as List).isEmpty)Text(copy(ne:'कुनै केन्द्रीय समीक्षा अभिलेख छैन।',en:'No recorded escalations.')),
+      ...(_page!['escalations']['items'] as List).map((r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text("${r['status']} · ${copy(ne:'पेश संस्करण',en:'Submitted version')}: ${r['submittedVersion']}"),Text(r['reason'] as String),Text(r['createdAt'] as String)])))),
+      TextButton(onPressed:_page!['escalations']['nextBefore']==null?null:()=>_load(before:_before,beforeEscalation:_page!['escalations']['nextBefore'] as String),child:Text(copy(ne:'पुराना केन्द्रीय समीक्षा',en:'Older escalations'))),
+      TextButton(onPressed:()=>_load(),child:Text(copy(ne:'पछिल्ला प्रमाण',en:'Latest evidence'))),
     ],
   ]));
+  }
 }
 
 const _reelChannel = MethodChannel('kashyap/chat_attachments');
@@ -841,28 +888,31 @@ class _ReelEditorState extends State<_ReelEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('नयाँ भिडियो (New reel)')),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Scaffold(
+    appBar: AppBar(title: Text(copy(ne: 'नयाँ भिडियो', en: 'New reel'))),
     body: ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Community audience · MP4 · Up to 5 minutes and 20 MiB'),
+      Text(copy(ne: 'सामुदायिक दर्शक · MP4 · अधिकतम ५ मिनेट र २० MiB', en: 'Community audience · MP4 · Up to 5 minutes and 20 MiB')),
       OutlinedButton(
         onPressed: _busy || _uploadId != null ? null : _pick,
-        child: Text(_video == null ? 'Choose video' : 'Replace selected video'),
+        child: Text(_video == null ? copy(ne: 'भिडियो छान्नुहोस्', en: 'Choose video') : copy(ne: 'अर्को भिडियो छान्नुहोस्', en: 'Replace selected video')),
       ),
       TextField(controller: _caption, enabled: !_busy && _uploadId == null,
-        maxLength: 2000, maxLines: 3, decoration: const InputDecoration(labelText: 'Caption')),
-      SwitchListTile(title: const Text('Allow comments'), value: _comments,
+        maxLength: 2000, maxLines: 3, decoration: InputDecoration(labelText: copy(ne: 'विवरण', en: 'Caption'))),
+      SwitchListTile(title: Text(copy(ne: 'टिप्पणी अनुमति दिनुहोस्', en: 'Allow comments')), value: _comments,
         onChanged: _busy || _uploadId != null ? null : (value) => setState(() => _comments = value)),
       if (_busy && _uploadId != null) ...[
         LinearProgressIndicator(value: _uploadProgress < 1 ? _uploadProgress : null),
-        Text(_uploadProgress < 1 ? 'Uploading video…' : 'Scanning and validating video…'),
+        Text(_uploadProgress < 1 ? copy(ne: 'भिडियो अपलोड हुँदैछ…', en: 'Uploading video…') : copy(ne: 'भिडियो जाँच हुँदैछ…', en: 'Scanning and validating video…')),
       ],
       if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       FilledButton(onPressed: _busy ? null : _upload,
-        child: Text(_uploadId == null ? 'Send for moderation' : 'Retry upload')),
+        child: Text(_uploadId == null ? copy(ne: 'समीक्षाको लागि पठाउनुहोस्', en: 'Send for moderation') : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry upload'))),
       if (!_busy && _uploadId != null)
         TextButton(onPressed: () => setState(() => _uploadId = null),
-          child: const Text('Edit draft before sending')),
+          child: Text(copy(ne: 'पठाउनुअघि मस्यौदा सम्पादन गर्नुहोस्', en: 'Edit draft before sending'))),
     ]),
   );
+  }
 }

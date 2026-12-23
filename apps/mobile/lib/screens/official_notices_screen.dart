@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
@@ -12,9 +13,6 @@ class OfficialNoticesScreen extends StatefulWidget {
 }
 
 class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
-  static const _signIn = 'सूचना हेर्न फेरि साइन इन गर्नुहोस्। (Sign in again to view notices.)';
-  static const _unavailable = 'सूचनाहरू अहिले उपलब्ध छैनन्। फेरि प्रयास गर्नुहोस्। (Notices unavailable. Please retry.)';
-  static const _noticeUnavailable = 'यो सूचना उपलब्ध छैन। (This notice is unavailable.)';
   late final GenealogyApiService _sessionApi;
   late final int _sessionGeneration;
   Timer? _sessionWatch;
@@ -22,9 +20,23 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
   bool _expired = false;
   int _epoch = 0;
   bool _busy = true;
-  String? _error;
+  String? _errorKey;
   List<_Notice> _notices = [];
   _Notice? _selected;
+
+  String _errorMessage(BuildContext context, String key) {
+    final copy = context.launchText;
+    switch (key) {
+      case 'signIn':
+        return copy(ne: 'सूचना हेर्न फेरि साइन इन गर्नुहोस्।', en: 'Sign in again to view notices.');
+      case 'unavailable':
+        return copy(ne: 'सूचनाहरू अहिले उपलब्ध छैनन्। फेरि प्रयास गर्नुहोस्।', en: 'Notices unavailable. Please retry.');
+      case 'noticeUnavailable':
+        return copy(ne: 'यो सूचना उपलब्ध छैन।', en: 'This notice is unavailable.');
+      default:
+        return key;
+    }
+  }
 
   bool get _sameSession => !_expired && identical(widget.apiService, _sessionApi) && widget.apiService.authToken != null &&
       widget.apiService.pushSessionGeneration == _sessionGeneration;
@@ -63,7 +75,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
       _epoch++;
       _notices = [];
       _selected = null;
-      _error = _signIn;
+      _errorKey = 'signIn';
       _busy = false;
     });
   }
@@ -77,11 +89,11 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
 
   Future<void> _load() async {
     final epoch = ++_epoch;
-    setState(() { _busy = true; _error = null; _notices = []; _selected = null; });
+    setState(() { _busy = true; _errorKey = null; _notices = []; _selected = null; });
     if (!_canPresent(epoch)) { return; }
     final initialId = widget.initialNoticeId;
     if (initialId != null && !_Notice.validId(initialId)) {
-      setState(() { _error = _noticeUnavailable; _busy = false; });
+      setState(() { _errorKey = 'noticeUnavailable'; _busy = false; });
       return;
     }
     try {
@@ -92,7 +104,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
       final notices = data.map((value) => _Notice.parse(value)).toList();
       setState(() { _notices = notices; });
     } catch (_) {
-      if (_canPresent(epoch)) { setState(() { _error = _unavailable; }); }
+      if (_canPresent(epoch)) { setState(() { _errorKey = 'unavailable'; }); }
     }
     if (!_canPresent(epoch)) { return; }
     // The exact notice can be older than the bounded list. Its ID is only a
@@ -103,7 +115,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
 
   Future<void> _openId(String id) async {
     final epoch = ++_epoch;
-    setState(() { _busy = true; _error = null; _selected = null; });
+    setState(() { _busy = true; _errorKey = null; _selected = null; });
     if (!_canPresent(epoch)) { return; }
     try {
       // Recheck current audience permission before revealing the notice body.
@@ -114,43 +126,47 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
       setState(() { _selected = selected; });
       if (_scroll.hasClients) { _scroll.jumpTo(0); }
     } catch (_) {
-      if (_canPresent(epoch)) { setState(() { _error = _noticeUnavailable; }); }
+      if (_canPresent(epoch)) { setState(() { _errorKey = 'noticeUnavailable'; }); }
     } finally {
       if (mounted && epoch == _epoch) { setState(() { _busy = false; }); }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('प्रशासनिक सूचनाहरू (Official notices)'), actions: [
-      IconButton(tooltip: 'सूचनाहरू पुनः लोड गर्नुहोस् (Refresh official notices)', onPressed: _busy || !_sameSession ? null : _load,
-        icon: const Icon(Icons.refresh)),
-    ]),
-    body: !_sameSession ? const Center(child: Padding(padding: EdgeInsets.all(16), child: Text(_signIn)))
-      : ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: Colors.red))),
-        if (_error != null) OutlinedButton(onPressed: _busy ? null : _load,
-          child: const Text('फेरि प्रयास गर्नुहोस् (Retry)')),
-        if (!_busy && _error == null && _notices.isEmpty && _selected == null)
-          const Text('हाल कुनै प्रशासनिक सूचना उपलब्ध छैन। (No official notices available.)'),
-        if (_notices.length == 50)
-          const Text('पछिल्ला ५० सूचनाहरू (Latest 50 notices).'),
-        if (_selected != null) Card(child: Padding(padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Semantics(header: true, child: Text(_selected!.title, style: Theme.of(context).textTheme.titleLarge)),
-            const SizedBox(height: 8),
-            SelectableText(_selected!.body!),
-            const SizedBox(height: 8),
-            Text(_selected!.createdAt),
-          ]))),
-        ..._notices.map((notice) => Card(child: ListTile(
-          title: Text(notice.title), subtitle: Text(notice.createdAt),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _busy ? null : () => _openId(notice.id),
-        ))),
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final errorMessage = _errorKey == null ? null : _errorMessage(context, _errorKey!);
+    return Scaffold(
+      appBar: AppBar(title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')), actions: [
+        IconButton(tooltip: copy(ne: 'सूचनाहरू पुनः लोड गर्नुहोस्', en: 'Refresh official notices'), onPressed: _busy || !_sameSession ? null : _load,
+          icon: const Icon(Icons.refresh)),
       ]),
-  );
+      body: !_sameSession ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(_errorMessage(context, 'signIn'))))
+        : ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (errorMessage != null) Semantics(liveRegion: true, child: Text(errorMessage, style: const TextStyle(color: Colors.red))),
+          if (errorMessage != null) OutlinedButton(onPressed: _busy ? null : _load,
+            child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
+          if (!_busy && errorMessage == null && _notices.isEmpty && _selected == null)
+            Text(copy(ne: 'हाल कुनै प्रशासनिक सूचना उपलब्ध छैन।', en: 'No official notices available.')),
+          if (_notices.length == 50)
+            Text(copy(ne: 'पछिल्ला ५० सूचनाहरू।', en: 'Latest 50 notices.')),
+          if (_selected != null) Card(child: Padding(padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Semantics(header: true, child: Text(_selected!.title, style: Theme.of(context).textTheme.titleLarge)),
+              const SizedBox(height: 8),
+              SelectableText(_selected!.body!),
+              const SizedBox(height: 8),
+              Text(_selected!.createdAt),
+            ]))),
+          ..._notices.map((notice) => Card(child: ListTile(
+            title: Text(notice.title), subtitle: Text(notice.createdAt),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _busy ? null : () => _openId(notice.id),
+          ))),
+        ]),
+    );
+  }
 }
 
 class _Notice {

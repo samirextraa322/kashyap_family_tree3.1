@@ -45,10 +45,10 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   static const _picker = MethodChannel('kashyap/chat_attachments');
-  static const _evidenceNames = {
-    'family_photo': 'पारिवारिक फोटो (Family photo)',
-    'event_invitation': 'कार्यक्रम निमन्त्रणा (Event invitation)',
-    'clan_record': 'पारिवारिक अभिलेख (Family record)',
+  Map<String, String> _evidenceNames(BuildContext context) => {
+    'family_photo': context.launchText(ne: 'पारिवारिक फोटो', en: 'Family photo'),
+    'event_invitation': context.launchText(ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
+    'clan_record': context.launchText(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
   };
   final _description = TextEditingController();
   final List<Map<String, dynamic>> _evidence = [];
@@ -57,7 +57,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
   bool _expired = false, _loading = false, _saving = false, _truth = false;
   bool _claimant = false, _needsReload = false;
   int? _version;
-  String? _status, _correction, _feedback, _error;
+  String? _status, _correction, _feedback, _errorKey;
   bool get _current =>
       mounted &&
       !_expired &&
@@ -90,25 +90,26 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
       }.contains(_status);
   Future<void> _withdraw() async {
     if (!_canWithdraw) return;
+    final copy = context.launchText;
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-                title: const Text('दाबी फिर्ता लिने? (Withdraw claim?)'),
-                content: const Text(
-                    'यो कार्यले दाबी फिर्ता लिन्छ; वंशावलीको व्यक्ति वा पारिवारिक सम्बन्ध हटाउँदैन। (This withdraws your claim without deleting the person or family relationships.)'),
+                title: Text(copy(ne: 'दाबी फिर्ता लिने?', en: 'Withdraw claim?')),
+                content: Text(copy(
+                    ne: 'यो कार्यले दाबी फिर्ता लिन्छ; वंशावलीको व्यक्ति वा पारिवारिक सम्बन्ध हटाउँदैन।',
+                    en: 'This withdraws your claim without deleting the person or family relationships.')),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel')),
+                      child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
                   TextButton(
                       onPressed: () => Navigator.pop(context, true),
-                      child:
-                          const Text('फिर्ता लिने पुष्टि (Confirm withdrawal)'))
+                      child: Text(copy(ne: 'फिर्ता लिने पुष्टि', en: 'Confirm withdrawal')))
                 ]));
     if (confirmed != true || !_canWithdraw) return;
     setState(() {
       _saving = true;
-      _error = null;
+      _errorKey = null;
     });
     try {
       await _api.requestJson(
@@ -117,8 +118,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
           data: {});
     } catch (_) {
       if (_current) {
-        setState(() => _error =
-            'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर स्थिति जाँच गर्नुहोस्। (Withdrawal not confirmed. Reload to check its status.)');
+        setState(() => _errorKey = 'withdrawUnconfirmed');
       }
     } finally {
       if (_current) {
@@ -129,7 +129,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
           _claimant = false;
           _version = null;
         });
-        if (_error == null) await _load();
+        if (_errorKey == null) await _load();
       }
     }
   }
@@ -144,7 +144,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
   }
 
   void _clear({bool preserveDraft = false}) {
-    _status = _correction = _feedback = _error = null;
+    _status = _correction = _feedback = _errorKey = null;
     _version = null;
     _claimant = _truth = false;
     _notice = false;
@@ -187,7 +187,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
       if (result is! Map ||
           result['id'] != widget.claimId ||
           result['status'] is! String ||
-          !claimStatusLabels.containsKey(result['status'])) {
+          !claimStatusLabels().containsKey(result['status'])) {
         throw const FormatException('Unavailable claim status');
       }
       final notes = result['correctionRequestNotes'];
@@ -230,7 +230,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
         _notice = false;
       });
     } catch (_) {
-      if (_current) setState(() => _error = claimLabels['statusUnavailable']);
+      if (_current) setState(() => _errorKey = 'statusUnavailable');
     } finally {
       if (_current) setState(() => _loading = false);
     }
@@ -241,7 +241,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     final selectedType = _evidenceType;
     setState(() {
       _uploading = true;
-      _error = null;
+      _errorKey = null;
     });
     try {
       final file =
@@ -276,7 +276,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
             'documentType': selectedType
           }));
     } catch (_) {
-      if (_current) setState(() => _error = claimLabels['uploadFailed']);
+      if (_current) setState(() => _errorKey = 'uploadFailed');
     } finally {
       if (_current) setState(() => _uploading = false);
     }
@@ -286,7 +286,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     if (!_canCorrect) return;
     final description = _description.text.trim();
     if (!_truth || description.isEmpty || description.length > 2000) {
-      setState(() => _error = claimLabels['required']);
+      setState(() => _errorKey = 'required');
       return;
     }
     final body = <String, dynamic>{
@@ -299,7 +299,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     };
     setState(() {
       _saving = true;
-      _error = null;
+      _errorKey = null;
     });
     try {
       await _api.requestJson(
@@ -309,7 +309,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
       // A mutation response is not authority to re-enable a correction form.
       // Reload the current server state after either a confirmed or unknown result.
     } catch (_) {
-      if (_current) setState(() => _error = claimLabels['resubmitUnconfirmed']);
+      if (_current) setState(() => _errorKey = 'resubmitUnconfirmed');
     } finally {
       if (_current) {
         setState(() {
@@ -318,12 +318,12 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
           _status = _correction = null;
           _version = null;
           _truth = _claimant = false;
-          if (_error == null) {
+          if (_errorKey == null) {
             _description.clear();
             _evidence.clear();
           }
         });
-        if (_error == null) await _load();
+        if (_errorKey == null) await _load();
       }
     }
   }
@@ -337,33 +337,45 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(claimLabels['statusTitle']!)),
+  Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final labels = claimLabels(nepali: usesNepali);
+    final statuses = claimStatusLabels(nepali: usesNepali);
+    final evidenceNames = _evidenceNames(context);
+    final errorMessage = _errorKey == 'withdrawUnconfirmed'
+        ? copy(
+            ne: 'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर स्थिति जाँच गर्नुहोस्।',
+            en: 'Withdrawal not confirmed. Reload to check its status.',
+          )
+        : (_errorKey == null ? null : labels[_errorKey]);
+    return Scaffold(
+        appBar: AppBar(title: Text(labels['statusTitle']!)),
         body: _expired || !_current
-            ? Center(child: Text(claimLabels['session']!))
+            ? Center(child: Text(labels['session']!))
             : ListView(padding: const EdgeInsets.all(16), children: [
                 if (_loading || _saving || _uploading)
                   const Center(child: CircularProgressIndicator()),
-                if (_error != null)
-                  Semantics(liveRegion: true, child: Text(_error!)),
+                if (errorMessage != null)
+                  Semantics(liveRegion: true, child: Text(errorMessage)),
                 if (_needsReload) ...[
-                  Text(claimLabels['reloadBeforeCorrection']!),
+                  Text(labels['reloadBeforeCorrection']!),
                   TextField(
                       key: const ValueKey('claim-unconfirmed-correction'),
                       controller: _description,
                       enabled: false,
                       maxLines: 3,
                       decoration: InputDecoration(
-                          labelText: claimLabels['description'])),
+                          labelText: labels['description'])),
                   if (_evidence.isNotEmpty)
                     Text(
-                        '${claimLabels['additionalEvidence']}: ${_evidence.length}'),
+                        '${labels['additionalEvidence']}: ${_evidence.length}'),
                 ],
                 if (_status != null) ...[
                   Semantics(
                       liveRegion: true,
                       child: HeritageHeading(
-                        claimStatusLabels[_status]!,
+                        statuses[_status]!,
                         icon: claimStatusIcon(_status!),
                         subtitle: _claimant
                             ? _claimantNextStep(context, _status!)
@@ -371,14 +383,14 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                       )),
                   if (_status == 'REJECTED' && _claimant) ...[
                     if (_feedback != null) Text(_feedback!),
-                    Text(claimLabels['rejectedNext']!),
+                    Text(labels['rejectedNext']!),
                   ],
                   if (_status == 'CORRECTION_REQUESTED') ...[
-                    Text(claimLabels['correctionReview']!),
+                    Text(labels['correctionReview']!),
                     if (_correction != null && _correction!.trim().isNotEmpty)
                       Text(_correction!),
                     if (_claimant) ...[
-                      Text(claimLabels['evidenceRetained']!),
+                      Text(labels['evidenceRetained']!),
                       TextField(
                           key: const ValueKey('claim-correction-description'),
                           controller: _description,
@@ -386,7 +398,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                           maxLines: 3,
                           maxLength: 2000,
                           decoration: InputDecoration(
-                              labelText: claimLabels['description'])),
+                              labelText: labels['description'])),
                       CheckboxListTile(
                           key: const ValueKey('claim-correction-truth'),
                           value: _truth,
@@ -397,8 +409,8 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                   }
                                 }
                               : null,
-                          title: Text(claimLabels['truth']!)),
-                      Text(claimLabels['notice']!),
+                          title: Text(labels['truth']!)),
+                      Text(labels['notice']!),
                       CheckboxListTile(
                           key: const ValueKey(
                               'claim-correction-evidence-notice'),
@@ -410,25 +422,24 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                   }
                                 }
                               : null,
-                          title: Text(claimLabels['noticeCheck']!)),
+                          title: Text(labels['noticeCheck']!)),
                       DropdownButtonFormField<String>(
                           isExpanded: true,
                           initialValue: _evidenceType,
                           decoration: InputDecoration(
-                              labelText: claimLabels['evidenceCategory']),
-                          items: const [
+                              labelText: labels['evidenceCategory']),
+                          items: [
                             DropdownMenuItem(
                                 value: 'family_photo',
-                                child: Text('पारिवारिक फोटो (Family photo)',
+                                child: Text(evidenceNames['family_photo']!,
                                     overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(
                                 value: 'event_invitation',
-                                child: Text(
-                                    'कार्यक्रम निमन्त्रणा (Event invitation)',
+                                child: Text(evidenceNames['event_invitation']!,
                                     overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem(
                                 value: 'clan_record',
-                                child: Text('पारिवारिक अभिलेख (Family record)',
+                                child: Text(evidenceNames['clan_record']!,
                                     overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: _canCorrect
@@ -445,13 +456,13 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                               _canCorrect && _notice && _evidence.length < 5
                                   ? _chooseEvidence
                                   : null,
-                          child: Text(claimLabels['upload']!)),
+                          child: Text(labels['upload']!)),
                       for (final item in _evidence)
                         ListTile(
-                            title: Text(_evidenceNames[item['documentType']] ??
-                                claimLabels['additionalEvidence']!),
+                            title: Text(evidenceNames[item['documentType']] ??
+                                labels['additionalEvidence']!),
                             trailing: IconButton(
-                                tooltip: claimLabels['remove'],
+                                tooltip: labels['remove'],
                                 icon: const Icon(Icons.remove_circle_outline),
                                 onPressed: _canCorrect
                                     ? () {
@@ -463,7 +474,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                     : null)),
                       ElevatedButton(
                           onPressed: _canCorrect ? _resubmit : null,
-                          child: Text(claimLabels['resubmit']!)),
+                          child: Text(labels['resubmit']!)),
                     ],
                   ],
                 ],
@@ -471,11 +482,11 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                   OutlinedButton(
                       key: const ValueKey('claim-withdraw'),
                       onPressed: _withdraw,
-                      child:
-                          const Text('दाबी फिर्ता लिनुहोस् (Withdraw claim)')),
+                      child: Text(copy(ne: 'दाबी फिर्ता लिनुहोस्', en: 'Withdraw claim'))),
                 OutlinedButton(
                     onPressed: _loading || _saving || _uploading ? null : _load,
-                    child: Text(claimLabels['statusRefresh']!)),
+                    child: Text(labels['statusRefresh']!)),
               ]),
       );
+  }
 }

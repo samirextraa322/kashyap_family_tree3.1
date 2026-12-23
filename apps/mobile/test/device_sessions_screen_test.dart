@@ -24,14 +24,14 @@ class DevicesApi extends GenealogyApiService {
 void main(){
   Future<void> open(WidgetTester tester,DevicesApi api) async {await tester.pumpWidget(MaterialApp(home:DeviceSessionsScreen(apiService:api)));await tester.pumpAndSettle();}
   testWidgets('current device has no revoke control and other device requires confirmation',(tester) async {
-    final api=DevicesApi();await open(tester,api);expect(find.text('यो उपकरण (This device)'),findsOneWidget);expect(find.text('साइन आउट गर्नुहोस् (Sign out device)'),findsOneWidget);
-    await tester.tap(find.text('साइन आउट गर्नुहोस् (Sign out device)'));await tester.pumpAndSettle();await tester.tap(find.text('रद्द (Cancel)'));await tester.pumpAndSettle();expect(api.operations.where((s)=>s.startsWith('POST')),isEmpty);
-    await tester.tap(find.text('साइन आउट गर्नुहोस् (Sign out device)'));await tester.pumpAndSettle();await tester.tap(find.text('पुष्टि (Confirm sign out)'));await tester.pumpAndSettle();expect(api.operations,contains('POST /auth/sessions/other/revoke'));
+    final api=DevicesApi();await open(tester,api);expect(find.text('This device'),findsOneWidget);expect(find.text('Sign out device'),findsOneWidget);
+    await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Cancel'));await tester.pumpAndSettle();expect(api.operations.where((s)=>s.startsWith('POST')),isEmpty);
+    await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(api.operations,contains('POST /auth/sessions/other/revoke'));
   });
   testWidgets('unconfirmed revocation clears private rows and redacts exception detail',(tester) async {
-    final api=DevicesApi();await open(tester,api);api.fail=true;await tester.tap(find.text('साइन आउट गर्नुहोस् (Sign out device)'));await tester.pumpAndSettle();await tester.tap(find.text('पुष्टि (Confirm sign out)'));await tester.pumpAndSettle();expect(find.textContaining('Action unconfirmed'),findsOneWidget);expect(find.textContaining('Other fictional'),findsNothing);expect(find.textContaining('PRIVATE_PROVIDER_DETAIL'),findsNothing);
+    final api=DevicesApi();await open(tester,api);api.fail=true;await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(find.textContaining('Action unconfirmed'),findsOneWidget);expect(find.textContaining('Other fictional'),findsNothing);expect(find.textContaining('PRIVATE_PROVIDER_DETAIL'),findsNothing);
   });
   testWidgets('late account response cannot restore a preceding account device list',(tester) async {
-    final api=DevicesApi();await open(tester,api);api.delayed=Completer<dynamic>();await tester.tap(find.text('सूची ताजा गर्नुहोस् (Refresh devices)'));await tester.pump();api.owner='owner-b';api.delayed!.complete({'items':[{'id':'private','platform':'ios','label':'PREVIOUS_ACCOUNT_PRIVATE','isCurrent':false}],'nextCursor':null});await tester.pumpAndSettle();expect(find.textContaining('PREVIOUS_ACCOUNT_PRIVATE'),findsNothing);expect(find.textContaining('Other fictional'),findsNothing);
+    final api=DevicesApi();await open(tester,api);api.delayed=Completer<dynamic>();await tester.tap(find.text('Refresh devices'));await tester.pump();api.owner='owner-b';api.delayed!.complete({'items':[{'id':'private','platform':'ios','label':'PREVIOUS_ACCOUNT_PRIVATE','isCurrent':false}],'nextCursor':null});await tester.pumpAndSettle();expect(find.textContaining('PREVIOUS_ACCOUNT_PRIVATE'),findsNothing);expect(find.textContaining('Other fictional'),findsNothing);
   });
 }

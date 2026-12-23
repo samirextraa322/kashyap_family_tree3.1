@@ -108,9 +108,9 @@ void main() {
    return jsonResponse([]);
   }))..setAuthToken('fixture');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
-  await tester.enterText(find.byKey(titleKey),'Original draft');await chooseDate(tester);await tapButton(tester,calendarLabels['save']!);
+  await tester.enterText(find.byKey(titleKey),'Original draft');await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
   expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isFalse);
-  await tapButton(tester,calendarLabels['close']!);
+  await tapButton(tester,calendarLabels()['close']!);
   await tester.tap(find.widgetWithIcon(IconButton,Icons.add));await tester.pumpAndSettle();
   expect(sent.length,2);expect(sent[1],sent[0]);expect(find.byType(AlertDialog),findsNothing);expect(api.hasPendingCalendarCreate,isFalse);
  });

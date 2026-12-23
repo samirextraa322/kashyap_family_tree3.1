@@ -65,7 +65,7 @@ void main() {
     expect(find.text('Private fictional invitation'), findsOneWidget);
     api.setAuthToken('same-bearer'); refresh(); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing);
-    expect(find.text(calendarSessionChanged), findsOneWidget);
+    expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
     expect(reads, 1);
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add)).onPressed, isNull);
   });
@@ -78,7 +78,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: oldApi))); await tester.pumpAndSettle();
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: newApi))); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing);
-    expect(find.text(calendarSessionChanged), findsOneWidget); expect(newReads, 0);
+    expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(newReads, 0);
     oldApi.setAuthToken('replacement'); await tester.pump();
     expect(tester.takeException(), isNull);
   });
@@ -88,7 +88,7 @@ void main() {
     final api = GenealogyApiService(client: MockClient((_) async { reads++; return jsonResponse([]); }));
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
-    expect(reads, 0); expect(find.text(calendarSessionChanged), findsOneWidget);
+    expect(reads, 0); expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
   });
 
   testWidgets('late list response cannot disclose an earlier session', (tester) async {
@@ -97,7 +97,7 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pump();
     api.setAuthToken('new'); pending.complete(jsonResponse([event()])); await tester.pumpAndSettle();
-    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text(calendarSessionChanged), findsOneWidget);
+    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -132,12 +132,12 @@ void main() {
       return jsonResponse([event()]);
     }))..setAuthToken('old'); addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
-    await tapText(tester, calendarLabels['edit']!);
+    await tapText(tester, calendarLabels()['edit']!);
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Private edit draft');
-    final save = tester.widget<TextButton>(find.widgetWithText(TextButton, calendarLabels['save']!)).onPressed!;
+    final save = tester.widget<TextButton>(find.widgetWithText(TextButton, calendarLabels()['save']!)).onPressed!;
     api.setAuthToken('new'); save(); await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing); expect(find.text('Private edit draft'), findsNothing);
-    expect(writes, 0); expect(find.text(calendarSessionChanged), findsOneWidget); expect(tester.takeException(), isNull);
+    expect(writes, 0); expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(tester.takeException(), isNull);
   });
 
   testWidgets('loaded create draft disappears on session change without a mutation', (tester) async {
@@ -147,11 +147,11 @@ void main() {
       return jsonResponse([event()]);
     }))..setAuthToken('old'); addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip(calendarLabels['create']!)); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(calendarLabels()['create']!)); await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Private creation draft');
     api.setAuthToken(null); await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing); expect(find.text('Private creation draft'), findsNothing);
-    expect(writes, 0); expect(find.text(calendarSessionChanged), findsOneWidget); expect(tester.takeException(), isNull);
+    expect(writes, 0); expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(tester.takeException(), isNull);
   });
 
   testWidgets('loaded browse page and pagination disappear synchronously on session change', (tester) async {
@@ -162,7 +162,7 @@ void main() {
     final older = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Older calendar events')).onPressed!;
     api.setAuthToken('new'); older(); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing); expect(find.text('Older calendar events'), findsNothing);
-    expect(find.text(calendarSessionChanged), findsOneWidget); expect(reads, 1);
+    expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads, 1);
   });
 
   testWidgets('loaded period clears event and source input and denies retained reload callback', (tester) async {
@@ -174,7 +174,7 @@ void main() {
     final reload = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Show calendar period')).onPressed!;
     api.setAuthToken('new'); reload(); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing); expect(find.byType(TextField), findsNothing);
-    expect(find.text(calendarSessionChanged), findsOneWidget); expect(reads, 1);
+    expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads, 1);
   });
 
   testWidgets('pending period response is suppressed after logout', (tester) async {
@@ -183,7 +183,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CalendarPeriodScreen(api: api))); await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Show calendar period')); await tester.tap(find.text('Show calendar period')); await tester.pump();
     api.setAuthToken(null); pending.complete(jsonResponse(periodPage())); await tester.pumpAndSettle();
-    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text(calendarSessionChanged), findsOneWidget);
+    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
   });
 
   testWidgets('loaded recipient preview cannot be returned by a replacement session', (tester) async {
@@ -198,12 +198,12 @@ void main() {
     }, child: const Text('Open audience')))));
     await tapText(tester, 'Open audience');
     await tester.tap(find.byType(DropdownButtonFormField<String>).at(1)); await tester.pumpAndSettle();
-    await tester.tap(find.text('शाखा / Fictional branch').last); await tester.pumpAndSettle();
-    await tapText(tester, 'समूह पूर्वावलोकन (Preview audience)');
-    final use = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'यो समूह प्रयोग गर्नुहोस् (Use audience)')).onPressed!;
+    await tester.tap(find.text('Fictional branch').last); await tester.pumpAndSettle();
+    await tapText(tester, 'Preview audience');
+    final use = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Use audience')).onPressed!;
     expect(find.text('Private recipient'), findsOneWidget);
     api.setAuthToken('new'); use(); await tester.pumpAndSettle();
-    expect(find.text('Private recipient'), findsNothing); expect(find.text(calendarSessionChanged), findsOneWidget);
+    expect(find.text('Private recipient'), findsNothing); expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
     expect(selected, isNull); expect(posts, 1); expect(tester.takeException(), isNull);
   });
 
@@ -215,9 +215,9 @@ void main() {
     ],'nextAfter':null}); }))..setAuthToken(accountToken('same-owner')); addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarRecurrenceScreen(api:api))); await tester.pumpAndSettle();
     expect(find.text('Private recurrence evidence'), findsOneWidget);
-    final reload = tester.widget<TextButton>(find.widgetWithText(TextButton,'पुनः लोड (Reload proposals)')).onPressed!;
+    final reload = tester.widget<TextButton>(find.widgetWithText(TextButton,'Reload proposals')).onPressed!;
     api.setAuthToken(accountToken('same-owner','new-login')); reload(); await tester.pumpAndSettle();
-    expect(find.text('Private recurrence evidence'), findsNothing); expect(find.text(calendarSessionChanged), findsOneWidget); expect(reads,1);
+    expect(find.text('Private recurrence evidence'), findsNothing); expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads,1);
   });
 
   testWidgets('same session access rotation keeps loaded events and controls available', (tester) async {
@@ -243,7 +243,7 @@ void main() {
     await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh)); await tester.pumpAndSettle();
     expect(api.authToken,'new-access'); expect(api.pushSessionGeneration,generation);
     expect(refreshes, 1); expect(calendarReads, 3);
-    expect(find.text('Private fictional invitation'), findsOneWidget); expect(find.text(calendarSessionChanged), findsNothing);
+    expect(find.text('Private fictional invitation'), findsOneWidget); expect(find.text(calendarSessionChangedMessage()), findsNothing);
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton,Icons.add)).onPressed,isNotNull);
   });
 }

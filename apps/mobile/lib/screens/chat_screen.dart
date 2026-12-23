@@ -448,6 +448,15 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Map<String,String>? _attachment;
   List<dynamic> _messages=[];
   String? _error;
+  // Markers for our own errors. They are translated in build, because some are
+  // set from initState (no inherited widgets yet) and must follow the language.
+  static const _storageError='\u0000storage',_accessEnded='\u0000accessEnded',_interrupted='\u0000interrupted';
+  String _errorText(BuildContext context,String error)=>switch(error){
+    _storageError=>chatOutboxLabels(nepali:context.usesNepali)['storage']!,
+    _accessEnded=>context.launchText(ne:'यो कुराकानीमा पहुँच समाप्त भयो।',en:'Conversation access has ended.'),
+    _interrupted=>context.launchText(ne:'जडान टुट्यो। पुनः जोडिँदैछ…',en:'Connection interrupted. Reconnecting…'),
+    _=>error,
+  };
   bool _live=false,_sending=false,_typing=false,_active=true;
   int _attempt=0,_epoch=0,_lastTyping=0;
   String get _path=>'/chat/conversations/${widget.conversation['id']}';
@@ -460,7 +469,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Timer? _callPoll;
   Map? _call;
   bool _callBusy = false;
-  String? _callError;
+  String? _callErrorKey;
 
   Future<void> _loadCallCapability() async {
     final session = widget.api.pushSessionGeneration;
@@ -495,13 +504,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         },
       );
       if (mounted && _active && session == widget.api.pushSessionGeneration) {
-        setState(() { _call = response['call'] as Map?; _callError = null; });
+        setState(() { _call = response['call'] as Map?; _callErrorKey = null; });
       }
     } catch (_) {
       if (mounted && _active && session == widget.api.pushSessionGeneration) {
         setState(() {
           if (action == null) _call = null;
-          _callError = 'Call signaling unavailable';
+          _callErrorKey = 'signalingUnavailable';
         });
       }
     } finally {
@@ -509,40 +518,55 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     }
   }
 
-  Widget _callStatus() {
+  Widget _callStatus(BuildContext context) {
+    final copy = context.launchText;
+    final callError = _callErrorKey == 'signalingUnavailable'
+        ? copy(ne: 'कल सेवा उपलब्ध छैन', en: 'Call signaling unavailable')
+        : null;
     final call = _call;
-    if (call == null) return _callError == null ? const SizedBox.shrink() : Text(_callError!);
+    if (call == null) return callError == null ? const SizedBox.shrink() : Text(callError);
     final state = call['state'];
     final ringing = state == 'RINGING';
     final open = ringing || state == 'ACTIVE';
     final joined = call['joined'] == true;
-    final media = call['media'] == 'VIDEO' ? 'Video' : 'Voice';
+    final media = call['media'] == 'VIDEO'
+        ? copy(ne: 'भिडियो', en: 'Video')
+        : copy(ne: 'आवाज', en: 'Voice');
     final label = switch (state) {
-      'RINGING' => call['startedByMe'] == true ? 'Ringing' : 'Incoming call',
-      'ACTIVE' => '${call['participantCount']} joined',
-      'DECLINED' => 'Declined',
-      'MISSED' => 'Missed',
-      _ => 'Ended',
+      'RINGING' => call['startedByMe'] == true
+          ? copy(ne: 'घण्टी बज्दैछ', en: 'Ringing')
+          : copy(ne: 'आउँदै गरेको कल', en: 'Incoming call'),
+      'ACTIVE' => copy(
+          ne: '${call['participantCount']} सहभागी',
+          en: '${call['participantCount']} joined',
+        ),
+      'DECLINED' => copy(ne: 'अस्वीकृत', en: 'Declined'),
+      'MISSED' => copy(ne: 'छुटेको', en: 'Missed'),
+      _ => copy(ne: 'समाप्त', en: 'Ended'),
     };
     return Column(children: [
-      Text('$media · $label · ${offlineReview ? 'Simulated call' : 'Signaling test'}'),
-      if (_callError != null) Text(_callError!),
+      Text('$media · $label · ${offlineReview ? copy(ne: 'नमूना कल', en: 'Simulated call') : copy(ne: 'संकेत परीक्षण', en: 'Signaling test')}'),
+      if (callError != null) Text(callError),
       if (open) Wrap(children: [
         if (offlineReview && ringing && joined) TextButton(
           onPressed: _callBusy ? null : () => _refreshCall('JOIN'),
-          child: const Text('Simulate recipient answering'),
+          child: Text(copy(ne: 'प्राप्तकर्ताले उठाएको नमूना', en: 'Simulate recipient answering')),
         ),
         if (!joined) TextButton(
           onPressed: _callBusy ? null : () => _refreshCall('JOIN'),
-          child: Text(ringing ? 'Accept call' : 'Join call'),
+          child: Text(ringing
+              ? copy(ne: 'कल उठाउनुहोस्', en: 'Accept call')
+              : copy(ne: 'कलमा सामेल हुनुहोस्', en: 'Join call')),
         ),
         if (ringing && !joined) TextButton(
           onPressed: _callBusy ? null : () => _refreshCall('DECLINE'),
-          child: const Text('Decline call'),
+          child: Text(copy(ne: 'कल अस्वीकार', en: 'Decline call')),
         ),
         if (joined) TextButton(
           onPressed: _callBusy ? null : () => _refreshCall('LEAVE'),
-          child: Text(widget.conversation['type'] == 'DIRECT' ? 'End call' : 'Leave call'),
+          child: Text(widget.conversation['type'] == 'DIRECT'
+              ? copy(ne: 'कल समाप्त', en: 'End call')
+              : copy(ne: 'कल छोड्नुहोस्', en: 'Leave call')),
         ),
       ]),
     ]);
@@ -573,42 +597,49 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           final received=frame['messages'] as List;
           if(received.isNotEmpty){connection.send({'type':'delivered','messageIds':received.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':received.last['sequence']});}}
         }
-      },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error='Conversation access has ended.');}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error='Connection interrupted. Reconnecting…';});_retry();}});
+      },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error=_accessEnded);}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error=_interrupted;});_retry();}});
     }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=e.toString());_retry();}}
   }
   Future<void> _loadPending() async {
     try {
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
       final rows=await widget.api.chatOutbox.list();
-      if(mounted){setState((){_pending=rows.where((r)=>r.conversationId==widget.conversation['id']).toList();if(widget.api.chatOutbox.lastError!=null){_error=chatOutboxLabels['storage'];}});}
-    }catch(e){if(mounted){setState((){_pending=[];_error=chatOutboxLabels['storage'];});}}
+      if(mounted){setState((){_pending=rows.where((r)=>r.conversationId==widget.conversation['id']).toList();if(widget.api.chatOutbox.lastError!=null){_error=_storageError;}});}
+    }catch(e){if(mounted){setState((){_pending=[];_error=_storageError;});}}
   }
   Future<void> _pump() async {
     try {await widget.api.chatOutbox.pump();}
-    catch(e){if(mounted){setState(()=>_error=chatOutboxLabels['storage']);}}
+    catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _send() async {
     final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
+    final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
     setState(()=>_sending=true);
     try{
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
-      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?'संलग्न फाइल (Attachment)':content,attachment:_attachment);
+      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment);
       if(mounted){_text.clear();setState((){_error=null;_attachment=null;});}
       unawaited(_pump());
-    }catch(e){if(mounted){setState(()=>_error=chatOutboxLabels['storage']);}}
+    }catch(e){if(mounted){setState(()=>_error=_storageError);}}
     finally{if(mounted){setState(()=>_sending=false);}}
   }
   Future<void> _queuedAction(QueuedChatMessage row,bool discard) async {
     if(discard){
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(chatOutboxLabels['confirmDiscard']!),content:Text(chatOutboxLabels['discardNote']!),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(chatOutboxLabels['discard']!))]));
+      final outboxLabels = chatOutboxLabels(nepali: context.usesNepali);
+      final cancelLabel = context.launchText(ne: 'रद्द', en: 'Cancel');
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(outboxLabels['confirmDiscard']!),content:Text(outboxLabels['discardNote']!),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(cancelLabel)),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(outboxLabels['discard']!))]));
       if(confirmed!=true){return;}
     }
     try {if(discard){await widget.api.chatOutbox.discard(row.id);}else{await widget.api.chatOutbox.retry(row.id);unawaited(_pump());}}
-    catch(e){if(mounted){setState(()=>_error=chatOutboxLabels['storage']);}}
+    catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _pickAttachment() async {
+    final invalidPrefix = context.launchText(
+      ne: '५ MB सम्मको PNG, JPEG, WebP वा PDF छान्नुहोस्।',
+      en: 'Choose PNG, JPEG, WebP or PDF up to 5 MB.',
+    );
     try{final value=await _files.invokeMapMethod<String,String>('pick');if(mounted&&value!=null&&widget.api.chatAccountId==widget.userId){setState((){_attachment=Map<String,String>.from(value);_error=null;});}}
-    catch(e){if(mounted){setState(()=>_error='Choose PNG, JPEG, WebP or PDF up to 5 MB. $e');}}
+    catch(e){if(mounted){setState(()=>_error='$invalidPrefix $e');}}
   }
   Future<void> _downloadAttachment(Map message) async {
     try{final response=await widget.api.downloadChatAttachment(widget.conversation['id'] as String,message['id'] as String,widget.userId);
@@ -617,13 +648,15 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     }catch(e){if(mounted){setState(()=>_error=e.toString());}}
   }
   Future<void> _report(String messageId) async {
+    final copy = context.launchText;
+    final submittedMsg = copy(ne: 'उजुरी पठाइयो', en: 'Report submitted');
     var reason='';
     final submitted=await showDialog<String>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
-      title:const Text('उजुरी (Report message)'),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('यो सन्देश र कारण समीक्षकलाई पठाइनेछ (This message and reason will be shared with a moderator).'),TextField(maxLength:1000,decoration:const InputDecoration(labelText:'उजुरीको कारण (Report reason)'),onChanged:(value)=>update(()=>reason=value))]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('रद्द (Cancel)')),FilledButton(onPressed:reason.trim().isEmpty?null:()=>Navigator.pop(ctx,reason.trim()),child:const Text('पठाउनुहोस् (Submit report)'))])));
+      title:Text(copy(ne:'उजुरी',en:'Report message')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[Text(copy(ne:'यो सन्देश र कारण समीक्षकलाई पठाइनेछ।',en:'This message and reason will be shared with a moderator.')),TextField(maxLength:1000,decoration:InputDecoration(labelText:copy(ne:'उजुरीको कारण',en:'Report reason')),onChanged:(value)=>update(()=>reason=value))]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:reason.trim().isEmpty?null:()=>Navigator.pop(ctx,reason.trim()),child:Text(copy(ne:'पठाउनुहोस्',en:'Submit report')))])));
     if(submitted==null||!mounted){return;}
-    try{await widget.api.requestJson('$_path/messages/$messageId/report',method:'POST',data:{'reason':submitted});if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('उजुरी पठाइयो (Report submitted)')));}}
+    try{await widget.api.requestJson('$_path/messages/$messageId/report',method:'POST',data:{'reason':submitted});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(submittedMsg)));}}
     catch(e){if(mounted){setState(()=>_error=e.toString());}}
   }
   Future<void> _older()async{
@@ -632,8 +665,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
   Future<void> _action(String action)async{
     if(action=='Info'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatGroupManagementScreen(api:widget.api,conversationId:widget.conversation['id'] as String)));if(mounted&&_active&&_messages.isNotEmpty){_connection?.send({'type':'read','sequence':_messages.last['sequence']});}return;}
-
-    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('$action conversation?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(action))]));
+    final copy = context.launchText;
+    final title = action == 'Leave'
+        ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave conversation?')
+        : action == 'Block'
+            ? copy(ne: 'सन्देश रोक्ने?', en: 'Block conversation?')
+            : '$action conversation?';
+    final confirmLabel = action == 'Leave'
+        ? copy(ne: 'छोड्नुहोस्', en: 'Leave')
+        : action == 'Block'
+            ? copy(ne: 'रोक्नुहोस्', en: 'Block')
+            : action;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
     if(confirmed!=true){return;}
     try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(mounted){Navigator.pop(context);}}
     catch(e){if(mounted){setState(()=>_error=e.toString());}}
@@ -756,11 +799,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 ),
                 if (solarDate != null) ...[
                   const SizedBox(height: 4),
-                  Text('वि.सं. (BS): $solarDate'),
+                  Text('${context.launchText(ne: 'वि.सं.', en: 'BS')}: $solarDate'),
                 ],
                 if (startsAt != null) ...[
                   const SizedBox(height: 4),
-                  Text(formatNepalInstant(startsAt)),
+                  Text(formatNepalInstant(startsAt, nepali: context.usesNepali)),
                 ],
                 if (solarDate == null && startsAt == null) ...[
                   const SizedBox(height: 4),
@@ -789,6 +832,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
 
   Widget _buildMessageTile(BuildContext context, Map<dynamic, dynamic> m) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final receipts = chatReceiptLabels(nepali: usesNepali);
     final deleted = m['isDeleted'] == true;
     final own = m['senderUserId'] == widget.userId;
     final content = m['content'] is String ? m['content'] as String : '';
@@ -801,10 +847,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ? m['deliveredToUserIds'] as List
         : const <dynamic>[];
     final receipt = own && readBy.any((id) => id != widget.userId)
-        ? chatReceiptLabels['read']
+        ? receipts['read']
         : own && deliveredTo.any((id) => id != widget.userId)
-            ? chatReceiptLabels['delivered']
-            : chatReceiptLabels['sent'];
+            ? receipts['delivered']
+            : receipts['sent'];
     return Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
       child: FractionallySizedBox(
@@ -816,22 +862,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (deleted)
-                  const Text('Message removed')
+                  Text(copy(ne: 'सन्देश हटाइयो', en: 'Message removed'))
                 else ...[
                   if (content.isNotEmpty || rawCard == null) Text(content),
                   if (rawCard != null) _buildEventCard(context, rawCard),
                   if (m['attachment'] != null)
                     TextButton(
                       onPressed: () => _downloadAttachment(m),
-                      child: const Text('डाउनलोड (Download attachment)'),
+                      child: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
                     ),
                 ],
               ],
             ),
-            subtitle: Text('${own ? 'You' : 'Member'} · $receipt'),
+            subtitle: Text('${own ? copy(ne: 'तपाईं', en: 'You') : copy(ne: 'सदस्य', en: 'Member')} · $receipt'),
             trailing: own && !deleted
                 ? IconButton(
-                    tooltip: 'Remove message',
+                    tooltip: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () async {
                       try {
@@ -848,7 +894,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   )
                 : !own && !deleted
                     ? IconButton(
-                        tooltip: 'उजुरी (Report message)',
+                        tooltip: copy(ne: 'उजुरी', en: 'Report message'),
                         icon: const Icon(Icons.flag_outlined),
                         onPressed: () => _report(m['id'] as String),
                       )
@@ -860,26 +906,32 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
 
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.conversation['title'] as String,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
+  Widget build(BuildContext context){
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final groupLabels = chatGroupLabels(nepali: usesNepali);
+    final outboxLabels = chatOutboxLabels(nepali: usesNepali);
+    return Scaffold(appBar:AppBar(title:Text(widget.conversation['title'] as String,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
     if (_callsEnabled) ...[
-      IconButton(tooltip:'Start voice call',onPressed:_callBusy?null:()=>_refreshCall('START','VOICE'),icon:const Icon(Icons.call)),
-      IconButton(tooltip:'Start video call',onPressed:_callBusy?null:()=>_refreshCall('START','VIDEO'),icon:const Icon(Icons.videocam)),
+      IconButton(tooltip:copy(ne:'भ्वाइस कल सुरु गर्नुहोस्',en:'Start voice call'),onPressed:_callBusy?null:()=>_refreshCall('START','VOICE'),icon:const Icon(Icons.call)),
+      IconButton(tooltip:copy(ne:'भिडियो कल सुरु गर्नुहोस्',en:'Start video call'),onPressed:_callBusy?null:()=>_refreshCall('START','VIDEO'),icon:const Icon(Icons.videocam)),
     ],
-    PopupMenuButton<String>(tooltip:'Conversation options',onSelected:_action,itemBuilder:(_)=>[if(widget.conversation['type']!='DIRECT')PopupMenuItem(value:'Info',child:Text(chatGroupLabels['info']!)),const PopupMenuItem(value:'Leave',child:Text('Leave conversation')),if(widget.conversation['type']=='DIRECT')const PopupMenuItem(value:'Block',child:Text('Block messages'))])]),
+    PopupMenuButton<String>(tooltip:copy(ne:'कुराकानी विकल्पहरू',en:'Conversation options'),onSelected:_action,itemBuilder:(_)=>[if(widget.conversation['type']!='DIRECT')PopupMenuItem(value:'Info',child:Text(groupLabels['info']!)),PopupMenuItem(value:'Leave',child:Text(copy(ne:'कुराकानी छोड्नुहोस्',en:'Leave conversation'))),if(widget.conversation['type']=='DIRECT')PopupMenuItem(value:'Block',child:Text(copy(ne:'सन्देश रोक्नुहोस्',en:'Block messages')))])]),
     body:Column(children:[
-      if (_callsEnabled) _callStatus(),
-      Text(_live?'Live':'Connecting…'),if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
+      if (_callsEnabled) _callStatus(context),
+      Text(_live?copy(ne:'जोडिएको',en:'Live'):copy(ne:'जोडिँदैछ…',en:'Connecting…')),if(_error!=null)Text(_errorText(context,_error!),style:const TextStyle(color:Colors.red)),
       Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-        if(_messages.length>=100)TextButton(onPressed:_older,child:const Text('Load earlier messages')),
+        if(_messages.length>=100)TextButton(onPressed:_older,child:Text(copy(ne:'पुराना सन्देश लोड गर्नुहोस्',en:'Load earlier messages'))),
         for (final m in _messages)
           if (m is Map) _buildMessageTile(context, m),
       ])),
-      if(_pending.isNotEmpty)ConstrainedBox(constraints:const BoxConstraints(maxHeight:160),child:ListView(shrinkWrap:true,children:_pending.map((row)=>ListTile(key:ValueKey('queued-${row.id}'),title:Text(row.content),subtitle:Text(row.state=='failed'?chatOutboxLabels['failed']!:chatOutboxLabels['queued']!),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:chatOutboxLabels['retry'],onPressed:()=>_queuedAction(row,false),icon:const Icon(Icons.refresh)),IconButton(tooltip:chatOutboxLabels['discard'],onPressed:()=>_queuedAction(row,true),icon:const Icon(Icons.close))]))).toList())),
-      if(_attachment!=null)Row(children:[const Expanded(child:Text('संलग्न फाइल चयन गरियो (Attachment selected)')),TextButton(onPressed:()=>setState(()=>_attachment=null),child:const Text('हटाउनुहोस् (Clear attachment)'))]),
-      if(_typing)const Text('Someone is typing…'),
-      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[IconButton(tooltip:'संलग्न फाइल (Attach file)',onPressed:_sending?null:_pickAttachment,icon:const Icon(Icons.attach_file)),Expanded(child:TextField(controller:_text,maxLength:4000,minLines:1,maxLines:4,decoration:const InputDecoration(labelText:'सन्देश (Your message)'),onChanged:(_){setState((){});final now=DateTime.now().millisecondsSinceEpoch;if(_live&&now-_lastTyping>1500){_lastTyping=now;_connection?.send({'type':'typing'});}})),IconButton(tooltip:'Send message',onPressed:_sending||(_text.text.trim().isEmpty&&_attachment==null)?null:_send,icon:const Icon(Icons.send))])),
+      if(_pending.isNotEmpty)ConstrainedBox(constraints:const BoxConstraints(maxHeight:160),child:ListView(shrinkWrap:true,children:_pending.map((row)=>ListTile(key:ValueKey('queued-${row.id}'),title:Text(row.content),subtitle:Text(row.state=='failed'?outboxLabels['failed']!:outboxLabels['queued']!),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:outboxLabels['retry'],onPressed:()=>_queuedAction(row,false),icon:const Icon(Icons.refresh)),IconButton(tooltip:outboxLabels['discard'],onPressed:()=>_queuedAction(row,true),icon:const Icon(Icons.close))]))).toList())),
+      if(_attachment!=null)Row(children:[Expanded(child:Text(copy(ne:'संलग्न फाइल चयन गरियो',en:'Attachment selected'))),TextButton(onPressed:()=>setState(()=>_attachment=null),child:Text(copy(ne:'हटाउनुहोस्',en:'Clear attachment')))]),
+      if(_typing)Text(copy(ne:'कोही लेख्दै हुनुहुन्छ…',en:'Someone is typing…')),
+      SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[IconButton(tooltip:copy(ne:'संलग्न फाइल',en:'Attach file'),onPressed:_sending?null:_pickAttachment,icon:const Icon(Icons.attach_file)),Expanded(child:TextField(controller:_text,maxLength:4000,minLines:1,maxLines:4,decoration:InputDecoration(labelText:copy(ne:'सन्देश',en:'Your message')),onChanged:(_){setState((){});final now=DateTime.now().millisecondsSinceEpoch;if(_live&&now-_lastTyping>1500){_lastTyping=now;_connection?.send({'type':'typing'});}})),IconButton(tooltip:copy(ne:'सन्देश पठाउनुहोस्',en:'Send message'),onPressed:_sending||(_text.text.trim().isEmpty&&_attachment==null)?null:_send,icon:const Icon(Icons.send))])),
       ),
     ]));
+  }
 }
 
 class _ChatGroupDialog extends StatefulWidget {
@@ -894,22 +946,26 @@ class _ChatGroupDialogState extends State<_ChatGroupDialog> {
   @override
   void dispose(){_name.dispose();super.dispose();}
   @override
-  Widget build(BuildContext context)=>AlertDialog(
-    title:const Text('शाखा समूह (Branch group)'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+  Widget build(BuildContext context){
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    return AlertDialog(
+    title:Text(copy(ne:'शाखा समूह',en:'Branch group')),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(
         initialValue: _branch,
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Branch'),
+        decoration: InputDecoration(labelText: copy(ne: 'शाखा', en: 'Branch')),
         items: widget.branches.map((branch) => DropdownMenuItem<String>(
           value: branch['id'] as String,
           child: Text(
-            (branch['nameNepali'] ?? branch['name_nepali'] ?? branch['code']).toString(),
+            ((usesNepali ? (branch['nameNepali'] ?? branch['name_nepali']) : (branch['nameEnglish'] ?? branch['name_english'])) ?? branch['nameNepali'] ?? branch['name_nepali'] ?? branch['code']).toString(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         )).toList(),
         onChanged: (value) => setState(() => _branch = value),
       ),
-      TextField(controller:_name,maxLength:150,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Group title')),
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:_branch==null||_name.text.trim().isEmpty?null:()=>Navigator.pop(context,{'type':'FAMILY_BRANCH','branchId':_branch,'title':_name.text.trim()}),child:const Text('Create'))]);
+      TextField(controller:_name,maxLength:150,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:copy(ne:'समूह शीर्षक',en:'Group title'))),
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:_branch==null||_name.text.trim().isEmpty?null:()=>Navigator.pop(context,{'type':'FAMILY_BRANCH','branchId':_branch,'title':_name.text.trim()}),child:Text(copy(ne:'बनाउनुहोस्',en:'Create')))]);
+  }
 }

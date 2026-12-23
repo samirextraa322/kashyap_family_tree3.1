@@ -11,10 +11,11 @@ import 'chat_outbox.dart';
 import 'api_endpoint_config.dart';
 
 class ApiRequestException implements Exception {
-  const ApiRequestException(this.statusCode, this.message);
+  const ApiRequestException(this.statusCode, this.message, {this.errorCode});
 
   final int statusCode;
   final String message;
+  final String? errorCode;
 
   @override
   String toString() => 'Exception: $message';
@@ -262,7 +263,7 @@ class GenealogyApiService {
     return true;
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration}) async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
     // clearing do not. Never replay an older user's request in a new session.
     final requestGeneration = boundSessionGeneration ?? (authenticated ? _sessionGeneration : null);
@@ -276,6 +277,7 @@ class GenealogyApiService {
       if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
       final request = http.Request(method, uri);
       request.headers.addAll(authenticated ? _headers : {'Content-Type': 'application/json'});
+      if (headers != null) { request.headers.addAll(headers); }
       if (body != null) { request.body = body; }
       final result = await _client.send(request).timeout(const Duration(seconds: 20));
       return http.Response.fromStream(result).timeout(const Duration(seconds: 20));
@@ -363,7 +365,7 @@ class GenealogyApiService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return json.decode(response.body);
     } else {
-      throw Exception('OTP अनुरोध असफल भयो (${response.statusCode})');
+      throw Exception('OTP request failed (${response.statusCode})');
     }
   }
 
@@ -371,7 +373,7 @@ class GenealogyApiService {
     final response = await _send('POST', Uri.parse('$baseUrl/auth/email/${link ? 'link/request' : 'request'}'),
       body: json.encode({'email': email}), authenticated: link);
     if (response.statusCode != 200) {
-      throw Exception('इमेल कोड अनुरोध असफल भयो (Email code request failed)');
+      throw Exception('Email code request failed');
     }
     return json.decode(response.body) as Map<String, dynamic>;
   }
@@ -396,7 +398,7 @@ class GenealogyApiService {
       await _acceptSession(data as Map<String, dynamic>, replacement: true);
       return _authToken!;
     } else {
-      throw Exception('OTP प्रमाणीकरण असफल भयो (${response.statusCode})');
+      throw Exception('OTP verification failed (${response.statusCode})');
     }
   }
 
@@ -424,12 +426,24 @@ class GenealogyApiService {
     final response = await _send(method, Uri.parse('$baseUrl$path'),
       body: data == null ? null : json.encode(data), boundAccountId: boundAccountId);
     if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Request session changed');}
+    return _decodeJson(response);
+  }
+
+  /// POST whose retries carry the same Idempotency-Key.
+  Future<dynamic> postIdempotent(String path, {required String idempotencyKey, required Map<String, dynamic> data}) async =>
+    _decodeJson(await _send('POST', Uri.parse('$baseUrl$path'),
+      body: json.encode(data), headers: {'Idempotency-Key': idempotencyKey}));
+
+  dynamic _decodeJson(http.Response response) {
     final decoded = response.body.isEmpty ? null : json.decode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiRequestException(
         response.statusCode,
         (decoded is Map ? decoded['message'] : null)?.toString() ??
             'Request failed (${response.statusCode})',
+        errorCode: decoded is Map
+            ? (decoded['errorCode'] ?? decoded['code'])?.toString()
+            : null,
       );
     }
     return decoded;
@@ -842,7 +856,7 @@ class GenealogyApiService {
           .toList();
       return items;
     } else {
-      throw Exception('खोज गर्न असफल भयो (${response.statusCode})');
+      throw Exception('Search failed (${response.statusCode})');
     }
   }
 
@@ -855,7 +869,7 @@ class GenealogyApiService {
       final data = json.decode(response.body);
       return PersonDetail.fromJson(data);
     } else {
-      throw Exception('विवरण लोड गर्न सकिएन');
+      throw Exception('Could not load details');
     }
   }
 
@@ -869,7 +883,7 @@ class GenealogyApiService {
       final data = json.decode(response.body);
       return TreeNode.fromJson(data);
     } else {
-      throw Exception('रुख लोड गर्न सकिएन');
+      throw Exception('Could not load tree');
     }
   }
   // Milestone 4: Profile Claims
@@ -891,7 +905,7 @@ class GenealogyApiService {
       return json.decode(response.body);
     } else {
       final err = json.decode(response.body);
-      throw Exception(err['message'] ?? 'दाबी दर्ता गर्न असफल भयो');
+      throw Exception(err['message'] ?? 'Claim submission failed');
     }
   }
 
@@ -916,7 +930,7 @@ class GenealogyApiService {
       return json.decode(response.body);
     } else {
       final err = json.decode(response.body);
-      throw Exception(err['message'] ?? 'संशोधन अनुरोध दर्ता गर्न असफल भयो');
+      throw Exception(err['message'] ?? 'Change request submission failed');
     }
   }
 
@@ -931,7 +945,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body) as List<dynamic>;
     } else {
-      throw Exception('पात्रो कार्यक्रम लोड गर्न सकिएन');
+      throw Exception('Could not load calendar events');
     }
   }
 
@@ -1014,7 +1028,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body);
     } else {
-      throw Exception('गोपनीयता सेटिङ अद्यावधिक गर्न सकिएन');
+      throw Exception('Could not update privacy settings');
     }
   }
 
@@ -1037,7 +1051,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body);
     } else {
-      throw Exception('प्रोफाइल विवरण अद्यावधिक गर्न सकिएन');
+      throw Exception('Could not update profile details');
     }
   }
 }

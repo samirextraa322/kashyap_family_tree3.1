@@ -39,10 +39,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('claim-withdraw')));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    await tester.tap(find.text('फिर्ता लिने पुष्टि (Confirm withdrawal)'));
+    await tester.tap(find.text('Confirm withdrawal'));
     await tester.pumpAndSettle();
     expect(writes, 1);
-    expect(find.text(claimStatusLabels['WITHDRAWN']!), findsOneWidget);
+    expect(find.text(claimStatusLabels()['WITHDRAWN']!), findsOneWidget);
     expect(find.byKey(const ValueKey('claim-withdraw')), findsNothing);
   });
 
@@ -70,7 +70,7 @@ void main() {
     expect(find.textContaining('An independent reviewer'), findsOneWidget);
     expect(verified, findsNothing);
 
-    await tester.tap(find.text(claimLabels['statusRefresh']!));
+    await tester.tap(find.text(claimLabels()['statusRefresh']!));
     await tester.pumpAndSettle();
     expect(reads, 2);
     expect(verified, findsOneWidget);
@@ -104,14 +104,14 @@ void main() {
           MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
       await tester.pumpAndSettle();
       expect(find.text('Fictional rejection reason'), findsOneWidget);
-      expect(find.text(claimLabels['rejectedNext']!), findsOneWidget);
+      expect(find.text(claimLabels()['rejectedNext']!), findsOneWidget);
       expect(find.textContaining('private-'), findsNothing);
-      expect(find.widgetWithText(ElevatedButton, claimLabels['resubmit']!),
+      expect(find.widgetWithText(ElevatedButton, claimLabels()['resubmit']!),
           findsNothing);
       api.setAuthToken('replacement');
       await tester.pumpAndSettle();
       expect(find.text('Fictional rejection reason'), findsNothing);
-      expect(find.text(claimLabels['session']!), findsOneWidget);
+      expect(find.text(claimLabels()['session']!), findsOneWidget);
     });
   }
   testWidgets(
@@ -133,8 +133,8 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
     await tester.pumpAndSettle();
-    expect(find.text(claimStatusLabels['REJECTED']!), findsNothing);
-    expect(find.text(claimLabels['statusUnavailable']!), findsOneWidget);
+    expect(find.text(claimStatusLabels()['REJECTED']!), findsNothing);
+    expect(find.text(claimLabels()['statusUnavailable']!), findsOneWidget);
   });
 
   testWidgets(
@@ -160,7 +160,7 @@ void main() {
         MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
     await tester.pumpAndSettle();
     expect(
-        find.text(claimStatusLabels['CORRECTION_REQUESTED']!), findsOneWidget);
+        find.text(claimStatusLabels()['CORRECTION_REQUESTED']!), findsOneWidget);
     expect(find.text('Fictional correction instruction'), findsOneWidget);
     expect(find.textContaining('private-'), findsNothing);
   });
@@ -178,12 +178,12 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
     await tester.pumpAndSettle();
-    expect(find.text(claimStatusLabels['APPROVED']!), findsOneWidget);
+    expect(find.text(claimStatusLabels()['APPROVED']!), findsOneWidget);
     await tester.tap(
-        find.widgetWithText(OutlinedButton, claimLabels['statusRefresh']!));
+        find.widgetWithText(OutlinedButton, claimLabels()['statusRefresh']!));
     await tester.pumpAndSettle();
-    expect(find.text(claimStatusLabels['APPROVED']!), findsNothing);
-    expect(find.text(claimLabels['statusUnavailable']!), findsOneWidget);
+    expect(find.text(claimStatusLabels()['APPROVED']!), findsNothing);
+    expect(find.text(claimLabels()['statusUnavailable']!), findsOneWidget);
     expect(find.textContaining('Private diagnostic'), findsNothing);
   });
 
@@ -210,7 +210,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Private old note'), findsNothing);
     expect(find.byType(OutlinedButton), findsNothing);
-    expect(find.text(claimLabels['session']!), findsOneWidget);
+    expect(find.text(claimLabels()['session']!), findsOneWidget);
     expect(reads, 1);
   });
 
@@ -224,7 +224,7 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
     await tester.pumpAndSettle();
-    expect(find.text(claimStatusLabels['APPROVED']!), findsNothing);
-    expect(find.text(claimLabels['statusUnavailable']!), findsOneWidget);
+    expect(find.text(claimStatusLabels()['APPROVED']!), findsNothing);
+    expect(find.text(claimLabels()['statusUnavailable']!), findsOneWidget);
   });
 }

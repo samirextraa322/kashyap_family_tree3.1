@@ -8,13 +8,13 @@ import 'package:kashyap_mobile/screens/policy_acknowledgements_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 Map<String,dynamic> policy()=>{'id':'fictional-policy','kind':'PRIVACY','version':1,'titleNe':'काल्पनिक','titleEn':'Fictional policy','bodyNe':'परीक्षण मात्र','bodyEn':'Fictional text only','contentHash':'a'*64,'acceptedAt':null};
-Finder confirm()=>find.widgetWithText(ElevatedButton,'स्वीकार पुष्टि (Confirm acknowledgement)');
+Finder confirm()=>find.widgetWithText(ElevatedButton,'Confirm acknowledgement');
 Future<void> select(WidgetTester tester)async{final f=find.byType(CheckboxListTile);await tester.ensureVisible(f);await tester.tap(f);await tester.pumpAndSettle();}
 void main(){
  testWidgets('empty approved catalogue stays unavailable without acknowledgement controls',(tester)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'documents':[]})))..setAuthToken('old');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:PolicyAcknowledgementsScreen(api:api)));await tester.pumpAndSettle();
-  expect(find.text('स्वीकृत नीति उपलब्ध छैन (Approved policy unavailable)'),findsOneWidget);expect(confirm(),findsNothing);
+  expect(find.text('Approved policy unavailable'),findsOneWidget);expect(confirm(),findsNothing);
  });
  testWidgets('explicit selection retries identical account-bound content after lost response',(tester)async{
   final bodies=<dynamic>[];var accepted=false;

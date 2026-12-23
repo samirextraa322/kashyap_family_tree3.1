@@ -9,10 +9,10 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 import 'parent_proposal_creation_test.dart' show choose, submit;
 
-const parentLabel = 'जैविक अभिभावक थप (Add Biological Parent)';
-const spouseLabel = 'जीवनसाथी थप (Add Spouse)';
-const existingLabel = 'पहिलेको व्यक्ति (Existing person)';
-const newLabel = 'नयाँ व्यक्ति (New person)';
+const parentLabel = 'Add Biological Parent';
+const spouseLabel = 'Add Spouse';
+const existingLabel = 'Existing person';
+const newLabel = 'New person';
 
 Map<String, dynamic> person(String id, String name) => {
       'id': id,
@@ -84,9 +84,9 @@ void main() {
       await form(tester, api, relation: relation);
       expect(find.byKey(ValueKey('$relation-nepali-name')), findsNothing);
       await search(tester, relation, '  Synthetic name  ');
-      expect(find.text('Self'), findsNothing);
-      expect(find.text('Invalid identity'), findsNothing);
-      expect(find.text('Archived'), findsNothing);
+      expect(find.text('Synthetic Self'), findsNothing);
+      expect(find.text('Synthetic Invalid identity'), findsNothing);
+      expect(find.text('Synthetic Archived'), findsNothing);
       expect(find.textContaining('Synthetic branch'), findsOneWidget);
       await select(tester, relation, 'existing-$relation');
       expect(find.byKey(ValueKey('$relation-person-selected')), findsOneWidget);
@@ -168,7 +168,7 @@ void main() {
     await search(tester, 'spouse', 'Spouse');
     await select(tester, 'spouse', 'Spouse');
     await choose(tester, 'proposal-request-type', parentLabel);
-    expect(find.textContaining('Selected): Parent'), findsOneWidget);
+    expect(find.textContaining('Selected: Synthetic Parent'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('new-proposal-reason')),
         'Synthetic parent link');
     await submit(tester);
@@ -201,7 +201,7 @@ void main() {
       'items': [person('late-id', 'Late parent result')]
     }));
     await tester.pumpAndSettle();
-    expect(find.text('Late parent result'), findsNothing);
+    expect(find.text('Synthetic Late parent result'), findsNothing);
     expect(find.byKey(const ValueKey('spouse-person-selected')), findsNothing);
     await choose(tester, 'proposal-request-type', parentLabel);
     expect(find.byKey(const ValueKey('parent-person-result-late-id')),
@@ -227,10 +227,10 @@ void main() {
       'items': [person('old-id', 'Old result')]
     }));
     await tester.pumpAndSettle();
-    expect(find.text('Old result'), findsNothing);
-    expect(find.text('New result'), findsOneWidget);
+    expect(find.text('Synthetic Old result'), findsNothing);
+    expect(find.text('Synthetic New result'), findsOneWidget);
     await select(tester, 'parent', 'new-id');
-    expect(find.textContaining('Selected): New result'), findsOneWidget);
+    expect(find.textContaining('Selected: Synthetic New result'), findsOneWidget);
   });
 
   testWidgets('session replacement clears selection and ignores pending search',
@@ -266,7 +266,7 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    expect(find.text('सत्र बदलियो (Session changed)'), findsOneWidget);
+    expect(find.text('Session changed'), findsOneWidget);
     expect(find.text('Private old result'), findsNothing);
     expect(find.byKey(const ValueKey('parent-person-selected')), findsNothing);
   });

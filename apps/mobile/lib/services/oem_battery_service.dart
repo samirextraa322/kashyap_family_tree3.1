@@ -25,6 +25,9 @@ class OemChecklistStep {
     required this.bodyNe,
     required this.bodyEn,
   });
+
+  String title({bool nepali = false}) => nepali ? titleNe : titleEn;
+  String body({bool nepali = false}) => nepali ? bodyNe : bodyEn;
 }
 
 class OemBatteryGuide {
@@ -41,6 +44,9 @@ class OemBatteryGuide {
     required this.supportsAutostartLink,
     required this.steps,
   });
+
+  String vendorLabel({bool nepali = false}) =>
+      nepali ? vendorLabelNe : vendorLabelEn;
 }
 
 OemVendor detectOemVendor({String? manufacturer, String? brand}) {
@@ -68,12 +74,12 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.xiaomi:
       return const OemBatteryGuide(
         vendor: OemVendor.xiaomi,
-        vendorLabelNe: 'शाओमी / रेडमी (Xiaomi / Redmi)',
+        vendorLabelNe: 'शाओमी / रेडमी',
         vendorLabelEn: 'Xiaomi / Redmi',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. स्वतः सुरुवात (Autostart) खोल्नुहोस्',
+            titleNe: '१. स्वतः सुरुवात "Autostart" खोल्नुहोस्',
             titleEn: '1. Turn on Autostart',
             bodyNe:
                 'अटोस्टार्ट सेटिङमा गएर नेपाली वंशावलीको लागि पृष्ठभूमि सुरुवात अनुमति सक्रिय गर्नुहोस्।',
@@ -84,7 +90,7 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '२. ब्याट्री बचत प्रतिबन्ध हटाउनुहोस्',
             titleEn: '2. Set battery saver to No restrictions',
             bodyNe:
-                'ब्याट्री बचत (Battery saver) विकल्पमा "No restrictions" वा प्रतिबन्धरहित छान्नुहोस् ताकि बिहानको रिमाइन्डर नरोकियोस्।',
+                'ब्याट्री बचत विकल्पमा "No restrictions" वा प्रतिबन्धरहित छान्नुहोस् ताकि बिहानको रिमाइन्डर नरोकियोस्।',
             bodyEn:
                 'Choose "No restrictions" in Battery saver so overnight and morning reminders are not stopped.',
           ),
@@ -94,11 +100,11 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
       return const OemBatteryGuide(
         vendor: OemVendor.oppo,
         vendorLabelEn: 'Oppo',
-        vendorLabelNe: 'ओप्पो (Oppo)',
+        vendorLabelNe: 'ओप्पो',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. स्वतः सुरुवात (Auto-launch) अनुमति दिनुहोस्',
+            titleNe: '१. स्वतः सुरुवात "Auto-launch" अनुमति दिनुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
                 'अटोस्टार्ट / एप व्यवस्थापनमा नेपाली वंशावलीलाई पृष्ठभूमिमा सुरु हुन अनुमति दिनुहोस्।',
@@ -118,12 +124,12 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.vivo:
       return const OemBatteryGuide(
         vendor: OemVendor.vivo,
-        vendorLabelNe: 'भिभो (Vivo)',
+        vendorLabelNe: 'भिभो',
         vendorLabelEn: 'Vivo',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. अटोस्टार्ट (Autostart) सक्रिय गर्नुहोस्',
+            titleNe: '१. अटोस्टार्ट "Autostart" सक्रिय गर्नुहोस्',
             titleEn: '1. Enable Autostart',
             bodyNe:
                 'पृष्ठभूमि सुरुवात अनुमतिमा नेपाली वंशावलीको स्विच अन गर्नुहोस्।',
@@ -143,12 +149,12 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.realme:
       return const OemBatteryGuide(
         vendor: OemVendor.realme,
-        vendorLabelNe: 'रियलमी (Realme)',
+        vendorLabelNe: 'रियलमी',
         vendorLabelEn: 'Realme',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. स्वतः सुरुवात (Auto-launch) अन गर्नुहोस्',
+            titleNe: '१. स्वतः सुरुवात "Auto-launch" अन गर्नुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
                 'एप व्यवस्थापन / अटोस्टार्ट सेटिङबाट नेपाली वंशावलीलाई पृष्ठभूमिमा चल्न दिनुहोस्।',
@@ -168,7 +174,7 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.samsung:
       return const OemBatteryGuide(
         vendor: OemVendor.samsung,
-        vendorLabelNe: 'सामसुङ (Samsung)',
+        vendorLabelNe: 'सामसुङ',
         vendorLabelEn: 'Samsung',
         supportsAutostartLink: false,
         steps: [
@@ -176,7 +182,7 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. ब्याट्री सेटिङ "Unrestricted" राख्नुहोस्',
             titleEn: '1. Set Battery to Unrestricted',
             bodyNe:
-                'एप जानकारी → ब्याट्री (App info → Battery) मा गएर "Unrestricted" छान्नुहोस्।',
+                'App info → Battery मा गएर "Unrestricted" छान्नुहोस्।',
             bodyEn:
                 'Go to App info → Battery and choose "Unrestricted" so background reminders run on schedule.',
           ),
@@ -193,12 +199,12 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.oneplus:
       return const OemBatteryGuide(
         vendor: OemVendor.oneplus,
-        vendorLabelNe: 'वनप्लस (OnePlus)',
+        vendorLabelNe: 'वनप्लस',
         vendorLabelEn: 'OnePlus',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. अटो-लन्च (Auto-launch) अनुमति दिनुहोस्',
+            titleNe: '१. अटो-लन्च "Auto-launch" अनुमति दिनुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
                 'यदि तपाईंको OxygenOS संस्करणमा अटो-लन्च विकल्प छ भने नेपाली वंशावलीका लागि सक्रिय गर्नुहोस्।',
@@ -218,12 +224,12 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.huawei:
       return const OemBatteryGuide(
         vendor: OemVendor.huawei,
-        vendorLabelNe: 'हुवावे (Huawei)',
+        vendorLabelNe: 'हुवावे',
         vendorLabelEn: 'Huawei',
         supportsAutostartLink: true,
         steps: [
           OemChecklistStep(
-            titleNe: '१. एप सुरुवात (App launch) म्यानुअल बनाउनुहोस्',
+            titleNe: '१. एप सुरुवात "App launch" म्यानुअल बनाउनुहोस्',
             titleEn: '1. Set App launch to Manage manually',
             bodyNe:
                 'App launch मा "Manage automatically" बन्द गरी Auto-launch, Secondary launch र Run in background तीनै अन गर्नुहोस्।',
@@ -243,7 +249,7 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
     case OemVendor.generic:
       return const OemBatteryGuide(
         vendor: OemVendor.generic,
-        vendorLabelNe: 'एन्ड्रोइड उपकरण (Android device)',
+        vendorLabelNe: 'एन्ड्रोइड उपकरण',
         vendorLabelEn: 'Android device',
         supportsAutostartLink: false,
         steps: [
