@@ -1,5 +1,6 @@
+import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
 import type {PoolClient} from 'pg';
-import {Injectable,ForbiddenException,BadRequestException,ConflictException} from '@nestjs/common';
+import {Injectable,BadRequestException,ConflictException} from '@nestjs/common';
 import {ApplicationSettingDto,ApplicationSettingHistoryDto} from '@kashyap/contracts';
 import {DatabaseService} from '../../database/database.service';
 import {AuditOutboxRepository} from '../../database/repositories/audit-outbox.repository';
@@ -11,12 +12,7 @@ import {settingCatalog,settingDefinition,settingValue,integerSettingValue,number
 @Injectable()
 export class ApplicationSettingsService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository){}
- private async authorize(userId:string,tx:any){
-  // Hold current account and authority rows for the transaction: revocation cannot race the write.
-  const rows=(await tx.query(`SELECT u.id FROM user_accounts u JOIN user_roles r ON r.user_id=u.id AND r.role='SUPER_ADMIN'
-   WHERE u.id=$1 AND u.is_active=TRUE AND u.is_phone_verified=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL FOR SHARE OF u,r`,[userId])).rows;
-  if(!rows.length)throw new ForbiddenException('Current phone-verified Super Admin authority required');
- }
+ private async authorize(userId:string,tx:any) { await requireCurrentSuperAdmin(tx, userId); }
  private dto(row:any):ApplicationSettingDto {
   return {key:row.setting_key,...settingDefinition(row.setting_key),value:settingValue(row.setting_key,row.value),version:row.version,updatedAt:row.updated_at};
  }

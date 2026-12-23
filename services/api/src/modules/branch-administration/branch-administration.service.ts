@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { BranchAdministrationDto, BranchAdministrationHistoryDto, BranchAdministrationPageDto, BranchGenerationDto } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -11,11 +12,7 @@ const branchFields = [...labels, 'moolGhar', 'kuldevata'];
 export class BranchAdministrationService {
  constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository) {}
 
- private async authorize(userId: string, tx: PoolClient) {
-  const result = await tx.query(`SELECT u.id FROM user_accounts u JOIN user_roles r ON r.user_id=u.id AND r.role='SUPER_ADMIN'
-   WHERE u.id=$1 AND u.is_active=TRUE AND u.is_phone_verified=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL FOR SHARE OF u,r`, [userId]);
-  if (!result.rows.length) throw new ForbiddenException('Current phone-verified Super Admin authority required');
- }
+ private async authorize(userId: string, tx: PoolClient) { await requireCurrentSuperAdmin(tx, userId); }
  private branchDto(r: any): BranchAdministrationDto {
   return { id:r.id, code:r.code, nameNepali:r.name_nepali, nameEnglish:r.name_english, moolGhar:r.mool_ghar,
    kuldevata:r.kuldevata, description:r.description, version:r.metadata_version };

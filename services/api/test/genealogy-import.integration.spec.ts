@@ -32,7 +32,7 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
   branchId=(await db.query("INSERT INTO branches(code,name_nepali,name_english) VALUES('IMPORT_TEST','काल्पनिक शाखा','Fictional import branch') RETURNING id")).rows[0].id;
  },60000);
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
- it('requires current phone-verified Super Admin authority on source reads and writes',async()=>{
+ it('requires current verified Super Admin authority on source reads and writes',async()=>{
   await request(app.getHttpServer()).get(base).expect(401);
   for(const role of [Role.VERIFIED_MEMBER,Role.CENTRAL_ADMIN,Role.BRANCH_ADMIN]){await users.assignRole(member.id,role);await request(app.getHttpServer()).get(base).set(auth(member)).expect(403);await request(app.getHttpServer()).post(base).set(auth(member)).send(source()).expect(403);}
   await users.setPhoneVerified(admin.id,false);try{await request(app.getHttpServer()).post(base).set(auth()).send(source()).expect(403);}finally{await users.setPhoneVerified(admin.id,true);}
