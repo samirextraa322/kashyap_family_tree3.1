@@ -135,7 +135,7 @@ describe('COM-04 community posts publish automatically', () => {
     expect((await create('ANNOUNCEMENT', on, moderator)).moderationStatus).toBe('PUBLISHED');
   });
 
-  it('notifies the author once and audits the publication as automatic with no reviewer', async () => {
+  it('audits the publication as automatic with no reviewer and does not notify authors about their own action', async () => {
     const post = await create();
     const records = await outbox(post.id);
     expect(records).toHaveLength(1);
@@ -143,9 +143,50 @@ describe('COM-04 community posts publish automatically', () => {
     expect((await db.query('SELECT 1 FROM community_moderation_decisions WHERE post_id=$1', [post.id])).rows).toHaveLength(0);
     const dispatcher = module.get(NotificationDispatcherService);
     await dispatcher.processRecord(records[0]); await dispatcher.processRecord(records[0]);
-    expect((await db.query('SELECT recipient_user_id FROM notification_inbox WHERE outbox_id=$1', [records[0].id])).rows).toEqual([{ recipient_user_id: author.id }]);
+    expect((await db.query('SELECT recipient_user_id FROM notification_inbox WHERE outbox_id=$1', [records[0].id])).rows).toEqual([]);
     expect((await edit(post.id)).status).toBe(200);
     expect(await outbox(post.id)).toHaveLength(1);
+  });
+
+  it('a reviewer decision still notifies the author, naming the post in each language', async () => {
+    const post = await create('ASSISTANCE');
+    await moderate(post.id, 'PUBLISHED');
+    const [record] = await outbox(post.id);
+    await module.get(NotificationDispatcherService).processRecord(record);
+    const inbox = (await api(on).get('/notifications').set('Authorization', bearer(author)).expect(200)).body;
+    expect(inbox.items.find((i: { action: string }) => i.action === 'COMMUNITY_POST_MODERATED')).toMatchObject({
+      subject: 'Fictional post', messageNe: 'समुदाय पोस्टको समीक्षा अपडेट उपलब्ध छ।', messageEn: 'A community post review update is available' });
+  });
+
+  it('names authors of posts and comments only while their profile may be shown', async () => {
+    const nameless = await create();
+    expect(nameless).toMatchObject({ authorName: null });
+    const person = (await db.query(`INSERT INTO persons(gender,living_status,generation,branch_id,is_claimed,claimed_user_id,profile_visibility)
+      VALUES('UNKNOWN','LIVING',3,$1,TRUE,$2,'VERIFIED_COMMUNITY') RETURNING id,phone_visibility,address_visibility`, [branch, author.id])).rows[0];
+    expect(person).toMatchObject({ phone_visibility: 'IMMEDIATE_FAMILY', address_visibility: 'IMMEDIATE_FAMILY' });
+    await db.query(`INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary)
+      VALUES($1,'ne','काल्पनिक','लेखक','काल्पनिक लेखक',TRUE),($1,'en','Fictional','Author','Fictional Author',FALSE)`, [person.id]);
+    await db.query('UPDATE user_accounts SET person_id=$2 WHERE id=$1', [author.id, person.id]);
+    const shown = { authorName: 'काल्पनिक लेखक', authorNameNepali: 'काल्पनिक लेखक', authorNameEnglish: 'Fictional Author' };
+    const hidden = { authorName: null, authorNameNepali: null, authorNameEnglish: null };
+    const post = await create();
+    expect(post).toMatchObject(shown);
+    expect((await send(on, 'post', `/community/posts/${post.id}/comments`, author, { content: 'Fictional comment' }).expect(201)).body).toMatchObject(shown);
+    async function views(as: User) {
+      const list = (await api(on).get('/community/posts').set('Authorization', bearer(as)).expect(200)).body;
+      const comments = (await api(on).get(`/community/posts/${post.id}/comments/browse`).set('Authorization', bearer(as)).expect(200)).body.items;
+      return [list.find((p: Post) => p.id === post.id), comments[0]];
+    }
+    for (const view of await views(reader)) expect(view).toMatchObject(shown);
+    for (const change of ["profile_visibility='RELATIVES'", "profile_visibility='PRIVATE'", 'is_minor_protected=TRUE', 'is_archived=TRUE', 'is_claimed=FALSE']) {
+      await db.query(`UPDATE persons SET ${change} WHERE id=$1`, [person.id]);
+      for (const view of await views(reader)) expect(view).toMatchObject(hidden);
+      if (change.includes('visibility') || change.includes('minor')) for (const view of await views(author)) expect(view).toMatchObject(shown);
+      await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY',is_minor_protected=FALSE,is_archived=FALSE,is_claimed=TRUE WHERE id=$1", [person.id]);
+    }
+    await db.query('UPDATE user_accounts SET is_suspended=TRUE WHERE id=$1', [author.id]);
+    for (const view of await views(reader)) expect(view).toMatchObject(hidden);
+    await db.query('UPDATE user_accounts SET is_suspended=FALSE,person_id=NULL WHERE id=$1', [author.id]);
   });
 
   it('an edit or sharing change keeps a published post published, with revision and version check', async () => {

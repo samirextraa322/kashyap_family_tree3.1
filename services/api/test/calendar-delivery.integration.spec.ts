@@ -92,7 +92,7 @@ describe('Versioned events, private invitations and durable reminder scheduling 
     expect(detail.body.canMessageOrganizer).toBe(true);
     const opened = await Promise.all([open(guest).expect(201), open(guest).expect(201)]);
     expect(opened[0].body).toMatchObject({ id: opened[1].body.id, type: 'DIRECT', isParticipant: true });
-    expect(Object.keys(opened[0].body).sort()).toEqual(['id', 'isParticipant', 'title', 'type']);
+    expect(Object.keys(opened[0].body).sort()).toEqual(['id', 'isParticipant', 'partnerName', 'partnerNameEnglish', 'partnerNameNepali', 'title', 'type']);
     await request(app.getHttpServer()).get(`/chat/conversations/${opened[0].body.id}/messages`).set(auth(other)).expect(404);
 
     await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1", [host.personId]);

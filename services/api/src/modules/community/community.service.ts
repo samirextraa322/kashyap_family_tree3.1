@@ -1,3 +1,4 @@
+import { authorFields, memberNames, type MemberName } from '../../common/names/member-names';
 import { decodeCursor, encodeCursor, feedLimit, searchPattern } from '../../common/search/feed-search';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import type { PoolClient } from 'pg';
@@ -140,12 +141,13 @@ export class CommunityService {
       [user.id, globalAdmin(user) || moderatorAll, branches, options.branchId || null, !!options.queue, moderatorAll, modBranches, cursor ? 0 : (page - 1) * limit, !!options.reels, reelsEnabled,
         options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1]);
     const rows = result.rows.slice(0, limit);
-    const items = rows.map(row => this.dto(row, user));
+    const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id);
+    const items = rows.map(row => this.dto(row, user, names));
     const last = rows[rows.length - 1];
     return { items, nextCursor: result.rows.length > limit && last ? encodeCursor({ ts: last.cursor_ts, id: last.id }) : null };
   }
 
-  private dto(row: any, user: AuthenticatedUser) {
+  private dto(row: any, user: AuthenticatedUser, names: ReadonlyMap<string, MemberName>) {
     const privileged=row.author_user_id===user.id||canModerate(user,row.branch_id);
     const adultAuthor=row.author_active&&!row.author_suspended&&!row.author_deleted&&row.author_person_id&&row.living_status==='LIVING'&&!row.is_archived&&row.is_claimed&&row.claimed_user_id===row.author_user_id
       &&!this.privacy.isMinorOrUncertainAge(row);
@@ -159,7 +161,7 @@ export class CommunityService {
       contactPhone:phoneAllowed?row.author_phone:undefined,
       sharing:privileged?{localityVisibility:row.locality_visibility,contactVisibility:row.contact_visibility,contactConsent:row.contact_consent}:undefined,
       id: row.id, title: row.title, content: row.content, category: row.category, branchId: row.branch_id,
-      authorUserId: row.author_user_id, authorName: 'Community member', moderationStatus: row.status,
+      authorUserId: row.author_user_id, ...authorFields(names, row.author_user_id), moderationStatus: row.status,
       media:row.media, commentsEnabled: row.comments_enabled !== false,
       reel: !row.reel_info ? undefined : {
         status: row.reel_info.status,
@@ -194,9 +196,10 @@ export class CommunityService {
         VALUES ($1,$2,$3,$4,$5,'PENDING') RETURNING *`, [user.id, branchId, title, content, body.category])).rows[0];
       await this.saveRevision(row, user.id, 'Initial submission', client);
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
-      if (!this.autoPublishes(row.category)) return this.dto(row, user);
+      const names = await memberNames(this.db, [user.id], user.id, client);
+      if (!this.autoPublishes(row.category)) return this.dto(row, user, names);
       // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
-      return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user);
+      return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user, names);
     });
   }
 
@@ -220,7 +223,8 @@ export class CommunityService {
       if (post.author_user_id !== user.id) throw new ForbiddenException('Only the author may edit this post');
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before editing');
       if (body.category === 'ANNOUNCEMENT' && !canModerate(user, post.branch_id)) throw new ForbiddenException('Announcements require moderator authority');
-      if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user);
+      const names = await memberNames(this.db, [user.id], user.id, client);
+      if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user, names);
       const status = await this.statusAfterAuthorChange(post, body.category, client);
       const updated = (await client.query(`UPDATE community_posts SET title=$2,content=$3,category=$4,
         status=$5,version=version+1,updated_at=now() WHERE id=$1 RETURNING *`, [id,title,content,body.category,status])).rows[0];
@@ -228,7 +232,7 @@ export class CommunityService {
       await this.saveRevision(updated,user.id,reason,client);
       await this.audit.recordAuditIntent({action:'COMMUNITY_POST_EDITED',entityType:'community_post',entityId:id,actorId:user.id,
         oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status,reason,...(status==='PUBLISHED'?{automatic:true}:{})}},client);
-      return this.dto(updated,user);
+      return this.dto(updated,user,names);
     });
   }
 
@@ -313,8 +317,10 @@ export class CommunityService {
 
   async comments(id: string, user: AuthenticatedUser) {
     await this.visiblePost(id, user);
-    return (await this.db.query(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
+    const rows = (await this.db.query<{ authorUserId: string | null }>(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
       content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 200`, [id])).rows;
+    const names = await memberNames(this.db, rows.map(c => c.authorUserId), user.id);
+    return rows.map(c => ({ ...c, ...authorFields(names, c.authorUserId) }));
   }
 
   async browseComments(id: string, user: AuthenticatedUser, before?: string) {
@@ -331,7 +337,8 @@ export class CommunityService {
         WHERE c.post_id=$1 AND c.deleted_at IS NULL AND ($2::uuid IS NULL OR
           (c.created_at,c.id) < (SELECT boundary.created_at,boundary.id FROM community_comments boundary WHERE boundary.id=$2 AND boundary.post_id=$1))
         ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor])).rows;
-      return {items:rows.slice(0,50).map(c=>({...c,canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
+      const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client);
+      return {items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
     });
   }
 
@@ -345,7 +352,8 @@ export class CommunityService {
       if (parent && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL', [parent, id])).rows.length) throw new BadRequestException('Reply must belong to this post');
       const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content) VALUES($1,$2,$3,$4) RETURNING id', [id, user.id, parent, content])).rows[0];
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
-      return { ...row, postId: id, authorUserId: user.id, content };
+      const names = await memberNames(this.db, [user.id], user.id, client);
+      return { ...row, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content };
     });
   }
 
