@@ -7,18 +7,30 @@ import android.widget.MediaController
 import android.widget.VideoView
 import java.io.File
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Base64
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val SHARED_CARDS_DIR = "shared_cards"
+        private const val MAX_SHARED_CARD_BYTES = 5 * 1024 * 1024
+        private val PNG_SIGNATURE = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+        )
+    }
+
     private var pending: MethodChannel.Result? = null
     private var saveBytes: ByteArray? = null
     private var profilePick = false
@@ -176,35 +188,114 @@ class MainActivity : FlutterActivity() {
             data = Uri.fromParts("package", packageName, null)
         }
 
+    private fun hasPngSignature(bytes: ByteArray): Boolean {
+        if (bytes.size < PNG_SIGNATURE.size) return false
+        for (i in PNG_SIGNATURE.indices) {
+            if (bytes[i] != PNG_SIGNATURE[i]) return false
+        }
+        return true
+    }
+
+    private fun handleShareImage(call: MethodCall, result: MethodChannel.Result) {
+        val bytes = call.argument<ByteArray>("bytes")
+        val text = call.argument<String>("text")?.trim().orEmpty()
+        val chooserTitle = call.argument<String>("chooserTitle")?.trim().orEmpty()
+        if (bytes == null || bytes.isEmpty() || bytes.size > MAX_SHARED_CARD_BYTES || !hasPngSignature(bytes)) {
+            result.error("INVALID", "Share image must be a PNG up to 5 MB", null)
+            return
+        }
+        Thread {
+            var cardFile: File? = null
+            try {
+                val dir = File(cacheDir, SHARED_CARDS_DIR)
+                if (!dir.exists() && !dir.mkdirs()) {
+                    throw IllegalStateException("Could not create shared_cards directory")
+                }
+                dir.listFiles()?.forEach { existing ->
+                    if (existing.isFile) {
+                        existing.delete()
+                    }
+                }
+                val file = File(dir, "event-card-${UUID.randomUUID()}.png")
+                cardFile = file
+                file.writeBytes(bytes)
+                val uri = FileProvider.getUriForFile(this, "$packageName.sharedcards", file)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        file.delete()
+                        result.error("SHARE_FAILED", "Could not open share sheet", null)
+                        return@runOnUiThread
+                    }
+                    try {
+                        val clip = ClipData.newUri(contentResolver, null, uri)
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            if (text.isNotEmpty()) {
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            clipData = clip
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        if (sendIntent.resolveActivity(packageManager) == null) {
+                            file.delete()
+                            result.error("NO_APP", "No app available to share", null)
+                            return@runOnUiThread
+                        }
+                        val chooser = Intent.createChooser(sendIntent, chooserTitle.ifEmpty { null }).apply {
+                            clipData = clip
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (_: ActivityNotFoundException) {
+                        file.delete()
+                        result.error("NO_APP", "No app available to share", null)
+                    } catch (_: Exception) {
+                        file.delete()
+                        result.error("SHARE_FAILED", "Could not open share sheet", null)
+                    }
+                }
+            } catch (_: Exception) {
+                cardFile?.delete()
+                runOnUiThread {
+                    result.error("SHARE_FAILED", "Could not open share sheet", null)
+                }
+            }
+        }.start()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
-            if (call.method != "shareText") {
-                result.notImplemented()
-                return@setMethodCallHandler
-            }
-            val text = call.argument<String>("text")?.trim().orEmpty()
-            val chooserTitle = call.argument<String>("chooserTitle")?.trim().orEmpty()
-            if (text.isEmpty()) {
-                result.error("INVALID", "Share text is empty", null)
-                return@setMethodCallHandler
-            }
-            try {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, text)
+            when (call.method) {
+                "shareImage" -> handleShareImage(call, result)
+                "shareText" -> {
+                    val text = call.argument<String>("text")?.trim().orEmpty()
+                    val chooserTitle = call.argument<String>("chooserTitle")?.trim().orEmpty()
+                    if (text.isEmpty()) {
+                        result.error("INVALID", "Share text is empty", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        if (sendIntent.resolveActivity(packageManager) == null) {
+                            result.error("NO_APP", "No app available to share", null)
+                            return@setMethodCallHandler
+                        }
+                        val chooser = Intent.createChooser(sendIntent, chooserTitle.ifEmpty { null })
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (_: ActivityNotFoundException) {
+                        result.error("NO_APP", "No app available to share", null)
+                    } catch (_: Exception) {
+                        result.error("SHARE_FAILED", "Could not open share sheet", null)
+                    }
                 }
-                if (sendIntent.resolveActivity(packageManager) == null) {
-                    result.error("NO_APP", "No app available to share", null)
-                    return@setMethodCallHandler
-                }
-                val chooser = Intent.createChooser(sendIntent, chooserTitle.ifEmpty { null })
-                startActivity(chooser)
-                result.success(true)
-            } catch (_: ActivityNotFoundException) {
-                result.error("NO_APP", "No app available to share", null)
-            } catch (_: Exception) {
-                result.error("SHARE_FAILED", "Could not open share sheet", null)
+                else -> result.notImplemented()
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/oem_battery").setMethodCallHandler { call, result ->
