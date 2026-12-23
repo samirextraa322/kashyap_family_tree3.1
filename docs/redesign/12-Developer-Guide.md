@@ -27,7 +27,7 @@ The repo `README.md` structure section is out of date. Trust the folders.
 Prerequisites: Node 20+, pnpm 9, Docker with Compose, Flutter **3.47.5** (pinned in `.github/workflows/*.yml`), and the Android SDK (plus Xcode for iOS).
 
 ```bash
-git clone https://github.com/rahulgupta32/kashyap_family_tree.git && cd kashyap_family_tree
+git clone https://github.com/samirextraa322/kashyap_family_tree3.1.git kashyap_family_tree && cd kashyap_family_tree
 git switch feat/application-completion
 pnpm install --frozen-lockfile
 pnpm build:packages

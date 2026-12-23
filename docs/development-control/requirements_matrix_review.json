@@ -350,7 +350,7 @@
         "services/api/src/modules/community/community.service.ts",
         "services/api/src/modules/community/community-media.service.ts",
         "services/api/src/modules/community/community-privacy.ts",
-        "services/api/src/modules/community/community-policy.ts"
+        "services/api/src/modules/auth/membership.policy.ts"
       ],
       "mobile": [
         "apps/mobile/lib/screens/community_screen.dart"
