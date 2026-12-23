@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/bs_calendar.dart';
+import '../services/calendar_time.dart';
 import '../services/friendly_error.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
@@ -9,6 +11,7 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../models/person.dart';
+import '../widgets/family_date_picker.dart';
 import 'my_change_requests_screen.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
@@ -182,6 +185,42 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     _occupationController.dispose();
     _reasonController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDeathDateBs() async {
+    if (!_current || _submitting || _isSuccess || _uploadingEvidence) {
+      return;
+    }
+    final copy = context.launchText;
+    final nepalNow = nepalWallClock(DateTime.now());
+    final today = DateTime.utc(nepalNow.year, nepalNow.month, nepalNow.day);
+    final tableFirst = BsDay.first.ad!;
+    final tableLast = BsDay.last.ad!;
+    final last = today.isAfter(tableLast)
+        ? tableLast
+        : today.isBefore(tableFirst)
+            ? tableFirst
+            : today;
+    final picked = await showFamilyDatePicker(
+      context,
+      initial: BsDay.parse(_deathDate.text)?.ad,
+      first: tableFirst,
+      last: last,
+      startInBs: true,
+      startWithYear: true,
+      title: copy(
+        ne: 'मृत्यु मिति वि.सं. छान्नुहोस्',
+        en: 'Choose death date (BS)',
+      ),
+    );
+    if (!_current || _submitting || _isSuccess || picked == null) {
+      return;
+    }
+    final bs = picked.bs ?? BsDay.fromAd(picked.ad);
+    if (bs == null) return;
+    setState(() {
+      _deathDate.text = bs.iso;
+    });
   }
 
   Future<void> _submitChangeRequest() async {
@@ -966,6 +1005,16 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                         labelText: copy(
                             ne: 'मृत्यु मिति वि.सं. · YYYY-MM-DD',
                             en: 'Death date BS (YYYY-MM-DD)'),
+                        suffixIcon: IconButton(
+                          key: const ValueKey('death-date-bs-pick'),
+                          tooltip: copy(
+                              ne: 'पात्रोबाट छान्नुहोस्',
+                              en: 'Pick from calendar'),
+                          icon: const Icon(Icons.calendar_today_outlined),
+                          onPressed: !_submitting && !_isSuccess
+                              ? _pickDeathDateBs
+                              : null,
+                        ),
                       ),
                     ),
                     TextField(

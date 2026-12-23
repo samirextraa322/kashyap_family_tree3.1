@@ -4,8 +4,12 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/bs_calendar.dart';
+import '../../services/calendar_time.dart';
+import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/family_date_picker.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import 'memorial_data.dart';
@@ -146,6 +150,69 @@ class _MemorialFormState extends State<MemorialForm> {
     final m = now.month.toString().padLeft(2, '0');
     final d = now.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
+  }
+
+  String _formatAdIso(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  Future<void> _pickDate({required bool isBirth}) async {
+    if (!_current || _submitting) {
+      return;
+    }
+    final copy = context.launchText;
+    final controller = isBirth ? _birthDate : _deathDate;
+    final other = isBirth ? _deathDate : _birthDate;
+    final raw = controller.text.trim();
+    final initial = _inBs ? BsDay.parse(raw)?.ad : parseIsoDateOnly(raw);
+    final nepalNow = nepalWallClock(DateTime.now());
+    final last = parseIsoDateOnly(_todayIso()) ??
+        DateTime.utc(nepalNow.year, nepalNow.month, nepalNow.day);
+
+    final picked = await showFamilyDatePicker(
+      context,
+      initial: initial,
+      first: DateTime.utc(1900, 1, 1),
+      last: last,
+      startInBs: _inBs,
+      startWithYear: true,
+      title: isBirth
+          ? copy(ne: 'जन्म मिति छान्नुहोस्', en: 'Choose birth date')
+          : copy(ne: 'स्वर्गारोहण मिति छान्नुहोस्', en: 'Choose death date'),
+    );
+    if (!mounted || !_current || picked == null) {
+      return;
+    }
+    if (_inBs) {
+      final bs = picked.bs ?? BsDay.fromAd(picked.ad);
+      if (bs != null) {
+        setState(() {
+          controller.text = bs.iso;
+          _stepError = null;
+        });
+      } else if (other.text.trim().isEmpty) {
+        setState(() {
+          _inBs = false;
+          controller.text = _formatAdIso(picked.ad);
+          _stepError = null;
+        });
+      } else {
+        setState(() {
+          _stepError = context.launchText(
+            ne: 'यो मिति वि.सं. पात्रो बाहिर छ। ई.सं. छान्नुहोस्।',
+            en: 'This date is outside the BS table. Switch to AD.',
+          );
+        });
+      }
+    } else {
+      setState(() {
+        controller.text = _formatAdIso(picked.ad);
+        _stepError = null;
+      });
+    }
   }
 
   String? _validateDates(BuildContext context) {
@@ -490,6 +557,8 @@ class _MemorialFormState extends State<MemorialForm> {
             _inBs = inBs;
             _stepError = null;
           }),
+          onPickBirth: () => _pickDate(isBirth: true),
+          onPickDeath: () => _pickDate(isBirth: false),
           enabled: !_submitting,
         ),
       1 => _TithiStep(
@@ -611,6 +680,8 @@ class _DatesStep extends StatelessWidget {
     required this.deathDate,
     required this.inBs,
     required this.onCalendar,
+    required this.onPickBirth,
+    required this.onPickDeath,
     required this.enabled,
   });
 
@@ -619,6 +690,8 @@ class _DatesStep extends StatelessWidget {
   final TextEditingController deathDate;
   final bool inBs;
   final ValueChanged<bool> onCalendar;
+  final VoidCallback onPickBirth;
+  final VoidCallback onPickDeath;
   final bool enabled;
 
   @override
@@ -677,6 +750,12 @@ class _DatesStep extends StatelessWidget {
                 ? copy(ne: 'जन्म मिति (वि.सं.)', en: 'Birth date (BS)')
                 : copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
             hintText: 'YYYY-MM-DD',
+            suffixIcon: IconButton(
+              key: const Key('memorial-birth-date-pick'),
+              tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: enabled ? onPickBirth : null,
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -690,6 +769,12 @@ class _DatesStep extends StatelessWidget {
                 ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
                 : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
             hintText: 'YYYY-MM-DD',
+            suffixIcon: IconButton(
+              key: const Key('memorial-death-date-pick'),
+              tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: enabled ? onPickDeath : null,
+            ),
           ),
         ),
       ],
