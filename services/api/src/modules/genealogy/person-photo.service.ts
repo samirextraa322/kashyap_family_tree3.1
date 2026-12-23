@@ -1,0 +1,155 @@
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { LivingStatus, PersonDetailDto, PrivacyVisibility } from '@kashyap/contracts';
+import { DatabaseService } from '../../database/database.service';
+import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
+import { MediaStorageService } from '../../media/media-storage.service';
+import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
+import { RelativesContextService } from './privacy/relatives-context.service';
+
+/** The persons columns the engine reads, plus the READY thumbnail of the linked account's current photo. */
+export interface PersonPhotoRow {
+  id: string;
+  branch_id: string | null;
+  living_status: LivingStatus;
+  birth_year_bs: number | null;
+  birth_date_bs: string | null;
+  birth_date_ad: string | Date | null;
+  is_minor_protected: boolean;
+  is_archived: boolean;
+  claimed_user_id: string;
+  profile_visibility: PrivacyVisibility;
+  address_visibility: PrivacyVisibility;
+  dob_visibility: PrivacyVisibility;
+  phone_visibility: PrivacyVisibility;
+  asset_id: string;
+  thumbnail_id: string;
+  thumbnail_checksum: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PROBE = 'photo';
+
+/**
+ * Which media may ever leave through the Person photo route: the READY, clean thumbnail of the photo that
+ * the Person's own active account currently has set. Never an original, evidence or any other asset. A chat
+ * block in either direction between viewer and owner hides it, as it does elsewhere between two members.
+ */
+const CANDIDATES_SQL = `
+  SELECT p.id, p.branch_id, p.living_status, p.birth_year_bs, p.birth_date_bs, p.birth_date_ad,
+         p.is_minor_protected, p.is_archived, p.claimed_user_id,
+         p.profile_visibility, p.address_visibility, p.dob_visibility, p.phone_visibility,
+         a.id AS asset_id, t.id AS thumbnail_id, t.sha256_checksum AS thumbnail_checksum
+  FROM persons p
+  JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
+  JOIN media_assets a ON a.id = u.avatar_asset_id AND a.uploader_user_id = u.id
+  JOIN media_image_jobs j ON j.source_asset_id = a.id AND j.status = 'READY'
+  JOIN media_derivatives d ON d.source_asset_id = a.id AND d.kind = 'thumbnail'
+       AND d.source_checksum = a.sha256_checksum
+  JOIN media_assets t ON t.id = d.asset_id
+  WHERE p.id = ANY($1::uuid[]) AND p.is_archived = FALSE AND p.is_claimed = TRUE
+    AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+    AND a.bucket = 'private-profiles' AND a.quarantine_status = 'CLEAN'
+    AND a.retention_status IN ('ACTIVE','LEGAL_HOLD') AND a.file_name NOT LIKE 'evidence%'
+    AND NOT EXISTS (SELECT 1 FROM claim_evidence_attachments c WHERE c.media_asset_id = a.id)
+    AND NOT EXISTS (SELECT 1 FROM change_request_evidence_attachments e WHERE e.media_asset_id = a.id)
+    AND t.bucket = 'private-derivatives' AND t.mime_type = 'image/webp' AND t.quarantine_status = 'CLEAN'
+    AND t.retention_status IN ('ACTIVE','LEGAL_HOLD')
+    AND NOT EXISTS (SELECT 1 FROM chat_blocks b
+      WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))`;
+
+/** Opaque: changes when the photo changes and cannot be turned back into a media id. */
+export function photoVersionOf(row: Pick<PersonPhotoRow, 'asset_id' | 'thumbnail_checksum'>): string {
+  return createHash('sha256').update(`person-photo:${row.asset_id}:${row.thumbnail_checksum}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * Relatives' photos. Permission is the privacy engine's answer for the Person's normal profile, decided on
+ * every request: nothing about it is stored or cached here.
+ */
+@Injectable()
+export class PersonPhotoService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly linkRepo: GenealogyLinkRepository,
+    private readonly privacyEngine: PrivacyEngineService,
+    private readonly storage: MediaStorageService,
+    @Optional() private readonly relativesContext?: RelativesContextService,
+  ) {}
+
+  /** True only when the full profile the viewer would get for this Person keeps its avatar. */
+  canSeePhoto(person: PersonPhotoRow, viewer: ViewerContext | undefined): boolean {
+    if (!viewer?.userId || person.is_archived || !this.privacyEngine.isRecordVisible(person, viewer)) return false;
+    const profile = {
+      id: person.id,
+      branchId: person.branch_id ?? undefined,
+      livingStatus: person.living_status,
+      birthYearBs: person.birth_year_bs ?? undefined,
+      birthDateBs: person.birth_date_bs ?? undefined,
+      birthDateAd: person.birth_date_ad ?? undefined,
+      isMinorProtected: person.is_minor_protected,
+      claimedByUserId: person.claimed_user_id,
+      avatarUrl: PROBE,
+      privacy: {
+        phoneVisibility: person.phone_visibility,
+        addressVisibility: person.address_visibility,
+        dobVisibility: person.dob_visibility,
+        profileVisibility: person.profile_visibility,
+      },
+    } as unknown as PersonDetailDto;
+    return this.privacyEngine.filterPersonDetail(profile, viewer).avatarUrl === PROBE;
+  }
+
+  /** photoVersion for each of the given Persons whose photo this viewer may see now. One batch query. */
+  async photoVersions(personIds: string[], viewer: ViewerContext | undefined): Promise<Map<string, string>> {
+    const rows = await this.allowedRows(personIds, viewer);
+    return new Map(rows.map((row) => [row.id, photoVersionOf(row)]));
+  }
+
+  /** Puts photoVersion on each summary (in place) the viewer may see a photo for. */
+  async addPhotoVersions(summaries: Array<{ id: string; photoVersion?: string }>, viewer: ViewerContext | undefined): Promise<void> {
+    const versions = await this.photoVersions(summaries.map((s) => s.id), viewer);
+    for (const summary of summaries) {
+      const version = versions.get(summary.id);
+      if (version) summary.photoVersion = version;
+    }
+  }
+
+  /** "Not allowed", "no photo", "not ready" and "no such person" are the same 404. */
+  async open(personId: string, viewer: ViewerContext | undefined): Promise<{ version: string; read: () => Promise<Buffer> }> {
+    const [row] = await this.allowedRows([personId], viewer);
+    if (!row) throw this.unavailable();
+    return {
+      version: photoVersionOf(row),
+      read: async () => {
+        const asset = (await this.db.query('SELECT * FROM media_assets WHERE id = $1', [row.thumbnail_id])).rows[0];
+        if (!asset) throw this.unavailable();
+        try {
+          return await this.storage.read(asset, 5 * 1024 * 1024);
+        } catch (error) {
+          if (error instanceof NotFoundException) throw this.unavailable();
+          throw error;
+        }
+      },
+    };
+  }
+
+  private unavailable(): NotFoundException {
+    return new NotFoundException('Photo not found');
+  }
+
+  private async allowedRows(personIds: string[], viewer: ViewerContext | undefined): Promise<PersonPhotoRow[]> {
+    const ids = [...new Set(personIds)].filter((id) => UUID.test(id));
+    if (!viewer?.userId || ids.length === 0) return [];
+    const rows = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [ids, viewer.userId])).rows;
+    if (rows.length === 0) return [];
+    let context = viewer;
+    if (viewer.personId) {
+      context = { ...viewer, verifiedFamilyPersonIds: await this.linkRepo.getVerifiedImmediateFamilyIds(viewer.personId) };
+      if (this.relativesContext && rows.some((r) => r.profile_visibility === PrivacyVisibility.RELATIVES)) {
+        context = (await this.relativesContext.withKinship(context))!;
+      }
+    }
+    return rows.filter((row) => this.canSeePhoto(row, context));
+  }
+}

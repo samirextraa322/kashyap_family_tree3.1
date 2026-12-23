@@ -25,6 +25,7 @@ import {
   FamilySuggestionsService,
 } from './family-suggestions.service';
 import { KinshipPathService } from './kinship-path.service';
+import { PersonPhotoService } from './person-photo.service';
 import { FamilySuggestionsIpThrottleGuard } from './family-suggestions-throttle.guard';
 import { ViewerContext } from './privacy/privacy-engine.service';
 import {
@@ -85,6 +86,7 @@ export class GenealogyController {
     private readonly duplicateService: DuplicateService,
     @Optional() private readonly familySuggestionsService?: FamilySuggestionsService,
     @Optional() private readonly kinshipPathService?: KinshipPathService,
+    @Optional() private readonly personPhotoService?: PersonPhotoService,
   ) {}
 
   private extractViewer(user?: AuthenticatedUser): ViewerContext | undefined {
@@ -201,6 +203,33 @@ export class GenealogyController {
     @CurrentUser() user?: AuthenticatedUser,
   ): Promise<PersonDetailDto> {
     return this.genealogyService.getPersonById(id, this.extractViewer(user));
+  }
+
+  @Get('people/:id/photo')
+  @UseGuards(JwtAuthGuard)
+  // A large tree asks once per Person with a photo, so this route gets more room than the default.
+  @Throttle({ default: { limit: 600, ttl: 60000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Thumbnail of a Person's profile photo, when the viewer may see their full profile" })
+  @ApiResponse({ status: 200, description: 'WebP thumbnail' })
+  @ApiResponse({ status: 304, description: 'Unchanged, and still permitted' })
+  @ApiResponse({ status: 404, description: 'No photo, not ready, not permitted or no such Person (neutral)' })
+  async getPersonPhoto(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const photo = await this.personPhotoService!.open(id, this.extractViewer(user));
+    const etag = `"${photo.version}"`;
+    // no-cache: a kept copy must be revalidated, so permission is decided again on every use.
+    const headers = { 'Cache-Control': 'private, no-cache', ETag: etag, Vary: 'Authorization', 'X-Content-Type-Options': 'nosniff' };
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).set(headers).end();
+      return;
+    }
+    const bytes = await photo.read();
+    res.set({ ...headers, 'Content-Type': 'image/webp' }).send(bytes);
   }
 
   @Get('people/:id/tree')

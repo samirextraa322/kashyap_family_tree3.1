@@ -79,6 +79,9 @@ class PersonSummary {
   final int? birthYearAd;
   final int? deathYearBs;
   final String? avatarUrl;
+
+  /// Set only when this account may see a photo of the person.
+  final String? photoVersion;
   final bool isClaimed;
   final String? claimedByUserId;
   final bool isArchived;
@@ -98,6 +101,7 @@ class PersonSummary {
     this.birthYearAd,
     this.deathYearBs,
     this.avatarUrl,
+    this.photoVersion,
     this.isClaimed = false,
     this.claimedByUserId,
     this.isArchived = false,
@@ -154,6 +158,7 @@ class PersonSummary {
       birthYearAd: json['birthYearAd'],
       deathYearBs: json['deathYearBs'],
       avatarUrl: json['avatarUrl'],
+      photoVersion: json['photoVersion'],
       isClaimed: json['isClaimed'] == true,
       claimedByUserId: json['claimedByUserId'],
       isArchived: json['isArchived'] == true,
@@ -201,6 +206,7 @@ class PersonDetail extends PersonSummary {
     super.birthYearAd,
     super.deathYearBs,
     super.avatarUrl,
+    super.photoVersion,
     super.isClaimed,
     super.claimedByUserId,
     super.isArchived,
@@ -258,6 +264,7 @@ class PersonDetail extends PersonSummary {
       birthYearAd: json['birthDateBsOnly'] == true ? null : json['birthYearAd'],
       deathYearBs: json['deathYearBs'],
       avatarUrl: json['avatarUrl'],
+      photoVersion: json['photoVersion'],
       isClaimed: json['isClaimed'] == true,
       claimedByUserId: json['claimedByUserId'],
       isArchived: json['isArchived'] == true,

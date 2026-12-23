@@ -16,6 +16,7 @@ import { LinkSampleEscalationPollerService, LinkSampleReviewService } from './li
 import { PrivacyEngineService } from './privacy/privacy-engine.service';
 import { KinshipReadPort, LiveKinshipReadService } from './privacy/kinship-read';
 import { KinshipPathService } from './kinship-path.service';
+import { PersonPhotoService } from './person-photo.service';
 import { MemorialController } from './memorial.controller';
 import { MemorialService } from './memorial.service';
 import { RelativesContextService } from './privacy/relatives-context.service';
@@ -40,6 +41,7 @@ import { RelativesContextService } from './privacy/relatives-context.service';
     { provide: KinshipReadPort, useExisting: LiveKinshipReadService },
     RelativesContextService,
     KinshipPathService,
+    PersonPhotoService,
     {
       provide: GENEALOGY_TEST_FIXTURE_MODE,
       useValue: false,

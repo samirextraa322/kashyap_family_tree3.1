@@ -32,6 +32,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { DatabaseService } from '../../database/database.service';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { RelativesContextService } from './privacy/relatives-context.service';
+import { PersonPhotoService } from './person-photo.service';
 import { DuplicateService } from './duplicate.service';
 import { bsOnlyLabel, isBsOnlyDate } from './bs-only-date';
 import { PoolClient } from 'pg';
@@ -47,6 +48,11 @@ export interface ActorContext {
   branchIds?: string[];
   ipAddress?: string;
   userAgent?: string;
+}
+
+/** Every node of a tree, for one batch photo lookup. */
+function treeNodes(root: TreeNodeDto): TreeNodeDto[] {
+  return [root, ...[...root.spouses, ...root.children, ...(root.ancestors || [])].flatMap(treeNodes)];
 }
 
 @Injectable()
@@ -94,6 +100,7 @@ export class GenealogyService {
     @Optional() private readonly duplicateService?: DuplicateService,
     @Optional() @Inject(GENEALOGY_TEST_FIXTURE_MODE) explicitTestFixtureMode?: boolean,
     @Optional() private readonly relativesContext?: RelativesContextService,
+    @Optional() private readonly personPhotos?: PersonPhotoService,
   ) {
     // Support legacy unit test constructor signature where 4th argument was boolean
     const isFixtureMode =
@@ -1046,10 +1053,12 @@ export class GenealogyService {
         children: childSummaries.filter((c) => c.person !== null),
       };
 
-      if (this.privacyEngine) {
-        return this.privacyEngine.filterPersonDetail(detail, viewer);
-      }
-      return detail;
+      const result = this.privacyEngine ? this.privacyEngine.filterPersonDetail(detail, viewer) : detail;
+      await this.personPhotos?.addPhotoVersions(
+        [result, ...[...result.parents, ...result.spouses, ...result.children].map((link) => link.person)],
+        viewer,
+      );
+      return result;
     }
 
     // In-memory fallback
@@ -1168,10 +1177,9 @@ export class GenealogyService {
       if (!rawTree) {
         throw new ForbiddenException({ errorCode: ErrorCode.FORBIDDEN, message: 'Profile is private' });
       }
-      if (this.privacyEngine) {
-        return this.privacyEngine.filterTreeNode(rawTree, viewer);
-      }
-      return rawTree;
+      const tree = this.privacyEngine ? this.privacyEngine.filterTreeNode(rawTree, viewer) : rawTree;
+      await this.personPhotos?.addPhotoVersions(treeNodes(tree), viewer);
+      return tree;
     }
 
     // In-memory fallback

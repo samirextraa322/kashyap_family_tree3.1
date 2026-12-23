@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
+import { PersonPhotoService } from './person-photo.service';
 import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class SearchService {
   constructor(
     private readonly personRepo: PersonRepository,
     private readonly privacyEngine: PrivacyEngineService,
+    @Optional() private readonly personPhotos?: PersonPhotoService,
   ) {}
 
   async searchPersons(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<PersonSearchResponseDto> {
@@ -19,6 +21,7 @@ export class SearchService {
     const projectedItems = result.items.map((item) =>
       this.privacyEngine.filterSearchItem(item, viewer),
     );
+    await this.personPhotos?.addPhotoVersions(projectedItems, viewer);
 
     return {
       items: projectedItems,
