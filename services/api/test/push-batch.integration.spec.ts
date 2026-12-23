@@ -11,6 +11,7 @@ import { sealPushToken } from '../src/modules/notifications/push-token.crypto';
 import { calendarNoticeEligibility } from '../src/modules/calendar/calendar-eligibility';
 import { FakePushProvider } from './helpers/fake-push-provider';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
+import * as calendarPushWindow from '../src/modules/calendar/calendar-notification-time';
 
 /** E0-6 / EVT-04: batched, parallel push sends proven against a real database and a fictional FCM client. */
 describe('Batched push lane (real PostgreSQL, fictional FCM)', () => {
@@ -63,6 +64,11 @@ describe('Batched push lane (real PostgreSQL, fictional FCM)', () => {
   }
   const statuses = async (ids: string[]) => Object.fromEntries((await db.query(
     `SELECT delivery_status,count(*)::int AS n FROM notification_dispatches WHERE recipient_user_id=ANY($1::uuid[]) GROUP BY 1`, [ids])).rows.map((r: { delivery_status: string; n: number }) => [r.delivery_status, r.n]));
+
+  // These cases are about batching and slots, not the time of day: without this they fail whenever they
+  // run between 21:00 and 07:00 Nepal time. Quiet hours have their own tests.
+  beforeAll(() => { jest.spyOn(calendarPushWindow, 'calendarPushResumeAt').mockReturnValue(null); });
+  afterAll(() => { jest.restoreAllMocks(); });
 
   beforeAll(async () => {
     process.env.PUSH_TOKEN_ACTIVE_KEY_ID = 'integration';

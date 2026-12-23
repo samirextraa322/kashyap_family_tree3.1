@@ -13,6 +13,7 @@ import { CalendarDeliveryService } from '../src/modules/calendar/calendar-delive
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
+import * as calendarPushWindow from '../src/modules/calendar/calendar-notification-time';
 
 interface FixtureUser {
   id: string;
@@ -88,6 +89,11 @@ describe('E4-6 Late claimers inherit their Person snapshot slot (G-11, AC-G11-LA
     );
     return { id: u.id, token, personId };
   }
+
+  // These cases are about batching and slots, not the time of day: without this they fail whenever they
+  // run between 21:00 and 07:00 Nepal time. Quiet hours have their own tests.
+  beforeAll(() => { jest.spyOn(calendarPushWindow, 'calendarPushResumeAt').mockReturnValue(null); });
+  afterAll(() => { jest.restoreAllMocks(); });
 
   beforeAll(async () => {
     iso = await createDisposableDatabase('calendar_late_claimer');

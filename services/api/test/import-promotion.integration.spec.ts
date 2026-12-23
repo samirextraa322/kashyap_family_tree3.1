@@ -17,6 +17,7 @@ import { createDisposableDatabase, DisposableDatabase, assertDatabaseIsolation }
 describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () => {
   let iso: DisposableDatabase, app: INestApplication, db: DatabaseService, imports: GenealogyImportService;
   let config: AppConfig, branchId: string, targetId: string, batch: { id: string; sourceHash: string };
+  let seeded: { persons: number; names: number }; // start-up seeding (SEED_ADMINS=true in CI) adds a demo Person
   let admin: Fixture, steward: Fixture, member: Fixture;
   interface Fixture { id: string; token: string }
   const base = '/admin/genealogy-imports';
@@ -43,6 +44,7 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
     imports = module.get(GenealogyImportService);
     await assertDatabaseIsolation(db, iso.dbName);
     const users = module.get(UserRepository);
+    seeded = { persons: await count('SELECT count(*) FROM persons'), names: await count('SELECT count(*) FROM person_names') };
     const fixture = async (phone: string, roles: Array<[Role, string | null]>): Promise<Fixture> => {
       const u = await users.findOrCreateByPhone(phone);
       await users.setPhoneVerified(u.id, true);
@@ -117,7 +119,7 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
       await db.query('DROP FUNCTION fail_import_edge()');
     }
     expect(await importedPersons()).toBe(0);
-    expect(await count('SELECT count(*) FROM person_names')).toBe(1);
+    expect(await count('SELECT count(*) FROM person_names')).toBe(seeded.names + 1);
     expect(await count('SELECT count(*) FROM parent_links')).toBe(0);
     expect(await count('SELECT count(*) FROM genealogy_import_entities')).toBe(0);
     expect((await db.query('SELECT state FROM genealogy_import_promotions')).rows[0].state).toBe('APPROVED');
@@ -193,7 +195,7 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
     expect(result.body).toMatchObject({ state: 'ROLLED_BACK', archivedPersons: 2, removedParentLinks: 2, removedSpouseLinks: 0 });
     expect(await count('SELECT count(*) FROM parent_links')).toBe(0);
     expect(await count("SELECT count(*) FROM persons WHERE created_via='import' AND is_archived AND archive_reason='GENEALOGY_IMPORT_ROLLBACK'")).toBe(2);
-    expect(await count('SELECT count(*) FROM persons')).toBe(3); // target + two archived imported rows; nothing hard-deleted
+    expect(await count('SELECT count(*) FROM persons')).toBe(seeded.persons + 3); // target + two archived imported rows; nothing hard-deleted
     expect((await db.query('SELECT * FROM persons WHERE id=$1', [targetId])).rows[0]).toEqual(targetBefore);
     expect(await graphVersion()).toBeGreaterThan(versionBefore); // E3-6 cascade fired (edge deletes and person archives)
     expect((await db.query('SELECT state FROM genealogy_import_promotions')).rows[0].state).toBe('ROLLED_BACK');
