@@ -42,13 +42,15 @@ class _MemorialFormState extends State<MemorialForm> {
   late final GenealogyApiService _api;
   late final int _generation;
 
-  final TextEditingController _birthDateAd = TextEditingController();
-  final TextEditingController _deathDateAd = TextEditingController();
+  final TextEditingController _birthDate = TextEditingController();
+  final TextEditingController _deathDate = TextEditingController();
   final TextEditingController _tithiText = TextEditingController();
   final TextEditingController _tithiNote = TextEditingController();
   final TextEditingController _biography = TextEditingController();
   final TextEditingController _reason = TextEditingController();
 
+  /// Families usually remember these dates in Bikram Sambat. Never converted.
+  bool _inBs = true;
   TithiSource? _tithiSource;
   int _step = 0;
   bool _expired = false;
@@ -91,8 +93,8 @@ class _MemorialFormState extends State<MemorialForm> {
     _tithiText.removeListener(_onFieldChanged);
     _tithiNote.removeListener(_onFieldChanged);
     _biography.removeListener(_onFieldChanged);
-    _birthDateAd.dispose();
-    _deathDateAd.dispose();
+    _birthDate.dispose();
+    _deathDate.dispose();
     _tithiText.dispose();
     _tithiNote.dispose();
     _biography.dispose();
@@ -113,8 +115,8 @@ class _MemorialFormState extends State<MemorialForm> {
   }
 
   void _expireSession() {
-    _birthDateAd.clear();
-    _deathDateAd.clear();
+    _birthDate.clear();
+    _deathDate.clear();
     _tithiText.clear();
     _tithiNote.clear();
     _biography.clear();
@@ -148,28 +150,32 @@ class _MemorialFormState extends State<MemorialForm> {
 
   String? _validateDates(BuildContext context) {
     final copy = context.launchText;
-    final birth = _birthDateAd.text.trim();
-    final death = _deathDateAd.text.trim();
+    final birth = _birthDate.text.trim();
+    final death = _deathDate.text.trim();
     final today = _todayIso();
-    if (birth.isNotEmpty && !isValidIsoCalendarDay(birth)) {
+    final valid = _inBs ? isPlausibleBsDay : isValidIsoCalendarDay;
+    final calendarNe = _inBs ? 'वि.सं.' : 'ई.सं.';
+    final calendarEn = _inBs ? 'a real BS date' : 'a real AD date';
+    if (birth.isNotEmpty && !valid(birth)) {
       return copy(
-        ne: 'जन्म मिति YYYY-MM-DD ढाँचामा वास्तविक ई.सं. मिति हुनुपर्छ।',
-        en: 'Birth date must be a real AD date as YYYY-MM-DD.',
+        ne: 'जन्म मिति YYYY-MM-DD ढाँचामा वास्तविक $calendarNe मिति हुनुपर्छ।',
+        en: 'Birth date must be $calendarEn as YYYY-MM-DD.',
       );
     }
-    if (death.isNotEmpty && !isValidIsoCalendarDay(death)) {
+    if (death.isNotEmpty && !valid(death)) {
       return copy(
-        ne: 'स्वर्गारोहण मिति YYYY-MM-DD ढाँचामा वास्तविक ई.सं. मिति हुनुपर्छ।',
-        en: 'Death date must be a real AD date as YYYY-MM-DD.',
+        ne: 'स्वर्गारोहण मिति YYYY-MM-DD ढाँचामा वास्तविक $calendarNe मिति हुनुपर्छ।',
+        en: 'Death date must be $calendarEn as YYYY-MM-DD.',
       );
     }
-    if (birth.isNotEmpty && birth.compareTo(today) > 0) {
+    // Future BS dates are checked by the server, which owns the calendar.
+    if (!_inBs && birth.isNotEmpty && birth.compareTo(today) > 0) {
       return copy(
         ne: 'जन्म मिति भविष्यको हुन सक्दैन।',
         en: 'The birth date cannot be in the future.',
       );
     }
-    if (death.isNotEmpty && death.compareTo(today) > 0) {
+    if (!_inBs && death.isNotEmpty && death.compareTo(today) > 0) {
       return copy(
         ne: 'स्वर्गारोहण मिति भविष्यको हुन सक्दैन।',
         en: 'The death date cannot be in the future.',
@@ -266,14 +272,14 @@ class _MemorialFormState extends State<MemorialForm> {
   }
 
   Map<String, dynamic> _buildProposedChanges() {
-    final birth = _birthDateAd.text.trim();
-    final death = _deathDateAd.text.trim();
+    final birth = _birthDate.text.trim();
+    final death = _deathDate.text.trim();
     final tithi = _tithiText.text.trim();
     final note = _tithiNote.text.trim();
     final bio = _biography.text.trim();
     return <String, dynamic>{
-      if (birth.isNotEmpty) 'birthDateAd': birth,
-      if (death.isNotEmpty) 'deathDateAd': death,
+      if (birth.isNotEmpty) (_inBs ? 'birthDateBs' : 'birthDateAd'): birth,
+      if (death.isNotEmpty) (_inBs ? 'deathDateBs' : 'deathDateAd'): death,
       if (tithi.isNotEmpty && _tithiSource != null)
         'deathTithi': <String, dynamic>{
           'text': tithi,
@@ -477,8 +483,13 @@ class _MemorialFormState extends State<MemorialForm> {
     return switch (_step) {
       0 => _DatesStep(
           personName: widget.personName,
-          birthDateAd: _birthDateAd,
-          deathDateAd: _deathDateAd,
+          birthDate: _birthDate,
+          deathDate: _deathDate,
+          inBs: _inBs,
+          onCalendar: (inBs) => setState(() {
+            _inBs = inBs;
+            _stepError = null;
+          }),
           enabled: !_submitting,
         ),
       1 => _TithiStep(
@@ -499,8 +510,9 @@ class _MemorialFormState extends State<MemorialForm> {
         ),
       _ => _ReviewStep(
           personName: widget.personName,
-          birthDateAd: _birthDateAd.text.trim(),
-          deathDateAd: _deathDateAd.text.trim(),
+          birthDate: _birthDate.text.trim(),
+          deathDate: _deathDate.text.trim(),
+          inBs: _inBs,
           tithiText: _tithiText.text.trim(),
           tithiSource: _tithiSource,
           tithiNote: _tithiNote.text.trim(),
@@ -595,14 +607,18 @@ class _StepProgress extends StatelessWidget {
 class _DatesStep extends StatelessWidget {
   const _DatesStep({
     required this.personName,
-    required this.birthDateAd,
-    required this.deathDateAd,
+    required this.birthDate,
+    required this.deathDate,
+    required this.inBs,
+    required this.onCalendar,
     required this.enabled,
   });
 
   final String personName;
-  final TextEditingController birthDateAd;
-  final TextEditingController deathDateAd;
+  final TextEditingController birthDate;
+  final TextEditingController deathDate;
+  final bool inBs;
+  final ValueChanged<bool> onCalendar;
   final bool enabled;
 
   @override
@@ -626,31 +642,53 @@ class _DatesStep extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           copy(
-            ne: 'सर्भरले अहिले स्मृति प्रस्तावका लागि ई.सं. (YYYY-MM-DD) मिति मात्र स्वीकार गर्छ। थाहा नभए खाली छोड्नुहोस् — केही अनुमान वा रूपान्तरण गरिँदैन।',
-            en: 'The server currently accepts AD dates (YYYY-MM-DD) for memorial proposals. Leave blank if unknown — nothing is guessed or converted.',
+            ne: 'परिवारले सम्झेको मिति जस्ताको तस्तै लेख्नुहोस्। थाहा नभए खाली छोड्नुहोस्।',
+            en: 'Enter the dates as your family remembers them. Leave blank if unknown.',
           ),
           style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              key: const Key('memorial-calendar-bs'),
+              label: Text(copy(ne: 'वि.सं.', en: 'BS')),
+              selected: inBs,
+              onSelected: enabled ? (_) => onCalendar(true) : null,
+            ),
+            ChoiceChip(
+              key: const Key('memorial-calendar-ad'),
+              label: Text(copy(ne: 'ई.सं.', en: 'AD')),
+              selected: !inBs,
+              onSelected: enabled ? (_) => onCalendar(false) : null,
+            ),
+          ],
         ),
         const SizedBox(height: 18),
         TextField(
           key: const Key('memorial-birth-date-ad'),
-          controller: birthDateAd,
+          controller: birthDate,
           enabled: enabled,
           keyboardType: TextInputType.datetime,
           decoration: InputDecoration(
-            labelText: copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
+            labelText: inBs
+                ? copy(ne: 'जन्म मिति (वि.सं.)', en: 'Birth date (BS)')
+                : copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
             hintText: 'YYYY-MM-DD',
           ),
         ),
         const SizedBox(height: 16),
         TextField(
           key: const Key('memorial-death-date-ad'),
-          controller: deathDateAd,
+          controller: deathDate,
           enabled: enabled,
           keyboardType: TextInputType.datetime,
           decoration: InputDecoration(
-            labelText:
-                copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
+            labelText: inBs
+                ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
+                : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
             hintText: 'YYYY-MM-DD',
           ),
         ),
@@ -803,8 +841,9 @@ class _BiographyStep extends StatelessWidget {
 class _ReviewStep extends StatelessWidget {
   const _ReviewStep({
     required this.personName,
-    required this.birthDateAd,
-    required this.deathDateAd,
+    required this.birthDate,
+    required this.deathDate,
+    required this.inBs,
     required this.tithiText,
     required this.tithiSource,
     required this.tithiNote,
@@ -814,8 +853,9 @@ class _ReviewStep extends StatelessWidget {
   });
 
   final String personName;
-  final String birthDateAd;
-  final String deathDateAd;
+  final String birthDate;
+  final String deathDate;
+  final bool inBs;
   final String tithiText;
   final TithiSource? tithiSource;
   final String tithiNote;
@@ -826,8 +866,8 @@ class _ReviewStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    final hasAny = birthDateAd.isNotEmpty ||
-        deathDateAd.isNotEmpty ||
+    final hasAny = birthDate.isNotEmpty ||
+        deathDate.isNotEmpty ||
         tithiText.isNotEmpty ||
         biography.isNotEmpty;
     return Column(
@@ -861,15 +901,19 @@ class _ReviewStep extends StatelessWidget {
           label: copy(ne: 'व्यक्ति', en: 'Person'),
           value: personName,
         ),
-        if (birthDateAd.isNotEmpty)
+        if (birthDate.isNotEmpty)
           _ReviewItem(
-            label: copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
-            value: birthDateAd,
+            label: inBs
+                ? copy(ne: 'जन्म मिति (वि.सं.)', en: 'Birth date (BS)')
+                : copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
+            value: birthDate,
           ),
-        if (deathDateAd.isNotEmpty)
+        if (deathDate.isNotEmpty)
           _ReviewItem(
-            label: copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
-            value: deathDateAd,
+            label: inBs
+                ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
+                : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
+            value: deathDate,
           ),
         if (tithiText.isNotEmpty) ...[
           const SizedBox(height: 12),

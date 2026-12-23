@@ -372,9 +372,12 @@ class _MemorialContentView extends StatelessWidget {
   final String? birthDateLabel;
   final String? deathDateLabel;
 
-  String? _datesLine() {
+  String? _datesLine(BuildContext context) {
+    final deathBs = memorial.deathDateBs;
     final birth = birthDateLabel?.trim();
-    final serverDeath = memorial.deathDateAd?.trim();
+    final serverDeath = deathBs != null
+        ? '$deathBs ${context.launchText(ne: 'वि.सं.', en: 'BS')}'
+        : memorial.deathDateAd?.trim();
     final passedDeath = deathDateLabel?.trim();
     final death = (serverDeath != null && serverDeath.isNotEmpty)
         ? serverDeath
@@ -405,7 +408,7 @@ class _MemorialContentView extends StatelessWidget {
               _MemorialHeader(
                 name: name,
                 photo: photo,
-                datesLine: _datesLine(),
+                datesLine: _datesLine(context),
               ),
               if (tithi != null) ...[
                 const SizedBox(height: 28),

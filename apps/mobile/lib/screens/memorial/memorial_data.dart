@@ -110,6 +110,7 @@ class MemorialRecord {
     required this.personId,
     required this.livingStatus,
     this.deathDateAd,
+    this.deathDateBs,
     this.biography,
     this.deathTithi,
     this.createdAt,
@@ -118,6 +119,9 @@ class MemorialRecord {
   final String personId;
   final String livingStatus;
   final String? deathDateAd;
+
+  /// Exactly as recorded in Bikram Sambat, never converted.
+  final String? deathDateBs;
   final String? biography;
   final MemorialDeathTithi? deathTithi;
   final String? createdAt;
@@ -132,6 +136,7 @@ class MemorialRecord {
       throw const FormatException('Invalid memorial response');
     }
     final deathDateAd = raw['deathDateAd'];
+    final deathDateBs = raw['deathDateBs'];
     final biography = raw['biography'];
     final createdAt = raw['createdAt'];
     return MemorialRecord(
@@ -139,6 +144,8 @@ class MemorialRecord {
       livingStatus: livingStatus is String ? livingStatus : '',
       deathDateAd:
           deathDateAd is String && deathDateAd.isNotEmpty ? deathDateAd : null,
+      deathDateBs:
+          deathDateBs is String && deathDateBs.isNotEmpty ? deathDateBs : null,
       biography: biography is String && biography.isNotEmpty ? biography : null,
       deathTithi: MemorialDeathTithi.fromJson(raw['deathTithi']),
       createdAt: createdAt is String && createdAt.isNotEmpty ? createdAt : null,
@@ -147,6 +154,20 @@ class MemorialRecord {
 }
 
 final RegExp _isoDayPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// Checks only the shape of a BS date; the server owns the BS month lengths.
+bool isPlausibleBsDay(String value) {
+  if (!_isoDayPattern.hasMatch(value)) {
+    return false;
+  }
+  final parts = value.split('-').map(int.parse).toList();
+  return parts[0] >= 1500 &&
+      parts[0] <= 2200 &&
+      parts[1] >= 1 &&
+      parts[1] <= 12 &&
+      parts[2] >= 1 &&
+      parts[2] <= 32;
+}
 
 /// Validates a `YYYY-MM-DD` real calendar date without timezone guessing.
 bool isValidIsoCalendarDay(String value) {

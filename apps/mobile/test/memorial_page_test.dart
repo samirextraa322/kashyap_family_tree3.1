@@ -331,11 +331,11 @@ void main() {
     Future<void> fillValidDraft(WidgetTester tester) async {
       await tester.enterText(
         find.byKey(const Key('memorial-birth-date-ad')),
-        '1945-04-02',
+        '2002-04-02',
       );
       await tester.enterText(
         find.byKey(const Key('memorial-death-date-ad')),
-        '2020-09-15',
+        '2077-05-30',
       );
       await _tapVisible(tester, find.byKey(const Key('memorial-form-next')));
 
@@ -424,8 +424,8 @@ void main() {
         'targetPersonId': _personId,
         'type': 'MEMORIAL',
         'proposedChanges': <String, dynamic>{
-          'birthDateAd': '1945-04-02',
-          'deathDateAd': '2020-09-15',
+          'birthDateBs': '2002-04-02',
+          'deathDateBs': '2077-05-30',
           'deathTithi': <String, dynamic>{
             'text': _tithiTextNe,
             'source': 'DOCUMENT',
@@ -531,6 +531,16 @@ void main() {
         ),
       ));
 
+      await tester.enterText(
+        find.byKey(const Key('memorial-death-date-ad')),
+        '2077-13-01',
+      );
+      await _tapVisible(tester, find.byKey(const Key('memorial-form-next')));
+      expect(
+        find.text('Death date must be a real BS date as YYYY-MM-DD.'),
+        findsOneWidget,
+      );
+      await _tapVisible(tester, find.byKey(const Key('memorial-calendar-ad')));
       await tester.enterText(
         find.byKey(const Key('memorial-death-date-ad')),
         '2020-02-30',
