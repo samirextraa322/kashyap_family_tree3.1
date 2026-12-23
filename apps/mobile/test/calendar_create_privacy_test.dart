@@ -10,7 +10,7 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, titleKey;
 import 'native_session_test.dart' show jsonResponse;
 
-const audienceButton = 'Choose invitation audience';
+const audienceButton = 'Only some people';
 const clearButton = 'Clear audience';
 const selection = {'type': 'BRANCH', 'branchId': 'branch-1'};
 

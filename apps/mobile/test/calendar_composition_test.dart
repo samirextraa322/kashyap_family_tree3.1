@@ -43,6 +43,11 @@ Future<void> refreshCalendar(WidgetTester tester) async {
 }
 Future<void> createDialog(WidgetTester tester) async {
   await tester.tap(find.byTooltip(calendarLabels()['create']!)); await tester.pumpAndSettle();
+  await openMoreOptions(tester);
+}
+Future<void> openMoreOptions(WidgetTester tester) async {
+  final more=find.byKey(const ValueKey('calendar-more-options'));
+  await tester.ensureVisible(more); await tester.tap(more); await tester.pumpAndSettle();
 }
 Future<void> chooseDate(WidgetTester tester) async {
   final field=find.byKey(const ValueKey('calendar-datetime'));

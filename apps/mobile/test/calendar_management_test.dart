@@ -33,13 +33,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fictional gathering'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('detail-menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel event'));
     // The detail shows an active operation while its dialog is open.
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Fictional cancellation');
     await tester.tap(find.widgetWithText(FilledButton, calendarLabels()['save']!));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
+    await tester.tap(find.byKey(const ValueKey('detail-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Event history'));
+    await tester.pumpAndSettle();
     expect(find.text('Version 3 · Cancelled'), findsOneWidget);
   });
   testWidgets('organizer cancellation sends current version and disables RSVP after reload', (tester) async {

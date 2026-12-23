@@ -88,10 +88,12 @@ void main() {
       const original = 'Synthetic native calendar integration';
       await tester.enterText(
           find.byKey(const ValueKey('calendar-title')), original);
-      await tester.enterText(find.byKey(const ValueKey('calendar-description')),
-          'Synthetic event; no cultural calculations.');
       await tester.enterText(find.byKey(const ValueKey('calendar-location')),
           'Synthetic test venue');
+      await press(
+          tester, find.byKey(const ValueKey('calendar-more-options')));
+      await tester.enterText(find.byKey(const ValueKey('calendar-description')),
+          'Synthetic event; no cultural calculations.');
       await press(tester, find.byKey(const ValueKey('calendar-private-event')));
       await press(tester, find.byKey(const ValueKey('calendar-datetime')));
       await press(tester, find.text('OK').last);
@@ -156,16 +158,25 @@ void main() {
               matching: find.text(original)));
       // The tile also contains RSVP controls; tap its title to open detail.
       await until(tester, find.byType(CalendarEventDetailScreen));
-      await until(tester, find.text('Version 1 · Created'));
+      Future<void> checkHistory(String line) async {
+        await press(tester, find.byKey(const ValueKey('detail-menu')));
+        await press(tester, find.text('Event history'));
+        await until(tester, find.text(line));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+
+      await checkHistory('Version 1 · Created');
       // A private event asks nobody for a reply.
       expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
+      await press(tester, find.byKey(const ValueKey('detail-menu')));
       await press(tester, find.text('Edit event'));
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Updated synthetic calendar integration');
       await press(
           tester, find.widgetWithText(FilledButton, calendarLabels()['save']!));
       await until(tester, find.text('Updated synthetic calendar integration'));
-      await until(tester, find.text('Version 2 · Changed'));
+      await checkHistory('Version 2 · Changed');
       final other = await reviewerLogin('+9779847100072');
       final hidden = await http.get(Uri.parse('$base/calendar/events/$id'),
           headers: {'Authorization': 'Bearer $other'});
@@ -186,6 +197,7 @@ void main() {
               token: service.authToken))['version'],
           2);
       await snapshot('nepali-calendar');
+      await press(tester, find.byKey(const ValueKey('detail-menu')));
       await press(tester, find.text('Cancel event'));
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Synthetic test cancellation');
@@ -202,7 +214,7 @@ void main() {
       debugPrint('[CALENDAR DEVICE] Persisted cancellation version=${saved['version']} state=${saved['lifecycleState']}');
       expect(saved['lifecycleState'], 'CANCELLED');
       expect(saved['version'], 3);
-      await until(tester, find.text('Version 3 · Cancelled'));
+      await checkHistory('Version 3 · Cancelled');
       expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
       final late = await http.post(Uri.parse('$base/calendar/events/$id/rsvp'),
           headers: {

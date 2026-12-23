@@ -24,6 +24,10 @@ void main() {
     await tester.tap(find.byTooltip(calendarLabels()['create']!));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    final more = find.byKey(const ValueKey('calendar-more-options'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
     final type = find.byKey(const ValueKey('calendar-event-type'));
     await tester.ensureVisible(type);
     await tester.tap(type);
