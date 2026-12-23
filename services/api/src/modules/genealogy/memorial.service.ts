@@ -11,6 +11,8 @@ export interface MemorialDto {
   personId: string;
   livingStatus: string;
   deathDateAd: string | null;
+  /** The BS death date exactly as recorded, never converted. */
+  deathDateBs: string | null;
   biography: string | null;
   /** Exactly as the member entered it. `verified` is false until a reviewer confirms it. Null when none was given. */
   deathTithi: { text: string; source: string; note: string | null; verified: boolean; verifiedAt: string | null } | null;
@@ -49,6 +51,7 @@ export class MemorialService {
       personId,
       livingStatus: person.living_status,
       deathDateAd: isoDay(person.death_date_ad),
+      deathDateBs: person.death_date_bs ?? null,
       biography: m.biography ?? null,
       deathTithi: m.death_tithi_text
         ? {

@@ -1,10 +1,13 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { bsToAd } from '@kashyap/localization';
+import { isBsOnlyDate } from './bs-only-date';
 import { assertLifeDates, isoDay } from './life-dates';
 
 /**
  * LIFE-03: memorial payload rules. The death Tithi is kept exactly as the member typed it, with its
- * source. Nothing here computes, converts or infers a Tithi, a BS date or an AD date.
+ * source, and a BS date is stored as given. No Tithi, BS date or AD date is computed, converted or
+ * inferred for storage.
  */
 export const TITHI_SOURCES = ['FAMILY_KNOWLEDGE', 'DOCUMENT', 'PRIEST_RECORD', 'OTHER'] as const;
 export type TithiSource = (typeof TITHI_SOURCES)[number];
@@ -20,6 +23,8 @@ export interface MemorialNewPerson {
 export interface MemorialPayload {
   deathDateAd?: string;
   birthDateAd?: string;
+  deathDateBs?: string;
+  birthDateBs?: string;
   deathTithi?: { text: string; source: TithiSource; note?: string };
   biography?: string;
   newPerson?: MemorialNewPerson;
@@ -27,7 +32,7 @@ export interface MemorialPayload {
   confirmNotDuplicate?: boolean;
 }
 
-const ALLOWED_KEYS = new Set(['deathDateAd', 'birthDateAd', 'deathTithi', 'biography', 'newPerson', 'confirmNotDuplicate']);
+const ALLOWED_KEYS = new Set(['deathDateAd', 'birthDateAd', 'deathDateBs', 'birthDateBs', 'deathTithi', 'biography', 'newPerson', 'confirmNotDuplicate']);
 const GENDERS = new Set(['MALE', 'FEMALE', 'OTHER', 'UNKNOWN']);
 const fail = (errorCode: string, message: string): never => {
   throw new BadRequestException({ errorCode, message });
@@ -40,6 +45,32 @@ function strictDay(value: unknown, field: string): string | undefined {
     return fail('MEMORIAL_INVALID_DATE', `${field} must be a real calendar date as YYYY-MM-DD`);
   }
   return day;
+}
+
+/** One date in one calendar: a real BS date, kept as given. */
+function strictBsDay(value: unknown, adDay: string | undefined, field: string): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (adDay) return fail('MEMORIAL_INVALID_DATE', `Give ${field} in one calendar only, BS or AD`);
+  if (typeof value !== 'string') return fail('MEMORIAL_INVALID_DATE', `${field} must be a BS date as YYYY-MM-DD`);
+  try {
+    isBsOnlyDate(value, undefined, field);
+  } catch (error) {
+    return fail('MEMORIAL_INVALID_DATE', (error as Error).message);
+  }
+  return value;
+}
+
+/** The AD day of a BS date, only to check the order of dates. Null outside the BS table. Never stored. */
+function adDayForCheck(bsDay: unknown): string | null {
+  if (typeof bsDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(bsDay)) return null;
+  const [year, month, day] = bsDay.split('-').map(Number);
+  return bsToAd(year, month, day)?.toISOString().slice(0, 10) ?? null;
+}
+
+function assertBsOrder(birthBs: unknown, deathBs: unknown): void {
+  if (typeof birthBs === 'string' && typeof deathBs === 'string' && deathBs < birthBs) {
+    fail('DEATH_BEFORE_BIRTH', 'The death date cannot be before the birth date');
+  }
 }
 
 function optionalText(value: unknown, field: string, max: number): string | undefined {
@@ -61,7 +92,10 @@ export function validateMemorialPayload(raw: unknown, hasTargetPerson: boolean, 
   const out: MemorialPayload = {};
   out.deathDateAd = strictDay(input.deathDateAd, 'deathDateAd');
   out.birthDateAd = strictDay(input.birthDateAd, 'birthDateAd');
-  assertLifeDates(out.birthDateAd, out.deathDateAd, today);
+  out.deathDateBs = strictBsDay(input.deathDateBs, out.deathDateAd, 'deathDateBs');
+  out.birthDateBs = strictBsDay(input.birthDateBs, out.birthDateAd, 'birthDateBs');
+  assertBsOrder(out.birthDateBs, out.deathDateBs);
+  assertLifeDates(out.birthDateAd ?? adDayForCheck(out.birthDateBs), out.deathDateAd ?? adDayForCheck(out.deathDateBs), today);
 
   if (input.deathTithi !== undefined && input.deathTithi !== null) {
     const t = input.deathTithi as Record<string, unknown>;
@@ -110,6 +144,8 @@ export function validateMemorialPayload(raw: unknown, hasTargetPerson: boolean, 
 export interface MemorialPersonRow {
   birth_date_ad?: unknown;
   death_date_ad?: unknown;
+  birth_date_bs?: unknown;
+  death_date_bs?: unknown;
   privacy_redacted_at?: unknown;
   is_archived?: boolean;
 }
@@ -131,7 +167,14 @@ export async function assertPersonCanTakeMemorial(client: PoolClient, personId: 
 
 /** Re-checks dates against what the Person already has (a payload may give only one of the two). */
 export function assertMemorialDatesAgainstPerson(payload: MemorialPayload, person: MemorialPersonRow, today?: string): void {
-  assertLifeDates(payload.birthDateAd ?? person.birth_date_ad, payload.deathDateAd ?? person.death_date_ad, today);
+  const birthBs = payload.birthDateBs ?? (payload.birthDateAd ? null : person.birth_date_bs);
+  const deathBs = payload.deathDateBs ?? (payload.deathDateAd ? null : person.death_date_bs);
+  assertBsOrder(birthBs, deathBs);
+  assertLifeDates(
+    payload.birthDateAd ?? adDayForCheck(payload.birthDateBs) ?? person.birth_date_ad ?? adDayForCheck(person.birth_date_bs),
+    payload.deathDateAd ?? adDayForCheck(payload.deathDateBs) ?? person.death_date_ad ?? adDayForCheck(person.death_date_bs),
+    today,
+  );
 }
 
 /**
@@ -148,10 +191,14 @@ export async function applyApprovedMemorial(
         SET living_status = 'DECEASED',
             death_date_ad = COALESCE($1::date, death_date_ad),
             birth_date_ad = COALESCE($2::date, birth_date_ad),
+            death_date_bs = COALESCE($4::varchar, death_date_bs),
+            birth_date_bs = COALESCE($5::varchar, birth_date_bs),
+            death_year_bs = COALESCE(LEFT($4::varchar, 4)::int, death_year_bs),
+            birth_year_bs = COALESCE(LEFT($5::varchar, 4)::int, birth_year_bs),
             version = version + 1,
             updated_at = NOW()
       WHERE id = $3`,
-    [payload.deathDateAd ?? null, payload.birthDateAd ?? null, personId],
+    [payload.deathDateAd ?? null, payload.birthDateAd ?? null, personId, payload.deathDateBs ?? null, payload.birthDateBs ?? null],
   );
   await client.query(
     `INSERT INTO person_memorials (person_id, created_from_change_request_id, death_tithi_text, death_tithi_source, death_tithi_note, biography)

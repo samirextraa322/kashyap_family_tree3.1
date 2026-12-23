@@ -81,9 +81,17 @@ describe('LIFE-03 memorial profiles (PostgreSQL)', () => {
     await expect(submit(pid, { deathDateAd: '2999-01-01' })).rejects.toMatchObject({ response: { errorCode: 'DEATH_DATE_IN_FUTURE' } });
   });
 
-  it('refuses BS fields and a redacted person', async () => {
+  it('stores a BS death date exactly as given, without an AD date', async () => {
     const pid = await person();
-    await expect(submit(pid, { deathDateBs: '2058-01-01' })).rejects.toThrow('not accepted');
+    await expect(submit(pid, { deathDateBs: '2058-13-01' })).rejects.toMatchObject({ response: { errorCode: 'MEMORIAL_INVALID_DATE' } });
+    const req = await submit(pid, { deathDateBs: '2058-01-23' });
+    await approve(req.id);
+    const row = (await db.query('SELECT death_date_bs, death_year_bs, death_date_ad FROM persons WHERE id=$1', [pid])).rows[0];
+    expect(row).toEqual({ death_date_bs: '2058-01-23', death_year_bs: 2058, death_date_ad: null });
+    expect(await memorials.getMemorial(pid, viewer(plainUser))).toMatchObject({ deathDateBs: '2058-01-23', deathDateAd: null });
+  });
+
+  it('refuses a redacted person', async () => {
     const redacted = await person();
     await db.query('UPDATE persons SET privacy_redacted_at = now() WHERE id=$1', [redacted]);
     await expect(submit(redacted, { deathTithi: TITHI })).rejects.toMatchObject({ response: { errorCode: 'PERSON_PRIVACY_REDACTED' } });

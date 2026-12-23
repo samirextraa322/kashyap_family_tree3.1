@@ -16,8 +16,19 @@ describe('LIFE-03 memorial payload validation', () => {
     expect(() => validateMemorialPayload({ deathDateAd: '2001-02-30' }, true, TODAY)).toThrow();
     expect(() => validateMemorialPayload({ deathDateAd: '2058/01/02' }, true, TODAY)).toThrow();
   });
-  it('rejects BS or computed fields, a bad source, and an over-long Tithi', () => {
-    expect(() => validateMemorialPayload({ deathDateBs: '2058-01-01' }, true, TODAY)).toThrow(/not accepted/);
+  it('keeps BS dates exactly as given and never adds an AD date', () => {
+    expect(validateMemorialPayload({ birthDateBs: '1985-05-10', deathDateBs: '2058-01-01' }, true, TODAY))
+      .toEqual({ birthDateBs: '1985-05-10', deathDateBs: '2058-01-01' });
+  });
+  it('rejects impossible, future, reversed or doubled BS dates', () => {
+    for (const bad of [
+      { deathDateBs: '2058-13-01' }, { deathDateBs: '2058-01-33' }, { deathDateBs: '2058/01/01' }, { deathDateBs: 2058 },
+      { deathDateBs: '2085-01-01' }, { birthDateBs: '2058-01-02', deathDateBs: '2058-01-01' },
+      { birthDateAd: '2010-01-01', deathDateBs: '2058-01-01' }, { deathDateAd: '2001-05-06', deathDateBs: '2058-01-23' },
+    ]) expect(() => validateMemorialPayload(bad, true, TODAY)).toThrow();
+  });
+  it('rejects computed fields, a bad source, and an over-long Tithi', () => {
+    expect(() => validateMemorialPayload({ deathDateComputed: '2058-01-01' }, true, TODAY)).toThrow(/not accepted/);
     expect(() => validateMemorialPayload({ deathTithi: { text: 'x', source: 'GUESS' } }, true, TODAY)).toThrow();
     expect(() => validateMemorialPayload({ deathTithi: { text: 'x'.repeat(101), source: 'OTHER' } }, true, TODAY)).toThrow();
     expect(() => validateMemorialPayload({ deathTithi: { text: '  ', source: 'OTHER' } }, true, TODAY)).toThrow();
