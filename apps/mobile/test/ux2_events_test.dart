@@ -73,7 +73,14 @@ void main() {
         _app(CalendarEventsScreen(apiService: _api([_event()]))));
     await tester.pumpAndSettle();
     expect(find.text('Everyone in the community'), findsOneWidget);
-    expect(find.textContaining('24 Dec 2026, 2:08 AM · Nepal time'),
+    // "Nepal time" is added only when the phone is in another time zone.
+    final outside = DateTime.parse('2026-12-23T20:23:11.803Z')
+            .toLocal()
+            .timeZoneOffset !=
+        const Duration(minutes: 345);
+    expect(
+        find.textContaining(
+            'Thu, 24 Dec 2026 · 2:08 AM${outside ? ' · Nepal time' : ''}'),
         findsOneWidget);
     expect(find.byType(Chip), findsNothing);
     expect(

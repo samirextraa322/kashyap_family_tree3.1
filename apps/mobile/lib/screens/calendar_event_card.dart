@@ -21,17 +21,27 @@ String calendarAudienceText(BuildContext context, Object? scope) {
   };
 }
 
-/// The recorded BS date first when the event has one, then the AD date and
-/// Nepal time. No calendar conversion happens here.
+/// The recorded BS date first when the event has one, then the human AD date
+/// and time (appending "Nepal time" only when the phone is outside UTC+05:45).
+/// No calendar conversion happens here.
 String calendarEventDateLine(
-    BuildContext context, Map<dynamic, dynamic> event) {
+  BuildContext context,
+  Map<dynamic, dynamic> event, {
+  Duration? deviceOffset,
+}) {
   final nepali = context.usesNepali;
   final copy = context.launchText;
   final solar = event['solarDate'];
   final bs = solar is String ? BsDay.parse(solar) : null;
   final start = event['startsAt'];
   final ad = start is String
-      ? '${friendlyDateTime(start, nepali: nepali)} · ${copy(ne: 'नेपाल समय', en: 'Nepal time')}'
+      ? friendlyEventDateTime(
+          start,
+          nepali: nepali,
+          includeYear: true,
+          dateOnly: event['isAllDay'] == true,
+          deviceOffset: deviceOffset,
+        )
       : null;
   final parts = <String>[];
   if (bs != null) parts.add(context.bsDate(bs));

@@ -1,0 +1,348 @@
+import 'package:flutter/widgets.dart';
+
+import '../localization/bs_calendar_labels.dart';
+import '../localization/launch_copy.dart';
+import '../screens/chat_screen.dart';
+import 'bs_calendar.dart';
+import 'calendar_time.dart';
+import 'friendly_time.dart';
+import 'genealogy_api_service.dart';
+
+enum FamilyDateKind { birthday, event }
+
+enum FamilyDateBucket { today, tomorrow, thisWeek, later }
+
+/// One upcoming birthday or visible calendar event on a Nepal-time date.
+/// Birthdays never carry an age or birth year.
+class FamilyDateItem {
+  final FamilyDateKind kind;
+  final String id;
+  final String title;
+  final String nepalDateYmd;
+  final int daysAway;
+  final String? startsAt;
+  final String? solarDate;
+  final bool isAllDay;
+  final String? venue;
+  final String? myRsvp;
+  final bool isPrivate;
+  final Map<String, dynamic>? rawEvent;
+
+  const FamilyDateItem({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.nepalDateYmd,
+    required this.daysAway,
+    this.startsAt,
+    this.solarDate,
+    this.isAllDay = false,
+    this.venue,
+    this.myRsvp,
+    this.isPrivate = false,
+    this.rawEvent,
+  });
+
+  bool get isBirthday => kind == FamilyDateKind.birthday;
+
+  FamilyDateBucket get bucket {
+    if (daysAway <= 0) return FamilyDateBucket.today;
+    if (daysAway == 1) return FamilyDateBucket.tomorrow;
+    if (daysAway <= 6) return FamilyDateBucket.thisWeek;
+    return FamilyDateBucket.later;
+  }
+
+  String displayTitle(BuildContext context) {
+    final trimmed = title.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return isBirthday
+        ? context.launchText(ne: 'परिवारको सदस्य', en: 'Family member')
+        : context.launchText(ne: 'पारिवारिक कार्यक्रम', en: 'Family event');
+  }
+
+  String relativeDayLabel(BuildContext context) {
+    if (daysAway <= 0) return context.launchText(ne: 'आज', en: 'Today');
+    if (daysAway == 1) return context.launchText(ne: 'भोलि', en: 'Tomorrow');
+    return context.launchText(
+      ne: '${context.bsNumber(daysAway)} दिनमा',
+      en: 'In $daysAway days',
+    );
+  }
+
+  String formattedDate(BuildContext context, {Duration? deviceOffset}) {
+    final usesNepali = context.usesNepali;
+    if (isBirthday) {
+      return friendlyDateOnly(
+            nepalDateYmd,
+            nepali: usesNepali,
+            includeYear: false,
+          ) ??
+          context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+    }
+    final start = startsAt;
+    if (start != null && !isAllDay) {
+      return friendlyEventDateTime(
+        start,
+        nepali: usesNepali,
+        includeYear: false,
+        deviceOffset: deviceOffset,
+      );
+    }
+    final solar = solarDate;
+    if (solar != null) {
+      final bs = BsDay.parse(solar);
+      if (bs != null) {
+        final ad = friendlyDateOnly(
+          nepalDateYmd,
+          nepali: usesNepali,
+          includeYear: false,
+        );
+        return ad != null ? '${context.bsDate(bs)} · $ad' : context.bsDate(bs);
+      }
+    }
+    return friendlyDateOnly(
+          nepalDateYmd,
+          nepali: usesNepali,
+          includeYear: false,
+        ) ??
+        context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+  }
+}
+
+/// Result of loading upcoming birthdays and visible events together.
+class FamilyDatesLoadResult {
+  final List<FamilyDateItem> items;
+  final bool birthdaysEnabled;
+  final bool birthdaysFailed;
+  final bool eventsFailed;
+
+  const FamilyDatesLoadResult({
+    required this.items,
+    required this.birthdaysEnabled,
+    required this.birthdaysFailed,
+    required this.eventsFailed,
+  });
+
+  bool get bothFailed => eventsFailed && (birthdaysFailed || !birthdaysEnabled);
+
+  bool get isEmpty => items.isEmpty;
+}
+
+/// Today's calendar date in Nepal Standard Time (UTC+05:45), as UTC midnight.
+DateTime nepalTodayDate([DateTime? now]) {
+  final wall = nepalWallClock((now ?? DateTime.now()).toUtc());
+  return DateTime.utc(wall.year, wall.month, wall.day);
+}
+
+String _ymd(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+/// Parses upcoming birthdays response (`GET /life/birthdays/upcoming?days=30`).
+/// Never reads or stores ages or birth years.
+({List<FamilyDateItem> items, bool enabled}) parseUpcomingBirthdays(
+  Object? raw, {
+  int days = 30,
+  DateTime? now,
+}) {
+  if (raw is! Map) {
+    throw const FormatException('Malformed upcoming birthdays response');
+  }
+  if (raw['enabled'] != true) {
+    return (items: const <FamilyDateItem>[], enabled: false);
+  }
+  final list = raw['items'];
+  if (list is! List) {
+    throw const FormatException('Malformed upcoming birthdays items');
+  }
+  final today = nepalTodayDate(now);
+  final parsed = <FamilyDateItem>[];
+  for (final entry in list) {
+    if (entry is! Map) continue;
+    final personId = entry['personId'];
+    final dateStr = entry['date'];
+    if (personId is! String || personId.isEmpty || dateStr is! String) {
+      continue;
+    }
+    final celebration = parseIsoDateOnly(dateStr);
+    if (celebration == null) continue;
+    final daysAway = celebration.difference(today).inDays;
+    if (daysAway < 0 || daysAway > days) continue;
+    final rawName = entry['displayName'];
+    final displayName = rawName is String ? rawName.trim() : '';
+    parsed.add(
+      FamilyDateItem(
+        kind: FamilyDateKind.birthday,
+        id: personId,
+        title: displayName,
+        nepalDateYmd: _ymd(celebration),
+        daysAway: daysAway,
+      ),
+    );
+  }
+  return (items: parsed, enabled: true);
+}
+
+/// Parses visible active calendar events occurring within [days] in Nepal time.
+/// Undated/Tithi-only events are intentionally skipped (never guessed).
+List<FamilyDateItem> parseUpcomingEvents(
+  List<dynamic> rawEvents, {
+  int days = 30,
+  DateTime? now,
+}) {
+  final today = nepalTodayDate(now);
+  final parsed = <FamilyDateItem>[];
+  for (final raw in rawEvents) {
+    if (raw is! Map) continue;
+    if (raw['lifecycleState'] == 'CANCELLED') continue;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) continue;
+    final startsAt = raw['startsAt'] is String ? raw['startsAt'] as String : null;
+    final solarDate = raw['solarDate'] is String ? raw['solarDate'] as String : null;
+    DateTime? eventDay;
+    String? validStartsAt;
+    if (startsAt != null) {
+      final instant = DateTime.tryParse(startsAt);
+      if (instant != null && instant.isUtc) {
+        final wall = nepalWallClock(instant);
+        eventDay = DateTime.utc(wall.year, wall.month, wall.day);
+        validStartsAt = startsAt;
+      }
+    }
+    final allDay = raw['isAllDay'] == true;
+    if ((eventDay == null || allDay) && solarDate != null) {
+      final bs = BsDay.parse(solarDate);
+      if (bs != null && bs.ad != null) {
+        eventDay = bs.ad!;
+      }
+    }
+    if (eventDay == null) continue;
+    final daysAway = eventDay.difference(today).inDays;
+    if (daysAway < 0 || daysAway > days) continue;
+    final title = raw['title'] is String ? (raw['title'] as String).trim() : '';
+    final location =
+        raw['location'] is String ? (raw['location'] as String).trim() : '';
+    final rsvp = raw['myRsvp'] is String ? raw['myRsvp'] as String : null;
+    parsed.add(
+      FamilyDateItem(
+        kind: FamilyDateKind.event,
+        id: id,
+        title: title,
+        nepalDateYmd: _ymd(eventDay),
+        daysAway: daysAway,
+        startsAt: validStartsAt,
+        solarDate: solarDate,
+        isAllDay: allDay,
+        venue: location.isEmpty ? null : location,
+        myRsvp: rsvp,
+        isPrivate: raw['audienceScope'] == 'PRIVATE',
+        rawEvent: Map<String, dynamic>.from(raw),
+      ),
+    );
+  }
+  return parsed;
+}
+
+/// Combines and sorts birthdays and events chronologically in Nepal time.
+List<FamilyDateItem> mergeAndSortFamilyDates(
+  List<FamilyDateItem> birthdays,
+  List<FamilyDateItem> events,
+) {
+  int startMillis(FamilyDateItem item) {
+    final s = item.startsAt;
+    if (s == null) return -1;
+    final parsed = DateTime.tryParse(s);
+    return parsed?.toUtc().millisecondsSinceEpoch ?? -1;
+  }
+
+  final combined = <FamilyDateItem>[...birthdays, ...events];
+  combined.sort((a, b) {
+    final byDay = a.daysAway.compareTo(b.daysAway);
+    if (byDay != 0) return byDay;
+    final byStart = startMillis(a).compareTo(startMillis(b));
+    if (byStart != 0) return byStart;
+    final byKind = a.kind.index.compareTo(b.kind.index);
+    if (byKind != 0) return byKind;
+    final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (byTitle != 0) return byTitle;
+    return a.id.compareTo(b.id);
+  });
+  return combined;
+}
+
+/// Shared loader used by both Home and the Events tab.
+/// Each source fails independently: disabled or failing birthdays return
+/// events only with no error banner.
+Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
+  GenealogyApiService api, {
+  int days = 30,
+  DateTime? now,
+}) async {
+  var birthdays = <FamilyDateItem>[];
+  var birthdaysEnabled = false;
+  var birthdaysFailed = false;
+  var events = <FamilyDateItem>[];
+  var eventsFailed = false;
+
+  Future<void> fetchBirthdays() async {
+    try {
+      final raw = await api.requestJson(
+        '/life/birthdays/upcoming?days=$days',
+        boundAccountId: api.chatAccountId,
+      );
+      final parsed = parseUpcomingBirthdays(raw, days: days, now: now);
+      birthdaysEnabled = parsed.enabled;
+      birthdays = parsed.items;
+    } catch (_) {
+      birthdaysFailed = true;
+    }
+  }
+
+  Future<void> fetchEvents() async {
+    try {
+      final raw = await api.getCalendarEvents();
+      events = parseUpcomingEvents(raw, days: days, now: now);
+    } catch (_) {
+      eventsFailed = true;
+    }
+  }
+
+  await Future.wait([fetchBirthdays(), fetchEvents()]);
+  return FamilyDatesLoadResult(
+    items: mergeAndSortFamilyDates(birthdays, events),
+    birthdaysEnabled: birthdaysEnabled,
+    birthdaysFailed: birthdaysFailed,
+    eventsFailed: eventsFailed,
+  );
+}
+
+/// Returns the plain-language RSVP label for an event row.
+String rsvpStatusLabel(BuildContext context, String? rsvp) {
+  final copy = context.launchText;
+  return switch (rsvp) {
+    'GOING' => copy(ne: 'जानेछु', en: 'Going'),
+    'MAYBE' => copy(ne: 'सम्भवतः', en: 'Maybe'),
+    'DECLINED' => copy(ne: 'जान सक्दिन', en: 'Declined'),
+    _ => copy(ne: 'जवाफ दिइएको छैन', en: 'Not answered'),
+  };
+}
+
+/// Shares the person page's direct chat opener and pre-fills a birthday draft
+/// without sending it.
+Future<void> sendBirthdayWishes({
+  required BuildContext context,
+  required GenealogyApiService api,
+  required String personId,
+  required bool Function() isCurrent,
+}) async {
+  final draft = context.launchText(
+    ne: 'जन्मदिनको शुभकामना! 🎂',
+    en: 'Happy birthday! 🎂',
+  );
+  await openDirectChatWithPerson(
+    context: context,
+    api: api,
+    personId: personId,
+    isCurrent: isCurrent,
+    initialDraft: draft,
+  );
+}

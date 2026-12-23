@@ -39,6 +39,81 @@ String friendlyWall(DateTime wall, {required bool nepali}) =>
 String _unavailable(bool nepali) =>
     nepali ? 'समय उपलब्ध छैन' : 'Time unavailable';
 
+const _enWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _neWeekdays = ['सोम', 'मंग', 'बुध', 'बिही', 'शुक्र', 'शनि', 'आइत'];
+
+/// True when the device's local offset differs from Nepal Standard Time (UTC+05:45).
+bool isOutsideNepalTimeZone({DateTime? reference, Duration? deviceOffset}) {
+  final offset =
+      deviceOffset ?? (reference ?? DateTime.now()).toLocal().timeZoneOffset;
+  return offset != const Duration(minutes: 345);
+}
+
+/// Strictly parses a Gregorian YYYY-MM-DD calendar date without rollover.
+DateTime? parseIsoDateOnly(String value) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value.trim());
+  if (match == null) return null;
+  final y = int.parse(match.group(1)!);
+  final m = int.parse(match.group(2)!);
+  final d = int.parse(match.group(3)!);
+  final date = DateTime.utc(y, m, d);
+  if (date.year != y || date.month != m || date.day != d) return null;
+  return date;
+}
+
+/// Formats a wall-clock date as "Fri, 25 Dec" (or with year when [includeYear] is true).
+String friendlyWeekdayDate(
+  DateTime wall, {
+  required bool nepali,
+  bool includeYear = false,
+}) {
+  final weekday = (nepali ? _neWeekdays : _enWeekdays)[wall.weekday - 1];
+  final month = (nepali ? _neMonths : _enMonths)[wall.month - 1];
+  final base = includeYear
+      ? '$weekday, ${wall.day} $month ${wall.year}'
+      : '$weekday, ${wall.day} $month';
+  return localDigits(base, nepali: nepali);
+}
+
+/// Formats a strict YYYY-MM-DD date as "Fri, 25 Dec" (no year by default).
+String? friendlyDateOnly(
+  String ymd, {
+  required bool nepali,
+  bool includeYear = false,
+}) {
+  final parsed = parseIsoDateOnly(ymd);
+  if (parsed == null) return null;
+  return friendlyWeekdayDate(parsed, nepali: nepali, includeYear: includeYear);
+}
+
+/// Formats a server UTC instant as "Fri, 25 Dec · 10:00 AM", appending
+/// " · Nepal time" only when the device is in a different time zone.
+String friendlyEventDateTime(
+  Object? value, {
+  required bool nepali,
+  bool includeYear = false,
+  bool dateOnly = false,
+  Duration? deviceOffset,
+}) {
+  final parsed = value is String ? DateTime.tryParse(value) : null;
+  if (parsed == null) return _unavailable(nepali);
+  if (!parsed.isUtc) {
+    return friendlyWeekdayDate(parsed,
+        nepali: nepali, includeYear: includeYear);
+  }
+  final wall = nepalWallClock(parsed);
+  final datePart =
+      friendlyWeekdayDate(wall, nepali: nepali, includeYear: includeYear);
+  // An all-day event has no time to claim.
+  if (dateOnly) return datePart;
+  final timePart = friendlyClock(wall, nepali: nepali);
+  final zoneSuffix =
+      isOutsideNepalTimeZone(reference: parsed, deviceOffset: deviceOffset)
+          ? (nepali ? ' · नेपाल समय' : ' · Nepal time')
+          : '';
+  return '$datePart · $timePart$zoneSuffix';
+}
+
 /// A server instant in Nepal time. A value without a zone (a plain date) is
 /// shown as its recorded date only, never shifted.
 String friendlyDateTime(Object? value, {required bool nepali}) {

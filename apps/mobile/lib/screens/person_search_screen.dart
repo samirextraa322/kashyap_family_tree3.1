@@ -1,5 +1,7 @@
-import 'nepali_calendar_screen.dart';
+import '../config/app_layout.dart';
 import '../widgets/heritage.dart';
+import '../widgets/messages_icon_button.dart';
+import 'family_events_screen.dart';
 import 'home_dashboard.dart';
 import 'member_account_screen.dart';
 import 'my_claims_screen.dart';
@@ -31,6 +33,9 @@ class PersonSearchScreen extends StatefulWidget {
   final bool canFindFamily;
   final ValueChanged<Locale>? onLanguageSelected;
 
+  /// Test override for the tabs in `config/app_layout.dart`.
+  final List<AppTabConfig>? tabs;
+
   const PersonSearchScreen(
       {super.key,
       required this.apiService,
@@ -40,13 +45,15 @@ class PersonSearchScreen extends StatefulWidget {
       this.findFamilyOnOpen = false,
       this.canFindFamily = false,
       this.onLanguageSelected,
-      this.onDisablePush});
+      this.onDisablePush,
+      this.tabs});
 
   @override
   State<PersonSearchScreen> createState() => _PersonSearchScreenState();
 }
 
-class _PersonSearchScreenState extends State<PersonSearchScreen> {
+class _PersonSearchScreenState extends State<PersonSearchScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   List<PersonSummary> _results = [];
   List<PersonSummary> _directory = [];
@@ -54,7 +61,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   bool _isLoading = false;
   String? _error;
   int _searchVersion = 0;
-  int _tab = 0;
+  AppTab _tab = AppTab.home;
+  int _unread = 0;
+  int _unreadSession = -1;
+  int _unreadRequest = 0;
   String? _treeId;
   bool _familyLinkConfirmed = false;
   String? _myPersonId;
@@ -80,7 +90,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
       setState(() {
         _myPersonSession = session;
         _myPersonId = id;
-        if (_tab == 1 && !_canFindFamily && _treeId == null && id != null) {
+        if (_tab == AppTab.tree &&
+            !_canFindFamily &&
+            _treeId == null &&
+            id != null) {
           _treeId = id;
         }
       });
@@ -99,17 +112,65 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.findFamilyOnOpen) {
-      _tab = 1;
+    WidgetsBinding.instance.addObserver(this);
+    widget.apiService.sessionChanges.addListener(_sessionChanged);
+    if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
+    if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
+      _tab = AppTab.tree;
     }
     if (!widget.findFamilyOnOpen) _performSearch('');
+    _loadUnread();
+  }
+
+  List<AppTabConfig> get _tabs => widget.tabs ?? visibleAppTabs;
+
+  bool _shows(AppTab tab) => _tabs.any((entry) => entry.tab == tab);
+
+  void _sessionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadUnread();
+  }
+
+  /// Loaded on opening, on return from Messages and on resume; never polled.
+  /// Any failure just leaves the icon without a badge.
+  Future<void> _loadUnread() async {
+    final api = widget.apiService;
+    if (api.authToken == null) return;
+    final session = api.pushSessionGeneration;
+    final request = ++_unreadRequest;
+    var count = 0;
+    try {
+      final rows = await api.requestJson('/chat/conversations',
+          boundAccountId: api.chatAccountId);
+      if (rows is List) {
+        for (final row in rows) {
+          final unread = row is Map ? row['unreadCount'] : null;
+          if (unread is int && unread > 0) count += unread;
+        }
+      }
+    } catch (_) {
+      count = 0;
+    }
+    if (!mounted ||
+        request != _unreadRequest ||
+        session != api.pushSessionGeneration) {
+      return;
+    }
+    setState(() {
+      _unread = count;
+      _unreadSession = session;
+    });
   }
 
   Future<void> _performSearch(String query) async {
     final version = ++_searchVersion;
     final session = widget.apiService.pushSessionGeneration;
     final normalized = query.trim();
-    if (_tab == 1 && _canFindFamily && normalized.isEmpty) {
+    if (_tab == AppTab.tree && _canFindFamily && normalized.isEmpty) {
       setState(() {
         _isLoading = false;
         _error = null;
@@ -158,15 +219,108 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.apiService.sessionChanges.removeListener(_sessionChanged);
     _searchController.dispose();
     super.dispose();
+  }
+
+  Widget _messagesButton() => MessagesIconButton(
+      unreadCount: _unreadSession == widget.apiService.pushSessionGeneration &&
+              widget.apiService.authToken != null
+          ? _unread
+          : 0,
+      onPressed: _openMessages);
+
+  Future<void> _openMessages() async {
+    final api = widget.apiService;
+    final findFamily = _canFindFamily;
+    final signIn = widget.onSignIn;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (pageContext) => ListenableBuilder(
+                listenable: api.sessionChanges,
+                builder: (_, __) => ChatScreen(
+                    // A new sign-in gets a fresh inbox, not the old one's state.
+                    key: ValueKey('messages-${api.pushSessionGeneration}'),
+                    apiService: api,
+                    onFindFamily: findFamily
+                        ? () {
+                            Navigator.pop(pageContext);
+                            _openFamilyDiscovery();
+                          }
+                        : null,
+                    onSignIn: signIn == null
+                        ? null
+                        : () {
+                            Navigator.pop(pageContext);
+                            signIn();
+                          }))));
+    if (mounted) await _loadUnread();
+  }
+
+  /// Switches to [tab]; a tab hidden in the layout opens as its own page.
+  void _selectTab(AppTab tab) {
+    if (!_shows(tab)) {
+      _openHiddenTab(tab);
+      return;
+    }
+    setState(() {
+      if (_tab == AppTab.tree && _canFindFamily && tab == AppTab.home) {
+        _searchController.clear();
+        ++_searchVersion;
+        _isLoading = false;
+        _error = null;
+      }
+      _tab = tab;
+      if (tab == AppTab.tree) {
+        _treeId =
+            _canFindFamily ? null : (_currentMyPersonId ?? _selectedPerson?.id);
+      }
+    });
+    if (tab == AppTab.tree &&
+        !_canFindFamily &&
+        _treeId == null &&
+        widget.apiService.authToken != null) {
+      _loadMyPersonIdForTree();
+    }
+    if (tab == AppTab.home &&
+        _directory.isEmpty &&
+        _searchController.text.isEmpty) {
+      _performSearch('');
+    }
+  }
+
+  void _openHiddenTab(AppTab tab) {
+    final Widget? page = switch (tab) {
+      AppTab.events => FamilyEventsScreen(
+          api: widget.apiService,
+          onSignIn: widget.onSignIn,
+          showBackButton: true),
+      AppTab.community => CommunityScreen(
+          apiService: widget.apiService, onSignIn: widget.onSignIn),
+      AppTab.profile => MemberAccountScreen(
+          api: widget.apiService,
+          onSignIn: widget.onSignIn,
+          onSignOut: widget.onSignOut,
+          onLanguageSelected: widget.onLanguageSelected),
+      // Home and the tree chooser live in this screen.
+      AppTab.home || AppTab.tree => null,
+    };
+    if (page != null) {
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+    } else if (_shows(AppTab.home)) {
+      _selectTab(AppTab.home);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
+    final chooser = _tab == AppTab.tree && _treeId == null;
     return Scaffold(
-      appBar: _tab == 0 || (_tab == 1 && _treeId == null)
+      appBar: _tab == AppTab.home || chooser
           ? AppBar(
               centerTitle: false,
               title: Column(
@@ -179,16 +333,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                             .copyWith(color: AppTheme.saffron, fontSize: 19)),
                   ]),
               actions: [
-                if (_tab == 0)
-                  IconButton(
-                    tooltip: copy(ne: 'पात्रो', en: 'Calendar'),
-                    icon: const Icon(Icons.calendar_month_outlined),
-                    onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) =>
-                                NepaliCalendarScreen(api: widget.apiService))),
-                  ),
+                _messagesButton(),
                 if (widget.apiService.authToken != null)
                   IconButton(
                       tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
@@ -210,35 +355,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             )
           : null,
       bottomNavigationBar: HeritageNavigation(
-          selected: _tab,
-          onSelect: (index) {
-            setState(() {
-              if (_tab == 1 && _canFindFamily && index == 0) {
-                _searchController.clear();
-                ++_searchVersion;
-                _isLoading = false;
-                _error = null;
-              }
-              _tab = index;
-              if (index == 1) {
-                final selfId = _currentMyPersonId;
-                _treeId = _canFindFamily
-                    ? null
-                    : (selfId ?? _selectedPerson?.id);
-              }
-            });
-            if (index == 1 &&
-                !_canFindFamily &&
-                _treeId == null &&
-                widget.apiService.authToken != null) {
-              _loadMyPersonIdForTree();
-            }
-            if (index == 0 &&
-                _directory.isEmpty &&
-                _searchController.text.isEmpty) {
-              _performSearch('');
-            }
-          }),
+          selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
       drawer: AppMenu(
           api: widget.apiService,
           selectedPerson: _selectedPerson,
@@ -251,6 +368,28 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
       body: _tabBody(),
     );
   }
+
+  /// The tree view owns its app bar, so room for the Messages icon is reserved
+  /// at its top right and the icon is laid over that space.
+  Widget _treeWithMessages(String rootPersonId) => Builder(builder: (context) {
+        final media = MediaQuery.of(context);
+        return Stack(fit: StackFit.expand, children: [
+          MediaQuery(
+              data: media.copyWith(
+                  padding: media.padding
+                      .copyWith(right: media.padding.right + 48)),
+              child: ReadOnlyTreeScreen(
+                  rootPersonId: rootPersonId, apiService: widget.apiService)),
+          Positioned(
+              top: media.padding.top,
+              right: media.padding.right,
+              width: 48,
+              height: kToolbarHeight,
+              child: Material(
+                  type: MaterialType.transparency,
+                  child: Center(child: _messagesButton()))),
+        ]);
+      });
 
   void _openPerson(PersonSummary person) {
     setState(() => _selectedPerson = person);
@@ -266,8 +405,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   void _openTree(String? personId) {
     final id = personId ?? _selectedPerson?.id;
     if (id == null) {
+      if (!_shows(AppTab.tree)) {
+        _openHiddenTab(AppTab.tree);
+        return;
+      }
       setState(() {
-        _tab = 1;
+        _tab = AppTab.tree;
         _treeId = null;
       });
     } else {
@@ -288,8 +431,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
   }
 
   void _openFamilyDiscovery() {
+    if (!_shows(AppTab.tree)) {
+      _openHiddenTab(AppTab.tree);
+      return;
+    }
     setState(() {
-      _tab = 1;
+      _tab = AppTab.tree;
       _treeId = null;
     });
     if (_searchController.text.trim().isEmpty) _performSearch('');
@@ -311,8 +458,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
     ));
   }
 
-  void _openMessages() => setState(() => _tab = 2);
-
   Future<void> _acceptFamilyInvitation() async {
     final session = widget.apiService.pushSessionGeneration;
     final linked = await Navigator.of(context).push<bool>(MaterialPageRoute(
@@ -327,43 +472,61 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
     if (linked == true &&
         mounted &&
         widget.apiService.pushSessionGeneration == session) {
-      setState(() => _tab = 4);
+      _selectTab(AppTab.profile);
     }
   }
 
   Widget _tabBody() {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
-    if (_tab == 2) {
-      return ChatScreen(
-          // A new sign-in gets a fresh inbox instead of the previous session's state.
-          key: ValueKey(
-              'messages-tab-${widget.apiService.pushSessionGeneration}'),
-          apiService: widget.apiService,
-          onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
+    if (_tab == AppTab.events) {
+      return FamilyEventsScreen(
+          key:
+              ValueKey('events-tab-${widget.apiService.pushSessionGeneration}'),
+          api: widget.apiService,
+          messagesAction: _messagesButton(),
           onSignIn: widget.onSignIn);
     }
-    if (_tab == 3) {
+    if (_tab == AppTab.community) {
       return CommunityScreen(
         apiService: widget.apiService,
         onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
         onSignIn: widget.onSignIn,
+        messagesAction: _messagesButton(),
       );
     }
-    if (_tab == 4) {
+    if (_tab == AppTab.profile) {
       return MemberAccountScreen(
           api: widget.apiService,
           onSignIn: widget.onSignIn,
           onSignOut: widget.onSignOut,
           onLanguageSelected: widget.onLanguageSelected);
     }
-    if (_tab == 1 && _treeId != null) {
-      return ReadOnlyTreeScreen(
-          rootPersonId: _treeId!, apiService: widget.apiService);
+    if (_tab == AppTab.tree && _treeId != null) {
+      return _treeWithMessages(_treeId!);
     }
-    final discovery = _tab == 1 && _canFindFamily;
+    final discovery = _tab == AppTab.tree && _canFindFamily;
     final hasQuery = _searchController.text.trim().isNotEmpty;
-    final searching = hasQuery || (_tab == 1 && !discovery);
+    final searching = hasQuery || (_tab == AppTab.tree && !discovery);
+    final home = _tab == AppTab.home;
+    final searchField = TextField(
+        key: const Key('family-search-query'),
+        controller: _searchController,
+        onChanged: _performSearch,
+        decoration: InputDecoration(
+            hintText: context.launchText(
+                ne: 'परिवारका सदस्य खोज्नुहोस्…', en: 'Search family members…'),
+            prefixIcon: const Icon(Icons.search, size: 21),
+            suffixIcon: _searchController.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: context.launchText(
+                        ne: 'खोज मेट्नुहोस्', en: 'Clear search'),
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () {
+                      _searchController.clear();
+                      _performSearch('');
+                    })));
     return ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         children: [
@@ -391,7 +554,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             ),
             const SizedBox(height: 8),
           ],
-          if (_tab == 1 && !_canFindFamily)
+          if (_tab == AppTab.tree && !_canFindFamily)
             HeritageHeading(
                 context.launchText(
                     ne: 'आफ्नो वंशावली रुख हेर्नुहोस्',
@@ -400,26 +563,39 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                     ne: 'रुख सुरु गर्न व्यक्ति छान्नुहोस्।',
                     en: 'Choose a person to start.'),
                 icon: Icons.account_tree_outlined),
-          TextField(
-              key: const Key('family-search-query'),
-              controller: _searchController,
-              onChanged: _performSearch,
-              decoration: InputDecoration(
-                  hintText: context.launchText(
-                      ne: 'परिवारका सदस्य खोज्नुहोस्…',
-                      en: 'Search family members…'),
-                  prefixIcon: const Icon(Icons.search, size: 21),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: context.launchText(
-                              ne: 'खोज मेट्नुहोस्', en: 'Clear search'),
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () {
-                            _searchController.clear();
-                            _performSearch('');
-                          }))),
-          const SizedBox(height: 18),
+          if (home)
+            HomeDashboard(
+                key: const ValueKey('home-dashboard'),
+                api: widget.apiService,
+                directory: _directory,
+                onPerson: _openPerson,
+                onTree: _openTree,
+                onCalendar: _openCalendar,
+                onEvents: () => _selectTab(AppTab.events),
+                onProfile: () => _selectTab(AppTab.profile),
+                searchField: searchField,
+                searching: searching,
+                onSignIn: widget.onSignIn,
+                onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
+                onViewVerification: _openVerification,
+                onMyPersonId: (id) {
+                  _myPersonSession = widget.apiService.pushSessionGeneration;
+                  _myPersonId = id;
+                },
+                onNotices: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => OfficialNoticesScreen(
+                            apiService: widget.apiService))),
+                onCulture: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => CulturalContentScreen(
+                            apiService: widget.apiService))))
+          else ...[
+            searchField,
+            const SizedBox(height: 16),
+          ],
           if (discovery && !hasQuery)
             HeritageEmpty(
                 icon: Icons.person_search_outlined,
@@ -467,7 +643,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                         ListTile(
                           selected: _selectedPerson?.id == person.id,
                           onTap: () {
-                            if (_tab == 1 && !discovery) {
+                            if (_tab == AppTab.tree && !discovery) {
                               setState(() {
                                 _selectedPerson = person;
                                 _treeId = person.id;
@@ -527,33 +703,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                       ]),
                 )),
           ],
-          if (_tab == 0 && !searching)
-            HomeDashboard(
-                key: const ValueKey('home-dashboard'),
-                api: widget.apiService,
-                directory: _directory,
-                onPerson: _openPerson,
-                onTree: _openTree,
-                onCalendar: _openCalendar,
-                onProfile: () => setState(() => _tab = 4),
-                onSignIn: widget.onSignIn,
-                onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
-                onViewVerification: _openVerification,
-                onMyPersonId: (id) {
-                  _myPersonSession = widget.apiService.pushSessionGeneration;
-                  _myPersonId = id;
-                },
-                onNotices: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => OfficialNoticesScreen(
-                            apiService: widget.apiService))),
-                onCulture: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => CulturalContentScreen(
-                            apiService: widget.apiService))),
-                onMessages: _openMessages),
         ]);
   }
 }

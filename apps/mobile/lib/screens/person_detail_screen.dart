@@ -138,87 +138,16 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     if (!_current || _messaging) return;
     setState(() => _messaging = true);
     try {
-      final created = await _api.requestJson(
-        '/chat/conversations',
-        method: 'POST',
-        data: {'type': 'DIRECT', 'personId': p.id},
-        boundAccountId: _api.chatAccountId,
+      await openDirectChatWithPerson(
+        context: context,
+        api: _api,
+        personId: p.id,
+        isCurrent: () => _current,
       );
-      if (!_current) return;
-      if (created is! Map) {
-        throw const FormatException('Malformed conversation');
-      }
-      final profile = await _api.getMyProfile();
-      if (!_current) return;
-      final user = profile['user'];
-      final userId = profile['id'] ??
-          profile['userId'] ??
-          (user is Map ? user['id'] : null);
-      if (userId is! String || userId.isEmpty) {
-        throw const FormatException('Missing account ID');
-      }
-      final conversation = Map<String, dynamic>.from(created);
-      if (conversation['isParticipant'] != true &&
-          conversation['id'] is String) {
-        await _api.requestJson(
-          '/chat/conversations/${conversation['id']}/join',
-          method: 'POST',
-          boundAccountId: _api.chatAccountId,
-        );
-        if (!_current) return;
-      }
-      if (!mounted || !_current) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => ChatConversationScreen(
-            api: _api,
-            conversation: {...conversation, 'isParticipant': true},
-            userId: userId,
-          ),
-        ),
-      );
-    } catch (_) {
-      if (!mounted || !_current) return;
-      await _showCannotMessageDialog();
     } finally {
       if (_current) {
         setState(() => _messaging = false);
       }
-    }
-  }
-
-  Future<void> _showCannotMessageDialog() async {
-    final copy = context.launchText;
-    final invite = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          copy(ne: 'सन्देश पठाउन मिल्दैन', en: 'Cannot message yet'),
-        ),
-        content: Text(
-          copy(
-            ne: 'यी व्यक्तिलाई अहिले सन्देश पठाउन मिल्दैन। उहाँलाई एपमा सामेल हुन निम्तो दिन सक्नुहुन्छ।',
-            en: 'This person cannot be messaged yet. You can invite them to join.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(copy(ne: 'बन्द गर्नुहोस्', en: 'Close')),
-          ),
-          FilledButton(
-            key: const Key('cannot-message-invite'),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (invite == true && mounted && _current) {
-      _openInvite();
     }
   }
 

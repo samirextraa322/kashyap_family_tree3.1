@@ -656,14 +656,15 @@ void main() {
               onNotices: () {},
               onCulture: () {},
               onProfile: () {},
-              onMessages: () {},
             ),
           ),
         ),
         locale: const Locale('en'),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, सीता शर्मा'), findsOneWidget);
+      // A linked member is greeted by first name; the blank English name falls
+      // back to the Nepali one.
+      expect(find.text('Welcome, सीता'), findsOneWidget);
     });
   });
 

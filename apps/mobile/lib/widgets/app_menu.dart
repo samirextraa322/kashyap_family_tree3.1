@@ -16,8 +16,9 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'language_choice.dart';
 
-/// Side menu. The bottom bar already holds Home, Tree, Messages, Community and
-/// Profile, so those are not repeated here.
+/// Side menu. The bottom bar already holds Home, Events, Tree, Community and
+/// Profile, and Messages is the chat icon at the top, so those are not repeated
+/// here.
 class AppMenu extends StatelessWidget {
   const AppMenu({
     super.key,

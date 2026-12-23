@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/dev_preview/preview_app.dart';
 import 'package:kashyap_mobile/dev_preview/preview_repository.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
+import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
+import 'package:kashyap_mobile/widgets/heritage.dart';
 
 void main() {
   test('preview requires explicit opt-in and debug mode', () {
@@ -143,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text('OFFLINE SYNTHETIC PREVIEW · नमूना मात्र'), findsOneWidget);
-    expect(find.text('Welcome, Synthetic Member'), findsOneWidget);
+    expect(find.text('Welcome, Synthetic'), findsOneWidget);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 740);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -152,29 +154,35 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
 
-    final calendar = find.byTooltip('Calendar');
+    final messages = find.byTooltip('Messages');
     final notifications = find.byTooltip('Notifications');
-    expect(find.descendant(of: find.byType(AppBar), matching: calendar),
+    expect(find.descendant(of: find.byType(AppBar), matching: messages),
         findsOneWidget);
-    expect(tester.getCenter(calendar).dx, lessThan(tester.getCenter(notifications).dx));
+    expect(tester.getCenter(messages).dx,
+        lessThan(tester.getCenter(notifications).dx));
+    expect(find.byTooltip('Calendar'), findsNothing);
     expect(find.text('Calendar'), findsNothing);
     expect(tester.takeException(), isNull);
-    await tester.tap(calendar);
+    await tester.tap(find.descendant(
+        of: find.byType(HeritageNavigation), matching: find.byIcon(Icons.event_outlined)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();
     expect(find.text('Family calendar'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(calendar, findsOneWidget);
 
-    final homeList = find.ancestor(
-        of: find.text('Welcome, Synthetic Member'),
-        matching: find.byType(Scrollable));
-    final viewAll = find.text('View all').hitTestable();
-    await tester.scrollUntilVisible(viewAll, 180, scrollable: homeList);
-    await tester.tap(viewAll);
+    final manage = find.text('Manage events').hitTestable();
+    await tester.scrollUntilVisible(manage, 180,
+        scrollable: find
+            .descendant(
+                of: find.byType(NepaliCalendarScreen),
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.tap(manage);
     await tester.pumpAndSettle();
     expect(find.text('Calendar'), findsOneWidget);
     expect(find.text('Synthetic family gathering'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
     tester.platformDispatcher.clearTextScaleFactorTestValue();

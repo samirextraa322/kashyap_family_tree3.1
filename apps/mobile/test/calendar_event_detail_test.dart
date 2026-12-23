@@ -184,7 +184,7 @@ void main() {
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
 
-    final nepalFinder = find.textContaining('10 Nov 2026, 10:00 AM');
+    final nepalFinder = find.textContaining('10 Nov 2026 · 10:00 AM');
     final localFinder = find.byKey(const ValueKey('detail-device-local-time'));
     expect(nepalFinder, findsOneWidget);
     expect(localFinder, findsOneWidget);

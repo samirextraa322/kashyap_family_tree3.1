@@ -203,19 +203,25 @@ void main() {
         find.descendant(
             of: find.byType(HeritageNavigation), matching: find.text('Reels')),
         findsNothing);
-    await tester.tap(find.descendant(
-        of: find.byType(HeritageNavigation), matching: find.text('Messages')));
+    expect(
+        find.descendant(
+            of: find.byType(HeritageNavigation),
+            matching: find.text('Messages')),
+        findsNothing);
+    await tester.tap(find.byTooltip('Messages'));
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
     expect(paths, contains('/chat/conversations'));
-    await tester.tap(find.descendant(
-        of: find.byType(HeritageNavigation), matching: find.text('Home')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Calendar'));
-    await tester.pumpAndSettle();
-    await capture(tester, 'calendar');
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Calendar'), findsNothing);
+    await tester.tap(find.descendant(
+        of: find.byType(HeritageNavigation), matching: find.text('Events')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Family calendar'), findsOneWidget);
+    await capture(tester, 'calendar');
     await tester.tap(find.descendant(
         of: find.byType(HeritageNavigation), matching: find.text('Profile')));
     await tester.pumpAndSettle();
@@ -272,8 +278,7 @@ void main() {
             onCalendar: () {},
             onNotices: () {},
             onCulture: () {},
-            onProfile: () {},
-            onMessages: () {}))));
+            onProfile: () {}))));
     await tester.pump();
     api.setAuthToken('member-b');
     pending.complete({

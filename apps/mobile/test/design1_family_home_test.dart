@@ -1,0 +1,651 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/config/app_layout.dart';
+import 'package:kashyap_mobile/screens/access_invite_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_event_card.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/community_screen.dart';
+import 'package:kashyap_mobile/screens/family_events_screen.dart';
+import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/member_account_screen.dart';
+import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
+import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
+import 'package:kashyap_mobile/services/chat_connection.dart';
+import 'package:kashyap_mobile/services/family_dates.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/heritage.dart';
+
+import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
+import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
+
+/// 24 Dec 2026, 11:45 in Nepal.
+final _now = DateTime.utc(2026, 12, 24, 6);
+
+String _jwt(String userId) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': userId})))}.signature';
+
+/// Refuses the live chat socket at once, so no test opens a real connection.
+class _NoSocketApi extends GenealogyApiService {
+  _NoSocketApi({super.sessionStore, super.chatOutboxStore, super.client});
+
+  @override
+  Future<ChatConnection> openChatConnection() async =>
+      throw StateError('No live chat socket in tests');
+}
+
+Map<String, dynamic> _event(String id, String title, String? startsAt,
+        {bool allDay = false, String? rsvp}) =>
+    {
+      'id': id,
+      'title': title,
+      'startsAt': startsAt,
+      'isAllDay': allDay,
+      'audienceScope': 'COMMUNITY',
+      'lifecycleState': 'ACTIVE',
+      'location': 'Fictional hall',
+      'myRsvp': rsvp,
+    };
+
+Map<String, dynamic> _birthday(String id, String name, String date) => {
+      'personId': id,
+      'displayName': name,
+      'date': date,
+      'daysAway': 0,
+    };
+
+class _Backend {
+  bool linked = true;
+  List<dynamic> claims = [];
+  List<Map<String, dynamic>> events = [];
+  List<Map<String, dynamic>> birthdays = [];
+  bool birthdaysEnabled = true;
+  int birthdayStatus = 200;
+  int eventStatus = 200;
+  int chatStatus = 200;
+  int directStatus = 201;
+  int unread = 0;
+  String name = 'Sita Sharma';
+  Completer<void>? hold;
+  final writes = <String>[];
+
+  Future<http.Response> handle(http.Request request) async {
+    final path = request.url.path;
+    if (request.method != 'GET') writes.add('${request.method} $path');
+    if (path == '/profile/me') {
+      return jsonResponse({
+        'id': 'me-user',
+        'personId': linked ? 'p-me' : null,
+        'person': linked
+            ? {'primaryNameEnglish': name, 'primaryNameNepali': 'सीता शर्मा'}
+            : null,
+      });
+    }
+    if (path == '/claims/mine') {
+      return jsonResponse({'items': claims, 'nextCursor': null});
+    }
+    if (path == '/genealogy/people/p-me') {
+      return jsonResponse({
+        'id': 'p-me',
+        'primaryNameNepali': 'सीता शर्मा',
+        'primaryNameEnglish': name,
+        'gender': 'FEMALE',
+        'livingStatus': 'LIVING',
+      });
+    }
+    if (path == '/genealogy/people/p-me/tree') {
+      return jsonResponse({
+        'id': 'p-me',
+        'nameNepali': 'सीता',
+        'nameEnglish': name,
+        'gender': 'FEMALE',
+        'generation': 4,
+        'livingStatus': 'LIVING',
+        'spouses': [],
+        'children': [],
+        'ancestors': [],
+        'hasMoreAncestors': false,
+        'hasMoreDescendants': false,
+      });
+    }
+    if (path == '/genealogy/search') {
+      return jsonResponse({'items': [], 'total': 0, 'page': 1, 'limit': 20});
+    }
+    if (path == '/life/birthdays/upcoming') {
+      await hold?.future;
+      return jsonResponse(
+          {'enabled': birthdaysEnabled, 'items': birthdays}, birthdayStatus);
+    }
+    if (path == '/calendar/events') {
+      await hold?.future;
+      return jsonResponse(events, eventStatus);
+    }
+    if (path == '/chat/conversations') {
+      if (request.method == 'POST') {
+        return jsonResponse({
+          'id': 'conversation-1',
+          'type': 'DIRECT',
+          'title': 'Fictional relative',
+          'isParticipant': true,
+        }, directStatus);
+      }
+      return jsonResponse([
+        {'id': 'a', 'type': 'DIRECT', 'unreadCount': unread},
+        {'id': 'b', 'type': 'DIRECT', 'unreadCount': 0},
+      ], chatStatus);
+    }
+    return jsonResponse([]);
+  }
+
+  GenealogyApiService api({bool signedIn = true}) {
+    final api = _NoSocketApi(
+      sessionStore: MemorySessionStore(),
+      chatOutboxStore: MemoryChatOutboxStore(),
+      client: MockClient(handle),
+    );
+    if (signedIn) api.setAuthToken(_jwt('me-user'));
+    addTearDown(api.dispose);
+    return api;
+  }
+}
+
+Widget _app(Widget home, {Locale locale = const Locale('en')}) => MaterialApp(
+      theme: AppTheme.theme,
+      locale: locale,
+      supportedLocales: const [Locale('en'), Locale('ne')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: home,
+    );
+
+Widget _home(GenealogyApiService api, {Locale locale = const Locale('en')}) =>
+    _app(
+      Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: HomeDashboard(
+            api: api,
+            now: () => _now,
+            directory: const [],
+            onPerson: (_) {},
+            onTree: (_) {},
+            onCalendar: () {},
+            onNotices: () {},
+            onCulture: () {},
+            onProfile: () {},
+            onFindFamily: () {},
+            onViewVerification: () {},
+          ),
+        ),
+      ),
+      locale: locale,
+    );
+
+Finder _tab(String label) => find.descendant(
+    of: find.byType(HeritageNavigation), matching: find.text(label));
+
+Finder _inNext(Finder matching) => find.descendant(
+    of: find.byKey(const ValueKey('home-next-card')), matching: matching);
+
+Future<void> _finish(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+}
+
+double _y(WidgetTester tester, Finder finder) => tester.getTopLeft(finder).dy;
+
+void main() {
+  testWidgets('tabs are in order and each opens its own page', (tester) async {
+    final api = _Backend().api();
+    await tester.pumpWidget(_app(PersonSearchScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(
+        bar.destinations
+            .cast<NavigationDestination>()
+            .map((destination) => destination.label),
+        ['Home', 'Events', 'Tree', 'Community', 'Profile']);
+    expect(find.byType(HomeDashboard), findsOneWidget);
+    expect(find.byTooltip('Messages'), findsOneWidget);
+    expect(find.byTooltip('Calendar'), findsNothing);
+
+    await tester.tap(_tab('Events'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyEventsScreen), findsOneWidget);
+    expect(find.byTooltip('Messages'), findsOneWidget);
+
+    await tester.tap(_tab('Tree'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadOnlyTreeScreen), findsOneWidget);
+    expect(find.byTooltip('Messages'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(_tab('Community'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CommunityScreen), findsOneWidget);
+    expect(find.byTooltip('Messages'), findsOneWidget);
+
+    await tester.tap(_tab('Profile'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MemberAccountScreen), findsOneWidget);
+    await _finish(tester);
+  });
+
+  testWidgets('bar selection follows the position among visible tabs',
+      (tester) async {
+    AppTab? picked;
+    await tester.pumpWidget(_app(Scaffold(
+      bottomNavigationBar: HeritageNavigation(
+        selected: AppTab.home,
+        tabs: appTabs.reversed.toList(),
+        onSelect: (tab) => picked = tab,
+      ),
+    )));
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        4);
+    await tester.tap(find.text('Events'));
+    expect(picked, AppTab.events);
+  });
+
+  testWidgets('a hidden tab opens as its own page instead', (tester) async {
+    final api = _Backend().api();
+    await tester.pumpWidget(_app(PersonSearchScreen(
+      apiService: api,
+      tabs: appTabs.where((entry) => entry.tab != AppTab.events).toList(),
+    )));
+    await tester.pumpAndSettle();
+    expect(_tab('Events'), findsNothing);
+    final all = find.byKey(const ValueKey('home-all-events'));
+    await tester.ensureVisible(all);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyEventsScreen), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _finish(tester);
+  });
+
+  group('Messages icon', () {
+    Finder badge(String text) => find.descendant(
+        of: find.byKey(const ValueKey('appbar-messages-button')),
+        matching: find.text(text));
+    const badgeKey = ValueKey('messages-unread-badge');
+
+    testWidgets('shows unread, and reloads after returning from Messages',
+        (tester) async {
+      final backend = _Backend()..unread = 3;
+      await tester
+          .pumpWidget(_app(PersonSearchScreen(apiService: backend.api())));
+      await tester.pumpAndSettle();
+      expect(badge('3'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Messages'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      backend.unread = 5;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(badge('5'), findsOneWidget);
+      await _finish(tester);
+    });
+
+    for (final entry in {
+      'nothing unread': (0, 200, true),
+      'a failed request': (4, 500, true),
+      'not admitted': (4, 403, true),
+      'signed out': (4, 200, false),
+    }.entries) {
+      testWidgets('has no badge and no error with ${entry.key}',
+          (tester) async {
+        final (unread, status, signedIn) = entry.value;
+        final backend = _Backend()
+          ..unread = unread
+          ..chatStatus = status;
+        await tester.pumpWidget(_app(
+            PersonSearchScreen(apiService: backend.api(signedIn: signedIn))));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Messages'), findsOneWidget);
+        expect(find.byKey(badgeKey), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        await _finish(tester);
+      });
+    }
+  });
+
+  group('Events tab', () {
+    Widget screen(GenealogyApiService api, DateTime now) =>
+        _app(FamilyEventsScreen(api: api, now: () => now));
+
+    testWidgets('lists in date order and regroups across Nepal midnight',
+        (tester) async {
+      final backend = _Backend()
+        ..events = [
+          _event('later', 'Later gathering', '2027-01-05T04:15:00Z'),
+          _event('next', 'Next gathering', '2026-12-25T04:15:00Z',
+              rsvp: 'GOING'),
+          _event('week', 'Week gathering', '2026-12-28T04:15:00Z'),
+        ]
+        ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-25')];
+      final api = backend.api();
+      // Tall enough to build every row at once.
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 2000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // 23:59 on 24 December in Nepal.
+      await tester
+          .pumpWidget(screen(api, DateTime.utc(2026, 12, 24, 18, 14)));
+      await tester.pumpAndSettle();
+      expect(find.text('Today'), findsNothing);
+      final order = [
+        'Tomorrow',
+        'Hari Prasad',
+        'Next gathering',
+        'This week',
+        'Week gathering',
+        'Later',
+        'Later gathering',
+      ];
+      for (var i = 1; i < order.length; i++) {
+        expect(_y(tester, find.text(order[i - 1])),
+            lessThan(_y(tester, find.text(order[i]))),
+            reason: order[i]);
+      }
+
+      // 00:00 on 25 December in Nepal.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester
+          .pumpWidget(screen(api, DateTime.utc(2026, 12, 24, 18, 15)));
+      await tester.pumpAndSettle();
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Tomorrow'), findsNothing);
+      expect(find.text('Your reply: Going'), findsOneWidget);
+      expect(find.text('Send wishes'), findsOneWidget);
+      expect(find.byKey(const ValueKey('events-add')), findsOneWidget);
+    });
+
+    testWidgets('says when there are no dates', (tester) async {
+      await tester.pumpWidget(screen(_Backend().api(), _now));
+      await tester.pumpAndSettle();
+      expect(find.text('No family dates in the next 30 days'), findsOneWidget);
+    });
+
+    testWidgets('offers retry when events fail and keeps birthdays',
+        (tester) async {
+      final backend = _Backend()
+        ..eventStatus = 500
+        ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-25')];
+      await tester.pumpWidget(screen(backend.api(), _now));
+      await tester.pumpAndSettle();
+      expect(find.text('Events are temporarily unavailable.'), findsOneWidget);
+      expect(find.text('Hari Prasad'), findsOneWidget);
+      expect(find.byKey(const ValueKey('events-add')), findsNothing);
+      backend.eventStatus = 200;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Events are temporarily unavailable.'), findsNothing);
+    });
+
+    testWidgets('switches to the calendar and back', (tester) async {
+      await tester.pumpWidget(screen(_Backend().api(), _now));
+      await tester.pumpAndSettle();
+      expect(find.byType(NepaliCalendarScreen), findsNothing);
+      await tester.tap(find.text('Calendar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+      expect(find.byType(AppBar), findsOneWidget);
+      await tester.tap(find.text('Upcoming'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NepaliCalendarScreen), findsNothing);
+    });
+  });
+
+  group('Home', () {
+    testWidgets('greets a linked member by first name without the guidance card',
+        (tester) async {
+      await tester.pumpWidget(_home(_Backend().api()));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome, Sita'), findsOneWidget);
+      expect(find.text('Thu, 24 Dec 2026'), findsOneWidget);
+      expect(find.byType(HeritagePaper), findsNothing);
+      expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
+      expect(find.text('Messages'), findsNothing);
+    });
+
+    testWidgets('keeps the guidance card when not linked', (tester) async {
+      await tester.pumpWidget(_home((_Backend()..linked = false).api()));
+      await tester.pumpAndSettle();
+      expect(find.byType(HeritagePaper), findsOneWidget);
+      expect(find.text('Find my family'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-add-family')), findsNothing);
+    });
+
+    testWidgets('keeps the review status while pending', (tester) async {
+      final backend = _Backend()
+        ..linked = false
+        ..claims = [
+          {'id': 'claim', 'status': 'PENDING_TIER1'}
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      expect(find.text('View review status'), findsOneWidget);
+    });
+
+    testWidgets('asks a signed-out visitor to sign in', (tester) async {
+      await tester.pumpWidget(_home(_Backend().api(signedIn: false)));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in for family events and messages.'),
+          findsOneWidget);
+      expect(find.text('Next in your family'), findsNothing);
+    });
+
+    for (final entry in {
+      'birthday today before an event tomorrow': (
+        '2026-12-24',
+        '2026-12-25T04:15:00Z',
+        'Fictional birthday',
+        'Today · Birthday'
+      ),
+      'event today before a birthday tomorrow': (
+        '2026-12-25',
+        '2026-12-24T12:15:00Z',
+        'Fictional gathering',
+        'Today'
+      ),
+      // 18:30 UTC is already 25 December in Nepal.
+      'event after Nepal midnight counts as tomorrow': (
+        '2026-12-26',
+        '2026-12-24T18:30:00Z',
+        'Fictional gathering',
+        'Tomorrow'
+      ),
+    }.entries) {
+      testWidgets('next card: ${entry.key}', (tester) async {
+        final (birthday, start, title, label) = entry.value;
+        final backend = _Backend()
+          ..birthdays = [_birthday('p-1', 'Fictional birthday', birthday)]
+          ..events = [_event('e-1', 'Fictional gathering', start)];
+        await tester.pumpWidget(_home(backend.api()));
+        await tester.pumpAndSettle();
+        expect(_inNext(find.text(title)), findsOneWidget);
+        expect(_inNext(find.text(label)), findsOneWidget);
+      });
+    }
+
+    testWidgets('shows at most three more rows and no age or year',
+        (tester) async {
+      final backend = _Backend()
+        ..birthdays = [
+          for (var i = 0; i < 6; i++)
+            {
+              ..._birthday('p-$i', 'Relative $i', '2026-12-${25 + i}'),
+              'age': 71,
+              'birthYear': 1955,
+            }
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      expect(find.text('Relative 3'), findsOneWidget);
+      expect(find.text('Relative 4'), findsNothing);
+      for (final text in tester.widgetList<Text>(find.byType(Text))) {
+        expect(text.data ?? '', isNot(contains('1955')));
+        expect(text.data ?? '', isNot(contains('71')));
+      }
+    });
+
+    for (final entry in {'disabled': (false, 200), 'failing': (true, 500)}
+        .entries) {
+      testWidgets('shows events only when birthdays are ${entry.key}',
+          (tester) async {
+        final (enabled, status) = entry.value;
+        final backend = _Backend()
+          ..birthdaysEnabled = enabled
+          ..birthdayStatus = status
+          ..birthdays = [_birthday('p-1', 'Hidden birthday', '2026-12-24')]
+          ..events = [
+            _event('e-1', 'Fictional gathering', '2026-12-25T04:15:00Z')
+          ];
+        await tester.pumpWidget(_home(backend.api()));
+        await tester.pumpAndSettle();
+        expect(find.text('Hidden birthday'), findsNothing);
+        expect(find.text('Fictional gathering'), findsOneWidget);
+        expect(find.textContaining('unavailable'), findsNothing);
+      });
+    }
+
+    testWidgets('an empty month offers to add a family event', (tester) async {
+      await tester.pumpWidget(_home(_Backend().api()));
+      await tester.pumpAndSettle();
+      expect(find.text('No family dates in the next 30 days'), findsOneWidget);
+      expect(find.text('Add a family event'), findsOneWidget);
+    });
+
+    testWidgets('drops dates that arrive after the session changed',
+        (tester) async {
+      final backend = _Backend()
+        ..hold = Completer<void>()
+        ..events = [
+          _event('e-1', 'Private gathering', '2026-12-25T04:15:00Z')
+        ];
+      final api = backend.api();
+      await tester.pumpWidget(_home(api));
+      await tester.pump();
+      api.setAuthToken(_jwt('someone-else'));
+      backend.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Private gathering'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Send wishes', () {
+    Future<_Backend> send(WidgetTester tester, int status) async {
+      final backend = _Backend()
+        ..directStatus = status
+        ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-24')];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('home-next-action'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      return backend;
+    }
+
+    testWidgets('opens the chat with the greeting typed and nothing sent',
+        (tester) async {
+      final backend = await send(tester, 201);
+      expect(find.byType(ChatConversationScreen), findsOneWidget);
+      final field = tester.widget<TextField>(find.descendant(
+          of: find.byType(ChatConversationScreen),
+          matching: find.byType(TextField)));
+      expect(field.controller!.text, 'Happy birthday! 🎂');
+      expect(backend.writes, ['POST /chat/conversations']);
+      await _finish(tester);
+    });
+
+    testWidgets('a refusal offers Invite', (tester) async {
+      await send(tester, 400);
+      expect(find.textContaining('cannot be messaged yet'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cannot-message-invite')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccessInviteScreen), findsOneWidget);
+    });
+
+    testWidgets('a server failure only asks to try again', (tester) async {
+      await send(tester, 500);
+      expect(find.text('Could not open the chat. Please try again.'),
+          findsOneWidget);
+      expect(find.textContaining('cannot be messaged yet'), findsNothing);
+      expect(find.byType(ChatConversationScreen), findsNothing);
+    });
+  });
+
+  testWidgets('an all-day date never claims a time', (tester) async {
+    final event = _event('e-1', 'All day', '2026-12-24T18:15:00Z',
+        allDay: true);
+    final item = parseUpcomingEvents([event], now: _now).single;
+    late String row, card;
+    await tester.pumpWidget(_app(Builder(builder: (context) {
+      row = item.formattedDate(context);
+      card = calendarEventDateLine(context, event);
+      return const SizedBox.shrink();
+    })));
+    expect(row, 'Fri, 25 Dec');
+    expect(card, 'Fri, 25 Dec 2026');
+  });
+
+  for (final language in ['en', 'ne']) {
+    testWidgets('360x640 at 1.5 does not overflow ($language)',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const long = 'Bishnu Prasad Kashyap Adhikari Upadhyaya Sharma';
+      const nepali = 'विष्णु प्रसाद कश्यप अधिकारी उपाध्याय शर्माको जन्मोत्सव';
+      final today = nepalTodayDate();
+      final date = today.toIso8601String().substring(0, 10);
+      final backend = _Backend()
+        ..name = long
+        ..unread = 120
+        ..birthdays = [
+          _birthday('p-1', long, date),
+          _birthday('p-2', nepali, date),
+        ]
+        ..events = [_event('e-1', nepali, '${date}T12:15:00Z')];
+      await tester.pumpWidget(_app(
+          PersonSearchScreen(apiService: backend.api()),
+          locale: Locale(language)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final page = find.byType(Scrollable).first;
+      await tester.drag(page, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      await tester.drag(page, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.descendant(
+          of: find.byType(HeritageNavigation),
+          matching: find.byIcon(Icons.event_outlined)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await _finish(tester);
+    });
+  }
+}

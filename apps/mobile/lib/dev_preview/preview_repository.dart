@@ -298,6 +298,9 @@ class PreviewRepository extends http.BaseClient {
       }
       return profile;
     }
+    if (path == '/life/birthdays/upcoming' && read) {
+      return {'enabled': false, 'items': <dynamic>[]};
+    }
     if (path == '/calendar/events' || path == '/calendar') {
       if (read) return events;
       final event = {

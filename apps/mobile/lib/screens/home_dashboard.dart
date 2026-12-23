@@ -1,20 +1,35 @@
 import 'package:flutter/material.dart';
+import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/bs_calendar.dart';
+import '../services/family_dates.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
-import '../services/calendar_time.dart';
 import '../theme/app_theme.dart';
+import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
+import 'calendar_event_detail_screen.dart';
+import 'link_requests_screen.dart';
 
 class HomeDashboard extends StatefulWidget {
   final GenealogyApiService api;
   final List<PersonSummary> directory;
   final ValueChanged<PersonSummary> onPerson;
   final ValueChanged<String?> onTree;
-  final VoidCallback onCalendar, onNotices, onCulture, onProfile, onMessages;
-  final VoidCallback? onSignIn, onFindFamily, onViewVerification;
+  final VoidCallback onCalendar, onNotices, onCulture, onProfile;
+  final VoidCallback? onSignIn, onFindFamily, onViewVerification, onEvents;
   final ValueChanged<String?>? onMyPersonId;
+
+  /// The search box, placed where [HomeSection.search] is configured.
+  final Widget? searchField;
+
+  /// While a search is showing results, only the search box stays visible.
+  final bool searching;
+
+  /// Clock override for tests.
+  final DateTime Function()? now;
   const HomeDashboard(
       {super.key,
       required this.api,
@@ -29,17 +44,24 @@ class HomeDashboard extends StatefulWidget {
       this.onFindFamily,
       this.onViewVerification,
       this.onMyPersonId,
-      required this.onMessages});
+      this.onEvents,
+      this.searchField,
+      this.searching = false,
+      this.now});
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
 }
 
-class _HomeDashboardState extends State<HomeDashboard> {
+class _HomeDashboardState extends State<HomeDashboard>
+    with WidgetsBindingObserver {
   late final int _session;
   Map<String, dynamic>? _profile;
-  List<dynamic>? _events, _notices;
+  FamilyDatesLoadResult? _dates;
+  List<dynamic>? _notices;
   List<PersonSummary> _family = [];
-  bool _profileFailed = false, _eventsFailed = false, _noticesFailed = false;
+  bool _profileFailed = false, _noticesFailed = false;
+  bool _wishing = false;
+  int _datesRequest = 0;
   bool _checkingFamily = false;
   String? _claimStatus;
   static const _openClaims = {
@@ -56,9 +78,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
       _loadProfile();
-      _loadEvents();
+      _loadDates();
       _loadNotices();
     }
   }
@@ -67,7 +90,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
     if (mounted && !_current) {
       setState(() {
         _profile = null;
-        _events = null;
+        _dates = null;
         _notices = null;
         _family = [];
         _claimStatus = null;
@@ -78,7 +101,18 @@ class _HomeDashboardState extends State<HomeDashboard> {
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_sessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // "Today" may have changed while the app was away.
+    if (state == AppLifecycleState.resumed &&
+        _current &&
+        widget.api.authToken != null) {
+      _loadDates();
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -128,25 +162,15 @@ class _HomeDashboardState extends State<HomeDashboard> {
 
   Future<void> _refreshDashboard() async {
     if (!_current || _checkingFamily) return;
-    setState(() {
-      _eventsFailed = false;
-      _noticesFailed = false;
-    });
-    await Future.wait([_loadProfile(), _loadEvents(), _loadNotices()]);
+    setState(() => _noticesFailed = false);
+    await Future.wait([_loadProfile(), _loadDates(), _loadNotices()]);
   }
 
-  Future<void> _loadEvents() async {
-    try {
-      final events = await widget.api.getCalendarEvents();
-      if (_current) {
-        setState(() => _events = events
-            .where((e) => e is Map && e['lifecycleState'] != 'CANCELLED')
-            .take(3)
-            .toList());
-      }
-    } catch (_) {
-      if (_current) setState(() => _eventsFailed = true);
-    }
+  Future<void> _loadDates() async {
+    final request = ++_datesRequest;
+    final result =
+        await loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
+    if (_current && request == _datesRequest) setState(() => _dates = result);
   }
 
   Future<void> _loadNotices() async {
@@ -163,7 +187,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
     final usesNepali = context.usesNepali;
-    final copy = context.launchText;
     final authenticated = widget.api.authToken != null;
     final person = _profile?['person'];
     final personal = _profile?['personalProfile'];
@@ -200,10 +223,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
           widget.onSignIn,
           context.launchText(ne: 'साइन इन गर्नुहोस्', en: 'Sign in')
         ),
-      (_, true, _) => (
-          () => widget.onTree(personId as String),
-          context.launchText(ne: 'मेरो वंशवृक्ष', en: 'View my family tree')
-        ),
       (_, _, true) => (
           widget.onViewVerification,
           context.launchText(ne: 'समीक्षा स्थिति', en: 'View review status')
@@ -218,313 +237,469 @@ class _HomeDashboardState extends State<HomeDashboard> {
           context.launchText(ne: 'मेरो प्रोफाइल', en: 'My profile')
         ),
     };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: const LinearGradient(
-                  colors: [Color(0xFF643403), AppTheme.saffron]),
-              boxShadow: [
-                BoxShadow(
-                    color: AppTheme.saffron.withValues(alpha: .14),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5))
-              ]),
-          child: HeritagePaper(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(
-                    name.isEmpty
-                        ? context.launchText(ne: 'नमस्ते!', en: 'Welcome')
-                        : context.launchText(
-                            ne: 'नमस्ते, $name', en: 'Welcome, $name'),
-                    style: AppTheme.editorial
-                        .copyWith(color: Colors.white, fontSize: 27)),
-                const SizedBox(height: 8),
-                Text(
-                    switch ((authenticated, linked, pending)) {
-                      (false, _, _) => context.launchText(
-                          ne: 'परिवारका कार्यक्रम र सन्देशका लागि साइन इन गर्नुहोस्।',
-                          en: 'Sign in for family events and messages.'),
-                      (_, true, _) => context.launchText(
-                          ne: 'आफ्नो परिवारका सम्बन्ध र कार्यक्रम हेर्नुहोस्।',
-                          en: 'Explore your family connections and upcoming events.'),
-                      (_, _, true) when needsCorrection => context.launchText(
-                          ne: 'समीक्षकले थप जानकारी माग्नुभएको छ।',
-                          en: 'Your reviewer has asked for more information.'),
-                      (_, _, true) => context.launchText(
-                          ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
-                          en: 'Your request to link a family record is under review.'),
-                      _ when _checkingFamily => context.launchText(
-                          ne: 'पारिवारिक स्थिति हेर्दै…',
-                          en: 'Checking your family-link status…'),
-                      _ => context.launchText(
-                          ne: 'परिवारको अभिलेख खोज्नुहोस् वा निमन्त्रणा प्रयोग गर्नुहोस्।',
-                          en: 'Find your family record or use an invitation from a reviewer.'),
-                    },
-                    style: const TextStyle(
-                        color: Color(0xFFFFF3E0), fontSize: 14, height: 1.5)),
-                if (action != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: FilledButton.tonal(
-                        onPressed: action, child: Text(caption)),
-                  ),
-                if (_profileFailed)
-                  Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                          context.launchText(
-                              ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
-                              en:
-                                  'We couldn’t refresh your family-link status.'),
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 12))),
-                if (pending || _profileFailed)
-                  TextButton(
-                      onPressed: _checkingFamily ? null : _refreshDashboard,
-                      style:
-                          TextButton.styleFrom(foregroundColor: Colors.white),
-                      child: Text(context.launchText(
-                          ne: 'स्थिति अद्यावधिक गर्नुहोस्',
-                          en: 'Refresh status'))),
-              ]))),
-      if (authenticated)
-        Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: OutlinedButton.icon(
-                onPressed: widget.onMessages,
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: Text(context.launchText(ne: 'सन्देश', en: 'Messages')))),
-      if (authenticated) ...[
-        HeritageHeading(
-            context.launchText(ne: 'पारिवारिक पात्रो', en: 'Family calendar'),
-            icon: Icons.calendar_today_outlined,
-            action: TextButton(
-                onPressed: widget.onCalendar,
-                child: Text(
-                    context.launchText(ne: 'सबै हेर्नुहोस्', en: 'View all')))),
-        if (_events == null && !_eventsFailed) const LinearProgressIndicator(),
-        if (_eventsFailed)
-          HeritageEmpty(
-              icon: Icons.event_busy,
-              message: context.launchText(
-                  ne: 'पात्रो अहिले उपलब्ध छैन।',
-                  en: 'Calendar is temporarily unavailable.'),
-              action: TextButton(
-                  onPressed: () {
-                    setState(() => _eventsFailed = false);
-                    _loadEvents();
-                  },
+    // Linked members, and everyone while the link status is still being
+    // checked, get a quiet greeting; the others keep today's guidance card.
+    final quietGreeting = authenticated &&
+        (linked ||
+            _profile == null && !_profileFailed && _claimStatus == null);
+    final guidance = Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: const LinearGradient(
+              colors: [Color(0xFF643403), AppTheme.saffron]),
+          boxShadow: [
+            BoxShadow(
+                color: AppTheme.saffron.withValues(alpha: .14),
+                blurRadius: 14,
+                offset: const Offset(0, 5))
+          ]),
+      child: HeritagePaper(
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(
+                name.isEmpty
+                    ? context.launchText(ne: 'नमस्ते!', en: 'Welcome')
+                    : context.launchText(
+                        ne: 'नमस्ते, $name', en: 'Welcome, $name'),
+                style: AppTheme.editorial
+                    .copyWith(color: Colors.white, fontSize: 27)),
+            const SizedBox(height: 8),
+            Text(
+                switch ((authenticated, linked, pending)) {
+                  (false, _, _) => context.launchText(
+                      ne: 'परिवारका कार्यक्रम र सन्देशका लागि साइन इन गर्नुहोस्।',
+                      en: 'Sign in for family events and messages.'),
+                  (_, _, true) when needsCorrection => context.launchText(
+                      ne: 'समीक्षकले थप जानकारी माग्नुभएको छ।',
+                      en: 'Your reviewer has asked for more information.'),
+                  (_, _, true) => context.launchText(
+                      ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
+                      en: 'Your request to link a family record is under review.'),
+                  _ when _checkingFamily => context.launchText(
+                      ne: 'पारिवारिक स्थिति हेर्दै…',
+                      en: 'Checking your family-link status…'),
+                  _ => context.launchText(
+                      ne: 'परिवारको अभिलेख खोज्नुहोस् वा निमन्त्रणा प्रयोग गर्नुहोस्।',
+                      en: 'Find your family record or use an invitation from a reviewer.'),
+                },
+                style: const TextStyle(
+                    color: Color(0xFFFFF3E0), fontSize: 16, height: 1.5)),
+            if (action != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: FilledButton.tonal(
+                    onPressed: action, child: Text(caption)),
+              ),
+            if (_profileFailed)
+              Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                      context.launchText(
+                          ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
+                          en:
+                              'We couldn’t refresh your family-link status.'),
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 14))),
+            if (pending || _profileFailed)
+              TextButton(
+                  onPressed: _checkingFamily ? null : _refreshDashboard,
+                  style:
+                      TextButton.styleFrom(foregroundColor: Colors.white),
                   child: Text(context.launchText(
-                      ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')))),
-        if (_events?.isEmpty == true)
-          HeritageEmpty(
-              icon: Icons.event_outlined,
-              message: context.launchText(
-                  ne: 'अहिलेसम्म देखाउन मिल्ने कार्यक्रम छैन।',
-                  en: 'There are no family events to show yet.')),
-        if (_events?.isNotEmpty == true)
-          SizedBox(
-              height: 55 + MediaQuery.textScalerOf(context).scale(100),
-              child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _events!.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (context, i) {
-                    final event = _events![i] as Map;
-                    return SizedBox(
-                        width: 240,
-                        child: Card(
-                            child: InkWell(
-                                onTap: widget.onCalendar,
-                                borderRadius: BorderRadius.circular(8),
-                                child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Icon(Icons.event_outlined,
-                                              size: 20,
-                                              color: AppTheme.saffron),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                              event['title']?.toString() ??
-                                                  copy(
-                                                      ne: 'पारिवारिक कार्यक्रम',
-                                                      en: 'Family event'),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium),
-                                          const Spacer(),
-                                          Text(
-                                              event['startsAt'] is String
-                                                  ? formatNepalInstant(
-                                                      event['startsAt']
-                                                          as String,
-                                                      nepali: usesNepali)
-                                                  : event['solarDate']
-                                                          ?.toString() ??
-                                                      copy(
-                                                          ne: 'तिथि आधारित',
-                                                          en: 'Tithi-based'),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall),
-                                        ])))));
-                  })),
+                      ne: 'स्थिति अद्यावधिक गर्नुहोस्',
+                      en: 'Refresh status'))),
+          ])));
+    final children = <Widget>[];
+    for (final entry in homeSections) {
+      if (!entry.visible) continue;
+      if (widget.searching && entry.section != HomeSection.search) continue;
+      final Widget? section = switch (entry.section) {
+        HomeSection.greeting =>
+          quietGreeting ? _greeting(context, name) : guidance,
+        HomeSection.nextInFamily =>
+          authenticated ? _nextInFamily(context, linked: linked) : null,
+        HomeSection.myFamily =>
+          _myFamily(context, people, linked: authenticated && linked),
+        HomeSection.search => widget.searchField,
+        HomeSection.notices => authenticated ? _noticesSection(context) : null,
+        HomeSection.culture => _culture(context),
+      };
+      if (section == null) continue;
+      // Keys keep the search box (and its keyboard focus) while others hide.
+      children.add(Padding(
+          key: ValueKey('home-section-${entry.section.name}'),
+          padding: const EdgeInsets.only(bottom: 16),
+          child: section));
+    }
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  Widget _greeting(BuildContext context, String name) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final now = widget.now?.call();
+    final first = name.trim().split(RegExp(r'\s+')).first;
+    final bs = BsDay.today(now);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          first.isEmpty
+              ? copy(ne: 'नमस्ते!', en: 'Welcome')
+              : copy(ne: 'नमस्ते, $first', en: 'Welcome, $first'),
+          style: theme.textTheme.headlineSmall),
+      if (bs != null) Text(context.bsDate(bs), style: theme.textTheme.bodyLarge),
+      Text(
+          friendlyWeekdayDate(nepalTodayDate(now),
+              nepali: context.usesNepali, includeYear: true),
+          style: theme.textTheme.bodySmall),
+      if (_checkingFamily && _profile == null)
+        Text(
+            copy(
+                ne: 'पारिवारिक स्थिति हेर्दै…',
+                en: 'Checking your family-link status…'),
+            style: theme.textTheme.bodySmall),
+      if (_profileFailed) ...[
+        Text(
+            copy(
+                ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
+                en: 'We couldn’t refresh your family-link status.'),
+            style: theme.textTheme.bodySmall),
+        TextButton(
+            onPressed: _checkingFamily ? null : _refreshDashboard,
+            child: Text(
+                copy(ne: 'स्थिति अद्यावधिक गर्नुहोस्', en: 'Refresh status'))),
       ],
+    ]);
+  }
+
+  Future<void> _sendWishes(FamilyDateItem item) async {
+    if (_wishing || !_current) return;
+    _wishing = true;
+    try {
+      await sendBirthdayWishes(
+          context: context,
+          api: widget.api,
+          personId: item.id,
+          isCurrent: () => _current);
+    } finally {
+      _wishing = false;
+    }
+  }
+
+  Future<void> _openEvent(FamilyDateItem item) async {
+    if (!_current) return;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) =>
+                CalendarEventDetailScreen(api: widget.api, eventId: item.id)));
+    if (_current) await _loadDates();
+  }
+
+  void _openFamilyDate(FamilyDateItem item) {
+    if (item.isBirthday) {
+      _sendWishes(item);
+    } else {
+      _openEvent(item);
+    }
+  }
+
+  Widget _nextInFamily(BuildContext context, {required bool linked}) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final dates = _dates;
+    final items = dates?.items ?? const <FamilyDateItem>[];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(
+          header: true,
+          child: Text(
+              copy(ne: 'परिवारमा अब', en: 'Next in your family'),
+              style: theme.textTheme.titleLarge)),
+      const SizedBox(height: 8),
+      if (dates == null) const LinearProgressIndicator(),
+      if (dates != null && dates.eventsFailed)
+        HeritageEmpty(
+            icon: Icons.event_busy,
+            message: copy(
+                ne: 'पात्रो अहिले उपलब्ध छैन।',
+                en: 'Calendar is temporarily unavailable.'),
+            action: TextButton(
+                onPressed: () {
+                  setState(() => _dates = null);
+                  _loadDates();
+                },
+                child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')))),
+      if (items.isNotEmpty) ...[
+        _nextCard(context, items.first, linked: linked),
+        for (final item in items.skip(1).take(3))
+          FamilyDateTile(
+              key: ValueKey('home-date-${item.kind.name}-${item.id}'),
+              item: item,
+              showRelativeDay: true,
+              onOpen: () => _openFamilyDate(item)),
+      ],
+      if (dates != null && !dates.eventsFailed && items.isEmpty)
+        HeritageEmpty(
+            icon: Icons.event_outlined,
+            message: copy(
+                ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन',
+                en: 'No family dates in the next 30 days'),
+            action: FilledButton.icon(
+                key: const ValueKey('home-add-event'),
+                onPressed: widget.onCalendar,
+                icon: const Icon(Icons.add),
+                label: Text(copy(
+                    ne: 'पारिवारिक कार्यक्रम थप्नुहोस्',
+                    en: 'Add a family event')))),
+      if (dates != null)
+        Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+                key: const ValueKey('home-all-events'),
+                onPressed: widget.onEvents ?? widget.onCalendar,
+                icon: const Icon(Icons.arrow_forward),
+                label: Text(copy(
+                    ne: 'सबै कार्यक्रम हेर्नुहोस्', en: 'See all events')))),
+    ]);
+  }
+
+  Widget _nextCard(BuildContext context, FamilyDateItem item,
+      {required bool linked}) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final venue = item.venue;
+    final label = Text(item.isBirthday
+        ? copy(ne: 'शुभकामना पठाउनुहोस्', en: 'Send wishes')
+        : copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event'));
+    final icon =
+        Icon(item.isBirthday ? Icons.chat_bubble_outline : Icons.event);
+    const key = ValueKey('home-next-action');
+    return Card(
+      key: const ValueKey('home-next-card'),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(item.isBirthday ? Icons.cake_outlined : Icons.event_outlined,
+                color: AppTheme.saffron),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(
+                    item.isBirthday
+                        ? '${item.relativeDayLabel(context)} · ${copy(ne: 'जन्मदिन', en: 'Birthday')}'
+                        : item.relativeDayLabel(context),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(color: AppTheme.saffron))),
+          ]),
+          const SizedBox(height: 12),
+          Text(item.displayTitle(context),
+              style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text(item.formattedDate(context), style: theme.textTheme.bodyLarge),
+          if (venue != null) Text(venue, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 16),
+          // The guidance card holds the main action until the member is linked.
+          if (linked)
+            FilledButton.icon(
+                key: key,
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: () => _openFamilyDate(item),
+                icon: icon,
+                label: label)
+          else
+            OutlinedButton.icon(
+                key: key,
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: () => _openFamilyDate(item),
+                icon: icon,
+                label: label),
+        ]),
+      ),
+    );
+  }
+
+  Widget _myFamily(BuildContext context, List<PersonSummary> people,
+      {required bool linked}) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final width = MediaQuery.textScalerOf(context).scale(1) > 1.2 ? 136.0 : 112.0;
+    Widget tile({Key? key, required VoidCallback onTap, required Widget child}) =>
+        SizedBox(
+            width: width,
+            child: InkWell(
+                key: key,
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(8),
+                child: child));
+    final nameStyle =
+        theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       HeritageHeading(
-          authenticated && linked
-              ? context.launchText(ne: 'मेरो परिवार', en: 'My family')
-              : context.launchText(
-                  ne: 'वंशवृक्ष हेर्नुहोस्', en: 'Explore the lineage'),
+          linked
+              ? copy(ne: 'मेरो परिवार', en: 'My family')
+              : copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'Explore the lineage'),
           icon: Icons.groups_outlined,
           action: TextButton(
               onPressed: () => widget.onTree(_profile?['personId'] as String?),
-              child:
-                  Text(context.launchText(ne: 'वंशवृक्ष', en: 'View tree')))),
+              child: Text(copy(ne: 'वंशवृक्ष', en: 'View tree')))),
       if (people.isEmpty)
         HeritageEmpty(
             icon: Icons.account_tree_outlined,
-            message: context.launchText(
+            message: copy(
                 ne: 'प्रमाणित पारिवारिक सम्बन्ध यहाँ देखिनेछन्।',
                 en: 'Verified family connections appear here.')),
-      if (people.isNotEmpty)
-        SizedBox(
-            height: 92 + MediaQuery.textScalerOf(context).scale(70),
-            child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: people.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 16),
-                itemBuilder: (context, index) {
-                  final p = people[index];
-                  final displayName = p.displayName(usesNepali);
-                  return SizedBox(
-                      width: 84,
-                      child: InkWell(
-                          onTap: () => widget.onPerson(p),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Column(children: [
-                            HeritageAvatar(
-                                name: displayName,
-                                size: 68,
-                                deceased:
-                                    p.livingStatus == LivingStatus.deceased),
-                            const SizedBox(height: 8),
-                            Text(displayName,
-                                maxLines: 2,
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w600)),
-                            if (p.generation != null)
-                              Text(
-                                  copy(
-                                      ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
-                                      en: 'Generation ${p.generation}'),
-                                  style: Theme.of(context).textTheme.bodySmall),
-                          ])));
-                })),
-      if (authenticated) ...[
-        if (_noticesFailed)
-          HeritageEmpty(
-              icon: Icons.campaign_outlined,
-              message: copy(
-                  ne: 'आधिकारिक सूचना अहिले उपलब्ध छैन।',
-                  en: 'Notices unavailable')),
-        if (_notices?.isNotEmpty == true)
-          Card(
-              child: InkWell(
-                  onTap: widget.onNotices,
-                  child: Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: const BoxDecoration(
-                          border: Border(
-                              left: BorderSide(
-                                  color: AppTheme.saffronLight, width: 3))),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              const Icon(Icons.push_pin_outlined, size: 16),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                  child: Text(
-                                      copy(
-                                          ne: 'आधिकारिक सूचना',
-                                          en: 'OFFICIAL NOTICE'),
-                                      style: const TextStyle(
-                                          fontSize: 10,
-                                          color: AppTheme.saffron)))
-                            ]),
-                            const SizedBox(height: 10),
-                            Text(
-                                (_notices!.first as Map)['title']?.toString() ??
-                                    '',
-                                style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(height: 10),
-                            Text(
-                                copy(
-                                    ne: 'पूरा सूचना पढ्नुहोस् →',
-                                    en: 'Read announcement →'),
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppTheme.saffron)),
-                          ])))),
-      ],
-      const SizedBox(height: 18),
-      Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-              onTap: widget.onCulture,
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Image.asset('assets/heritage/temple.jpg',
-                        height: 140,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox(
-                            height: 100,
-                            child: Center(
-                                child: Icon(Icons.auto_stories, size: 44)))),
-                    Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                  copy(
-                                      ne: 'संस्कृति केन्द्र',
-                                      en: 'CULTURAL HUB'),
-                                  style: const TextStyle(
-                                      fontSize: 10,
-                                      letterSpacing: 1.6,
-                                      color: AppTheme.saffron)),
-                              const SizedBox(height: 8),
-                              Text(
-                                  copy(
-                                      ne: 'हाम्रो संस्कृति, हाम्रो सम्पदा',
-                                      en: 'Our culture, our heritage'),
-                                  style:
-                                      Theme.of(context).textTheme.titleLarge),
-                              const SizedBox(height: 8),
-                              Text(
-                                  copy(
-                                      ne: 'हाम्रो समुदायले साझा गरेका कथा र परम्पराहरू हेर्नुहोस्।',
-                                      en: 'Explore the stories and traditions shared by our community.'),
-                                  style: const TextStyle(
-                                      fontSize: 12, color: AppTheme.textMuted)),
-                            ])),
-                  ]))),
-      const SizedBox(height: 24),
+      if (people.isNotEmpty || linked)
+        // No fixed height: long names and large text make the row taller.
+        SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final p in people) ...[
+                tile(
+                    onTap: () => widget.onPerson(p),
+                    child: Column(children: [
+                      HeritageAvatar(
+                          name: p.displayName(usesNepali),
+                          size: 84,
+                          deceased: p.livingStatus == LivingStatus.deceased),
+                      const SizedBox(height: 8),
+                      Text(p.displayName(usesNepali),
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: nameStyle),
+                      if (p.generation != null)
+                        Text(
+                            copy(
+                                ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
+                                en: 'Generation ${p.generation}'),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall),
+                    ])),
+                const SizedBox(width: 16),
+              ],
+              if (linked)
+                tile(
+                    key: const ValueKey('home-add-family'),
+                    onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                            builder: (_) =>
+                                LinkRequestsScreen(api: widget.api))),
+                    child: Column(children: [
+                      const CircleAvatar(
+                          radius: 42,
+                          child: Icon(Icons.person_add_alt, size: 32)),
+                      const SizedBox(height: 8),
+                      Text(copy(ne: 'परिवार थप्नुहोस्', en: 'Add family'),
+                          textAlign: TextAlign.center, style: nameStyle),
+                    ])),
+            ])),
     ]);
+  }
+
+  Widget? _noticesSection(BuildContext context) {
+    final copy = context.launchText;
+    if (!_noticesFailed && _notices?.isNotEmpty != true) return null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_noticesFailed)
+        HeritageEmpty(
+            icon: Icons.campaign_outlined,
+            message: copy(
+                ne: 'आधिकारिक सूचना अहिले उपलब्ध छैन।',
+                en: 'Notices unavailable')),
+      if (_notices?.isNotEmpty == true)
+        Card(
+            child: InkWell(
+                onTap: widget.onNotices,
+                child: Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: const BoxDecoration(
+                        border: Border(
+                            left: BorderSide(
+                                color: AppTheme.saffronLight, width: 3))),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            const Icon(Icons.push_pin_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: Text(
+                                    copy(
+                                        ne: 'आधिकारिक सूचना',
+                                        en: 'OFFICIAL NOTICE'),
+                                    style: const TextStyle(
+                                        fontSize: 14,
+                                        color: AppTheme.saffron)))
+                          ]),
+                          const SizedBox(height: 10),
+                          Text(
+                              (_notices!.first as Map)['title']?.toString() ??
+                                  '',
+                              style: Theme.of(context).textTheme.titleMedium),
+                          const SizedBox(height: 10),
+                          Text(
+                              copy(
+                                  ne: 'पूरा सूचना पढ्नुहोस् →',
+                                  en: 'Read announcement →'),
+                              style: const TextStyle(
+                                  fontSize: 14, color: AppTheme.saffron)),
+                        ])))),
+    ]);
+  }
+
+  Widget _culture(BuildContext context) {
+    final copy = context.launchText;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+          onTap: widget.onCulture,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Image.asset('assets/heritage/temple.jpg',
+                    height: 140,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(
+                        height: 100,
+                        child: Center(
+                            child: Icon(Icons.auto_stories, size: 44)))),
+                Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              copy(
+                                  ne: 'संस्कृति केन्द्र',
+                                  en: 'CULTURAL HUB'),
+                              style: const TextStyle(
+                                  fontSize: 14,
+                                  letterSpacing: 1.2,
+                                  color: AppTheme.saffron)),
+                          const SizedBox(height: 8),
+                          Text(
+                              copy(
+                                  ne: 'हाम्रो संस्कृति, हाम्रो सम्पदा',
+                                  en: 'Our culture, our heritage'),
+                              style:
+                                  Theme.of(context).textTheme.titleLarge),
+                          const SizedBox(height: 8),
+                          Text(
+                              copy(
+                                  ne: 'हाम्रो समुदायले साझा गरेका कथा र परम्पराहरू हेर्नुहोस्।',
+                                  en: 'Explore the stories and traditions shared by our community.'),
+                              style: const TextStyle(
+                                  fontSize: 14, color: AppTheme.textMuted)),
+                        ])),
+              ])));
   }
 }

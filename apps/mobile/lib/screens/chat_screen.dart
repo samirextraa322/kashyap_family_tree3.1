@@ -16,7 +16,126 @@ import '../localization/member_name.dart';
 import '../services/calendar_time.dart';
 import '../widgets/heritage.dart';
 import '../localization/chat_group_labels.dart';
+import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
+
+/// Opens (or creates) a direct conversation with [personId] and pushes
+/// [ChatConversationScreen] with an optional [initialDraft] placed in the
+/// message box without sending. If the server refuses, explains in plain words
+/// that this person cannot be messaged yet and offers Invite. Any other failure
+/// (no network, server error) only asks to try again.
+Future<void> openDirectChatWithPerson({
+  required BuildContext context,
+  required GenealogyApiService api,
+  required String personId,
+  required bool Function() isCurrent,
+  String? initialDraft,
+}) async {
+  try {
+    final created = await api.requestJson(
+      '/chat/conversations',
+      method: 'POST',
+      data: {'type': 'DIRECT', 'personId': personId},
+      boundAccountId: api.chatAccountId,
+    );
+    if (!isCurrent()) return;
+    if (created is! Map) {
+      throw const FormatException('Malformed conversation');
+    }
+    final profile = await api.getMyProfile();
+    if (!isCurrent()) return;
+    final user = profile['user'];
+    final userId = profile['id'] ??
+        profile['userId'] ??
+        (user is Map ? user['id'] : null);
+    if (userId is! String || userId.isEmpty) {
+      throw const FormatException('Missing account ID');
+    }
+    final conversation = Map<String, dynamic>.from(created);
+    if (conversation['isParticipant'] != true &&
+        conversation['id'] is String) {
+      await api.requestJson(
+        '/chat/conversations/${conversation['id']}/join',
+        method: 'POST',
+        boundAccountId: api.chatAccountId,
+      );
+      if (!isCurrent()) return;
+    }
+    if (!context.mounted || !isCurrent()) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ChatConversationScreen(
+          api: api,
+          conversation: {...conversation, 'isParticipant': true},
+          userId: userId,
+          initialDraft: initialDraft,
+        ),
+      ),
+    );
+  } catch (error) {
+    if (!context.mounted || !isCurrent()) return;
+    // The chat API refuses an ineligible recipient with 400, 403 or 404.
+    if (error is ApiRequestException &&
+        const {400, 403, 404}.contains(error.statusCode)) {
+      await showCannotMessageDialog(
+        context: context,
+        api: api,
+        isCurrent: isCurrent,
+      );
+    } else {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(context.launchText(
+          ne: 'कुराकानी खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+          en: 'Could not open the chat. Please try again.',
+        )),
+      ));
+    }
+  }
+}
+
+Future<void> showCannotMessageDialog({
+  required BuildContext context,
+  required GenealogyApiService api,
+  required bool Function() isCurrent,
+}) async {
+  final copy = context.launchText;
+  final invite = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(
+        copy(ne: 'सन्देश पठाउन मिल्दैन', en: 'Cannot message yet'),
+      ),
+      content: Text(
+        copy(
+          ne: 'यी व्यक्तिलाई अहिले सन्देश पठाउन मिल्दैन। उहाँलाई एपमा सामेल हुन निम्तो दिन सक्नुहुन्छ।',
+          en: 'This person cannot be messaged yet. You can invite them to join.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(copy(ne: 'बन्द गर्नुहोस्', en: 'Close')),
+        ),
+        FilledButton(
+          key: const Key('cannot-message-invite'),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text(
+            copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (invite == true && context.mounted && isCurrent()) {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AccessInviteScreen(api: api),
+      ),
+    );
+  }
+}
 
 /// Private chats are titled by the other person; the server sends no name when it may not be shown.
 String _conversationTitle(Map<dynamic, dynamic> row, bool nepali) => row['type'] == 'DIRECT'
@@ -441,7 +560,8 @@ class ChatConversationScreen extends StatefulWidget {
   final GenealogyApiService api;
   final Map conversation;
   final String userId;
-  const ChatConversationScreen({super.key,required this.api,required this.conversation,required this.userId});
+  final String? initialDraft;
+  const ChatConversationScreen({super.key,required this.api,required this.conversation,required this.userId,this.initialDraft});
   @override
   State<ChatConversationScreen> createState()=>_ChatConversationState();
 }
@@ -469,7 +589,29 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   int _attempt=0,_epoch=0,_lastTyping=0;
   String get _path=>'/chat/conversations/${widget.conversation['id']}';
   @override
-  void initState(){super.initState();WidgetsBinding.instance.addObserver(this);_outboxSubscription=widget.api.chatOutbox.changes.listen((_)=>unawaited(_loadPending()));unawaited(_loadPending());widget.api.chatOutbox.start();_connect();unawaited(_loadCallCapability());}
+  void initState(){
+    super.initState();
+    final draft=widget.initialDraft;
+    if(draft!=null&&draft.isNotEmpty&&_text.text.isEmpty){
+      _text.text=draft;
+      _text.selection=TextSelection.collapsed(offset:draft.length);
+    }
+    WidgetsBinding.instance.addObserver(this);
+    _outboxSubscription=widget.api.chatOutbox.changes.listen((_)=>unawaited(_loadPending()));
+    unawaited(_loadPending());
+    widget.api.chatOutbox.start();
+    _connect();
+    unawaited(_loadCallCapability());
+  }
+  @override
+  void didUpdateWidget(covariant ChatConversationScreen oldWidget){
+    super.didUpdateWidget(oldWidget);
+    final draft=widget.initialDraft;
+    if(oldWidget.initialDraft!=draft&&draft!=null&&draft.isNotEmpty&&_text.text.isEmpty){
+      _text.text=draft;
+      _text.selection=TextSelection.collapsed(offset:draft.length);
+    }
+  }
   bool _callsCapability = false;
   bool get _callsEnabled => _callsCapability &&
       widget.conversation['isParticipant'] == true &&

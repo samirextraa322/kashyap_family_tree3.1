@@ -60,6 +60,8 @@ void main() {
               child: HomeDashboard(
                 key: key,
                 api: api,
+                // The fixture gathering is on 10 Nov 2026.
+                now: () => DateTime.utc(2026, 11, 1),
                 directory: const [],
                 onPerson: (_) {},
                 onTree: (id) => action = id,
@@ -69,7 +71,6 @@ void main() {
                 onProfile: () {},
                 onFindFamily: () => action = 'find',
                 onViewVerification: () => action = 'review',
-                onMessages: () {},
               ),
             ),
           ),
@@ -98,8 +99,11 @@ void main() {
     await tester.tap(find.text('Refresh status'));
     await tester.pumpAndSettle();
     expect(review, findsNothing);
-    final tree = find.text('View my family tree');
+    // Linked members no longer get the guidance card; My family opens the tree.
+    expect(find.text('My family'), findsOneWidget);
+    final tree = find.text('View tree');
     expect(tree, findsOneWidget);
+    await tester.ensureVisible(tree);
     await tester.tap(tree);
     expect(action, 'preview-member');
     expect(find.text('Synthetic family gathering'), findsOneWidget);
