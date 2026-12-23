@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/launch_copy.dart';
+import '../localization/bs_calendar_labels.dart';
 import '../widgets/heritage.dart';
+import 'start/family_step.dart';
 import 'member_account_screen.dart';
 
 /// Runs after authentication/MFA. Self-reported details grant no family access.
@@ -25,8 +27,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   late final int _session;
   Map<String, dynamic>? _profile;
   bool _ready = false;
-  bool _findFamilyOnOpen = false;
   bool _canFindFamily = false;
+  // Only set by a save in this run, so the family step is offered once.
+  bool _showFamilyStep = false;
   String? _error;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -92,8 +95,16 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
               child: Text(context.launchText(
                   ne: 'सत्र बदलियो', en: 'Session changed'))));
     }
+    if (_showFamilyStep) {
+      return FamilyStep(
+          api: widget.api,
+          canAddChild: !_canFindFamily,
+          onDone: () {
+            if (_current) setState(() => _showFamilyStep = false);
+          });
+    }
     if (_ready) {
-      return widget.content(_findFamilyOnOpen, _canFindFamily);
+      return widget.content(false, _canFindFamily);
     }
     if (_profile != null && _error == null) {
       return PersonalProfileOnboarding(
@@ -103,7 +114,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
             if (_current) {
               setState(() {
                 _ready = true;
-                _findFamilyOnOpen = !alreadyLinked;
+                _showFamilyStep = true;
                 _canFindFamily = !alreadyLinked;
               });
             }
@@ -161,6 +172,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   String _calendar = 'AD';
   String? _error;
   bool _busy = false;
+  int _step = 0;
+  static const _steps = 3;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -212,13 +225,29 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     return null;
   }
 
-  Future<void> _save() async {
-    if (!_current || _busy) {
-      return;
-    }
+  /// Checks only the fields on the current step before moving on.
+  void _next() {
+    if (!_current || _busy) return;
     final invalidFields = _form.currentState!.validateGranularly();
     if (invalidFields.isNotEmpty) {
       Scrollable.ensureVisible(invalidFields.first.context);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _step++;
+      _error = null;
+    });
+  }
+
+  void _back() {
+    if (!_current || _busy || _step == 0) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _step--);
+  }
+
+  Future<void> _save() async {
+    if (!_current || _busy) {
       return;
     }
     setState(() {
@@ -266,10 +295,185 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     super.dispose();
   }
 
+  List<Widget> _nameStep(BuildContext context) {
+    final copy = context.launchText;
+    return [
+      Text(copy(ne: 'आफ्नो विवरण राख्नुहोस्', en: 'Complete your personal profile'),
+          style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 12),
+      Text(copy(
+          ne: 'सुरु गर्न आफ्नो पूरा नाम र जन्ममिति राख्नुहोस्। त्यसपछि परिवारको अभिलेख खोज्न वा समीक्षकको निमन्त्रणा प्रयोग गर्न सक्नुहुन्छ।',
+          en: 'Start with your full name and birth date. Then you can search existing family records or use a reviewer’s invitation.')),
+      const SizedBox(height: 16),
+      TextFormField(
+          key: const Key('onboarding-name'),
+          controller: _name,
+          enabled: !_busy,
+          maxLength: 200,
+          decoration: InputDecoration(
+              labelText:
+                  copy(ne: 'पूरा नाम', en: 'Full name'),
+              counterText: ''),
+          validator: (v) =>
+              v == null || v.trim().isEmpty
+                  ? copy(
+                      ne: 'पूरा नाम आवश्यक छ',
+                      en: 'Full name is required')
+                  : null),
+      DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _language,
+          decoration: InputDecoration(
+              labelText: copy(
+                  ne: 'नामको भाषा',
+                  en: 'Name language')),
+          items: const [
+            DropdownMenuItem(
+                value: 'ne', child: Text('नेपाली')),
+            DropdownMenuItem(
+                value: 'en', child: Text('English'))
+          ],
+          onChanged: _busy
+              ? null
+              : (v) => setState(() => _language = v!)),
+      const SizedBox(height: 16),
+      ExpansionTile(
+        title: Text(copy(
+            ne: 'परिवार पहिचानका लागि थप विवरण',
+            en: 'Family clues (optional)')),
+        initiallyExpanded: _father.text.isNotEmpty ||
+            _mother.text.isNotEmpty,
+        children: [
+          Text(copy(
+              ne: 'खोज सुरु गर्न चाहनुहुन्छ भने अभिभावकको नाम राख्नुहोस्। यो चरण पछि पनि गर्न सक्नुहुन्छ।',
+              en: 'Add a parent’s name if it helps you start. You can skip this and search for any relative next.')),
+          const SizedBox(height: 12),
+          TextFormField(
+              key: const Key('onboarding-father'),
+              controller: _father,
+              enabled: !_busy,
+              maxLength: 200,
+              decoration: InputDecoration(
+                  labelText: copy(
+                      ne: 'बुबाको नाम',
+                      en: 'Father’s name'),
+                  counterText: '')),
+          const SizedBox(height: 12),
+          TextFormField(
+              key: const Key('onboarding-mother'),
+              controller: _mother,
+              enabled: !_busy,
+              maxLength: 200,
+              decoration: InputDecoration(
+                  labelText: copy(
+                      ne: 'आमाको नाम',
+                      en: 'Mother’s name'),
+                  counterText: '')),
+        ],
+      ),
+          ];
+  }
+
+  List<Widget> _birthStep(BuildContext context) {
+    final copy = context.launchText;
+    return [
+      Text(copy(ne: 'तपाईंको जन्ममिति', en: 'Your birth date'),
+          style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 16),
+      DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _calendar,
+          decoration: InputDecoration(
+              labelText: copy(
+                  ne: 'जन्ममितिको पात्रो',
+                  en: 'Birth date calendar')),
+          items: [
+            DropdownMenuItem(
+                value: 'AD',
+                child: Text(copy(
+                    ne: 'ईस्वी संवत्',
+                    en: 'AD (Gregorian)'))),
+            DropdownMenuItem(
+                value: 'BS',
+                child: Text(copy(
+                    ne: 'विक्रम संवत्',
+                    en: 'BS (Bikram Sambat)')))
+          ],
+          onChanged: _busy
+              ? null
+              : (v) => setState(() {
+                    _calendar = v!;
+                    _birth.clear();
+                    _error = null;
+                  })),
+      const SizedBox(height: 12),
+      TextFormField(
+          key: const Key('onboarding-birth'),
+          controller: _birth,
+          enabled: !_busy,
+          decoration: InputDecoration(
+              labelText: copy(
+                  ne: 'जन्ममिति', en: 'Birth date'),
+              hintText: 'YYYY-MM-DD'),
+          validator: _validateBirth),
+      if (_calendar == 'BS')
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(copy(
+              ne: 'विक्रम संवत् जन्ममिति पुष्टि गर्न स्वीकृत पात्रो आवश्यक छ। सही ईस्वी मिति थाहा भए मात्र प्रयोग गर्नुहोस्।',
+              en: 'BS birth dates require approved calendar data. Use AD only if you know your exact Gregorian date.')),
+        ),
+          ];
+  }
+
+  Widget _answer(String label, String value) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(fontSize: 14)),
+        Text(value, style: Theme.of(context).textTheme.titleMedium),
+      ]));
+
+  List<Widget> _reviewStep(BuildContext context) {
+    final copy = context.launchText;
+    return [
+      Text(copy(ne: 'जाँचेर सुरक्षित गर्नुहोस्', en: 'Check and save'),
+          style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 16),
+      _answer(copy(ne: 'पूरा नाम', en: 'Full name'), _name.text.trim()),
+      _answer(copy(ne: 'नामको भाषा', en: 'Name language'),
+          _language == 'en' ? 'English' : 'नेपाली'),
+      _answer(
+          copy(ne: 'जन्ममिति', en: 'Birth date'),
+          '${_birth.text.trim()} · ${_calendar == 'BS' ? copy(ne: 'विक्रम संवत्', en: 'BS (Bikram Sambat)') : copy(ne: 'ईस्वी संवत्', en: 'AD (Gregorian)')}'),
+      if (_father.text.trim().isNotEmpty)
+        _answer(copy(ne: 'बुबाको नाम', en: 'Father’s name'), _father.text.trim()),
+      if (_mother.text.trim().isNotEmpty)
+        _answer(copy(ne: 'आमाको नाम', en: 'Mother’s name'), _mother.text.trim()),
+      HeritageHeading(
+        copy(ne: 'तपाईंको खाताको विवरण', en: 'Your account details'),
+        icon: Icons.lock_outline,
+      ),
+      Text(
+          copy(
+              ne: 'यो विवरण खाताका लागि हो। यसबाट वंशवृक्षमा नयाँ अभिलेख बन्दैन र परिवारसँग स्वतः जोडिँदैन।',
+              en: 'Saving these details sets up your account. Your family connection is verified separately.'),
+          style: const TextStyle(fontSize: 14)),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return Scaffold(
+    final last = _step == _steps - 1;
+    final progress = copy(
+        ne: '${context.bsNumber(_steps)} मध्ये ${context.bsNumber(_step + 1)}',
+        en: '${_step + 1} of $_steps');
+    return PopScope(
+        canPop: _step == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: Scaffold(
         appBar: AppBar(
             title: Text(copy(ne: 'तपाईंको प्रोफाइल', en: 'Your profile')),
             actions: [
@@ -295,141 +499,24 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                 child: Form(
                     key: _form,
                     child: SingleChildScrollView(
+                        // A new key starts each step at the top.
+                        key: ValueKey('onboarding-step-$_step'),
                         padding: const EdgeInsets.all(24),
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                  copy(
-                                      ne: 'आफ्नो विवरण राख्नुहोस्',
-                                      en: 'Complete your personal profile'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall),
-                              const SizedBox(height: 12),
-                              Text(copy(
-                                  ne: 'सुरु गर्न आफ्नो पूरा नाम र जन्ममिति राख्नुहोस्। त्यसपछि परिवारको अभिलेख खोज्न वा समीक्षकको निमन्त्रणा प्रयोग गर्न सक्नुहुन्छ।',
-                                  en: 'Start with your full name and birth date. Then you can search existing family records or use a reviewer’s invitation.')),
-                              HeritageHeading(
-                                copy(
-                                    ne: 'तपाईंको खाताको विवरण',
-                                    en: 'Your account details'),
-                                icon: Icons.lock_outline,
-                                subtitle: copy(
-                                    ne: 'यो विवरण खाताका लागि हो। यसबाट वंशवृक्षमा नयाँ अभिलेख बन्दैन र परिवारसँग स्वतः जोडिँदैन।',
-                                    en: 'Saving these details sets up your account. Your family connection is verified separately.'),
-                              ),
-                              const SizedBox(height: 20),
-                              TextFormField(
-                                  key: const Key('onboarding-name'),
-                                  controller: _name,
-                                  enabled: !_busy,
-                                  maxLength: 200,
-                                  decoration: InputDecoration(
-                                      labelText:
-                                          copy(ne: 'पूरा नाम', en: 'Full name'),
-                                      counterText: ''),
-                                  validator: (v) =>
-                                      v == null || v.trim().isEmpty
-                                          ? copy(
-                                              ne: 'पूरा नाम आवश्यक छ',
-                                              en: 'Full name is required')
-                                          : null),
-                              DropdownButtonFormField<String>(
-                                  isExpanded: true,
-                                  initialValue: _language,
-                                  decoration: InputDecoration(
-                                      labelText: copy(
-                                          ne: 'नामको भाषा',
-                                          en: 'Name language')),
-                                  items: const [
-                                    DropdownMenuItem(
-                                        value: 'ne', child: Text('नेपाली')),
-                                    DropdownMenuItem(
-                                        value: 'en', child: Text('English'))
-                                  ],
-                                  onChanged: _busy
-                                      ? null
-                                      : (v) => setState(() => _language = v!)),
-                              const SizedBox(height: 16),
-                              DropdownButtonFormField<String>(
-                                  isExpanded: true,
-                                  initialValue: _calendar,
-                                  decoration: InputDecoration(
-                                      labelText: copy(
-                                          ne: 'जन्ममितिको पात्रो',
-                                          en: 'Birth date calendar')),
-                                  items: [
-                                    DropdownMenuItem(
-                                        value: 'AD',
-                                        child: Text(copy(
-                                            ne: 'ईस्वी संवत्',
-                                            en: 'AD (Gregorian)'))),
-                                    DropdownMenuItem(
-                                        value: 'BS',
-                                        child: Text(copy(
-                                            ne: 'विक्रम संवत्',
-                                            en: 'BS (Bikram Sambat)')))
-                                  ],
-                                  onChanged: _busy
-                                      ? null
-                                      : (v) => setState(() {
-                                            _calendar = v!;
-                                            _birth.clear();
-                                            _error = null;
-                                          })),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                  key: const Key('onboarding-birth'),
-                                  controller: _birth,
-                                  enabled: !_busy,
-                                  decoration: InputDecoration(
-                                      labelText: copy(
-                                          ne: 'जन्ममिति', en: 'Birth date'),
-                                      hintText: 'YYYY-MM-DD'),
-                                  validator: _validateBirth),
-                              if (_calendar == 'BS')
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: Text(copy(
-                                      ne: 'विक्रम संवत् जन्ममिति पुष्टि गर्न स्वीकृत पात्रो आवश्यक छ। सही ईस्वी मिति थाहा भए मात्र प्रयोग गर्नुहोस्।',
-                                      en: 'BS birth dates require approved calendar data. Use AD only if you know your exact Gregorian date.')),
-                                ),
-                              const SizedBox(height: 16),
-                              ExpansionTile(
-                                title: Text(copy(
-                                    ne: 'परिवार पहिचानका लागि थप विवरण',
-                                    en: 'Family clues (optional)')),
-                                initiallyExpanded: _father.text.isNotEmpty ||
-                                    _mother.text.isNotEmpty,
-                                children: [
-                                  Text(copy(
-                                      ne: 'खोज सुरु गर्न चाहनुहुन्छ भने अभिभावकको नाम राख्नुहोस्। यो चरण पछि पनि गर्न सक्नुहुन्छ।',
-                                      en: 'Add a parent’s name if it helps you start. You can skip this and search for any relative next.')),
-                                  const SizedBox(height: 12),
-                                  TextFormField(
-                                      key: const Key('onboarding-father'),
-                                      controller: _father,
-                                      enabled: !_busy,
-                                      maxLength: 200,
-                                      decoration: InputDecoration(
-                                          labelText: copy(
-                                              ne: 'बुबाको नाम',
-                                              en: 'Father’s name'),
-                                          counterText: '')),
-                                  const SizedBox(height: 12),
-                                  TextFormField(
-                                      key: const Key('onboarding-mother'),
-                                      controller: _mother,
-                                      enabled: !_busy,
-                                      maxLength: 200,
-                                      decoration: InputDecoration(
-                                          labelText: copy(
-                                              ne: 'आमाको नाम',
-                                              en: 'Mother’s name'),
-                                          counterText: '')),
-                                ],
-                              ),
+                              Text(progress,
+                                  style: const TextStyle(fontSize: 14)),
+                              const SizedBox(height: 8),
+                              LinearProgressIndicator(
+                                  value: (_step + 1) / _steps,
+                                  semanticsLabel: progress),
+                              const SizedBox(height: 24),
+                              ...switch (_step) {
+                                0 => _nameStep(context),
+                                1 => _birthStep(context),
+                                _ => _reviewStep(context),
+                              },
                               if (_error != null)
                                 Semantics(
                                     liveRegion: true,
@@ -439,15 +526,38 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                                 .colorScheme
                                                 .error))),
                               const SizedBox(height: 16),
-                              FilledButton(
-                                  key: const Key('onboarding-save'),
-                                  onPressed: _busy ? null : _save,
-                                  child: Text(_busy
-                                      ? copy(
-                                          ne: 'सुरक्षित हुँदैछ…', en: 'Saving…')
-                                      : copy(
-                                          ne: 'सुरक्षित गरी परिवार खोज्नुहोस्',
-                                          en: 'Save and find my family'))),
-                            ]))))));
+                              FilledButton.icon(
+                                  key: Key(last
+                                      ? 'onboarding-save'
+                                      : 'onboarding-next'),
+                                  style: FilledButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(48)),
+                                  onPressed: _busy
+                                      ? null
+                                      : last
+                                          ? _save
+                                          : _next,
+                                  icon: Icon(
+                                      last ? Icons.check : Icons.arrow_forward),
+                                  label: Text(!last
+                                      ? copy(ne: 'अगाडि', en: 'Next')
+                                      : _busy
+                                          ? copy(
+                                              ne: 'सुरक्षित हुँदैछ…',
+                                              en: 'Saving…')
+                                          : copy(
+                                              ne: 'सुरक्षित गर्नुहोस्',
+                                              en: 'Save'))),
+                              if (_step > 0) ...[
+                                const SizedBox(height: 8),
+                                TextButton.icon(
+                                    key: const Key('onboarding-back'),
+                                    style: TextButton.styleFrom(
+                                        minimumSize: const Size.fromHeight(48)),
+                                    onPressed: _busy ? null : _back,
+                                    icon: const Icon(Icons.arrow_back),
+                                    label: Text(copy(ne: 'पछाडि', en: 'Back'))),
+                              ],
+                            ])))))));
   }
 }

@@ -171,16 +171,20 @@ Future<void> completeFirstProfile(WidgetTester tester,
   final save = find.byKey(const Key('onboarding-save'));
   await until(tester, name);
   expect(find.byType(PersonSearchScreen), findsNothing);
+  final next = find.byKey(const Key('onboarding-next'));
   await tester.enterText(name, fullName);
-  final formScroll = find.descendant(
-    of: find.byType(Form), matching: find.byType(Scrollable)).first;
-  await tester.scrollUntilVisible(birth, 160, scrollable: formScroll);
+  await press(tester, next);
+  await until(tester, birth);
   await tester.enterText(birth, '2000-02-29');
   FocusManager.instance.primaryFocus?.unfocus();
   await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
   await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(save, 160, scrollable: formScroll);
+  await press(tester, next);
+  await until(tester, save);
   await press(tester, save);
+  final skip = find.byKey(const Key('family-step-skip'));
+  await until(tester, skip);
+  await press(tester, skip);
   await until(tester, find.textContaining('Find my family'));
   final profile = await service.getMyProfile();
   expect(profile['onboarding']['completed'], isTrue);

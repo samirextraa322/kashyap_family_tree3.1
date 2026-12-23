@@ -35,18 +35,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> press(WidgetTester tester, String key) async {
+    final button = find.byKey(Key(key));
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  /// Answers both steps and stops on the review step, with Save in view.
   Future<void> fill(WidgetTester tester) async {
     await tester.enterText(
         find.byKey(const Key('onboarding-name')), 'Fictional Member');
-    await tester.ensureVisible(find.byKey(const Key('onboarding-birth')));
+    await press(tester, 'onboarding-next');
     await tester.enterText(
         find.byKey(const Key('onboarding-birth')), '२०००-०२-२९');
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('onboarding-save')), 250,
-        scrollable: find
-            .descendant(
-                of: find.byType(Form), matching: find.byType(Scrollable))
-            .first);
+    await press(tester, 'onboarding-next');
+    await tester.ensureVisible(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
   }
 
@@ -67,7 +72,7 @@ void main() {
       ..setAuthToken('fictional-session');
     addTearDown(api.dispose);
     await render(tester, api);
-    expect(find.text('Find my family destination'), findsNothing);
+    expect(find.text('Home destination'), findsNothing);
     await fill(tester);
     await tester.tap(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
@@ -76,7 +81,12 @@ void main() {
       'nameLanguage': 'ne',
       'birthDate': {'calendar': 'AD', 'value': '2000-02-29'}
     });
-    expect(find.text('Find my family destination'), findsOneWidget);
+    // The family step comes first, once, and Skip goes Home.
+    expect(find.text('Your family'), findsOneWidget);
+    expect(find.text('Home destination'), findsNothing);
+    await press(tester, 'family-step-skip');
+    expect(find.text('Home destination'), findsOneWidget);
+    expect(find.text('Your family'), findsNothing);
   });
 
   testWidgets('missing required name and complete DOB send no mutation',
@@ -91,18 +101,20 @@ void main() {
       ..setAuthToken('fictional-session');
     addTearDown(api.dispose);
     await render(tester, api);
-    await tester.scrollUntilVisible(
-        find.byKey(const Key('onboarding-save')), 250,
-        scrollable: find
-            .descendant(
-                of: find.byType(Form), matching: find.byType(Scrollable))
-            .first);
-    await tester.tap(find.byKey(const Key('onboarding-save')));
-    await tester.pumpAndSettle();
+    expect(find.text('1 of 3'), findsOneWidget);
+    await press(tester, 'onboarding-next');
     expect(writes, 0);
     expect(find.textContaining('Full name is required'), findsOneWidget);
+    expect(find.text('1 of 3'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const Key('onboarding-name')), 'Fictional Member');
+    await press(tester, 'onboarding-next');
+    await press(tester, 'onboarding-next');
+    expect(writes, 0);
     expect(
         find.textContaining('Enter your complete birth date'), findsOneWidget);
+    expect(find.text('2 of 3'), findsOneWidget);
+    expect(find.byKey(const Key('onboarding-save')), findsNothing);
   });
 
   testWidgets('invalid Gregorian leap date is kept on the form and never sent',
@@ -117,12 +129,9 @@ void main() {
     final birthField = find.byKey(const Key('onboarding-birth'));
     await tester.enterText(
         find.byKey(const Key('onboarding-name')), 'Fictional Member');
-    await tester.ensureVisible(birthField);
+    await press(tester, 'onboarding-next');
     await tester.enterText(birthField, '2001-02-29');
-    final save = find.byKey(const Key('onboarding-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
+    await press(tester, 'onboarding-next');
     expect(find.text('Enter a valid Gregorian birth date.'), findsOneWidget);
     expect(tester.widget<TextFormField>(birthField).controller!.text,
         '2001-02-29');
@@ -140,8 +149,19 @@ void main() {
     await fill(tester);
     await tester.tap(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
-    expect(find.text('Find my family destination'), findsNothing);
+    expect(find.text('Home destination'), findsNothing);
+    expect(find.text('Your family'), findsNothing);
     expect(find.textContaining('Profile was not saved'), findsOneWidget);
+    expect(find.text('Fictional Member'), findsOneWidget);
+    // Back never loses an answer.
+    await press(tester, 'onboarding-back');
+    expect(
+        tester
+            .widget<TextFormField>(find.byKey(const Key('onboarding-birth')))
+            .controller!
+            .text,
+        '२०००-०२-२९');
+    await press(tester, 'onboarding-back');
     expect(
         tester
             .widget<TextFormField>(find.byKey(const Key('onboarding-name')))
@@ -176,9 +196,11 @@ void main() {
     api.setAuthToken('replacement-session');
     await tester.pump();
     expect(find.byKey(const Key('onboarding-name')), findsNothing);
+    expect(find.byKey(const Key('onboarding-save')), findsNothing);
     response.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Find my family destination'), findsNothing);
+    expect(find.text('Home destination'), findsNothing);
+    expect(find.text('Your family'), findsNothing);
     expect(find.text('Session changed'), findsOneWidget);
   });
 
@@ -194,7 +216,7 @@ void main() {
   });
 
   testWidgets(
-      'saving in the app opens family discovery with a trusted invitation entry',
+      'saving in the app offers family, then Home leads to the trusted invitation entry',
       (tester) async {
     final api = GenealogyApiService(client: MockClient((request) async {
       switch (request.url.path) {
@@ -225,6 +247,16 @@ void main() {
     await capture(tester, 'first-run-personal-profile');
     await fill(tester);
     await tester.tap(find.byKey(const Key('onboarding-save')));
+    await tester.pumpAndSettle();
+    await capture(tester, 'first-run-your-family');
+    await press(tester, 'family-step-skip');
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        0);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(Drawer), matching: find.text('Find my family')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsOneWidget);
     await capture(tester, 'first-run-family-discovery');
