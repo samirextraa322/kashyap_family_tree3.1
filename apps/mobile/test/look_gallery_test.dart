@@ -523,6 +523,38 @@ void main() {
       },
     );
 
+    for (final open in [false, true]) {
+      _registerShot(
+        name: open ? '34-event-photo' : '33-event-album',
+        code: code,
+        draw: (tester, fixture, api) async {
+          fixture.eventPhotos = [
+            for (final name in ['window', 'temple'])
+              File('assets/heritage/$name.jpg').readAsBytesSync(),
+          ];
+          await tester.pumpWidget(
+            _galleryShell(
+              CalendarEventDetailScreen(
+                  api: api, eventId: GalleryFixture.gatheringEventId),
+              locale: locale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final tile = find.byKey(const ValueKey('event-photo-tile-1'));
+          await tester.scrollUntilVisible(tile, 200,
+              scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          if (open) await tester.tap(tile);
+          for (var i = 0; i < 4; i++) {
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 300)));
+          }
+          await tester.pump(const Duration(milliseconds: 300));
+        },
+      );
+    }
+
     _registerShot(
       name: '32-notification-settings',
       code: code,

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -123,6 +124,9 @@ class GalleryFixture {
 
   final bool nepali;
   final GalleryHomeScenario homeScenario;
+
+  /// Pictures for the event album; without them the album section stays away.
+  List<Uint8List> eventPhotos = const [];
 
   static const String meUserId = 'user-maya';
   static const String mePersonId = 'p-maya';
@@ -1169,6 +1173,32 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path.startsWith('/calendar/events/')) {
       final eventId = request.url.pathSegments[2];
+      if (request.url.pathSegments.contains('photos') &&
+          fixture.eventPhotos.isNotEmpty) {
+        final last = request.url.pathSegments.last;
+        if (last != 'photos') {
+          return http.Response.bytes(
+              fixture.eventPhotos[int.parse(last) % fixture.eventPhotos.length],
+              200);
+        }
+        return _json({
+          'items': [
+            for (var i = 0; i < 4; i++)
+              {
+                'id': '$i',
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+                'uploaderNameNepali': 'हरि अधिकारी',
+                'uploaderNameEnglish': 'Hari Adhikari',
+                'status': i == 0 ? 'PROCESSING' : 'READY',
+                'canRemove': i == 1,
+              },
+          ],
+          'nextBefore': null,
+        });
+      }
+      if (request.url.pathSegments.contains('photos')) {
+        return _json({'message': 'none'}, 404);
+      }
       if (path.endsWith('/history')) {
         return _json([
           {
