@@ -1,0 +1,717 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/screens/access_invite_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
+import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
+import 'package:kashyap_mobile/screens/person_detail_screen.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
+import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
+import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
+import 'package:kashyap_mobile/screens/sign_in_screen.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/heritage.dart';
+import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
+
+import 'support/gallery_api.dart';
+
+const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
+const _captureKey = Key('gallery-capture');
+const _phoneSize = Size(390, 844);
+const _largePhoneSize = Size(360, 740);
+
+Future<void> _loadGalleryFonts() async {
+  await (FontLoader('MaterialIcons')
+        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+      .load();
+  await (FontLoader('Mukta')
+        ..addFont(rootBundle.load('assets/fonts/Mukta-Regular.ttf'))
+        ..addFont(rootBundle.load('assets/fonts/Mukta-Medium.ttf'))
+        ..addFont(rootBundle.load('assets/fonts/Mukta-SemiBold.ttf'))
+        ..addFont(rootBundle.load('assets/fonts/Mukta-Bold.ttf')))
+      .load();
+  await (FontLoader('NotoSansDevanagari')
+        ..addFont(rootBundle.load('assets/fonts/NotoSansDevanagari.ttf')))
+      .load();
+}
+
+Widget _galleryShell(
+  Widget screen, {
+  required Locale locale,
+  double textScale = 1.0,
+}) =>
+    RepaintBoundary(
+      key: _captureKey,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.theme,
+        locale: locale,
+        supportedLocales: const [Locale('en'), Locale('ne')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: screen,
+      ),
+    );
+
+void _setSurface(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+}
+
+Future<void> _precacheAssets(
+  WidgetTester tester,
+  List<String> assetPaths,
+) async {
+  if (assetPaths.isEmpty) {
+    return;
+  }
+  final context = tester.element(find.byType(MaterialApp).first);
+  await tester.runAsync(() async {
+    for (final path in assetPaths) {
+      await precacheImage(AssetImage(path), context);
+    }
+  });
+}
+
+Future<void> _capture(WidgetTester tester, String fileName) async {
+  if (_snapshotDir.isEmpty) {
+    return;
+  }
+  await tester.pumpAndSettle();
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(_captureKey),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    await Directory(_snapshotDir).create(recursive: true);
+    await File('$_snapshotDir/$fileName.png')
+        .writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+}
+
+Future<void> _tapTab(WidgetTester tester, String label) async {
+  final target = find.descendant(
+    of: find.byType(HeritageNavigation),
+    matching: find.text(label),
+  );
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+String _tabLabel(String code, String en, String ne) => code == 'ne' ? ne : en;
+
+void _registerShot({
+  required String name,
+  required String code,
+  required Future<void> Function(
+    WidgetTester tester,
+    GalleryFixture fixture,
+    GalleryApi api,
+  ) draw,
+  GalleryHomeScenario homeScenario = GalleryHomeScenario.birthdayTomorrow,
+  bool signedIn = true,
+  Size size = _phoneSize,
+  double textScale = 1.0,
+  String suffix = '',
+}) {
+  final fileName = '$name-$code$suffix';
+  testWidgets('gallery $fileName', (tester) async {
+    _setSurface(tester, size);
+    final fixture = GalleryFixture(
+      nepali: code == 'ne',
+      homeScenario: homeScenario,
+    );
+    final api = GalleryApi(fixture: fixture, signedIn: signedIn);
+    addTearDown(api.dispose);
+    await draw(tester, fixture, api);
+    await _capture(tester, fileName);
+    await _unmount(tester);
+  });
+}
+
+void main() {
+  if (_snapshotDir.isEmpty) {
+    test(
+      'look gallery skipped when UI_SNAPSHOT_DIR is empty',
+      () {},
+      skip: true,
+    );
+    return;
+  }
+
+  setUpAll(_loadGalleryFonts);
+
+  for (final code in const ['en', 'ne']) {
+    final locale = Locale(code);
+
+    _registerShot(
+      name: '01-welcome',
+      code: code,
+      signedIn: false,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            SignInScreen(
+              apiService: api,
+              onSignedIn: () {},
+              onBrowsePublic: () {},
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const ['assets/heritage/window.jpg']);
+      },
+    );
+
+    _registerShot(
+      name: '02-sign-in-code',
+      code: code,
+      signedIn: false,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            SignInScreen(
+              apiService: api,
+              onSignedIn: () {},
+              onBrowsePublic: () {},
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final emailMethod = find.byKey(const Key('sign-in-email-method'));
+        if (emailMethod.evaluate().isNotEmpty) {
+          await tester.tap(emailMethod);
+          await tester.pumpAndSettle();
+        }
+        await tester.enterText(
+          find.byKey(const Key('sign-in-email')),
+          'maya.adhikari@example.com',
+        );
+        final submit = find.byKey(const Key('sign-in-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '03-setup-photo',
+      code: code,
+      draw: (tester, fixture, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonalProfileOnboarding(
+              api: api,
+              profile: fixture.onboardingProfile,
+              onCompleted: (_) {},
+              onSignOut: () async {},
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final next = find.byKey(const Key('onboarding-next'));
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '04-home-birthday',
+      code: code,
+      homeScenario: GalleryHomeScenario.birthdayTomorrow,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+      },
+    );
+
+    _registerShot(
+      name: '05-home-event',
+      code: code,
+      homeScenario: GalleryHomeScenario.quietEvent,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+      },
+    );
+
+    _registerShot(
+      name: '06-home-empty',
+      code: code,
+      homeScenario: GalleryHomeScenario.empty,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+      },
+    );
+
+    _registerShot(
+      name: '07-events-upcoming',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapTab(tester, _tabLabel(code, 'Events', 'कार्यक्रम'));
+      },
+    );
+
+    _registerShot(
+      name: '08-events-calendar',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapTab(tester, _tabLabel(code, 'Events', 'कार्यक्रम'));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('events-view-switch')),
+            matching: find.text(_tabLabel(code, 'Calendar', 'पात्रो')),
+          ),
+        );
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '09-event-page',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            CalendarEventDetailScreen(
+              api: api,
+              eventId: GalleryFixture.gatheringEventId,
+            ),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '10-create-event',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            CalendarEventsScreen(apiService: api),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('calendar-add')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '11-share-card',
+      code: code,
+      draw: (tester, fixture, _) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: FilledButton(
+                    key: const Key('open-share-card'),
+                    onPressed: () {
+                      showEventCardPreview(
+                        context,
+                        event: fixture.gatheringEvent,
+                      );
+                    },
+                    child: const Text('Preview'),
+                  ),
+                ),
+              ),
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const [eventCardHeroAsset]);
+        await tester.tap(find.byKey(const Key('open-share-card')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '12-family-tree',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapTab(tester, _tabLabel(code, 'Tree', 'वंशवृक्ष'));
+      },
+    );
+
+    _registerShot(
+      name: '13-person-page',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonDetailScreen(
+              personId: GalleryFixture.hariPersonId,
+              apiService: api,
+              viewerPersonId: GalleryFixture.mePersonId,
+            ),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '14-deceased-person',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonDetailScreen(
+              personId: GalleryFixture.bishnuPersonId,
+              apiService: api,
+              viewerPersonId: GalleryFixture.mePersonId,
+            ),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '15-community',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapTab(tester, _tabLabel(code, 'Community', 'समुदाय'));
+      },
+    );
+
+    _registerShot(
+      name: '16-messages',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            ChatScreen(apiService: api),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '17-group-chat',
+      code: code,
+      draw: (tester, fixture, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            ChatConversationScreen(
+              api: api,
+              conversation: fixture.groupConversation,
+              userId: GalleryFixture.meUserId,
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pump();
+      },
+    );
+
+    _registerShot(
+      name: '18-profile',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+              onSignOut: () async {},
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapTab(tester, _tabLabel(code, 'Profile', 'प्रोफाइल'));
+      },
+    );
+
+    _registerShot(
+      name: '19-notifications',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            NotificationInboxScreen(apiService: api),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '20-invite-family',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            AccessInviteScreen(api: api),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '21-family-connections',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            LinkRequestsScreen(api: api),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '22-settings-privacy',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            ProfilePrivacyScreen(apiService: api),
+            locale: locale,
+          ),
+        );
+      },
+    );
+  }
+
+  // Large-text Nepali checks (360x740, text scale 1.3).
+  const ne = Locale('ne');
+
+  _registerShot(
+    name: '04-home-birthday',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    homeScenario: GalleryHomeScenario.birthdayTomorrow,
+    draw: (tester, _, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          PersonSearchScreen(
+            apiService: api,
+            onLanguageSelected: (_) {},
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+      await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+    },
+  );
+
+  _registerShot(
+    name: '07-events-upcoming',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    draw: (tester, _, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          PersonSearchScreen(
+            apiService: api,
+            onLanguageSelected: (_) {},
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapTab(tester, 'कार्यक्रम');
+    },
+  );
+
+  _registerShot(
+    name: '09-event-page',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    draw: (tester, _, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          CalendarEventDetailScreen(
+            api: api,
+            eventId: GalleryFixture.gatheringEventId,
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+    },
+  );
+
+  _registerShot(
+    name: '12-family-tree',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    draw: (tester, _, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          PersonSearchScreen(
+            apiService: api,
+            onLanguageSelected: (_) {},
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapTab(tester, 'वंशवृक्ष');
+    },
+  );
+
+  _registerShot(
+    name: '17-group-chat',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    draw: (tester, fixture, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          ChatConversationScreen(
+            api: api,
+            conversation: fixture.groupConversation,
+            userId: GalleryFixture.meUserId,
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+      await tester.pump();
+    },
+  );
+
+  _registerShot(
+    name: '18-profile',
+    code: 'ne',
+    size: _largePhoneSize,
+    textScale: 1.3,
+    suffix: '-large',
+    draw: (tester, _, api) async {
+      await tester.pumpWidget(
+        _galleryShell(
+          PersonSearchScreen(
+            apiService: api,
+            onLanguageSelected: (_) {},
+            onSignOut: () async {},
+          ),
+          locale: ne,
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapTab(tester, 'प्रोफाइल');
+    },
+  );
+}
