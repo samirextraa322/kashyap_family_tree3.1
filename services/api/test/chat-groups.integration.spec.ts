@@ -235,6 +235,29 @@ describe('Governed private/branch group roles and membership boundaries (Postgre
   await chat.addMember(g.id,branchAdmin,{version:3,personId:b.personId});await chat.join(g.id,b);
   expect((await info(g.id,b)).myRole).toBe('MEMBER');
  });
+ it('names message senders for members, in the send result, history and live socket, and hides private profiles',async()=>{
+  const g=await group();
+  const sent=await chat.send(g.id,b,{content:'Fictional named record',clientMessageId:randomUUID()});
+  expect(sent).toMatchObject({senderName:'Fictional Group Member',senderNameEnglish:'Fictional Group Member',senderNameNepali:null});
+  const list=(await request(app.getHttpServer()).get(`/chat/conversations/${g.id}/messages`).set(auth(owner)).expect(200)).body;
+  expect(list[0]).toMatchObject({senderUserId:b.id,senderName:'Fictional Group Member',senderNameEnglish:'Fictional Group Member'});
+  expect(Object.keys(list[0]).filter(key=>/phone|email|person/i.test(key))).toEqual([]);
+  const ws=new WebSocket(`ws://127.0.0.1:${(app.getHttpServer().address() as {port:number}).port}/chat/socket`,{origin:'http://127.0.0.1:3002'});
+  try{
+   const snapshot=await new Promise<any>((resolve,reject)=>{
+    ws.once('error',reject);ws.once('open',()=>ws.send(JSON.stringify({type:'auth',token:owner.token})));
+    ws.on('message',data=>{const frame=JSON.parse(data.toString());
+     if(frame.type==='authenticated')ws.send(JSON.stringify({type:'subscribe',conversationId:g.id}));
+     if(frame.type==='snapshot')resolve(frame);});
+   });
+   expect(snapshot.messages[0].senderName).toBe('Fictional Group Member');
+  }finally{ws.terminate();}
+  try{
+   await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[b.personId]);
+   expect((await chat.messages(g.id,owner))[0]).toMatchObject({senderName:null,senderNameNepali:null,senderNameEnglish:null});
+   expect((await chat.messages(g.id,b))[0].senderName).toBe('Fictional Group Member');
+  }finally{await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1",[b.personId]);}
+ });
  it('masks private profile names in member rosters',async()=>{
   const g=await group();await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[b.personId]);
   try{expect((await info(g.id)).members.find(x=>x.userId===b.id).name).toBe('Member');}

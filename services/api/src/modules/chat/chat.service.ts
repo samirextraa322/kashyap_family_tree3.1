@@ -24,6 +24,12 @@ function partnerFields(names: ReadonlyMap<string, MemberName>, accountId?: strin
  return { partnerName: name, partnerNameNepali: nepali, partnerNameEnglish: english };
 }
 
+/** Who wrote a message, under the same rule as chat titles; null names mean the app shows a neutral label. */
+function senderFields(names: ReadonlyMap<string, MemberName>, accountId: string) {
+ const { name, nepali, english } = names.get(accountId) ?? HIDDEN_NAME;
+ return { senderName: name, senderNameNepali: nepali, senderNameEnglish: english };
+}
+
 @Injectable()
 export class ChatService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly genealogy:GenealogyService,private readonly privacy:PrivacyEngineService,
@@ -434,7 +440,7 @@ export class ChatService {
  async messages(id:string,user:AuthenticatedUser,after=0,before=0):Promise<ChatMessageRecord[]> {
   await this.access(id,user);
   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||(after>0&&before>0))throw new BadRequestException('Invalid message cursor');
-  type ChatMessageQueryRow=ChatMessageRecord&{_eventId?:string|null};
+  type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'>&{_eventId?:string|null};
   const rows=(await this.db.query<ChatMessageQueryRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted",m.created_at AS "createdAt",
    CASE WHEN m.deleted_at IS NULL THEN (SELECT json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
@@ -459,8 +465,12 @@ export class ChatService {
     WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')}`,[eventIds,user.id])).rows;
    for(const ev of visibleRows)visibleEvents.set(ev.id,ev);
   }
-  return ordered.map(({_eventId,...message}):ChatMessageRecord=>
-   typeof _eventId==='string'?{...message,eventCard:renderEventCard(_eventId,visibleEvents.get(_eventId)??null)}:message);
+  // One lookup for every sender on the page.
+  const names=await memberNames(this.db,ordered.map(r=>r.senderUserId),user.id);
+  return ordered.map(({_eventId,...row}):ChatMessageRecord=>{
+   const message={...row,...senderFields(names,row.senderUserId)};
+   return typeof _eventId==='string'?{...message,eventCard:renderEventCard(_eventId,visibleEvents.get(_eventId)??null)}:message;
+  });
  }
  /** True when either side of a direct conversation has blocked the other. */
  async directBlocked(id:string,userId:string,client:PoolClient){
@@ -483,7 +493,7 @@ export class ChatService {
   const work=async (client:PoolClient)=>{
    await this.assertCanPost(id,user,client);
    const existing=(await client.query('SELECT id,message_text,event_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
-   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true};}
+   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
    if(eventId!==null){
     const visible=(await client.query(`SELECT e.id FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventVisibility('e','u')}`,[eventId,user.id])).rows[0];
     if(!visible)throw new ForbiddenException({errorCode:'EVENT_NOT_AVAILABLE',message:'Event is not available'});
@@ -495,7 +505,7 @@ export class ChatService {
    await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,row.sequence]);
    const recipients=(await client.query('SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND user_id<>$2 AND left_at IS NULL',[id,user.id])).rows.map(r=>r.user_id);
    await this.audit.recordAuditIntent({action:'CHAT_MESSAGE_CREATED',entityType:'chat_message',entityId:row.id,actorId:user.id,newValue:{conversationId:id,recipientUserIds:recipients}},client);
-   return {...row,alreadySent:false};
+   return {...row,alreadySent:false,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};
   };
   if(transactionClient)return work(transactionClient);
   const result=await this.db.transaction(work);

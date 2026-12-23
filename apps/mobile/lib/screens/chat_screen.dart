@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/chat_connection.dart';
 import '../services/chat_outbox.dart';
@@ -14,6 +15,8 @@ import 'social_membership.dart';
 import '../localization/launch_copy.dart';
 import '../localization/member_name.dart';
 import '../services/calendar_time.dart';
+import '../services/friendly_time.dart';
+import '../widgets/chat_parts.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -1190,145 +1193,278 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     );
   }
 
-  Widget _buildMessageTile(BuildContext context, Map<dynamic, dynamic> m) {
-    final usesNepali = context.usesNepali;
+  List<Widget> _buildMessages(BuildContext context) {
+    final rows = _messages.whereType<Map>().toList();
+    final days = [for (final m in rows) chatDay(m)];
+    final children = <Widget>[];
+    DateTime? shownDay;
+    for (var i = 0; i < rows.length; i++) {
+      final day = days[i];
+      final newDay = day != null && day != shownDay;
+      if (newDay) {
+        shownDay = day;
+        children.add(ChatDaySeparator(day));
+      }
+      // A run is one person's messages in a row on one day.
+      final sender = rows[i]['senderUserId'];
+      final startsRun =
+          i == 0 || newDay || rows[i - 1]['senderUserId'] != sender;
+      final endsRun = i == rows.length - 1 ||
+          rows[i + 1]['senderUserId'] != sender ||
+          (days[i + 1] != null && days[i + 1] != shownDay);
+      children.add(_buildMessageTile(context, rows[i],
+          startsRun: startsRun, endsRun: endsRun));
+    }
+    return children;
+  }
+
+  Future<void> _removeMessage(String messageId) async {
     final copy = context.launchText;
-    final receipts = chatReceiptLabels(nepali: usesNepali);
-    final deleted = m['isDeleted'] == true;
-    final own = m['senderUserId'] == widget.userId;
-    final content = m['content'] is String ? m['content'] as String : '';
-    final rawCard =
-        !deleted && m['eventCard'] is Map ? m['eventCard'] as Map : null;
-    final readBy = m['readByUserIds'] is List
-        ? m['readByUserIds'] as List
-        : const <dynamic>[];
-    final deliveredTo = m['deliveredToUserIds'] is List
-        ? m['deliveredToUserIds'] as List
-        : const <dynamic>[];
-    final receipt = own && readBy.any((id) => id != widget.userId)
-        ? receipts['read']
-        : own && deliveredTo.any((id) => id != widget.userId)
-            ? receipts['delivered']
-            : receipts['sent'];
-    final who = own ? copy(ne: 'तपाईं', en: 'You') : copy(ne: 'सदस्य', en: 'Member');
-    final metaLine = '$who · $receipt';
-    final bubbleColor = own ? AppTheme.softPeach : AppTheme.stone;
-    final bubbleRadius = own
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(20),
-            topRight: Radius.circular(20),
-            bottomLeft: Radius.circular(20),
-            bottomRight: Radius.circular(6),
-          )
-        : const BorderRadius.only(
-            topLeft: Radius.circular(20),
-            topRight: Radius.circular(20),
-            bottomLeft: Radius.circular(6),
-            bottomRight: Radius.circular(20),
-          );
-    final actionButton = own && !deleted
-        ? IconButton(
-            tooltip: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.delete_outline,
-                size: 20, color: AppTheme.textMuted),
-            onPressed: () async {
-              try {
-                await widget.api.requestJson(
-                  '$_path/messages/${m['id']}',
-                  method: 'DELETE',
-                );
-              } catch (e) {
-                if (mounted) {
-                  setState(() => _error = e.toString());
-                }
-              }
-            },
-          )
-        : !own && !deleted
-            ? IconButton(
-                tooltip: copy(ne: 'उजुरी', en: 'Report message'),
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: const Icon(Icons.flag_outlined,
-                    size: 20, color: AppTheme.textMuted),
-                onPressed: () => _report(m['id'] as String),
-              )
-            : null;
-    final bubble = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-      decoration: BoxDecoration(
-        color: bubbleColor,
-        borderRadius: bubbleRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (deleted)
-            Text(
-              copy(ne: 'सन्देश हटाइयो', en: 'Message removed'),
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textMuted,
-                    fontStyle: FontStyle.italic,
-                  ),
-            )
-          else ...[
-            if (content.isNotEmpty || rawCard == null)
-              Text(
-                content,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppTheme.textDark,
-                      height: 1.44,
-                    ),
-              ),
-            if (rawCard != null) _buildEventCard(context, rawCard),
-            if (m['attachment'] != null)
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.sindoor,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: () => _downloadAttachment(m),
-                icon: const Icon(Icons.download_outlined, size: 18),
-                label: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
-              ),
-          ],
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(copy(ne: 'सन्देश हटाउने?', en: 'Remove this message?')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
+          ),
         ],
       ),
     );
-    final messageColumn = Column(
-      crossAxisAlignment:
-          own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      await widget.api.requestJson(
+        '$_path/messages/$messageId',
+        method: 'DELETE',
+        boundAccountId: widget.userId,
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  Future<void> _copyMessage(String content) async {
+    final copied = context.launchText(ne: 'कपी गरियो', en: 'Copied');
+    await Clipboard.setData(ClipboardData(text: content));
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(copied)));
+    }
+  }
+
+  /// Only what is allowed for this message today.
+  List<ChatMessageAction> _messageActions(
+      BuildContext context, Map<dynamic, dynamic> m) {
+    if (m['isDeleted'] == true) {
+      return const [];
+    }
+    final copy = context.launchText;
+    final content = m['content'] is String ? m['content'] as String : '';
+    return [
+      if (content.isNotEmpty)
+        ChatMessageAction(
+          label: copy(ne: 'कपी गर्नुहोस्', en: 'Copy'),
+          icon: Icons.copy_outlined,
+          run: () => _copyMessage(content),
+        ),
+      if (m['senderUserId'] == widget.userId)
+        ChatMessageAction(
+          label: copy(ne: 'सन्देश हटाउनुहोस्', en: 'Remove message'),
+          icon: Icons.delete_outline,
+          run: () => _removeMessage(m['id'] as String),
+        )
+      else
+        ChatMessageAction(
+          label: copy(ne: 'उजुरी', en: 'Report message'),
+          icon: Icons.flag_outlined,
+          run: () => _report(m['id'] as String),
+        ),
+    ];
+  }
+
+  /// Time, and for own messages how far it got.
+  String _metaLine(BuildContext context, Map<dynamic, dynamic> m) {
+    final usesNepali = context.usesNepali;
+    final wall = chatWallTime(m);
+    final time =
+        wall == null ? null : friendlyClock(wall, nepali: usesNepali);
+    if (m['senderUserId'] != widget.userId) {
+      return time ?? '';
+    }
+    bool reached(Object? ids) =>
+        ids is List && ids.any((id) => id != widget.userId);
+    final receipts = chatReceiptLabels(nepali: usesNepali);
+    final receipt = reached(m['readByUserIds'])
+        ? receipts['read']!
+        : reached(m['deliveredToUserIds'])
+            ? receipts['delivered']!
+            : receipts['sent']!;
+    return time == null ? receipt : '$time · $receipt';
+  }
+
+  Widget _buildBubbleContent(
+      BuildContext context, Map<dynamic, dynamic> m) {
+    final copy = context.launchText;
+    if (m['isDeleted'] == true) {
+      return Text(
+        copy(ne: 'सन्देश हटाइयो', en: 'Message removed'),
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: AppTheme.textMuted,
+              fontStyle: FontStyle.italic,
+            ),
+      );
+    }
+    final content = m['content'] is String ? m['content'] as String : '';
+    final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 3),
-          child: Text(
-            metaLine,
-            style: Theme.of(context).textTheme.bodySmall,
+        if (content.isNotEmpty || rawCard == null)
+          Text(
+            content,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.textDark,
+                  height: 1.44,
+                ),
           ),
-        ),
-        bubble,
+        if (rawCard != null) _buildEventCard(context, rawCard),
+        if (m['attachment'] != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.sindoor,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: () => _downloadAttachment(m),
+            icon: const Icon(Icons.download_outlined, size: 18),
+            label: Text(copy(ne: 'डाउनलोड', en: 'Download attachment')),
+          ),
       ],
     );
+  }
+
+  /// The bubble and its small time line. A long press opens the actions, which
+  /// screen readers also get as custom actions.
+  Widget _buildBubble(BuildContext context, Map<dynamic, dynamic> m,
+      {required bool endsRun, required String? spokenName}) {
+    final own = m['senderUserId'] == widget.userId;
+    final actions = _messageActions(context, m);
+    void openActions() {
+      HapticFeedback.mediumImpact();
+      showChatMessageActions(context, actions);
+    }
+
+    const round = Radius.circular(20);
+    const tail = Radius.circular(6);
+    final meta = _metaLine(context, m);
+    return Semantics(
+      container: true,
+      label: spokenName,
+      onLongPress: actions.isEmpty ? null : openActions,
+      customSemanticsActions: {
+        for (final action in actions)
+          CustomSemanticsAction(label: action.label): action.run,
+      },
+      child: Column(
+        crossAxisAlignment:
+            own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            key: ValueKey('chat-message-${m['id']}'),
+            excludeFromSemantics: true,
+            onLongPress: actions.isEmpty ? null : openActions,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+              decoration: BoxDecoration(
+                color: own ? AppTheme.softPeach : AppTheme.stone,
+                borderRadius: BorderRadius.only(
+                  topLeft: round,
+                  topRight: round,
+                  bottomLeft: !own && endsRun ? tail : round,
+                  bottomRight: own && endsRun ? tail : round,
+                ),
+              ),
+              child: _buildBubbleContent(context, m),
+            ),
+          ),
+          if (meta.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
+              child: Text(meta, style: Theme.of(context).textTheme.bodySmall),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMessageTile(BuildContext context, Map<dynamic, dynamic> m,
+      {required bool startsRun, required bool endsRun}) {
+    final copy = context.launchText;
+    final own = m['senderUserId'] == widget.userId;
+    final group = widget.conversation['type'] != 'DIRECT';
+    final who = own
+        ? copy(ne: 'तपाईं', en: 'You')
+        : memberName(m, 'senderName', nepali: context.usesNepali) ??
+            copy(ne: 'सदस्य', en: 'Member');
+    final showName = group && !own && startsRun;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Align(
-        alignment: own ? Alignment.centerRight : Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (!own) ...[
-              HeritageAvatar(name: who, size: 34),
-              const SizedBox(width: 9),
-            ],
-            if (own && actionButton != null) actionButton,
-            Flexible(child: messageColumn),
-            if (!own && actionButton != null) actionButton,
+      padding: EdgeInsets.only(bottom: endsRun ? 12 : 3),
+      child: Row(
+        mainAxisAlignment:
+            own ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (group && !own) ...[
+            SizedBox(
+              width: 34,
+              child: endsRun
+                  ? ExcludeSemantics(
+                      child: HeritageAvatar(name: who, size: 34))
+                  : null,
+            ),
+            const SizedBox(width: 9),
           ],
-        ),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+              ),
+              child: Column(
+                crossAxisAlignment:
+                    own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showName)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 3),
+                      child: Text(
+                        who,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  // A screen reader hears who wrote it even without the name.
+                  _buildBubble(context, m,
+                      endsRun: endsRun, spokenName: showName ? null : who),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1507,12 +1643,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final groupLabels = chatGroupLabels(nepali: usesNepali);
     final memberCount = widget.conversation['memberCount'];
-    final liveText = _live
-        ? copy(ne: 'जोडिएको', en: 'Live')
-        : copy(ne: 'जोडिँदैछ…', en: 'Connecting…');
     final subtitleText = memberCount is num
-        ? '${copy(ne: '${memberCount.toInt()} जना', en: '${memberCount.toInt()} people')} · $liveText'
-        : liveText;
+        ? copy(ne: '${memberCount.toInt()} जना', en: '${memberCount.toInt()} people')
+        : null;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
     return AppBar(
       titleSpacing: canPop ? 4 : 20,
@@ -1534,7 +1667,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          Text(
+          if (subtitleText != null) Text(
             subtitleText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1609,6 +1742,19 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       body: Column(
         children: [
           if (_callsEnabled) _callStatus(context),
+          if (!_live && _error != _accessEnded)
+            Semantics(
+              liveRegion: true,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                child: Text(
+                  copy(ne: 'जोडिँदैछ…', en: 'Connecting…'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
           if (_error != null)
             Container(
               width: double.infinity,
@@ -1649,8 +1795,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       )),
                     ),
                   ),
-                for (final m in _messages)
-                  if (m is Map) _buildMessageTile(context, m),
+                ..._buildMessages(context),
               ],
             ),
           ),
