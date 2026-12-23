@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+
+import '../../localization/launch_copy.dart';
+import '../../services/friendly_time.dart';
+import '../../services/genealogy_api_service.dart';
+import '../calendar_session_guard.dart';
+
+/// Who changed what, for people who manage the event.
+class CalendarEventHistoryScreen extends StatefulWidget {
+  const CalendarEventHistoryScreen(
+      {super.key, required this.api, required this.eventId});
+
+  final GenealogyApiService api;
+  final String eventId;
+
+  @override
+  State<CalendarEventHistoryScreen> createState() =>
+      _CalendarEventHistoryScreenState();
+}
+
+class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
+    with CalendarSessionGuard<CalendarEventHistoryScreen> {
+  @override
+  GenealogyApiService get calendarApi => widget.api;
+
+  List<Map<String, dynamic>>? _rows;
+  bool _busy = false, _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void clearCalendarSession() {
+    _rows = null;
+    _busy = false;
+    _failed = false;
+  }
+
+  Future<void> _load() async {
+    if (_busy || !checkCalendarSession()) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final rows = await widget.api.getCalendarEventHistory(widget.eventId);
+      if (checkCalendarSession()) setState(() => _rows = rows);
+    } catch (_) {
+      if (checkCalendarSession()) setState(() => _failed = true);
+    } finally {
+      if (checkCalendarSession()) setState(() => _busy = false);
+    }
+  }
+
+  String _action(BuildContext context, Object? action) {
+    final copy = context.launchText;
+    return switch (action) {
+      'CALENDAR_EVENT_CREATED' => copy(ne: 'बनाइयो', en: 'Created'),
+      'CALENDAR_EVENT_UPDATED' => copy(ne: 'परिवर्तन गरियो', en: 'Changed'),
+      'CALENDAR_EVENT_CANCELLED' => copy(ne: 'रद्द गरियो', en: 'Cancelled'),
+      _ => copy(ne: 'अद्यावधिक', en: 'Updated'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nepali = context.usesNepali;
+    final copy = context.launchText;
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(
+          title: Text(copy(ne: 'कार्यक्रम इतिहास', en: 'Event history'))),
+      body: !calendarSessionCurrent
+          ? Center(
+              child: Text(calendarSessionChangedMessage(nepali: nepali)))
+          : ListView(padding: const EdgeInsets.all(16), children: [
+              if (_busy) const LinearProgressIndicator(),
+              if (_failed) ...[
+                Text(copy(ne: 'इतिहास उपलब्ध छैन।', en: 'History unavailable.')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                    onPressed: _busy ? null : _load,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
+              ],
+              if (rows != null && rows.isEmpty)
+                Text(copy(ne: 'इतिहास खाली छ।', en: 'No history.')),
+              for (final row in rows ?? <Map<String, dynamic>>[])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.history),
+                  title: Text(
+                      '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
+                  subtitle: row['createdAt'] is String
+                      ? Text(
+                          friendlyDateTime(row['createdAt'], nepali: nepali),
+                          style: const TextStyle(fontSize: 14))
+                      : null,
+                ),
+            ]),
+    );
+  }
+}

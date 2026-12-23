@@ -4,8 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
+import 'package:kashyap_mobile/screens/events/calendar_event_history_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
+
+Future<void> openMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('detail-menu')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openHistory(WidgetTester tester) async {
+  await openMenu(tester);
+  await tester.tap(find.text('Event history'));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('manager cancellation reloads the authoritative cancelled history on a phone', (tester) async {
@@ -37,13 +49,13 @@ void main() {
       onCancel: (_) async { cancelled = true; },
     )));
     await tester.pumpAndSettle();
-    final cancel = find.text('Cancel event');
-    await tester.ensureVisible(cancel);
-    await tester.tap(cancel);
+    await openMenu(tester);
+    await tester.tap(find.text('Cancel event'));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
-    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
+    await openHistory(tester);
+    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
   });
   testWidgets(
       'detail fetches manager history, uses RSVP endpoint and reloads authoritative state',
@@ -80,7 +92,6 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 1 · Created'), findsOneWidget);
     expect(find.textContaining('must not render'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('detail-rsvp-GOING')));
     await tester.pumpAndSettle();
@@ -90,9 +101,13 @@ void main() {
             .widget<ChoiceChip>(find.byKey(const ValueKey('detail-rsvp-GOING')))
             .selected,
         isTrue);
+    // History is read only when its page is opened.
+    await openHistory(tester);
+    expect(find.byType(CalendarEventHistoryScreen), findsOneWidget);
+    expect(find.text('Version 1 · Created'), findsOneWidget);
+    expect(find.textContaining('must not render'), findsNothing);
     expect(paths, [
       'GET /calendar/events/event',
-      'GET /calendar/events/event/history',
       'POST /calendar/events/event/rsvp',
       'GET /calendar/events/event',
       'GET /calendar/events/event/history'
@@ -119,6 +134,7 @@ void main() {
             onEdit: (_) async {},
             onCancel: (_) async {})));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('detail-menu')), findsNothing);
     expect(find.text('Event history'), findsNothing);
     expect(find.text('Edit event'), findsNothing);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
-import '../services/friendly_time.dart';
+import 'access_invite_screen.dart';
 import 'calendar_event_card.dart';
-import '../widgets/heritage.dart';
 import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
+import 'events/calendar_event_history_screen.dart';
+import 'events/event_summary.dart';
+import 'events/event_text.dart';
 
 class CalendarEventDetailScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -27,8 +30,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   @override
   GenealogyApiService get calendarApi => widget.api;
   Map<String, dynamic>? _event;
-  List<Map<String, dynamic>>? _history;
-  bool _busy = false, _historyFailed = false;
+  bool _busy = false;
   String? _errorKey;
   int? _eventGroupErrorStatus;
   int _epoch = 0;
@@ -54,6 +56,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           en: 'Organizer conversation unavailable.',
         ),
       'eventGroupError' => _eventGroupErrorMessage(context, _eventGroupErrorStatus),
+      'shareFailed' => copy(
+          ne: 'पठाउने विकल्प खुल्न सकेन। फेरि प्रयास गर्नुहोस्।',
+          en: 'Could not open sharing. Please try again.',
+        ),
       _ => null,
     };
   }
@@ -67,7 +73,6 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   void clearCalendarSession() {
     _epoch++;
     _event = null;
-    _history = null;
     _errorKey = 'sessionChanged';
     _eventGroupErrorStatus = null;
     _busy = false;
@@ -79,27 +84,13 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     setState(() {
       _busy = true;
       _event = null;
-      _history = null;
       _errorKey = null;
       _eventGroupErrorStatus = null;
-      _historyFailed = false;
     });
     try {
       final event = await widget.api.getCalendarEvent(widget.eventId);
       if (!checkCalendarSession() || epoch != _epoch) return;
       setState(() => _event = event);
-      if (event['canManage'] == true) {
-        try {
-          final rows = await widget.api.getCalendarEventHistory(widget.eventId);
-          if (checkCalendarSession() && epoch == _epoch) {
-            setState(() => _history = rows);
-          }
-        } catch (_) {
-          if (checkCalendarSession() && epoch == _epoch) {
-            setState(() => _historyFailed = true);
-          }
-        }
-      }
     } catch (_) {
       if (checkCalendarSession() && epoch == _epoch) {
         setState(() => _errorKey = 'eventUnavailable');
@@ -241,15 +232,70 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     }
   }
 
-  String _historyAction(BuildContext context, Object? action) {
+  Future<void> _share() async {
+    final event = _event;
+    if (_busy || event == null || !checkCalendarSession()) return;
     final copy = context.launchText;
-    return switch (action) {
-      'CALENDAR_EVENT_CREATED' => copy(ne: 'बनाइयो', en: 'Created'),
-      'CALENDAR_EVENT_UPDATED' => copy(ne: 'परिवर्तन गरियो', en: 'Changed'),
-      'CALENDAR_EVENT_CANCELLED' => copy(ne: 'रद्द गरियो', en: 'Cancelled'),
-      _ => copy(ne: 'अद्यावधिक', en: 'Updated'),
-    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Text(copy(ne: 'कार्यक्रम पठाउने?', en: 'Share this event?')),
+        content: Text(copy(
+            ne: 'यो सन्देश पाउने जोसुकैले मिति र ठाउँ पढ्न सक्छन्।',
+            en: 'Anyone who gets this message can read the date and place.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(copy(ne: 'नपठाउने', en: 'Don’t share'))),
+          FilledButton(
+              key: const ValueKey('detail-share-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Share'))),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        !checkCalendarSession() ||
+        !identical(event, _event)) {
+      return;
+    }
+    setState(() => _errorKey = null);
+    try {
+      await inviteShareChannel.invokeMethod<Object?>('shareText', {
+        'text': buildEventShareText(context, event),
+        'chooserTitle': copy(ne: 'कार्यक्रम पठाउनुहोस्', en: 'Share event'),
+      });
+    } on PlatformException {
+      if (checkCalendarSession()) setState(() => _errorKey = 'shareFailed');
+    } on MissingPluginException {
+      if (checkCalendarSession()) setState(() => _errorKey = 'shareFailed');
+    }
   }
+
+  void _menu(String action) {
+    if (_busy || _event == null || !checkCalendarSession()) return;
+    switch (action) {
+      case 'edit':
+        _manage(widget.onEdit!);
+      case 'cancel':
+        _manage(widget.onCancel!);
+      case 'history':
+        Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => CalendarEventHistoryScreen(
+                api: widget.api, eventId: widget.eventId)));
+    }
+  }
+
+  PopupMenuItem<String> _menuItem(String value, IconData icon, String label) =>
+      PopupMenuItem(
+          value: value,
+          child: Row(children: [
+            Icon(icon),
+            const SizedBox(width: 12),
+            Flexible(child: Text(label)),
+          ]));
 
   @override
   Widget build(BuildContext context) {
@@ -257,6 +303,15 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final copy = context.launchText;
     final errorMessage = _errorMessage(context);
     final event = _event;
+    final cancelled = event?['lifecycleState'] == 'CANCELLED';
+    final scope = event?['audienceScope'];
+    final chat = widget.api.chatAccountId != null;
+    // The server refuses a new group for a cancelled event.
+    final group = chat && !cancelled && event?['canManage'] == true;
+    final organizer = chat && event?['canMessageOrganizer'] == true;
+    final share = !cancelled && scope is String && scope != 'PRIVATE';
+    final counts = event?['rsvpCounts'];
+    final description = event?['description'];
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
@@ -265,126 +320,105 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                   tooltip: copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Reload event'),
                   onPressed: _busy || !calendarSessionCurrent ? null : _load,
                   icon: const Icon(Icons.refresh)),
+              if (calendarSessionCurrent && event?['canManage'] == true)
+                PopupMenuButton<String>(
+                  key: const ValueKey('detail-menu'),
+                  tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
+                  icon: const Icon(Icons.more_vert),
+                  enabled: !_busy,
+                  onSelected: _menu,
+                  itemBuilder: (_) => [
+                    if (!cancelled && widget.onEdit != null)
+                      _menuItem('edit', Icons.edit_outlined,
+                          copy(ne: 'सम्पादन', en: 'Edit event')),
+                    if (!cancelled && widget.onCancel != null)
+                      _menuItem('cancel', Icons.event_busy_outlined,
+                          copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
+                    _menuItem('history', Icons.history,
+                        copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
+                  ],
+                ),
             ]),
         body: !calendarSessionCurrent
             ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
-            : ListView(padding: const EdgeInsets.all(20), children: [
+            : ListView(padding: const EdgeInsets.all(16), children: [
                 if (_busy) const LinearProgressIndicator(),
-                if (errorMessage != null)
-                  HeritageEmpty(
-                      icon: Icons.event_busy_outlined,
-                      message: errorMessage,
-                      action: TextButton(
-                          onPressed: _busy ? null : _load,
-                          child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')))),
                 if (event != null) ...[
-                  HeritageHeading(event['title'] as String,
-                      icon: Icons.event_outlined),
-                  if (event['canMessageOrganizer'] == true && widget.api.chatAccountId != null)
-                    OutlinedButton.icon(onPressed: _busy ? null : _messageOrganizer,
-                      icon: const Icon(Icons.chat_outlined),
-                      label: Text(copy(ne: 'आयोजकलाई सन्देश', en: 'Message organizer'))),
-                  Card(
-                      child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(event['lifecycleState'] == 'CANCELLED'
-                                    ? copy(ne: 'रद्द भएको', en: 'Cancelled')
-                                    : copy(ne: 'सक्रिय', en: 'Active')),
-                                const SizedBox(height: 12),
-                                Text(calendarEventDateLine(context, event)),
-                                Text(calendarAudienceText(
-                                    context, event['audienceScope'])),
-                                if (event['startsAt'] is String &&
-                                    event['isAllDay'] != true &&
-                                    event['deviceLocal'] is Map &&
-                                    event['deviceLocal']['label'] is String &&
-                                    (event['deviceLocal']['label'] as String)
-                                        .trim()
-                                        .isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      (event['deviceLocal']['label'] as String)
-                                          .trim(),
-                                      key: const ValueKey(
-                                          'detail-device-local-time'),
-                                    ),
-                                  ),
-                                if (event['description'] is String &&
-                                    event['description'].isNotEmpty)
-                                  Padding(
-                                      padding: const EdgeInsets.only(top: 12),
-                                      child:
-                                          Text(event['description'] as String)),
-                                if (event['location'] is String &&
-                                    event['location'].isNotEmpty)
-                                  Padding(
-                                      padding: const EdgeInsets.only(top: 12),
-                                      child: Text(
-                                          '${copy(ne: 'स्थान', en: 'Venue')}: ${event['location']}')),
-                                if (event['audienceScope'] != 'PRIVATE' &&
-                                    event['rsvpCounts'] is Map)
-                                  Text(copy(
-                                      ne: 'उपस्थिति: ${event['rsvpCounts']['going']} जानेछु · ${event['rsvpCounts']['maybe']} सम्भवतः · ${event['rsvpCounts']['declined']} जान सक्दिन'
-                                          '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} जवाफ बाँकी' : ''}',
-                                      en: 'Attendance: ${event['rsvpCounts']['going']} Going · ${event['rsvpCounts']['maybe']} Maybe · ${event['rsvpCounts']['declined']} Can’t go'
-                                          '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} awaiting reply' : ''}')),
-                              ]))),
-                  if (event['lifecycleState'] != 'CANCELLED' &&
-                      event['audienceScope'] != 'PRIVATE')
-                    CalendarRsvpChoices(
-                        keyPrefix: 'detail-rsvp',
+                  EventSummary(event: event),
+                  if (!cancelled && scope != 'PRIVATE') ...[
+                    const SizedBox(height: 16),
+                    EventReplyButtons(
                         selected: event['myRsvp'],
                         onSelected: _busy ? null : _rsvp),
-                  if (event['canManage'] == true) ...[
-                    if (widget.api.chatAccountId != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('detail-create-event-group'),
-                          onPressed: _busy ? null : _createEventGroup,
-                          icon: const Icon(Icons.groups_outlined),
-                          label: Text(copy(
-                            ne: 'कार्यक्रम समूह बनाउनुहोस्',
-                            en: 'Create event group',
-                          )),
-                        ),
-                      ),
-                    if (event['lifecycleState'] != 'CANCELLED')
-                      Wrap(children: [
-                        if (widget.onEdit != null)
-                          TextButton(
-                              onPressed:
-                                  _busy ? null : () => _manage(widget.onEdit!),
-                              child: Text(copy(ne: 'सम्पादन', en: 'Edit event'))),
-                        if (widget.onCancel != null)
-                          TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _manage(widget.onCancel!),
-                              child:
-                                  Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event'))),
-                      ]),
-                    HeritageHeading(copy(ne: 'कार्यक्रम इतिहास', en: 'Event history'),
-                        icon: Icons.history),
-                    if (_historyFailed)
-                      Text(copy(ne: 'इतिहास उपलब्ध छैन।', en: 'History unavailable.')),
-                    if (_history != null && _history!.isEmpty)
-                      Text(copy(ne: 'इतिहास खाली छ।', en: 'No history.')),
-                    for (final row in _history ?? <Map<String, dynamic>>[])
-                      Card(
-                          child: ListTile(
-                        title: Text(
-                            '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: usesNepali)} · ${_historyAction(context, row['action'])}'),
-                        subtitle: Text(row['createdAt'] is String
-                            ? friendlyDateTime(row['createdAt'],
-                                nepali: usesNepali)
-                            : ''),
-                      )),
                   ],
+                  if (scope != 'PRIVATE' && counts is Map) ...[
+                    const SizedBox(height: 8),
+                    Text(copy(
+                        ne: 'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
+                            '${counts['awaiting'] is int ? ' · ${counts['awaiting']} जवाफ बाँकी' : ''}',
+                        en: 'Attendance: ${counts['going']} Going · ${counts['maybe']} Maybe · ${counts['declined']} Can’t go'
+                            '${counts['awaiting'] is int ? ' · ${counts['awaiting']} awaiting reply' : ''}')),
+                  ],
+                  if (group) ...[
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      key: const ValueKey('detail-create-event-group'),
+                      onPressed: _busy ? null : _createEventGroup,
+                      icon: const Icon(Icons.forum_outlined),
+                      label: Text(copy(
+                          ne: 'यो कार्यक्रमबारे कुरा गर्नुहोस्',
+                          en: 'Discuss this event')),
+                    ),
+                  ],
+                  if (organizer) ...[
+                    SizedBox(height: group ? 8 : 24),
+                    if (group)
+                      OutlinedButton.icon(
+                          onPressed: _busy ? null : _messageOrganizer,
+                          icon: const Icon(Icons.chat_outlined),
+                          label: Text(copy(
+                              ne: 'आयोजकलाई सन्देश', en: 'Message organizer')))
+                    else
+                      FilledButton.icon(
+                          onPressed: _busy ? null : _messageOrganizer,
+                          icon: const Icon(Icons.chat_outlined),
+                          label: Text(copy(
+                              ne: 'आयोजकलाई सन्देश', en: 'Message organizer'))),
+                  ],
+                  if (share) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                        key: const ValueKey('detail-share'),
+                        onPressed: _busy ? null : _share,
+                        icon: const Icon(Icons.share_outlined),
+                        label: Text(copy(ne: 'पठाउनुहोस्', en: 'Share'))),
+                  ],
+                ],
+                if (errorMessage != null) ...[
+                  const SizedBox(height: 16),
+                  Text(errorMessage,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16)),
+                  TextButton.icon(
+                      onPressed: _busy ? null : _load,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
+                ],
+                if (event != null) ...[
+                  const SizedBox(height: 24),
+                  if (description is String && description.isNotEmpty) ...[
+                    Text(description, style: const TextStyle(fontSize: 16)),
+                    const SizedBox(height: 12),
+                  ],
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(
+                        scope == 'PRIVATE'
+                            ? Icons.lock_outline
+                            : Icons.visibility_outlined,
+                        size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(calendarAudienceText(context, scope))),
+                  ]),
                 ],
               ]));
   }

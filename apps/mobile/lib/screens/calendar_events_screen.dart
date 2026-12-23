@@ -134,6 +134,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       }
       return;
     }
+    if (!mounted) return;
+    // An earlier message would sit on top of the form's main button.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final title = TextEditingController();
     final description = TextEditingController();
     final location = TextEditingController();
@@ -143,6 +146,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     var reminder = false;
     var busy = false;
     var submitted = false;
+    var moreOpen = false;
     String? error;
     String? titleError, descriptionError, locationError, dateError, audienceError;
     Map<String, dynamic>? audience;
@@ -182,9 +186,29 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                   appBar: AppBar(
                     automaticallyImplyLeading: false,
                     title: Text(labels['create']!),
+                    actions: [
+                          TextButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          _activeDialog?.isCurrent == true) {
+                                        Navigator.pop(dialogContext);
+                                      }
+                                    },
+                              icon: const Icon(Icons.close),
+                              label: Text(labels['close']!)),
+                    ],
                   ),
+                  // The buttons sit inside the body so the keyboard never
+                  // covers them.
                   body: SafeArea(
-                    bottom: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -277,39 +301,30 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           }
                                         })),
                           const SizedBox(height: 16),
-                          DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              key: const ValueKey('calendar-event-type'),
-                              initialValue: eventType,
-                              decoration: InputDecoration(
-                                  labelText: labels['eventType'],
-                                  border: const OutlineInputBorder()),
-                              items: [
-                                DropdownMenuItem(
-                                    value: 'GENERAL_EVENT',
-                                    child: Text(labels['generalEvent']!,
-                                        overflow: TextOverflow.ellipsis)),
-                                DropdownMenuItem(
-                                    value: 'COMMUNITY_MEETING',
-                                    child: Text(labels['communityMeeting']!,
-                                        overflow: TextOverflow.ellipsis))
-                              ],
-                              onChanged: busy || submitted
-                                  ? null
-                                  : (value) {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          !submitted) {
-                                        update(() => eventType = value!);
-                                      }
-                                    }),
+                          KeyedSubtree(
+                              key: locationField,
+                              child: TextField(
+                                  key: const ValueKey('calendar-location'),
+                                  controller: location,
+                                  enabled: !busy && !submitted,
+                                  onChanged: (_) {
+                                    if (locationError != null) {
+                                      update(() => locationError = null);
+                                    }
+                                  },
+                                  decoration: InputDecoration(
+                                      labelText: labels['location'],
+                                      errorText: locationError,
+                                      errorMaxLines: 3,
+                                      border: const OutlineInputBorder()))),
+                          const SizedBox(height: 8),
+                          Text(labels['detailsAudience']!),
                           const SizedBox(height: 16),
                           Text(
                               key: audienceField,
                               copy(
-                                  ne: 'यो कसले देख्न सक्छ?',
-                                  en: 'Who can see this?'),
+                                  ne: 'कसले देख्न सक्छ?',
+                                  en: 'Who can see it'),
                               style: Theme.of(context).textTheme.titleMedium),
                           CalendarAudienceOption(
                               key: const ValueKey(
@@ -362,8 +377,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                               key:
                                   const ValueKey('calendar-audience-invited'),
                               title: copy(
-                                  ne: 'आमन्त्रित समूह छान्नुहोस्',
-                                  en: 'Choose invitation audience'),
+                                  ne: 'केही मानिस मात्र',
+                                  en: 'Only some people'),
                               subtitle: audience == null
                                   ? copy(
                                       ne: 'शाखा, पुस्ता वा वंशज मात्र',
@@ -420,9 +435,48 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                 child: Text(copy(
                                     ne: 'समूह हटाउनुहोस्',
                                     en: 'Clear audience'))),
-                          const SizedBox(height: 16),
-                          Text(labels['detailsAudience']!),
                           const SizedBox(height: 8),
+                          Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton.icon(
+                                  key: const ValueKey('calendar-more-options'),
+                                  onPressed: () =>
+                                      update(() => moreOpen = !moreOpen),
+                                  icon: Icon(moreOpen
+                                      ? Icons.expand_less
+                                      : Icons.expand_more),
+                                  label: Text(copy(
+                                      ne: 'थप विकल्प', en: 'More options')))),
+                          if (moreOpen) ...[
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              key: const ValueKey('calendar-event-type'),
+                              initialValue: eventType,
+                              decoration: InputDecoration(
+                                  labelText: labels['eventType'],
+                                  border: const OutlineInputBorder()),
+                              items: [
+                                DropdownMenuItem(
+                                    value: 'GENERAL_EVENT',
+                                    child: Text(labels['generalEvent']!,
+                                        overflow: TextOverflow.ellipsis)),
+                                DropdownMenuItem(
+                                    value: 'COMMUNITY_MEETING',
+                                    child: Text(labels['communityMeeting']!,
+                                        overflow: TextOverflow.ellipsis))
+                              ],
+                              onChanged: busy || submitted
+                                  ? null
+                                  : (value) {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() => eventType = value!);
+                                      }
+                                    }),
+                          const SizedBox(height: 16),
                           KeyedSubtree(
                               key: descriptionField,
                               child: TextField(
@@ -442,22 +496,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       errorMaxLines: 3,
                                       border: const OutlineInputBorder()))),
                           const SizedBox(height: 16),
-                          KeyedSubtree(
-                              key: locationField,
-                              child: TextField(
-                                  key: const ValueKey('calendar-location'),
-                                  controller: location,
-                                  enabled: !busy && !submitted,
-                                  onChanged: (_) {
-                                    if (locationError != null) {
-                                      update(() => locationError = null);
-                                    }
-                                  },
-                                  decoration: InputDecoration(
-                                      labelText: labels['location'],
-                                      errorText: locationError,
-                                      errorMaxLines: 3,
-                                      border: const OutlineInputBorder()))),
                           const SizedBox(height: 8),
                           CheckboxListTile(
                               contentPadding: EdgeInsets.zero,
@@ -473,6 +511,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         update(() => reminder = value ?? false);
                                       }
                                     }),
+                          ],
                           if (error != null)
                             Text(error!,
                                 key: errorBox,
@@ -482,16 +521,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                         ],
                       ),
                     ),
-                  ),
-                  bottomNavigationBar: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      child: OverflowBar(
-                        alignment: MainAxisAlignment.end,
-                        overflowAlignment: OverflowBarAlignment.end,
-                        children: [
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                           if (submitted)
                             TextButton(
                                 onPressed: busy
@@ -516,18 +552,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         }
                                       },
                                 child: Text(labels['resolveCreate']!)),
-                          TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          _activeDialog?.isCurrent == true) {
-                                        Navigator.pop(dialogContext);
-                                      }
-                                    },
-                              child: Text(labels['close']!)),
                           FilledButton(
                               onPressed: busy
                                   ? null
@@ -571,6 +595,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                                 ? labels['locationLimit']
                                                 : null;
                                       });
+                                      if (descriptionError != null) {
+                                        update(() => moreOpen = true);
+                                      }
                                       final invalid = titleError != null
                                           ? titleField
                                           : dateError != null
@@ -633,8 +660,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       }
                                     },
                               child: Text(labels['save']!)),
-                        ],
-                      ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 );
@@ -665,6 +694,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final start = TextEditingController(text: canReschedule ? nepalWallClock(DateTime.parse(event['startsAt'] as String)).toIso8601String().substring(0,16).replaceFirst('T', ' ') : '');
     var timeChanged = false;
     var busy = false, needsReload = false;
+    var moreOpen = description.text.isNotEmpty;
     String? error, titleError, descriptionError, locationError, startError;
     final titleField = GlobalKey();
     final descriptionField = GlobalKey();
@@ -685,20 +715,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
         final copy = context.launchText;
         final labels = calendarLabels(nepali: context.usesNepali);
         return AlertDialog(
+        scrollable: true,
         title: Text(labels[cancel ? 'cancel' : 'edit']!),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           KeyedSubtree(key: titleField, child: TextField(key: const ValueKey('calendar-title'), controller: title, enabled: !busy,
             decoration: InputDecoration(labelText: labels[cancel ? 'reason' : 'title'], errorText: titleError, errorMaxLines: 3, border: const OutlineInputBorder()))),
-          if(ordinary) ...[
-            const SizedBox(height: 12),
-            Text(labels['detailsAudience']!),
-            const SizedBox(height: 8),
-            KeyedSubtree(key: descriptionField, child: TextField(key: const ValueKey('calendar-description'), controller: description, enabled: !busy, minLines: 2, maxLines: 4,
-              decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
-            const SizedBox(height: 12),
-            KeyedSubtree(key: locationField, child: TextField(key: const ValueKey('calendar-location'), controller: location, enabled: !busy,
-              decoration: InputDecoration(labelText: labels['location'], errorText: locationError, errorMaxLines: 3, border: const OutlineInputBorder()))),
-          ],
           if(canReschedule) ...[
             const SizedBox(height: 12),
             KeyedSubtree(key: startField, child: TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
@@ -706,17 +727,28 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 prefixIcon: const Icon(Icons.calendar_today_outlined), border: const OutlineInputBorder()),
               onChanged: (_) { timeChanged = true; })),
           ],
+          if(ordinary) ...[
+            const SizedBox(height: 12),
+            KeyedSubtree(key: locationField, child: TextField(key: const ValueKey('calendar-location'), controller: location, enabled: !busy,
+              decoration: InputDecoration(labelText: labels['location'], errorText: locationError, errorMaxLines: 3, border: const OutlineInputBorder()))),
+            const SizedBox(height: 8),
+            Text(labels['detailsAudience']!),
+            TextButton.icon(
+              key: const ValueKey('calendar-more-options'),
+              onPressed: () => update(() => moreOpen = !moreOpen),
+              icon: Icon(moreOpen ? Icons.expand_less : Icons.expand_more),
+              label: Text(copy(ne: 'थप विकल्प', en: 'More options'))),
+            if(moreOpen) ...[
+            const SizedBox(height: 8),
+            KeyedSubtree(key: descriptionField, child: TextField(key: const ValueKey('calendar-description'), controller: description, enabled: !busy, minLines: 2, maxLines: 4,
+              decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
+            ],
+          ],
           if(startError != null) Text(startError!, key: const ValueKey('calendar-edit-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(needsReload) Text(labels['reloadRequired']!),
-        ])),
-        actions: [
-          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.pop(dialogContext);}, child: Text(labels['close']!)),
-          if(needsReload) TextButton(onPressed: busy ? null : () async {
-            if(!dialogContext.mounted || !checkCalendarSession() || busy || _activeDialog?.isCurrent != true) return;
-            Navigator.pop(dialogContext);
-            await _loadEvents();
-          }, child: Text(labels['closeReload']!)),
+        ]),
+        actions: [SizedBox(width: double.maxFinite, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           FilledButton(onPressed: busy || needsReload ? null : () async {
             if(!dialogContext.mounted || !checkCalendarSession() || busy || needsReload || _activeDialog?.isCurrent != true) return;
             String? updatedStart;
@@ -733,6 +765,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 on FormatException { startError = copy(ne: 'मान्य मिति र समय लेख्नुहोस्, जस्तै 2027-01-02 10:00', en: 'Enter a valid date and time, like 2027-01-02 10:00'); }
               }
             });
+            if(descriptionError != null) update(() => moreOpen = true);
             final invalid = titleError != null ? titleField
                 : descriptionError != null ? descriptionField
                 : locationError != null ? locationField
@@ -754,7 +787,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               }
             }
           }, child: Text(labels['save']!)),
-        ],
+          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.pop(dialogContext);}, child: Text(labels['close']!)),
+          if(needsReload) TextButton(onPressed: busy ? null : () async {
+            if(!dialogContext.mounted || !checkCalendarSession() || busy || _activeDialog?.isCurrent != true) return;
+            Navigator.pop(dialogContext);
+            await _loadEvents();
+          }, child: Text(labels['closeReload']!)),
+        ]))],
       );
       }));
       _activeDialog=route;
