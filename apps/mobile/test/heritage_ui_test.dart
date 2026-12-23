@@ -105,8 +105,8 @@ void main() {
         apiService: api, onSignedIn: () {}, onBrowsePublic: () {})));
     if (emailPilot) {
       expect(find.byKey(const Key('sign-in-phone')), findsNothing);
-      expect(find.textContaining('email address on your pilot invitation'),
-          findsOneWidget);
+      expect(find.text('Never miss a family day'), findsOneWidget);
+      expect(find.textContaining('pilot'), findsNothing);
     } else {
       await tester.tap(find.byKey(const Key('sign-in-email-method')));
       await tester.pumpAndSettle();
@@ -251,13 +251,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('नेपाली').last);
     await tester.pumpAndSettle();
-    expect(
-        find.text(
-            emailPilot ? 'आफ्नो इमेल लेख्नुहोस्' : 'मोबाइल नम्बर लेख्नुहोस्'),
-        findsOneWidget);
-    expect(
-        find.text(emailPilot ? 'Enter your email' : 'Enter your mobile number'),
-        findsNothing);
+    expect(find.text('परिवारको कुनै दिन नछुटाउनुहोस्'), findsOneWidget);
+    expect(find.text('Never miss a family day'), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
     expect(
         find.byKey(const Key('sign-in-submit')).hitTestable(), findsOneWidget);
