@@ -412,6 +412,13 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:3010/health/ready
           node scripts/seed-m4-device-fixtures.cjs
+      # The emulator's userdata partition needs about 7.4 GB; run 51391909432 had 4.3 GB free, so it exited at once.
+      - name: Free disk space for the emulator on the disposable runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          available=$(df --output=avail -BM "$HOME" | tail -1 | tr -dc '0-9')
+          echo "Free disk space: ${available} MB"
+          if [ "$available" -lt 12000 ]; then echo "::error::Only ${available} MB free; the emulator and app build need about 12000 MB"; exit 1; fi
       - name: Verify SDK packages with bounded archive recovery and retained diagnostics
         run: |
           export ANDROID_USER_HOME="$RUNNER_TEMP/kashyap-android-user"
