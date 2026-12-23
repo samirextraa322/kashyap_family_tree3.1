@@ -105,8 +105,12 @@ void main() {
           'Synthetic event; no cultural calculations.');
       await press(tester, find.byKey(const ValueKey('calendar-private-event')));
       await press(tester, find.byKey(const ValueKey('calendar-datetime')));
-      await press(tester, find.text('OK').last);
-      await press(tester, find.text('OK').last);
+      // Our own BS and AD date sheet first, then the phone's time dialog.
+      final chooseDay = find.byKey(const ValueKey('family-date-choose'));
+      await until(tester, chooseDay);
+      await press(tester, chooseDay);
+      await until(tester, find.text('OK'));
+      await press(tester, find.text('OK'));
       await press(
           tester, find.widgetWithText(FilledButton, calendarLabels()['save']!));
       await until(tester, find.text(original));

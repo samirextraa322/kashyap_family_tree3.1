@@ -138,7 +138,7 @@ void main() {
 
       // Navigate back to target person via Back button
       debugPrint('[REAL_DEVICE_TEST] Navigating back to parent profile ($shownPersonName)...');
-      final backButton = find.byType(BackButton);
+      final backButton = find.byTooltip('Back');
       expect(backButton, findsOneWidget);
       await tester.tap(backButton);
       await tester.pumpAndSettle(const Duration(seconds: 2));
@@ -148,7 +148,7 @@ void main() {
       expect(returnedDetailScreen.personId, equals(targetPersonId), reason: 'Active PersonDetailScreen.personId after back navigation must equal original target person ID');
       expect(find.text(shownPersonName), findsWidgets);
 
-      final treeIconFinder = find.byIcon(Icons.account_tree);
+      final treeIconFinder = find.byKey(const Key('person-action-tree'));
       expect(treeIconFinder, findsOneWidget);
 
       // 7. Tree Navigation and Rendered Ancestor/Descendant Assertions
