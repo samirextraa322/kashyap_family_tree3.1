@@ -115,7 +115,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Profile Claims'));
+      await tester.tap(find.text('My requests'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Claim a profile record'));
       await tester.pumpAndSettle();
       expect(tester.widget<ClaimProfileScreen>(find.byType(ClaimProfileScreen)).personId, 'p-201');
     });

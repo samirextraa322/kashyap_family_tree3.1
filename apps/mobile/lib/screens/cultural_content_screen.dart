@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 
 class CulturalContentScreen extends StatefulWidget {
@@ -54,7 +55,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
           if (a['title_english'] != null) Text(a['title_english'] as String),
           const SizedBox(height: 8), SelectableText(a['content_nepali'] as String),
           if (a['content_english'] != null) SelectableText(a['content_english'] as String),
-          const SizedBox(height: 8), Text('${copy(ne: 'संस्करण', en: 'Revision')}: ${a['version']} · ${a['published_at']}'),
+          const SizedBox(height: 8), Text('${copy(ne: 'संस्करण', en: 'Revision')}: ${a['version']} · ${friendlyDateTime(a['published_at'], nepali: context.usesNepali)}'),
           Text('${copy(ne: 'स्रोत', en: 'Source')}: ${a['provenance']}'),
         ])))),
       ]),

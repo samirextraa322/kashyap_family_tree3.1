@@ -2,8 +2,6 @@ import 'nepali_calendar_screen.dart';
 import '../widgets/heritage.dart';
 import 'home_dashboard.dart';
 import 'member_account_screen.dart';
-import 'sign_in_screen.dart';
-import '../localization/my_claim_labels.dart';
 import 'my_claims_screen.dart';
 import 'package:flutter/material.dart';
 import '../models/person.dart';
@@ -12,21 +10,16 @@ import '../theme/app_theme.dart';
 import 'person_detail_screen.dart';
 import 'read_only_tree_screen.dart';
 import 'claim_profile_screen.dart';
-import 'change_request_screen.dart';
 import 'calendar_events_screen.dart';
-import 'profile_privacy_screen.dart';
 import 'community_screen.dart';
 import 'cultural_content_screen.dart';
 import 'chat_screen.dart';
-import 'household_map_screen.dart';
 import 'notification_inbox_screen.dart';
 import 'official_notices_screen.dart';
-import 'follow_manager_screen.dart';
-import 'authenticator_screen.dart';
 import 'person_invitation_screen.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
-import '../widgets/language_menu.dart';
+import '../widgets/app_menu.dart';
 
 class PersonSearchScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -171,12 +164,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final usesNepali = context.usesNepali;
     final copy = context.launchText;
-    final selectPersonFirst = copy(
-      ne: 'कृपया पहिले व्यक्ति चयन गर्नुहोस्',
-      en: 'Please select a person first',
-    );
     return Scaffold(
       appBar: _tab == 0 || (_tab == 1 && _treeId == null)
           ? AppBar(
@@ -212,54 +200,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                                   apiService: widget.apiService,
                                   onEnablePush: widget.onEnablePush,
                                   onDisablePush: widget.onDisablePush)))),
-                if (widget.apiService.authToken != null)
-                  IconButton(
-                      tooltip: copy(
-                          ne: 'सुरक्षा प्रमाणीकरण',
-                          en: 'Security verification'),
-                      icon: const Icon(Icons.security_outlined),
-                      onPressed: () {
-                        Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => AuthenticatorScreen(
-                                apiService: widget.apiService,
-                                enrollmentRequested: true,
-                                manageCredentials: true,
-                                child: () => Scaffold(
-                                    appBar: AppBar(
-                                        title: Text(copy(
-                                            ne: 'सुरक्षा प्रमाणीकरण',
-                                            en: 'Security verification'))),
-                                    body: Padding(
-                                        padding: const EdgeInsets.all(20),
-                                        child: Text(copy(
-                                            ne: 'सुरक्षा प्रमाणीकरण पूरा भयो वा तपाईंको खाताका लागि आवश्यक छैन।',
-                                            en: 'Security verification is complete or is not required for your current account.')))))));
-                      }),
                 if (widget.apiService.authToken == null &&
                     widget.onSignIn != null)
                   IconButton(
                       tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
                       onPressed: widget.onSignIn,
                       icon: const Icon(Icons.login)),
-                if (widget.apiService.authToken != null &&
-                    widget.onSignOut != null)
-                  IconButton(
-                      tooltip: copy(ne: 'साइन आउट', en: 'Sign out'),
-                      icon: const Icon(Icons.logout),
-                      onPressed: () async {
-                        final logoutError = copy(
-                          ne: 'स्थानीय सत्र हटाइयो; सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
-                          en: 'Local session cleared; server logout could not be confirmed.',
-                        );
-                        try {
-                          await widget.onSignOut!();
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(logoutError)));
-                          }
-                        }
-                      }),
               ],
             )
           : null,
@@ -293,266 +239,15 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
               _performSearch('');
             }
           }),
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            DrawerHeader(
-              decoration: const BoxDecoration(color: AppTheme.warmCream),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                    style: const TextStyle(
-                        color: AppTheme.heritageBrown,
-                        fontSize: 18,
-                        fontFamily: 'PlayfairDisplay',
-                        fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(copy(ne: 'नेभिगेसन मेनु', en: 'Navigation Menu'),
-                      style: const TextStyle(
-                          color: AppTheme.textMuted, fontSize: 12)),
-                ],
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.search, color: AppTheme.saffron),
-              title: Text(copy(ne: 'व्यक्ति खोजी', en: 'Person Search')),
-              onTap: () => Navigator.pop(context),
-            ),
-            if (_canFindFamily)
-              ListTile(
-                leading: const Icon(Icons.link),
-                title: Text(copy(
-                    ne: 'परिवार खोज्नुहोस्', en: 'Find my family')),
-                onTap: () {
-                  Navigator.pop(context);
-                  _openFamilyDiscovery();
-                },
-              ),
-            if (widget.onLanguageSelected != null)
-              ListTile(
-                leading: const Icon(Icons.language),
-                title: Text(copy(ne: 'भाषा', en: 'Language')),
-                trailing: LanguageMenu(onSelected: widget.onLanguageSelected!),
-              ),
-            ListTile(
-              leading:
-                  const Icon(Icons.account_tree, color: AppTheme.heritageBrown),
-              title: Text(copy(ne: 'वंशावली रुख', en: 'Family Tree')),
-              onTap: () {
-                final targetId = _selectedPerson?.id;
-                if (targetId == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(selectPersonFirst)),
-                  );
-                  return;
-                }
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ReadOnlyTreeScreen(
-                        rootPersonId: targetId, apiService: widget.apiService),
-                  ),
-                );
-              },
-            ),
-            if (widget.apiService.authToken != null)
-              ListTile(
-                  leading: const Icon(Icons.assignment_ind),
-                  title: Text(myClaimLabels(nepali: usesNepali)['title']!),
-                  onTap: () {
-                    if (widget.apiService.authToken == null) return;
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) =>
-                                MyClaimsScreen(api: widget.apiService)));
-                  }),
-            ListTile(
-              leading: const Icon(Icons.verified_user, color: Colors.blue),
-              title: Text(copy(ne: 'दाबी प्रमाणीकरण', en: 'Profile Claims')),
-              onTap: () {
-                final targetPerson = _selectedPerson;
-                if (targetPerson == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(selectPersonFirst)),
-                  );
-                  return;
-                }
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ClaimProfileScreen(
-                      personId: targetPerson.id,
-                      personName: targetPerson.displayName(context.usesNepali),
-                      apiService: widget.apiService,
-                    ),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_document, color: Colors.amber),
-              title: Text(copy(ne: 'संशोधन अनुरोध', en: 'Change Requests')),
-              onTap: () {
-                final targetPerson = _selectedPerson;
-                if (targetPerson == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(selectPersonFirst)),
-                  );
-                  return;
-                }
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ChangeRequestScreen(
-                      personId: targetPerson.id,
-                      personName: targetPerson.displayName(context.usesNepali),
-                      apiService: widget.apiService,
-                    ),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.forum),
-              title: Text(copy(ne: 'समुदाय', en: 'Community')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) =>
-                            CommunityScreen(apiService: widget.apiService)));
-              },
-            ),
-            if (widget.apiService.authToken != null)
-              ListTile(
-                  leading: const Icon(Icons.menu_book),
-                  title: Text(copy(ne: 'संस्कृति', en: 'Culture')),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => CulturalContentScreen(
-                                apiService: widget.apiService)));
-                  }),
-            ListTile(
-                leading: const Icon(Icons.map),
-                title: Text(copy(ne: 'परिवारको स्थान', en: 'Localities')),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => HouseholdMapScreen(
-                              apiService: widget.apiService)));
-                }),
-            if (widget.apiService.chatAccountId != null)
-              ListTile(
-                  leading: const Icon(Icons.email),
-                  title: Text(copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email')),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (screenContext) => SignInScreen(
-                                apiService: widget.apiService,
-                                linkEmail: true,
-                                onSignedIn: () {
-                                  Navigator.pop(screenContext);
-                                },
-                                onBrowsePublic: () {})));
-                  }),
-            ListTile(
-                leading: const Icon(Icons.chat),
-                title: Text(copy(ne: 'सन्देश', en: 'Messages')),
-                onTap: () {
-                  Navigator.pop(context);
-                  _openMessages();
-                }),
-            if (widget.apiService.authToken != null)
-              ListTile(
-                  leading: const Icon(Icons.notifications),
-                  title: Text(copy(ne: 'सूचनाहरू', en: 'Notifications')),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => NotificationInboxScreen(
-                                apiService: widget.apiService,
-                                onEnablePush: widget.onEnablePush,
-                                onDisablePush: widget.onDisablePush)));
-                  }),
-            if (widget.apiService.authToken != null)
-              ListTile(
-                  leading: const Icon(Icons.person_add_alt_1),
-                  title: Text(copy(ne: 'अनुसरण', en: 'Following')),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => FollowManagerScreen(
-                                apiService: widget.apiService)));
-                  }),
-            if (widget.apiService.authToken != null)
-              ListTile(
-                  leading: const Icon(Icons.campaign),
-                  title: Text(copy(
-                      ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => OfficialNoticesScreen(
-                                apiService: widget.apiService)));
-                  }),
-            ListTile(
-              leading:
-                  const Icon(Icons.calendar_month, color: Colors.deepOrange),
-              title: Text(copy(ne: 'पात्रो तथा कार्यक्रम', en: 'Calendar')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        CalendarEventsScreen(apiService: widget.apiService),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.security, color: Colors.purple),
-              title: Text(copy(
-                  ne: 'प्रोफाइल तथा गोपनीयता', en: 'Profile Privacy')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        ProfilePrivacyScreen(apiService: widget.apiService),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
+      drawer: AppMenu(
+          api: widget.apiService,
+          selectedPerson: _selectedPerson,
+          canFindFamily: _canFindFamily,
+          onFindFamily: _openFamilyDiscovery,
+          onLanguageSelected: widget.onLanguageSelected,
+          onSignOut: widget.onSignOut,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush),
       body: _tabBody(),
     );
   }

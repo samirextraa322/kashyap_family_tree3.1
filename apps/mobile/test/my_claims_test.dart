@@ -368,9 +368,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    final destination = find.text(myClaimLabels()['title']!);
+    final requests = find.text('My requests');
     final scroll = find.descendant(of:find.byType(Drawer),matching:find.byType(Scrollable));
-    await tester.scrollUntilVisible(destination,150,scrollable:scroll.first);
+    await tester.scrollUntilVisible(requests,150,scrollable:scroll.first);
+    await tester.pumpAndSettle();
+    await tester.tap(requests.hitTestable());
+    await tester.pumpAndSettle();
+    final destination = find.text(myClaimLabels()['title']!);
     await tester.pumpAndSettle();
     await tester.tap(destination.hitTestable());
     await tester.pumpAndSettle();
@@ -384,6 +388,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:PersonSearchScreen(apiService:api)));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    expect(find.text(myClaimLabels()['title']!),findsNothing);
+    final requests = find.text('My requests');
+    await tester.scrollUntilVisible(requests,150,
+        scrollable:find.descendant(of:find.byType(Drawer),matching:find.byType(Scrollable)).first);
+    await tester.tap(requests);
     await tester.pumpAndSettle();
     expect(find.text(myClaimLabels()['title']!),findsNothing);
   });

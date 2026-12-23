@@ -33,6 +33,16 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
     try{await widget.apiService.requestJson('/map/mine',method:'DELETE');await _load();}
     catch(e){if(mounted){setState(()=>_error=e.toString());}}
   }
+  String _statusText(BuildContext context, Object? status) {
+    final copy = context.launchText;
+    return switch (status) {
+      'PENDING' => copy(ne: 'समीक्षा बाँकी', en: 'Waiting for review'),
+      'APPROVED' => copy(ne: 'स्वीकृत', en: 'Approved'),
+      'REJECTED' => copy(ne: 'अस्वीकृत', en: 'Rejected'),
+      'WITHDRAWN' => copy(ne: 'फिर्ता लिइएको', en: 'Withdrawn'),
+      _ => copy(ne: 'अवस्था उपलब्ध छैन', en: 'Status unavailable'),
+    };
+  }
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
@@ -46,7 +56,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'कुनै साझा स्थान छैन',en:'No locations shared with you'))),
       ..._points.map((p)=>ListTile(leading:const Icon(Icons.location_on),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate locality')}'))),
       if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),
-      if(_mine!=null)...[Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_mine!['status']}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'नक्सा सहमति फिर्ता लिनुहोस्',en:'Withdraw map consent')))],
+      if(_mine!=null)...[Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_statusText(context,_mine!['status'])}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'नक्सा सहमति फिर्ता लिनुहोस्',en:'Withdraw map consent')))],
     ])));
   }
 }
@@ -95,7 +105,13 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
     Text(copy(ne:'जोडिएको वयस्क प्रोफाइल र स्वतन्त्र समीक्षा आवश्यक छ। सुरक्षित गर्नुअघि अक्षांश र देशान्तर ०.१° मा गोल गरिन्छ।',en:'A linked adult profile and independent review are required. Coordinates are rounded to 0.1° before saving.')),
     ...['title','district','municipality'].map((k)=>TextFormField(controller:_fields[k],decoration:InputDecoration(labelText:k=='title'?copy(ne:'घरपरिवार शीर्षक',en:'Household title'):k=='district'?copy(ne:'जिल्ला',en:'District'):copy(ne:'नगरपालिका / गाउँपालिका',en:'Municipality')),maxLength:k=='title'?150:100,validator:(v)=>v==null||v.trim().isEmpty?copy(ne:'आवश्यक छ',en:'Required'):null)),
     ...['latitude','longitude'].map((k)=>TextFormField(controller:_fields[k],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:k=='latitude'?copy(ne:'स्थान अक्षांश',en:'Locality latitude'):copy(ne:'स्थान देशान्तर',en:'Locality longitude')),validator:(v){if(!_consent){return null;}final n=double.tryParse(v??'');return n==null||!n.isFinite||n.abs()>(k=='latitude'?90:180)?copy(ne:'मान्य मान प्रविष्ट गर्नुहोस्',en:'Enter a valid coordinate'):null;})),
-    DropdownButtonFormField<String>(initialValue:_visibility,decoration:InputDecoration(labelText:copy(ne:'स्थान दर्शक समूह',en:'Location audience')),items:['PRIVATE','IMMEDIATE_FAMILY','BRANCH','VERIFIED_COMMUNITY','PUBLIC_AGGREGATE'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>_visibility=v!)),
+    DropdownButtonFormField<String>(isExpanded:true,initialValue:_visibility,decoration:InputDecoration(labelText:copy(ne:'स्थान दर्शक समूह',en:'Location audience')),items:['PRIVATE','IMMEDIATE_FAMILY','BRANCH','VERIFIED_COMMUNITY','PUBLIC_AGGREGATE'].map((v)=>DropdownMenuItem(value:v,child:Text(switch (v) {
+      'PRIVATE' => copy(ne:'म मात्र',en:'Only me'),
+      'IMMEDIATE_FAMILY' => copy(ne:'नजिकको परिवार',en:'Immediate family'),
+      'BRANCH' => copy(ne:'मेरो शाखा',en:'My branch'),
+      'VERIFIED_COMMUNITY' => copy(ne:'प्रमाणित समुदाय',en:'Verified community'),
+      _ => copy(ne:'सार्वजनिक (जोडिएको सङ्ख्या मात्र)',en:'Public (totals only)'),
+    }))).toList(),onChanged:(v)=>setState(()=>_visibility=v!)),
     CheckboxListTile(value:_consent,onChanged:(v)=>setState(()=>_consent=v!),title:Text(copy(ne:'म छानिएको समूहलाई आफ्नो अनुमानित स्थान देखाउन सहमत छु।',en:'I consent to showing my generalized locality to the selected audience.'))),
     CheckboxListTile(value:_protected,onChanged:(v)=>setState(()=>_protected=v!),title:Text(copy(ne:'यो स्थान सुरक्षित र लुकाएर राख्नुहोस्।',en:'Keep this location protected and hidden.'))),
     FilledButton(onPressed:_busy?null:_save,child:Text(copy(ne:'स्थान सुरक्षित गर्नुहोस्',en:'Save household locality'))),

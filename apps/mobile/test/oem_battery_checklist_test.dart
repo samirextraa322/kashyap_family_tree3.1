@@ -231,6 +231,8 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-settings')));
+    await tester.pumpAndSettle();
 
     expect(
         find.byKey(const ValueKey('oem-battery-checklist-tile')), findsOneWidget);
@@ -283,6 +285,8 @@ void main() {
         onEnablePush: () async => true,
       ),
     ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-settings')));
     await tester.pumpAndSettle();
 
     expect(

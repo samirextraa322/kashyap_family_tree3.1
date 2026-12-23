@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
 import '../models/person.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 
 class CalendarAudiencePicker extends StatefulWidget {
@@ -130,7 +131,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
       TextButton(onPressed: _busy ? null : _resolve, child: Text(copy(ne: 'समूह पूर्वावलोकन', en: 'Preview audience'))),
       if (_preview != null) ...[
         Text('${copy(ne: 'आमन्त्रित खाताहरू', en: 'Recipient accounts')}: ${_preview!['recipientCount']}'),
-        Text('${copy(ne: 'म्याद', en: 'Expires')}: ${_preview!['expiresAt']}'),
+        Text('${copy(ne: 'म्याद', en: 'Expires')}: ${friendlyDateTime(_preview!['expiresAt'], nepali: usesNepali)}'),
         for (final recipient in _preview!['recipients'] as List) Text(recipient['name'] as String),
         ElevatedButton(onPressed: _busy || _preview!['recipientCount'] == 0 ? null : () {
           if (!checkCalendarSession()) return;

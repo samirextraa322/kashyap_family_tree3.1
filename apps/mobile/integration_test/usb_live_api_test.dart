@@ -73,7 +73,15 @@ void main() {
       expect(service.authToken, isNotNull);
       final profile = await tester.runAsync(service.getMyProfile);
       expect(profile, isA<Map<String, dynamic>>());
-      await press(find.byTooltip('Sign out'));
+      await press(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      final logout = find.byKey(const ValueKey('menu-logout'));
+      await tester.scrollUntilVisible(logout, 200,
+          scrollable: find.descendant(
+              of: find.byType(Drawer), matching: find.byType(Scrollable)));
+      await press(logout);
+      await tester.pumpAndSettle();
+      await press(find.byKey(const ValueKey('menu-logout-confirm')));
       await until(find.byKey(const Key('sign-in-phone')));
       expect(service.authToken, isNull);
       expect(await tester.runAsync(store.read), isNull);

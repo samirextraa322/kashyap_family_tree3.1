@@ -42,7 +42,7 @@ void main() {
     await tester.tap(cancel);
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
-    expect(find.text('v3 · CALENDAR_EVENT_CANCELLED'), findsOneWidget);
+    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
   });
   testWidgets(
@@ -80,7 +80,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
-    expect(find.text('v1 · CALENDAR_EVENT_CREATED'), findsOneWidget);
+    expect(find.text('Version 1 · Created'), findsOneWidget);
     expect(find.textContaining('must not render'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('detail-rsvp-GOING')));
     await tester.pumpAndSettle();
@@ -184,7 +184,7 @@ void main() {
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
 
-    final nepalFinder = find.textContaining('2026-11-10 10:00');
+    final nepalFinder = find.textContaining('10 Nov 2026, 10:00 AM');
     final localFinder = find.byKey(const ValueKey('detail-device-local-time'));
     expect(nepalFinder, findsOneWidget);
     expect(localFinder, findsOneWidget);

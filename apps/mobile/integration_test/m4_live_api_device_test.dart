@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/main.dart';
+import 'package:kashyap_mobile/screens/my_requests_screen.dart';
+import 'package:kashyap_mobile/screens/settings_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
@@ -154,6 +156,12 @@ Future<void> press(WidgetTester tester, Finder finder) async {
 Future<void> back(WidgetTester tester) async {
   await press(tester, find.byType(BackButton));
   await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+  // Settings and My requests sit between the menu and their destinations.
+  if (find.byType(SettingsScreen).evaluate().isNotEmpty ||
+      find.byType(MyRequestsScreen).evaluate().isNotEmpty) {
+    await press(tester, find.byType(BackButton));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+  }
 }
 
 Future<void> completeFirstProfile(WidgetTester tester,
@@ -182,18 +190,34 @@ Future<void> completeFirstProfile(WidgetTester tester,
     of: find.byType(NavigationBar), matching: find.text('Home')));
 }
 
+const _settle = Duration(milliseconds: 100);
+Future<void> _wait(WidgetTester tester) => tester.pumpAndSettle(
+    _settle, EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+
 Future<void> drawer(WidgetTester tester, String label) async {
   await press(tester, find.byTooltip('Open navigation menu'));
-  await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+  await _wait(tester);
   // Drawer rows are built lazily. Adding a destination can put an existing
   // action outside the viewport before it has an Element to ensureVisible.
   final menu = find.byType(Drawer);
   final item = find.descendant(of: menu, matching: find.text(label));
   await tester.scrollUntilVisible(item, 200,
     scrollable: find.descendant(of: menu, matching: find.byType(Scrollable)));
-  await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+  await _wait(tester);
   await press(tester, item);
-  await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+  await _wait(tester);
+}
+
+/// A destination one level below a menu entry (Settings or My requests).
+Future<void> menuPage(WidgetTester tester, String entry, String label) async {
+  await drawer(tester, entry);
+  await press(tester, find.text(label));
+  await _wait(tester);
+}
+
+Future<void> logOut(WidgetTester tester) async {
+  await drawer(tester, 'Log out');
+  await press(tester, find.byKey(const ValueKey('menu-logout-confirm')));
 }
 
 // Test-only RFC 6238 computation; keys/codes are never printed or persisted.
@@ -239,7 +263,7 @@ void main() {
     expect(await SecureSessionStore().read(), isNotNull);
     debugPrint('[M4 DEVICE] Native OTP, required profile and encrypted session persistence passed');
 
-    await drawer(tester, 'Profile Privacy');
+    await menuPage(tester, 'Settings', 'Profile privacy');
     await until(tester, find.byType(TextField));
     const address = 'Fictional Android address';
     await tester.enterText(find.byType(TextField).at(0), address);
@@ -277,7 +301,7 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Non-first search selection, relative IDs and rendered three-generation tree passed');
 
-    await drawer(tester, 'Profile Claims');
+    await menuPage(tester, 'My requests', 'Claim a profile record');
     expect(tester.widget<ClaimProfileScreen>(find.byType(ClaimProfileScreen)).personId, rootId);
     await tester.enterText(find.byType(TextField), 'Fictional Android claimant with independently reviewed lineage.');
     await press(tester, find.widgetWithText(CheckboxListTile, claimLabels()['truth']!));
@@ -326,7 +350,7 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Mobile claim submitted and two distinct API reviewers approved persisted ownership');
 
-    await drawer(tester, 'Change Requests');
+    await menuPage(tester, 'My requests', 'Request a correction');
     await tester.enterText(find.byType(TextField).at(0), 'Fictional Android birthplace');
     await tester.enterText(find.byType(TextField).at(1), 'Fictional Android occupation');
     await tester.enterText(find.byType(TextField).at(2), 'Independent review required for this fictional correction.');
@@ -342,13 +366,13 @@ void main() {
     expect(corrected['birthPlace'], 'Fictional Android birthplace');
     await back(tester);
 
-    await drawer(tester, 'Profile Privacy');
+    await menuPage(tester, 'Settings', 'Profile privacy');
     await until(tester, find.byType(TextField));
     await tester.enterText(find.byType(TextField).at(0), address);
     await press(tester, find.byKey(const Key('profile-privacy-save')));
     await until(tester, find.byKey(const Key('profile-privacy-saved')));
     await back(tester);
-    await drawer(tester, 'Profile Privacy');
+    await menuPage(tester, 'Settings', 'Profile privacy');
     await until(tester, find.byType(TextField));
     expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text, address);
     expect((await service.getMyProfile())['person']['currentAddress'], address);
@@ -369,7 +393,7 @@ void main() {
     expect(processedPhoto.headers['content-type'],contains('image/webp'));expect(utf8.decode(processedPhoto.bodyBytes.take(4).toList()),'RIFF');
     final originalPhoto=await http.get(Uri.parse('$base/profile/media/${uploadedPhoto['assetId']}'),headers:{'Authorization':'Bearer ${service.authToken}'});
     expect(originalPhoto.statusCode,200);expect(originalPhoto.bodyBytes,base64Decode(photoPng));
-    await drawer(tester,'Profile Privacy');
+    await menuPage(tester, 'Settings', 'Profile privacy');
     await until(tester,find.text('Photo ready'));
     await press(tester,find.text('Remove photo'));
     final removalDeadline=DateTime.now().add(const Duration(seconds:30));
@@ -460,7 +484,7 @@ void main() {
     await phoneLogin();
     await completeFirstProfile(tester, service, 'Fictional Android reviewer');
     await until(tester, find.byType(PersonSearchScreen));
-    await press(tester, find.byTooltip('Security verification'));
+    await menuPage(tester, 'Settings', 'Security verification');
     await until(tester, find.text('Set up authenticator'));
     await press(tester, find.text('Set up authenticator'));
     await until(tester, find.text('Restart expired setup'));
@@ -485,7 +509,7 @@ void main() {
     await protectedStatus(200);
     debugPrint('[MFA DEVICE] Real native setup, confirmation and transient recovery-code display passed');
 
-    await press(tester, find.byTooltip('Sign out'));
+    await logOut(tester);
     await phoneLogin();
     await until(tester, find.text('Use recovery code'));
     await protectedStatus(403);
@@ -496,7 +520,7 @@ void main() {
     await press(tester, find.text('Verify'));
     await until(tester, find.byType(PersonSearchScreen));
     await protectedStatus(200);
-    await press(tester, find.byTooltip('Sign out'));
+    await logOut(tester);
     await phoneLogin();
     await until(tester, find.text('Use recovery code'));
     await tester.enterText(find.byType(TextField), acceptedCode);
@@ -510,7 +534,7 @@ void main() {
     await protectedStatus(200);
     debugPrint('[MFA DEVICE] Fresh phone login denied before verification; authenticator replay rejected and recovery granted access');
 
-    await press(tester, find.byTooltip('Sign out'));
+    await logOut(tester);
     await phoneLogin();
     await until(tester, find.text('Use recovery code'));
     await press(tester, find.text('Use recovery code'));
@@ -588,7 +612,7 @@ void main() {
     expect((await service.getMyProfile())['personId'], deletionRoot);
     final oldToken = service.authToken!;
     expect((await api('/profile/me',token:independentToken))['personId'],deletionRoot);
-    await drawer(tester, 'Profile Privacy');
+    await menuPage(tester, 'Settings', 'Profile privacy');
     await press(tester, find.byKey(const Key('account-deletion-open')));
     await until(tester, find.byType(AccountDeletionScreen));
     await press(tester, find.byKey(const Key('deletion-request')));

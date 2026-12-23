@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
-import '../services/calendar_time.dart';
+import '../services/friendly_time.dart';
+import 'calendar_event_card.dart';
 import '../widgets/heritage.dart';
 import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
@@ -240,6 +241,16 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     }
   }
 
+  String _historyAction(BuildContext context, Object? action) {
+    final copy = context.launchText;
+    return switch (action) {
+      'CALENDAR_EVENT_CREATED' => copy(ne: 'बनाइयो', en: 'Created'),
+      'CALENDAR_EVENT_UPDATED' => copy(ne: 'परिवर्तन गरियो', en: 'Changed'),
+      'CALENDAR_EVENT_CANCELLED' => copy(ne: 'रद्द गरियो', en: 'Cancelled'),
+      _ => copy(ne: 'अद्यावधिक', en: 'Updated'),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final usesNepali = context.usesNepali;
@@ -283,10 +294,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                                     ? copy(ne: 'रद्द भएको', en: 'Cancelled')
                                     : copy(ne: 'सक्रिय', en: 'Active')),
                                 const SizedBox(height: 12),
-                                if (event['startsAt'] is String)
-                                  Text(formatNepalInstant(
-                                      event['startsAt'] as String,
-                                      nepali: usesNepali)),
+                                Text(calendarEventDateLine(context, event)),
+                                Text(calendarAudienceText(
+                                    context, event['audienceScope'])),
                                 if (event['startsAt'] is String &&
                                     event['isAllDay'] != true &&
                                     event['deviceLocal'] is Map &&
@@ -303,14 +313,6 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                                           'detail-device-local-time'),
                                     ),
                                   ),
-                                if (event['solarDate'] is String)
-                                  Text(
-                                      '${copy(ne: 'विक्रम संवत्', en: 'BS')}: ${event['solarDate']}'),
-                                if (event['startsAt'] == null &&
-                                    event['solarDate'] == null)
-                                  Text(copy(
-                                      ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
-                                      en: 'Tithi-based; date conversion unavailable')),
                                 if (event['description'] is String &&
                                     event['description'].isNotEmpty)
                                   Padding(
@@ -323,27 +325,20 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                                       padding: const EdgeInsets.only(top: 12),
                                       child: Text(
                                           '${copy(ne: 'स्थान', en: 'Venue')}: ${event['location']}')),
-                                if (event['rsvpCounts'] is Map)
+                                if (event['audienceScope'] != 'PRIVATE' &&
+                                    event['rsvpCounts'] is Map)
                                   Text(copy(
-                                      ne: 'उपस्थिति: ${event['rsvpCounts']['going']} जानेछु · ${event['rsvpCounts']['maybe']} सम्भवतः · ${event['rsvpCounts']['declined']} जान्न'
+                                      ne: 'उपस्थिति: ${event['rsvpCounts']['going']} जानेछु · ${event['rsvpCounts']['maybe']} सम्भवतः · ${event['rsvpCounts']['declined']} जान सक्दिन'
                                           '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} जवाफ बाँकी' : ''}',
-                                      en: 'Attendance: ${event['rsvpCounts']['going']} Going · ${event['rsvpCounts']['maybe']} Maybe · ${event['rsvpCounts']['declined']} Declined'
+                                      en: 'Attendance: ${event['rsvpCounts']['going']} Going · ${event['rsvpCounts']['maybe']} Maybe · ${event['rsvpCounts']['declined']} Can’t go'
                                           '${event['rsvpCounts']['awaiting'] is int ? ' · ${event['rsvpCounts']['awaiting']} awaiting reply' : ''}')),
                               ]))),
-                  if (event['lifecycleState'] != 'CANCELLED')
-                    Wrap(spacing: 8, children: [
-                      for (final option in {
-                        'GOING': copy(ne: 'जानेछु', en: 'Going'),
-                        'MAYBE': copy(ne: 'सम्भवतः', en: 'Maybe'),
-                        'DECLINED': copy(ne: 'जान्न', en: 'Decline')
-                      }.entries)
-                        ChoiceChip(
-                            key: ValueKey('detail-rsvp-${option.key}'),
-                            label: Text(option.value),
-                            selected: event['myRsvp'] == option.key,
-                            onSelected:
-                                _busy ? null : (_) => _rsvp(option.key)),
-                    ]),
+                  if (event['lifecycleState'] != 'CANCELLED' &&
+                      event['audienceScope'] != 'PRIVATE')
+                    CalendarRsvpChoices(
+                        keyPrefix: 'detail-rsvp',
+                        selected: event['myRsvp'],
+                        onSelected: _busy ? null : _rsvp),
                   if (event['canManage'] == true) ...[
                     if (widget.api.chatAccountId != null)
                       Padding(
@@ -382,9 +377,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                     for (final row in _history ?? <Map<String, dynamic>>[])
                       Card(
                           child: ListTile(
-                        title: Text('v${row['version']} · ${row['action']}'),
+                        title: Text(
+                            '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: usesNepali)} · ${_historyAction(context, row['action'])}'),
                         subtitle: Text(row['createdAt'] is String
-                            ? formatNepalInstant(row['createdAt'] as String,
+                            ? friendlyDateTime(row['createdAt'],
                                 nepali: usesNepali)
                             : ''),
                       )),

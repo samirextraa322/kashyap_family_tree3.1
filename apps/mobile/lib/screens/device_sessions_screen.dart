@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 
 class DeviceSessionsScreen extends StatefulWidget {
@@ -36,7 +37,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       final data=await widget.apiService.requestJson('/auth/sessions${cursor==null?'':'?cursor=${Uri.encodeComponent(cursor)}'}',boundAccountId:_owner);
       if(data is! Map||data['items'] is! List){throw const FormatException('Invalid devices');}
       final items=List<Map<String,dynamic>>.from((data['items'] as List).map((item)=>Map<String,dynamic>.from(item as Map)));
-      if(_current(epoch)){setState((){_items=items;_next=data['nextCursor'] as String?;});}
+      if(_current(epoch)){setState((){_items=[...items.where((i)=>i['isCurrent']==true),...items.where((i)=>i['isCurrent']!=true)];_next=data['nextCursor'] as String?;});}
     } catch(_){if(mounted&&epoch==_epoch){setState((){_items=[];_errorKey='unavailable';});}}
     finally{if(mounted&&epoch==_epoch){setState((){_busy=false;if(_owner!=widget.apiService.chatAccountId){_items=[];_next=null;}});}}
   }
@@ -68,23 +69,52 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     catch(_) { if(mounted) setState(()=>_errorKey='logoutAllFailed'); }
     finally { if(mounted) setState(()=>_busy=false); }
   }
+  String _deviceName(BuildContext context, Map<String,dynamic> item) {
+    final copy = context.launchText;
+    final platform = item['platform']?.toString().toLowerCase();
+    if (item['isCurrent'] == true) {
+      return platform == 'web'
+          ? copy(ne: 'यो वेब ब्राउजर', en: 'This web browser')
+          : platform == 'android' || platform == 'ios'
+              ? copy(ne: 'यो फोन', en: 'This phone')
+              : copy(ne: 'यो उपकरण', en: 'This device');
+    }
+    return switch (platform) {
+      'web' => copy(ne: 'वेब ब्राउजर', en: 'Web browser'),
+      'android' => copy(ne: 'एन्ड्रोइड फोन', en: 'Android phone'),
+      'ios' => copy(ne: 'आइफोन', en: 'iPhone'),
+      _ => copy(ne: 'उपकरण', en: 'Device'),
+    };
+  }
+  Widget _device(BuildContext context, Map<String,dynamic> item) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final label = item['label'];
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(_deviceName(context,item),style:Theme.of(context).textTheme.titleMedium),
+      if(label is String && label.trim().isNotEmpty) Text(label),
+      Text('${copy(ne:'साइन इन',en:'Signed in')}: ${friendlyDateTime(item['authenticatedAt']??item['createdAt'],nepali:nepali)}'),
+      Text('${copy(ne:'म्याद',en:'Ends')}: ${friendlyDateTime(item['expiresAt'],nepali:nepali)}'),
+      if(item['isCurrent']!=true)
+        OutlinedButton(onPressed:_busy?null:()=>_revoke(item['id'] as String),child:Text(copy(ne:'साइन आउट गर्नुहोस्',en:'Sign out device'))),
+    ])));
+  }
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
     final errorMessage = _errorMessage(context);
+    final destructive = Theme.of(context).colorScheme.error;
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'मेरा उपकरणहरू',en:'My devices'))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      OutlinedButton(key:const ValueKey('logout-all'),onPressed:_busy?null:_logoutAll,child:Text(copy(ne:'सबै उपकरणबाट साइन आउट',en:'Sign out everywhere'))),
-      Text(copy(ne:'उपकरणका नाम ग्राहकले दिएको विवरण हुन्।',en:'Recorded device labels do not prove device identity.')),
+    body:RefreshIndicator(onRefresh:()=>_load(),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
+      Text(copy(ne:'उपकरणका नाम ग्राहकले दिएको विवरण हुन्।',en:'Device names are reported by the device and are not proof of which device it is.')),
       if(errorMessage!=null)Semantics(liveRegion:true,child:Text(errorMessage)),
       if(_busy)const Center(child:CircularProgressIndicator()),
-      ElevatedButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'सूची ताजा गर्नुहोस्',en:'Refresh devices'))),
-      for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('${item['platform']} — ${item['label']??copy(ne:'उपकरण',en:'Device')}'),Text('${copy(ne:'सुरु',en:'Created')}: ${item['createdAt']}'),Text('${copy(ne:'म्याद',en:'Expires')}: ${item['expiresAt']}'),
-        if(item['isCurrent']==true)Text(copy(ne:'यो उपकरण',en:'This device'))
-        else ElevatedButton(onPressed:_busy?null:()=>_revoke(item['id'] as String),child:Text(copy(ne:'साइन आउट गर्नुहोस्',en:'Sign out device'))),
-      ]))),
+      for(final item in _items)_device(context,item),
       if(_next!=null)TextButton(onPressed:_busy?null:()=>_load(_next),child:Text(copy(ne:'अर्को पृष्ठ',en:'Next devices'))),
-    ]));
+      TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'सूची ताजा गर्नुहोस्',en:'Refresh devices'))),
+      const SizedBox(height:24),
+      OutlinedButton(key:const ValueKey('logout-all'),style:OutlinedButton.styleFrom(foregroundColor:destructive,side:BorderSide(color:destructive),minimumSize:const Size.fromHeight(48)),
+        onPressed:_busy?null:_logoutAll,child:Text(copy(ne:'सबै उपकरणबाट साइन आउट',en:'Sign out everywhere'))),
+    ])));
   }
 }
