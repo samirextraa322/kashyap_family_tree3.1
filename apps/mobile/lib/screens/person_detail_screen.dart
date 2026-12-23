@@ -6,6 +6,8 @@ import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/arch_frame.dart';
+import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
 import 'chat_screen.dart';
 import 'kinship_path_sheet.dart';
@@ -188,7 +190,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           ),
         ),
         body: const Center(
-          child: CircularProgressIndicator(color: AppTheme.saffron),
+          child: CircularProgressIndicator(),
         ),
       );
     }
@@ -213,10 +215,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
     final p = _person!;
     final displayName = p.displayName(usesNepali);
-    final secondaryName = p.secondaryName(usesNepali);
-    final isSelf = _isSelf(p);
     final isDeceased = p.livingStatus == LivingStatus.deceased;
-    final signedIn = _api.authToken != null;
 
     final birthDateText = _formatPersonDate(
       context,
@@ -271,10 +270,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          displayName,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: Text(displayName),
         actions: [
           if (p.isClaimed && widget.apiService.authToken != null)
             IconButton(
@@ -300,254 +296,241 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Column(
-                        children: [
-                          HeritageAvatar(
-                            name: displayName,
-                            size: 96,
-                            deceased: isDeceased,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            displayName,
-                            textAlign: TextAlign.center,
-                            style: AppTheme.editorial.copyWith(fontSize: 28),
-                          ),
-                          if (secondaryName != null)
-                            Text(
-                              secondaryName,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: AppTheme.textMuted),
-                            ),
-                          const SizedBox(height: 8),
-                          Chip(
-                            label: Text(
-                              isDeceased
-                                  ? copy(
-                                      ne: 'स्मृतिमा',
-                                      en: 'In loving memory',
-                                    )
-                                  : copy(ne: 'जीवित', en: 'Living'),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              if (!isSelf && !isDeceased && signedIn)
-                                FilledButton.icon(
-                                  key: const Key('person-action-message'),
-                                  onPressed:
-                                      _messaging ? null : () => _openMessage(p),
-                                  icon: const Icon(Icons.chat_bubble_outline),
-                                  label: Text(
-                                    copy(ne: 'सन्देश', en: 'Message'),
-                                  ),
-                                ),
-                              if (!isSelf && signedIn)
-                                OutlinedButton.icon(
-                                  key: const Key('person-action-relationship'),
-                                  onPressed: () =>
-                                      _openRelationshipPath(p, displayName),
-                                  icon: const Icon(Icons.route_outlined),
-                                  label: Text(
-                                    copy(
-                                      ne: 'हाम्रो नाता के हो?',
-                                      en: 'How are we related?',
-                                    ),
-                                  ),
-                                ),
-                              OutlinedButton.icon(
-                                key: const Key('person-action-tree'),
-                                onPressed: () => _openTree(p),
-                                icon: const Icon(Icons.account_tree_outlined),
-                                label: Text(
-                                  copy(
-                                    ne: 'वंशवृक्ष हेर्नुहोस्',
-                                    en: 'View tree',
-                                  ),
-                                ),
-                              ),
-                              if (!isSelf &&
-                                  !isDeceased &&
-                                  !p.isClaimed &&
-                                  signedIn)
-                                OutlinedButton.icon(
-                                  key: const Key('person-action-invite'),
-                                  onPressed: _openInvite,
-                                  icon: const Icon(
-                                    Icons.person_add_alt_outlined,
-                                  ),
-                                  label: Text(
-                                    copy(
-                                      ne: 'सामेल हुन निम्तो दिनुहोस्',
-                                      en: 'Invite to join',
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (infoRows.isNotEmpty) ...[
-                      const Divider(height: 24),
-                      ...infoRows,
-                    ],
-                  ],
-                ),
-              ),
+            _header(context, p, displayName),
+            const SizedBox(height: 20),
+            ..._actions(context, p, displayName),
+            if (infoRows.isNotEmpty) ...[
+              _heading(context, copy(ne: 'विवरण', en: 'Details')),
+              ...infoRows,
+            ],
+            _heading(context, copy(ne: 'अभिभावकहरू', en: 'Parents')),
+            ..._parents(context, p),
+            _heading(context, copy(ne: 'दम्पती', en: 'Spouses')),
+            ..._spouses(context, p),
+            _heading(
+              context,
+              '${copy(ne: 'सन्तानहरू', en: 'Children')} (${context.bsNumber(p.children.length)})',
             ),
-            const SizedBox(height: 16),
-
-            // Parents Section
-            Text(
-              copy(ne: 'अभिभावकहरू', en: 'Parents'),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            if (p.parents.isEmpty)
-              Text(
-                copy(
-                  ne: 'कुनै अभिभावक जोडिएको छैन',
-                  en: 'No parents linked',
-                ),
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
-              )
-            else
-              ...p.parents.map(
-                (parent) => Card(
-                  child: ListTile(
-                    title: Text(
-                      parent.person?.displayName(usesNepali).isNotEmpty == true
-                          ? parent.person!.displayName(usesNepali)
-                          : copy(ne: 'अज्ञात अभिभावक', en: 'Unknown parent'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      parent.gender == Gender.male
-                          ? copy(ne: 'पिता', en: 'Father')
-                          : copy(ne: 'आमा', en: 'Mother'),
-                    ),
-                    trailing: const Icon(Icons.chevron_right, size: 16),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PersonDetailScreen(
-                            personId: parent.targetPersonId,
-                            apiService: widget.apiService,
-                            viewerPersonId: widget.viewerPersonId,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
-
-            // Spouses Section
-            Text(
-              copy(ne: 'दम्पती', en: 'Spouses'),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            if (p.spouses.isEmpty)
-              Text(
-                copy(ne: 'कुनै दम्पती जोडिएको छैन', en: 'No spouses linked'),
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
-              )
-            else
-              ...p.spouses.map(
-                (spouse) => Card(
-                  child: ListTile(
-                    title: Text(
-                      spouse.person?.displayName(usesNepali).isNotEmpty == true
-                          ? spouse.person!.displayName(usesNepali)
-                          : copy(ne: 'अज्ञात दम्पती', en: 'Unknown spouse'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      spouse.marriageDateBs != null
-                          ? '${copy(ne: 'विवाह', en: 'Married')}: ${spouse.marriageDateBs}'
-                          : copy(ne: 'दम्पती', en: 'Spouse'),
-                    ),
-                    trailing: const Icon(Icons.chevron_right, size: 16),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PersonDetailScreen(
-                            personId: spouse.targetPersonId,
-                            apiService: widget.apiService,
-                            viewerPersonId: widget.viewerPersonId,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
-
-            // Children Section
-            Text(
-              '${copy(ne: 'सन्तानहरू', en: 'Children')} (${p.children.length})',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            if (p.children.isEmpty)
-              Text(
-                copy(ne: 'कुनै सन्तान जोडिएको छैन', en: 'No children linked'),
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
-              )
-            else
-              ...p.children.map(
-                (child) => Card(
-                  child: ListTile(
-                    title: Text(
-                      child.person?.displayName(usesNepali).isNotEmpty == true
-                          ? child.person!.displayName(usesNepali)
-                          : copy(ne: 'अज्ञात सन्तान', en: 'Unknown child'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      child.gender == Gender.male
-                          ? copy(ne: 'छोरा', en: 'Son')
-                          : copy(ne: 'छोरी', en: 'Daughter'),
-                    ),
-                    trailing: const Icon(Icons.chevron_right, size: 16),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PersonDetailScreen(
-                            personId: child.targetPersonId,
-                            apiService: widget.apiService,
-                            viewerPersonId: widget.viewerPersonId,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
+            ..._children(context, p),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context, PersonDetail p, String displayName) {
+    final copy = context.launchText;
+    final deceased = p.livingStatus == LivingStatus.deceased;
+    return Column(
+      children: [
+        ArchFrame(
+          child: HeritageAvatar(
+            name: displayName,
+            size: 132,
+            arch: true,
+            deceased: deceased,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          displayName,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        SoftPill(
+          deceased
+              ? copy(ne: 'स्मृतिमा', en: 'In loving memory')
+              : copy(ne: 'जीवित', en: 'Living'),
+          background: AppTheme.stone,
+        ),
+      ],
+    );
+  }
+
+  /// One filled button: Message when it is possible, otherwise the tree.
+  List<Widget> _actions(
+    BuildContext context,
+    PersonDetail p,
+    String displayName,
+  ) {
+    final copy = context.launchText;
+    final isSelf = _isSelf(p);
+    final isDeceased = p.livingStatus == LivingStatus.deceased;
+    final signedIn = _api.authToken != null;
+    final canMessage = !isSelf && !isDeceased && signedIn;
+    const gap = SizedBox(height: 10);
+    final treeLabel = Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree'));
+    const treeIcon = Icon(Icons.account_tree_outlined);
+    return [
+      if (canMessage) ...[
+        FilledButton.icon(
+          key: const Key('person-action-message'),
+          onPressed: _messaging ? null : () => _openMessage(p),
+          icon: const Icon(Icons.chat_bubble_outline),
+          label: Text(copy(ne: 'सन्देश', en: 'Message')),
+        ),
+        gap,
+        OutlinedButton.icon(
+          key: const Key('person-action-tree'),
+          onPressed: () => _openTree(p),
+          icon: treeIcon,
+          label: treeLabel,
+        ),
+      ] else
+        FilledButton.icon(
+          key: const Key('person-action-tree'),
+          onPressed: () => _openTree(p),
+          icon: treeIcon,
+          label: treeLabel,
+        ),
+      if (!isSelf && signedIn) ...[
+        gap,
+        OutlinedButton.icon(
+          key: const Key('person-action-relationship'),
+          onPressed: () => _openRelationshipPath(p, displayName),
+          icon: const Icon(Icons.route_outlined),
+          label: Text(
+            copy(ne: 'हाम्रो नाता के हो?', en: 'How are we related?'),
+          ),
+        ),
+      ],
+      if (!isSelf && !isDeceased && !p.isClaimed && signedIn) ...[
+        gap,
+        OutlinedButton.icon(
+          key: const Key('person-action-invite'),
+          onPressed: _openInvite,
+          icon: const Icon(Icons.person_add_alt_outlined),
+          label: Text(
+            copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Widget _heading(BuildContext context, String text) => Padding(
+        padding: const EdgeInsets.only(top: 24, bottom: 8),
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      );
+
+  Widget _none(BuildContext context, String text) =>
+      Text(text, style: Theme.of(context).textTheme.bodySmall);
+
+  List<Widget> _parents(BuildContext context, PersonDetail p) {
+    final copy = context.launchText;
+    if (p.parents.isEmpty) {
+      return [
+        _none(
+          context,
+          copy(ne: 'कुनै अभिभावक जोडिएको छैन', en: 'No parents linked'),
+        ),
+      ];
+    }
+    return [
+      for (final parent in p.parents)
+        _relative(
+          context,
+          id: parent.targetPersonId,
+          name: parent.person?.displayName(context.usesNepali),
+          unknown: copy(ne: 'अज्ञात अभिभावक', en: 'Unknown parent'),
+          subtitle: switch (parent.person?.gender) {
+            Gender.male => copy(ne: 'पिता', en: 'Father'),
+            Gender.female => copy(ne: 'आमा', en: 'Mother'),
+            _ => copy(ne: 'अभिभावक', en: 'Parent'),
+          },
+          deceased: parent.person?.livingStatus == LivingStatus.deceased,
+        ),
+    ];
+  }
+
+  List<Widget> _spouses(BuildContext context, PersonDetail p) {
+    final copy = context.launchText;
+    if (p.spouses.isEmpty) {
+      return [
+        _none(
+          context,
+          copy(ne: 'कुनै दम्पती जोडिएको छैन', en: 'No spouses linked'),
+        ),
+      ];
+    }
+    return [
+      for (final spouse in p.spouses)
+        _relative(
+          context,
+          id: spouse.targetPersonId,
+          name: spouse.person?.displayName(context.usesNepali),
+          unknown: copy(ne: 'अज्ञात दम्पती', en: 'Unknown spouse'),
+          subtitle: spouse.marriageDateBs != null
+              ? '${copy(ne: 'विवाह', en: 'Married')}: ${spouse.marriageDateBs}'
+              : copy(ne: 'दम्पती', en: 'Spouse'),
+          deceased: spouse.person?.livingStatus == LivingStatus.deceased,
+        ),
+    ];
+  }
+
+  List<Widget> _children(BuildContext context, PersonDetail p) {
+    final copy = context.launchText;
+    if (p.children.isEmpty) {
+      return [
+        _none(
+          context,
+          copy(ne: 'कुनै सन्तान जोडिएको छैन', en: 'No children linked'),
+        ),
+      ];
+    }
+    return [
+      for (final child in p.children)
+        _relative(
+          context,
+          id: child.targetPersonId,
+          name: child.person?.displayName(context.usesNepali),
+          unknown: copy(ne: 'अज्ञात सन्तान', en: 'Unknown child'),
+          subtitle: switch (child.person?.gender) {
+            Gender.male => copy(ne: 'छोरा', en: 'Son'),
+            Gender.female => copy(ne: 'छोरी', en: 'Daughter'),
+            _ => copy(ne: 'सन्तान', en: 'Child'),
+          },
+          deceased: child.person?.livingStatus == LivingStatus.deceased,
+        ),
+    ];
+  }
+
+  Widget _relative(
+    BuildContext context, {
+    required String id,
+    required String? name,
+    required String unknown,
+    required String subtitle,
+    required bool deceased,
+  }) {
+    final shown = name != null && name.isNotEmpty ? name : unknown;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppTheme.outline)),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(vertical: 4),
+        leading: HeritageAvatar(name: shown, size: 48, deceased: deceased),
+        title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
+        subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+        trailing: const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PersonDetailScreen(
+                personId: id,
+                apiService: widget.apiService,
+                viewerPersonId: widget.viewerPersonId,
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -585,27 +568,24 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   }
 
   Widget _infoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppTheme.outline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
-            ),
+          Text(
+            label,
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 14),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: AppTheme.textDark,
-              ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+              color: AppTheme.textDark,
             ),
           ),
         ],
