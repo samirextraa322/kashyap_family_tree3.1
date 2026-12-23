@@ -152,4 +152,4 @@ The build settings are in `apps/admin/vercel.json`. The site calls the API throu
 1. In Vercel, import `samirextraa322/kashyap_family_tree3.1` and set **Root Directory** to `apps/admin`. Leave "include files outside the root directory" on.
 2. Set the production branch to `feat/application-completion`, then deploy.
 3. In Render, set `CORS_ORIGINS` to the exact site address, for example `https://your-project.vercel.app` (no slash at the end). Until this is set, the site cannot sign in.
-4. Open the site, sign in with your admin email and set up the authenticator app when asked.
+4. Open the site and sign in with your admin email. The authenticator step is off while `AUTH_ADMIN_MFA_ENFORCED=false`. **Set it to `true` before any real family data goes in.**

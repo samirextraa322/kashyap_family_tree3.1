@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { AuditAction, Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -13,18 +13,24 @@ export function isMfaBootstrapRequest(method: string, path: string): boolean {
   return bypassPaths.has(clean) && ((clean === '/auth/me' || clean === '/auth/mfa/status') ? method === 'GET' : method === 'POST');
 }
 
+export const adminMfaEnforced = (): boolean => process.env.AUTH_ADMIN_MFA_ENFORCED !== 'false';
+
 @Injectable()
 export class MfaService {
   private readonly key: Buffer;
-  constructor(private readonly db: DatabaseService, private readonly audit: AuditRepository) { this.key = mfaKey(); }
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditRepository) {
+    this.key = mfaKey();
+    if (!adminMfaEnforced()) new Logger(MfaService.name).warn('AUTH_ADMIN_MFA_ENFORCED=false: admin accounts sign in without an authenticator');
+  }
 
   async status(userId: string, session: any, roles: Role[]) {
     const factor = (await this.db.query('SELECT generation,enabled_at FROM account_authenticators WHERE user_id=$1', [userId])).rows[0];
     const privileged = roles.some(role => PRIVILEGED_ROLES.includes(role));
     // Existing non-production fictional fixtures have no enrolled authenticator.
     // Enrollment itself enables enforcement in every environment; production
-    // always requires enrollment for authority roles. There is no production bypass.
-    const required = privileged && (process.env.NODE_ENV === 'production' || !!factor?.enabled_at);
+    // always requires enrollment for authority roles unless the owner sets
+    // AUTH_ADMIN_MFA_ENFORCED=false (fictional-data staging only; anything else keeps it on).
+    const required = adminMfaEnforced() && privileged && (process.env.NODE_ENV === 'production' || !!factor?.enabled_at);
     const verified = !!factor?.enabled_at && !!session.mfa_verified_at && session.mfa_generation === factor.generation;
     return { required, eligible: privileged, enrolled: !!factor?.enabled_at, verified, generation: factor?.generation || 0 };
   }

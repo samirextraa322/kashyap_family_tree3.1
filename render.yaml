@@ -68,6 +68,10 @@ services:
         value: "true"
       - key: AUTH_ACCESS_INVITES_ENFORCED
         value: "false"
+      # Owner decision 24 Dec 2026: no admin authenticator while testing with fictional data.
+      # Set to "true" before any real family data.
+      - key: AUTH_ADMIN_MFA_ENFORCED
+        value: "false"
       - key: AUTH_DEV_LOGIN_ENABLED
         value: "false"
       - key: EMAIL_PROVIDER
