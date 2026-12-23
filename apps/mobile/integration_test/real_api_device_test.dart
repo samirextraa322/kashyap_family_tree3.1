@@ -108,9 +108,9 @@ void main() {
       expect(initialDetailScreen.personId, equals(targetPersonId), reason: 'Active PersonDetailScreen.personId must equal initial target person ID');
 
       // Assert PersonDetailScreen loaded with section headers
-      expect(find.text('अभिभावकहरू (Parents)'), findsOneWidget);
-      expect(find.text('दम्पती (Spouses)'), findsOneWidget);
-      expect(find.text('सन्तानहरू (Children) (${personDetail.children.length})'), findsOneWidget);
+      expect(find.text('Parents'), findsOneWidget);
+      expect(find.text('Spouses'), findsOneWidget);
+      expect(find.text('Children (${personDetail.children.length})'), findsOneWidget);
       expect(find.text(expectedParentName), findsOneWidget);
 
       // 6. Unconditional Relative Navigation to Child (Asserting Person ID Destination)
@@ -129,7 +129,7 @@ void main() {
 
       // Assert destination child profile is rendered with expected identity
       expect(find.text(expectedChildName), findsWidgets);
-      expect(find.text('अभिभावकहरू (Parents)'), findsOneWidget);
+      expect(find.text('Parents'), findsOneWidget);
       debugPrint('[REAL_DEVICE_TEST] Destination child profile successfully rendered for $expectedChildName (Person ID: ${destinationDetailScreen.personId})');
 
       // Navigate back to target person via Back button
@@ -153,7 +153,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
       // Assert Tree Canvas renders title, ancestor, root, and child names on device
-      expect(find.text('वंशावली रुख (Family Tree)'), findsOneWidget);
+      expect(find.text('Family Tree'), findsOneWidget);
       expect(find.text(expectedParentName), findsWidgets, reason: 'Ancestor name must be rendered on tree screen');
       expect(find.text(expectedPersonName), findsWidgets, reason: 'Root focus name must be rendered on tree screen');
       expect(find.text(expectedChildName), findsWidgets, reason: 'Child descendant name must be rendered on tree screen');

@@ -21,7 +21,7 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: CalendarEventsScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip(calendarLabels['create']!));
+    await tester.tap(find.byTooltip(calendarLabels()['create']!));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     final type = find.byKey(const ValueKey('calendar-event-type'));
@@ -29,7 +29,7 @@ void main() {
     await tester.tap(type);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text(calendarLabels['communityMeeting']!).last);
+    await tester.tap(find.text(calendarLabels()['communityMeeting']!).last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -40,7 +40,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('कार्यसूची (Agenda for month)').last);
+    await tester.tap(find.text('Agenda for month').last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

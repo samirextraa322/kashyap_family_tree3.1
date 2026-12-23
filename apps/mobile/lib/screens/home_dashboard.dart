@@ -158,6 +158,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
   @override
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
     final authenticated = widget.api.authToken != null;
     final person = _profile?['person'];
     final personal = _profile?['personalProfile'];
@@ -342,7 +344,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
                                           const SizedBox(height: 8),
                                           Text(
                                               event['title']?.toString() ??
-                                                  'Family event',
+                                                  copy(
+                                                      ne: 'पारिवारिक कार्यक्रम',
+                                                      en: 'Family event'),
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                               style: Theme.of(context)
@@ -352,10 +356,14 @@ class _HomeDashboardState extends State<HomeDashboard> {
                                           Text(
                                               event['startsAt'] is String
                                                   ? formatNepalInstant(
-                                                      event['startsAt'])
+                                                      event['startsAt']
+                                                          as String,
+                                                      nepali: usesNepali)
                                                   : event['solarDate']
                                                           ?.toString() ??
-                                                      'तिथि आधारित (Tithi)',
+                                                      copy(
+                                                          ne: 'तिथि आधारित',
+                                                          en: 'Tithi-based'),
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                               style: Theme.of(context)
@@ -389,6 +397,16 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (context, index) {
                   final p = people[index];
+                  final preferred = usesNepali
+                      ? p.primaryNameNepali
+                      : p.primaryNameEnglish;
+                  final fallback = usesNepali
+                      ? p.primaryNameEnglish
+                      : p.primaryNameNepali;
+                  final displayName =
+                      (preferred != null && preferred.trim().isNotEmpty)
+                          ? preferred
+                          : (fallback ?? '');
                   return SizedBox(
                       width: 84,
                       child: InkWell(
@@ -396,28 +414,32 @@ class _HomeDashboardState extends State<HomeDashboard> {
                           borderRadius: BorderRadius.circular(8),
                           child: Column(children: [
                             HeritageAvatar(
-                                name: p.primaryNameNepali,
+                                name: displayName,
                                 size: 68,
                                 deceased:
                                     p.livingStatus == LivingStatus.deceased),
                             const SizedBox(height: 8),
-                            Text(p.primaryNameNepali,
+                            Text(displayName,
                                 maxLines: 2,
                                 textAlign: TextAlign.center,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                     fontSize: 12, fontWeight: FontWeight.w600)),
                             if (p.generation != null)
-                              Text('पुस्ता ${p.generation}',
+                              Text(
+                                  copy(
+                                      ne: 'पुस्ता ${p.generation}',
+                                      en: 'Generation ${p.generation}'),
                                   style: Theme.of(context).textTheme.bodySmall),
                           ])));
                 })),
       if (authenticated) ...[
         if (_noticesFailed)
-          const HeritageEmpty(
+          HeritageEmpty(
               icon: Icons.campaign_outlined,
-              message:
-                  'आधिकारिक सूचना अहिले उपलब्ध छैन। (Notices unavailable)'),
+              message: copy(
+                  ne: 'आधिकारिक सूचना अहिले उपलब्ध छैन।',
+                  en: 'Notices unavailable')),
         if (_notices?.isNotEmpty == true)
           Card(
               child: InkWell(
@@ -431,13 +453,15 @@ class _HomeDashboardState extends State<HomeDashboard> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Row(children: [
-                              Icon(Icons.push_pin_outlined, size: 16),
-                              SizedBox(width: 8),
+                            Row(children: [
+                              const Icon(Icons.push_pin_outlined, size: 16),
+                              const SizedBox(width: 8),
                               Expanded(
                                   child: Text(
-                                      'आधिकारिक सूचना · OFFICIAL NOTICE',
-                                      style: TextStyle(
+                                      copy(
+                                          ne: 'आधिकारिक सूचना',
+                                          en: 'OFFICIAL NOTICE'),
+                                      style: const TextStyle(
                                           fontSize: 10,
                                           color: AppTheme.saffron)))
                             ]),
@@ -447,9 +471,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
                                     '',
                                 style: Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 10),
-                            const Text(
-                                'पूरा सूचना पढ्नुहोस् · Read announcement →',
-                                style: TextStyle(
+                            Text(
+                                copy(
+                                    ne: 'पूरा सूचना पढ्नुहोस् →',
+                                    en: 'Read announcement →'),
+                                style: const TextStyle(
                                     fontSize: 12, color: AppTheme.saffron)),
                           ])))),
       ],
@@ -474,19 +500,27 @@ class _HomeDashboardState extends State<HomeDashboard> {
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('CULTURAL HUB',
-                                  style: TextStyle(
+                              Text(
+                                  copy(
+                                      ne: 'संस्कृति केन्द्र',
+                                      en: 'CULTURAL HUB'),
+                                  style: const TextStyle(
                                       fontSize: 10,
                                       letterSpacing: 1.6,
                                       color: AppTheme.saffron)),
                               const SizedBox(height: 8),
-                              Text('हाम्रो संस्कृति, हाम्रो सम्पदा',
+                              Text(
+                                  copy(
+                                      ne: 'हाम्रो संस्कृति, हाम्रो सम्पदा',
+                                      en: 'Our culture, our heritage'),
                                   style:
                                       Theme.of(context).textTheme.titleLarge),
                               const SizedBox(height: 8),
-                              const Text(
-                                  'Explore the stories and traditions shared by our community.',
-                                  style: TextStyle(
+                              Text(
+                                  copy(
+                                      ne: 'हाम्रो समुदायले साझा गरेका कथा र परम्पराहरू हेर्नुहोस्।',
+                                      en: 'Explore the stories and traditions shared by our community.'),
+                                  style: const TextStyle(
                                       fontSize: 12, color: AppTheme.textMuted)),
                             ])),
                   ]))),

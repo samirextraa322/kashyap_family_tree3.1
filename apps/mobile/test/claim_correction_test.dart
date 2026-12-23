@@ -22,7 +22,7 @@ Future<void> fill(WidgetTester t) async {
   await t.pumpAndSettle();await t.tap(truth);await t.pumpAndSettle();
 }
 Future<void> press(WidgetTester t) async {
-  final button=find.widgetWithText(ElevatedButton,claimLabels['resubmit']!);
+  final button=find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!);
   await t.scrollUntilVisible(button,200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
   await Scrollable.ensureVisible(t.element(button),alignment:0.5);await t.pumpAndSettle();
   expect(button.hitTestable(),findsOneWidget);await t.tap(button);await t.pumpAndSettle();
@@ -51,7 +51,7 @@ void main(){
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();
   await fill(t);await press(t);
   expect(bodies,[{'expectedVersion':7,'relationshipDescription':'Updated relation','statementOfTruth':true}]);
-  expect(reads,2);expect(find.text(claimStatusLabels['PENDING_TIER1']!),findsOneWidget);
+  expect(reads,2);expect(find.text(claimStatusLabels()['PENDING_TIER1']!),findsOneWidget);
   expect(find.byKey(const ValueKey('claim-correction-description')),findsNothing);
  });
  testWidgets('uncertain correction retains disabled draft and requires current-state reload',(t)async{
@@ -63,32 +63,32 @@ void main(){
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();
   await fill(t);await press(t);
   expect(posts,1);expect(find.textContaining('private internal'),findsNothing);
-  expect(find.widgetWithText(ElevatedButton,claimLabels['resubmit']!),findsNothing);
+  expect(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!),findsNothing);
   final draft=t.widget<TextField>(find.byKey(const ValueKey('claim-unconfirmed-correction')));
   expect(draft.enabled,isFalse);expect(draft.controller!.text,'Updated relation');
-  final reload=find.widgetWithText(OutlinedButton,claimLabels['statusRefresh']!);
+  final reload=find.widgetWithText(OutlinedButton,claimLabels()['statusRefresh']!);
   await Scrollable.ensureVisible(t.element(reload),alignment:0.5);await t.pumpAndSettle();await t.tap(reload);await t.pumpAndSettle();
   expect(posts,1);expect(reads,2);
   expect(t.widget<TextField>(find.byKey(const ValueKey('claim-unconfirmed-correction'))).controller!.text,'Updated relation');
   await Scrollable.ensureVisible(t.element(reload),alignment:0.5);await t.pumpAndSettle();await t.tap(reload);await t.pumpAndSettle();
-  expect(posts,1);expect(reads,3);expect(find.text(claimStatusLabels['PENDING_TIER1']!),findsOneWidget);
+  expect(posts,1);expect(reads,3);expect(find.text(claimStatusLabels()['PENDING_TIER1']!),findsOneWidget);
  });
  testWidgets('reviewer cannot receive claimant correction controls',(t)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse(detail(owner:'another'))))..setAuthToken(token('reviewer'));addTearDown(api.dispose);
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();
-  expect(find.text(claimStatusLabels['CORRECTION_REQUESTED']!),findsOneWidget);
+  expect(find.text(claimStatusLabels()['CORRECTION_REQUESTED']!),findsOneWidget);
   expect(find.byType(ElevatedButton),findsNothing);expect(find.byType(TextField),findsNothing);
  });
  testWidgets('retained correction callback is single-flight and account replacement clears draft',(t)async{
   final result=Completer<http.Response>();var posts=0;
   final api=GenealogyApiService(client:MockClient((r){if(r.method=='GET')return Future.value(jsonResponse(detail()));posts++;return result.future;}))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();await fill(t);
-  await t.scrollUntilVisible(find.widgetWithText(ElevatedButton,claimLabels['resubmit']!),200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
-  final callback=t.widget<ElevatedButton>(find.widgetWithText(ElevatedButton,claimLabels['resubmit']!)).onPressed!;
+  await t.scrollUntilVisible(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!),200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
+  final callback=t.widget<ElevatedButton>(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!)).onPressed!;
   callback();callback();await t.pump();expect(posts,1);
   api.setAuthToken(token('replacement'));callback();
   result.complete(jsonResponse(detail(status:'PENDING_TIER1')));await t.pumpAndSettle();
-  expect(posts,1);expect(find.byType(TextField),findsNothing);expect(find.text('Updated relation'),findsNothing);expect(find.text(claimLabels['session']!),findsOneWidget);
+  expect(posts,1);expect(find.byType(TextField),findsNothing);expect(find.text('Updated relation'),findsNothing);expect(find.text(claimLabels()['session']!),findsOneWidget);
  });
  testWidgets('correction notice gates scanned private evidence and appends only new references',(t)async{
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(picker,(_)async=>{'mimeType':'image/png','dataBase64':'fictional-bytes'});
@@ -119,7 +119,7 @@ void main(){
   final upload=find.byKey(const ValueKey('claim-correction-evidence-upload'));
   await t.scrollUntilVisible(upload,200,scrollable:scroll);await Scrollable.ensureVisible(t.element(upload),alignment:0.5);await t.pumpAndSettle();await t.tap(upload);await t.pump();
   api.setAuthToken(token('replacement'));selected.complete({'mimeType':'image/png','dataBase64':'private-old-bytes'});await t.pumpAndSettle();
-  expect(uploads,0);expect(find.byType(TextField),findsNothing);expect(find.text(claimLabels['session']!),findsOneWidget);
+  expect(uploads,0);expect(find.byType(TextField),findsNothing);expect(find.text(claimLabels()['session']!),findsOneWidget);
  });
  testWidgets('failed correction scan cannot be included in resubmission',(t)async{
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(picker,(_)async=>{'mimeType':'image/png','dataBase64':'fictional-bytes'});

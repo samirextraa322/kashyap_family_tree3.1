@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
 /// Keeps authenticator material in this route's memory only.
@@ -17,7 +18,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   Map<String, dynamic>? _status;
   String? _secret;
   List<String>? _recoveryCodes;
-  String? _error;
+  String? _errorKey;
   bool _busy = false;
   bool _recovery = false;
   bool _complete = false;
@@ -28,7 +29,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   void dispose() { _code.clear(); _code.dispose(); _secret = null; _recoveryCodes = null; super.dispose(); }
 
   Future<void> _load() async {
-    setState(() { _busy = true; _error = null; _status = null; _complete = false; });
+    setState(() { _busy = true; _errorKey = null; _status = null; _complete = false; });
     try {
       final value = await widget.apiService.requestJson('/auth/mfa/status');
       if (value is! Map<String, dynamic> || value['required'] is! bool || value['verified'] is! bool || value['enrolled'] is! bool) {
@@ -37,13 +38,13 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
       if (mounted) { setState(() { _status = value; if (value['verified'] == true) { _recovery = false; } _complete = (value['required'] == false || value['verified'] == true) &&
           !(value['eligible'] == true && (widget.manageCredentials || (widget.enrollmentRequested && value['enrolled'] == false))); }); }
     } catch (_) {
-      if (mounted) { setState(() => _error = 'Security status could not be checked. Please retry.'); }
+      if (mounted) { setState(() => _errorKey = 'statusCheckFailed'); }
     } finally { if (mounted) { setState(() => _busy = false); } }
   }
 
   Future<void> _submit({String? requestedOperation}) async {
     final owner = widget.apiService.chatAccountId;
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _errorKey = null; });
     try {
       final enrolling = _status?['enrolled'] == false;
       final operation = requestedOperation ?? (_replacement && _secret != null ? 'replace/confirm' : enrolling ? (_secret == null ? 'enroll' : 'confirm') : (_recovery ? 'recover' : 'verify'));
@@ -64,56 +65,62 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
         await _load();
       }
     } catch (_) {
-      if (mounted) { setState(() => _error = 'Verification failed. Check the code or retry later.'); }
+      if (mounted) { setState(() => _errorKey = 'verificationFailed'); }
     } finally { if (mounted) { setState(() => _busy = false); } }
   }
 
   @override
   Widget build(BuildContext context) {
     if (_complete) { return widget.child(); }
+    final copy = context.launchText;
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
     final valid = RegExp(_recovery ? r'^[a-f0-9]{32}$' : r'^\d{6}$').hasMatch(_code.text.trim());
+    final errorMessage = _errorKey == 'statusCheckFailed'
+        ? copy(ne: 'सुरक्षा स्थिति जाँच गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।', en: 'Security status could not be checked. Please retry.')
+        : _errorKey == 'verificationFailed'
+            ? copy(ne: 'प्रमाणीकरण असफल भयो। कोड जाँच्नुहोस् वा पछि प्रयास गर्नुहोस्।', en: 'Verification failed. Check the code or retry later.')
+            : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Security verification / सुरक्षा प्रमाणीकरण'), actions: [
-        IconButton(tooltip: 'Sign out', onPressed: _busy ? null : () async {
+      appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Security verification')), actions: [
+        IconButton(tooltip: copy(ne: 'साइन आउट', en: 'Sign out'), onPressed: _busy ? null : () async {
           try { await widget.apiService.logout(); } catch (_) { /* Local session is cleared by the service. */ }
         }, icon: const Icon(Icons.logout)),
       ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (_busy) const LinearProgressIndicator(),
-        if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
-        if (_status == null) ElevatedButton(onPressed: _busy ? null : _load, child: const Text('Retry security check')),
+        if (errorMessage != null) Text(errorMessage, style: const TextStyle(color: Colors.red)),
+        if (_status == null) ElevatedButton(onPressed: _busy ? null : _load, child: Text(copy(ne: 'सुरक्षा जाँच पुनः प्रयास गर्नुहोस्', en: 'Retry security check'))),
         if (_recoveryCodes != null) ...[
-          const Text('Save these recovery codes offline in a safe place. Each works once after phone sign-in. If all credentials are lost, phone sign-in alone cannot restore access.'),
+          Text(copy(ne: 'यी रिकभरी कोडहरू सुरक्षित स्थानमा अफलाइन राख्नुहोस्। प्रत्येक कोड फोन साइन इनपछि एकपटक काम गर्छ। सबै प्रमाण हराएमा फोन साइन इन मात्रले पहुँच फिर्ता हुँदैन।', en: 'Save these recovery codes offline in a safe place. Each works once after phone sign-in. If all credentials are lost, phone sign-in alone cannot restore access.')),
           ..._recoveryCodes!.map((code) => Text(code)),
-          ElevatedButton(onPressed: () { setState(() { _recoveryCodes = null; }); _load(); }, child: const Text('I saved the codes — continue')),
+          ElevatedButton(onPressed: () { setState(() { _recoveryCodes = null; }); _load(); }, child: Text(copy(ne: 'मैले कोड सुरक्षित राखें — जारी राख्नुहोस्', en: 'I saved the codes — continue'))),
         ] else if (management) ...[
-          const Text('Manage authenticator'),
-          const Text('Enter a fresh code from your current authenticator. Renewing codes or replacing the authenticator invalidates old recovery codes and signs out other sessions.'),
+          Text(copy(ne: 'प्रमाणीकरणकर्ता व्यवस्थापन', en: 'Manage authenticator')),
+          Text(copy(ne: 'तपाईंको हालको प्रमाणीकरणकर्ताबाट नयाँ कोड प्रविष्ट गर्नुहोस्। कोड नवीकरण गर्दा वा प्रमाणीकरणकर्ता बदल्दा पुराना रिकभरी कोडहरू अमान्य हुन्छन् र अन्य सत्रहरू साइन आउट हुन्छन्।', en: 'Enter a fresh code from your current authenticator. Renewing codes or replacing the authenticator invalidates old recovery codes and signs out other sessions.')),
           TextField(controller: _code, autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Current authenticator code'), onChanged: (_) => setState(() {})),
-          ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'recovery-codes/renew'), child: const Text('Renew recovery codes')),
-          ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'replace/start'), child: const Text('Replace authenticator')),
+            decoration: InputDecoration(labelText: copy(ne: 'हालको प्रमाणीकरणकर्ता कोड', en: 'Current authenticator code')), onChanged: (_) => setState(() {})),
+          ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'recovery-codes/renew'), child: Text(copy(ne: 'रिकभरी कोड नवीकरण गर्नुहोस्', en: 'Renew recovery codes'))),
+          ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'replace/start'), child: Text(copy(ne: 'प्रमाणीकरणकर्ता बदल्नुहोस्', en: 'Replace authenticator'))),
         ] else if (_status != null) ...[
-          Text(setup ? 'Set up a time-based authenticator for Nepali Bansawali.' : 'Enter your authenticator code to continue.'),
+          Text(setup ? copy(ne: 'नेपाली वंशावलीका लागि समय-आधारित प्रमाणीकरणकर्ता सेटअप गर्नुहोस्।', en: 'Set up a time-based authenticator for Nepali Bansawali.') : copy(ne: 'जारी राख्न आफ्नो प्रमाणीकरणकर्ता कोड प्रविष्ट गर्नुहोस्।', en: 'Enter your authenticator code to continue.')),
           if (_secret != null) ...[
-            const Text('Enter this setup key in your authenticator. Setup expires after 10 minutes.'),
+            Text(copy(ne: 'यो सेटअप कुञ्जी आफ्नो प्रमाणीकरणकर्तामा प्रविष्ट गर्नुहोस्। सेटअप १० मिनेटपछि समाप्त हुन्छ।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),
             Text(_secret!),
             TextButton(onPressed: _busy ? null : () {
               _code.clear();
               setState(() => _secret = null);
               if (_replacement) { _replacement = false; _load(); } else { _submit(); }
-            }, child: const Text('Restart expired setup')),
+            }, child: Text(copy(ne: 'म्याद सकिएको सेटअप फेरि सुरु गर्नुहोस्', en: 'Restart expired setup'))),
           ],
           if (!setup || _secret != null) TextField(controller: _code, autocorrect: false, enableSuggestions: false,
             keyboardType: _recovery ? TextInputType.text : TextInputType.number,
-            decoration: InputDecoration(labelText: _recovery ? 'Recovery code' : '6-digit authenticator code'),
+            decoration: InputDecoration(labelText: _recovery ? copy(ne: 'रिकभरी कोड', en: 'Recovery code') : copy(ne: '६ अङ्कको प्रमाणीकरणकर्ता कोड', en: '6-digit authenticator code')),
             onChanged: (_) => setState(() {})),
           if (!setup && _secret == null) TextButton(onPressed: _busy ? null : () { _code.clear(); setState(() => _recovery = !_recovery); },
-            child: Text(_recovery ? 'Use authenticator' : 'Use recovery code')),
+            child: Text(_recovery ? copy(ne: 'प्रमाणीकरणकर्ता प्रयोग गर्नुहोस्', en: 'Use authenticator') : copy(ne: 'रिकभरी कोड प्रयोग गर्नुहोस्', en: 'Use recovery code'))),
           ElevatedButton(onPressed: _busy || ((!setup || _secret != null) && !valid) ? null : _submit,
-            child: Text(setup && _secret == null ? 'Set up authenticator' : 'Verify')),
+            child: Text(setup && _secret == null ? copy(ne: 'प्रमाणीकरणकर्ता सेटअप गर्नुहोस्', en: 'Set up authenticator') : copy(ne: 'प्रमाणीकरण गर्नुहोस्', en: 'Verify'))),
         ],
       ]),
     );

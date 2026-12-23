@@ -68,13 +68,13 @@ void main(){
   await tester.enterText(find.byType(TextField),'A fictional message');await tester.pump();await tester.tap(find.byTooltip('Send message'));await tester.pumpAndSettle();
   expect(find.textContaining('Queued for sending'),findsOneWidget);
   expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,isEmpty);
-  await tester.tap(find.byTooltip('पुनः प्रयास (Retry queued message)'));await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Retry queued message'));await tester.pumpAndSettle();
   expect(requests.length,2);expect(requests[0]['clientMessageId'],requests[1]['clientMessageId']);expect(requests[0].keys,unorderedEquals(['content','clientMessageId']));
   connection.events.add({'type':'snapshot','conversationId':conversation,'typingUserIds':[],'messages':[{'id':'m1','senderUserId':'viewer','sequence':1,'content':'A fictional message','isDeleted':false,'readByUserIds':['viewer'],'deliveredToUserIds':['other']}]});await tester.pumpAndSettle();
-  expect(find.text('You · प्राप्त भयो (Delivered)'),findsOneWidget);
+  expect(find.text('You · Delivered'),findsOneWidget);
   expect(connection.sent,contains(equals({'type':'delivered','messageIds':['m1']})));
   connection.events.add({'type':'snapshot','conversationId':conversation,'typingUserIds':[],'messages':[{'id':'m1','senderUserId':'viewer','sequence':1,'content':'A fictional message','isDeleted':false,'readByUserIds':['viewer','other'],'deliveredToUserIds':['other']}]});await tester.pumpAndSettle();
-  expect(find.text('A fictional message'),findsOneWidget);expect(find.text('You · पढियो (Read)'),findsOneWidget);expect(connection.sent,contains(equals({'type':'read','sequence':1})));
+  expect(find.text('A fictional message'),findsOneWidget);expect(find.text('You · Read'),findsOneWidget);expect(connection.sent,contains(equals({'type':'read','sequence':1})));
   await tester.pumpWidget(const SizedBox.shrink());await tester.pump();
  });
  testWidgets('Reporting shares only the selected message and entered reason',(tester)async{
@@ -83,12 +83,12 @@ void main(){
   api.setAuthToken('header.${base64Url.encode(utf8.encode(jsonEncode({'sub':'viewer'})))}.signature');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:ChatConversationScreen(api:api,conversation:const {'id':conversation,'title':'Fictional family','type':'DIRECT'},userId:'viewer')));await tester.pump();
   connection.events.add({'type':'snapshot','conversationId':conversation,'typingUserIds':[],'messages':[{'id':'reported','senderUserId':'other','sequence':1,'content':'Selected message','isDeleted':false,'readByUserIds':[],'deliveredToUserIds':[]}]});await tester.pumpAndSettle();
-  await tester.tap(find.byTooltip('उजुरी (Report message)'));await tester.pumpAndSettle();
-  await tester.enterText(find.widgetWithText(TextField,'उजुरीको कारण (Report reason)'),'Fictional spam');await tester.pump();
-  await tester.tap(find.text('पठाउनुहोस् (Submit report)'));await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Report message'));await tester.pumpAndSettle();
+  await tester.enterText(find.widgetWithText(TextField,'Report reason'),'Fictional spam');await tester.pump();
+  await tester.tap(find.text('Submit report'));await tester.pumpAndSettle();
   expect(requests.single.url.path,'/chat/conversations/$conversation/messages/reported/report');
   expect(jsonDecode(requests.single.body),{'reason':'Fictional spam'});
-  expect(find.text('उजुरी पठाइयो (Report submitted)'),findsOneWidget);
+  expect(find.text('Report submitted'),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());await tester.pump();
  });
 
@@ -100,7 +100,7 @@ void main(){
   final api=ChatTestApi(connection,MockClient((request)async{requests.add(request);return http.Response('{"id":"attachment-message"}',201);}));
   api.setAuthToken('header.${base64Url.encode(utf8.encode(jsonEncode({'sub':'viewer'})))}.signature');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:ChatConversationScreen(api:api,conversation:const {'id':conversation,'title':'Fictional family','type':'DIRECT'},userId:'viewer')));await tester.pump();
-  await tester.tap(find.byTooltip('संलग्न फाइल (Attach file)'));await tester.pumpAndSettle();expect(find.textContaining('Attachment selected'),findsOneWidget);
+  await tester.tap(find.byTooltip('Attach file'));await tester.pumpAndSettle();expect(find.textContaining('Attachment selected'),findsOneWidget);
   await tester.tap(find.byTooltip('Send message'));await tester.pumpAndSettle();
   expect(requests.single.url.path,'/chat/conversations/$conversation/attachments');final body=jsonDecode(requests.single.body) as Map;
   expect(body['mimeType'],'application/pdf');expect(body['dataBase64'],'JVBERi0xLjc=');expect(body['clientMessageId'],isNotEmpty);expect(body.containsKey('senderId'),isFalse);

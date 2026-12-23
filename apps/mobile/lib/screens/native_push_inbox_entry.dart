@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
 import 'notification_inbox_screen.dart';
@@ -52,8 +53,11 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(
-        content: const Text('नयाँ सूचना उपलब्ध छ (New notification available)'),
-        action: SnackBarAction(label: 'खोल्नुहोस् (Open)', onPressed: _open),
+        content: Text(context.launchText(
+            ne: 'नयाँ सूचना उपलब्ध छ', en: 'New notification available')),
+        action: SnackBarAction(
+            label: context.launchText(ne: 'खोल्नुहोस्', en: 'Open'),
+            onPressed: _open),
       ));
     });
     WidgetsBinding.instance.ensureVisualUpdate();

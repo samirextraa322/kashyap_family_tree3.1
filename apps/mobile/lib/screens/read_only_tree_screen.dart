@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import '../widgets/heritage.dart';
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../models/tree_node.dart';
 import '../services/genealogy_api_service.dart';
@@ -22,7 +23,7 @@ class ReadOnlyTreeScreen extends StatefulWidget {
 class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
   TreeNode? _treeRoot;
   bool _isLoading = true, _expired = false, _listView = false;
-  String? _error;
+  String? _errorKey;
   late String _focusId;
   late int _session;
   int _request = 0;
@@ -52,8 +53,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         _treeRoot = null;
         _history.clear();
         _isLoading = false;
-        _error =
-            'सत्र बदलियो। रुख फेरि खोल्नुहोस् (Session changed; reopen the tree)';
+        _errorKey = 'sessionChanged';
       });
       return false;
     }
@@ -73,7 +73,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         if (_history.length > 100) _history.removeAt(0);
       }
       _isLoading = true;
-      _error = null;
+      _errorKey = null;
       _treeRoot = null;
       _focusId = target;
     });
@@ -92,8 +92,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     } catch (_) {
       if (!_current() || request != _request) return;
       setState(() {
-        _error =
-            'रुख उपलब्ध छैन वा हेर्न अनुमति छैन। फेरि प्रयास गर्नुहोस् (Tree unavailable or access denied; retry)';
+        _errorKey = 'unavailable';
         _isLoading = false;
       });
     }
@@ -133,12 +132,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final errorMessage = _errorKey == 'sessionChanged'
+        ? copy(ne: 'सत्र बदलियो। रुख फेरि खोल्नुहोस्', en: 'Session changed; reopen the tree')
+        : _errorKey == 'unavailable'
+            ? copy(ne: 'रुख उपलब्ध छैन वा हेर्न अनुमति छैन। फेरि प्रयास गर्नुहोस्', en: 'Tree unavailable or access denied; retry')
+            : null;
+    final directionLabels = {
+      'All': copy(ne: 'सबै', en: 'All'),
+      'Ancestors': copy(ne: 'पुर्खा', en: 'Ancestors'),
+      'Descendants': copy(ne: 'सन्तान', en: 'Descendants'),
+    };
+    return Scaffold(
         appBar: AppBar(
-          title: const Text('वंशावली रुख (Family Tree)'),
+          title: Text(copy(ne: 'वंशावली रुख', en: 'Family Tree')),
           actions: [
             IconButton(
-              tooltip: 'अघिल्लो केन्द्र (Previous focus)',
+              tooltip: copy(ne: 'अघिल्लो केन्द्र', en: 'Previous focus'),
               onPressed: _isLoading || _expired || _history.isEmpty
                   ? null
                   : () => _loadTree(focus: _history.last, back: true),
@@ -146,15 +158,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
             ),
             IconButton(
               tooltip: _listView
-                  ? 'रुख दृश्य (Tree view)'
-                  : 'सूची दृश्य (List view)',
+                  ? copy(ne: 'रुख दृश्य', en: 'Tree view')
+                  : copy(ne: 'सूची दृश्य', en: 'List view'),
               onPressed: _expired
                   ? null
                   : () => setState(() => _listView = !_listView),
               icon: Icon(_listView ? Icons.account_tree : Icons.list),
             ),
             IconButton(
-              tooltip: 'दृश्य केन्द्रमा ल्याउनुहोस् (Center view)',
+              tooltip: copy(ne: 'दृश्य केन्द्रमा ल्याउनुहोस्', en: 'Center view'),
               onPressed: _isLoading || _expired
                   ? null
                   : _fit,
@@ -165,18 +177,18 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
         body: _isLoading
             ? const Center(
                 child: CircularProgressIndicator(color: AppTheme.saffron))
-            : _error != null
+            : errorMessage != null
                 ? Center(
                     child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(_error!, textAlign: TextAlign.center),
+                            Text(errorMessage, textAlign: TextAlign.center),
                             if (!_expired)
                               TextButton(
                                   onPressed: () => _loadTree(),
-                                  child: const Text('फेरि प्रयास (Retry)')),
+                                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry'))),
                           ],
                         )))
                 : Column(children: [
@@ -194,7 +206,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                                 Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: ChoiceChip(
-                                        label: Text(direction),
+                                        label: Text(directionLabels[direction]!),
                                         selected: _direction == direction,
                                         onSelected: (_) => setState(
                                             () => _direction = direction))),
@@ -203,8 +215,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                         child: _listView
                             ? ListView(
                                 padding: const EdgeInsets.all(16),
-                                children:
-                                    _listNodes(_treeRoot!, 'केन्द्र (Focus)'))
+                                children: _listNodes(
+                                    context,
+                                    _treeRoot!,
+                                    copy(ne: 'केन्द्र', en: 'Focus')))
                             : Stack(key: _viewportKey, children: [
                                 Positioned.fill(
                                     child: HeritagePaper(
@@ -217,7 +231,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                                   child: Padding(
                                       key: _graphKey,
                                       padding: const EdgeInsets.all(48),
-                                      child: _buildTree(_treeRoot!)),
+                                      child: _buildTree(context, _treeRoot!)),
                                 ))),
                                 Positioned(
                                     top: 16,
@@ -227,15 +241,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                           IconButton(
-                                              tooltip: 'Zoom in',
+                                              tooltip: copy(ne: 'ठूलो पार्नुहोस्', en: 'Zoom in'),
                                               onPressed: () => _zoom(1.2),
                                               icon: const Icon(Icons.zoom_in)),
                                           IconButton(
-                                              tooltip: 'Zoom out',
+                                              tooltip: copy(ne: 'सानो पार्नुहोस्', en: 'Zoom out'),
                                               onPressed: () => _zoom(1 / 1.2),
                                               icon: const Icon(Icons.zoom_out)),
                                           IconButton(
-                                              tooltip: 'Center family tree',
+                                              tooltip: copy(ne: 'वंशावली रुख केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
                                               onPressed: _fit,
                                               icon: const Icon(
                                                   Icons.my_location_outlined)),
@@ -252,25 +266,30 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                                                 BorderRadius.circular(8),
                                             border: Border.all(
                                                 color: AppTheme.outline)),
-                                        child: const Row(children: [
-                                          Icon(Icons.circle,
+                                        child: Row(children: [
+                                          const Icon(Icons.circle,
                                               color: AppTheme.saffronLight,
                                               size: 9),
-                                          SizedBox(width: 8),
+                                          const SizedBox(width: 8),
                                           Text(
-                                              'केन्द्रमा चयन गरिएको व्यक्ति · Focus person',
-                                              style: TextStyle(fontSize: 10))
+                                              copy(
+                                                  ne: 'केन्द्रमा चयन गरिएको व्यक्ति',
+                                                  en: 'Focus person'),
+                                              style: const TextStyle(fontSize: 10))
                                         ]))),
                               ])),
-                    const SizedBox(height: 40, child: SingleChildScrollView(child: Padding(
-                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    SizedBox(height: 40, child: SingleChildScrollView(child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                         child: Text(
-                            'थप नाता हेर्न व्यक्ति केन्द्रमा राख्नुहोस्। (Focus a person to explore more relatives.)',
+                            copy(
+                                ne: 'थप नाता हेर्न व्यक्ति केन्द्रमा राख्नुहोस्।',
+                                en: 'Focus a person to explore more relatives.'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                                 fontSize: 11, color: AppTheme.textMuted))))),
                   ]),
       );
+  }
 
   void _fit() {
     if (!mounted || _listView || _treeRoot == null) return;
@@ -294,8 +313,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     }
   }
 
-  Widget _buildTree(TreeNode node) =>
-      Column(mainAxisSize: MainAxisSize.min, children: [
+  Widget _buildTree(BuildContext context, TreeNode node) {
+    final copy = context.launchText;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
         if (_direction != 'Descendants' && node.ancestors.isNotEmpty) ...[
           Row(
               mainAxisSize: MainAxisSize.min,
@@ -303,53 +323,73 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
               children: node.ancestors
                   .map((ancestor) => Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: _buildTree(ancestor)))
+                      child: _buildTree(context, ancestor)))
                   .toList()),
           _connector(),
-          const Text('अभिभावक (Parents)'),
+          Text(copy(ne: 'अभिभावक', en: 'Parents')),
         ],
         Row(mainAxisSize: MainAxisSize.min, children: [
-          _nodeCard(node),
+          _nodeCard(context, node),
           ...node.spouses.map((spouse) => Padding(
               padding: const EdgeInsets.only(left: 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [const Text('दम्पती (Spouse)'), _nodeCard(spouse)],
+                children: [
+                  Text(copy(ne: 'दम्पती', en: 'Spouse')),
+                  _nodeCard(context, spouse),
+                ],
               ))),
         ]),
         if (_direction != 'Ancestors' && node.children.isNotEmpty) ...[
           _connector(),
-          const Text('सन्तान (Children)'),
+          Text(copy(ne: 'सन्तान', en: 'Children')),
           Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: node.children
                   .map((child) => Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: _buildTree(child)))
+                      child: _buildTree(context, child)))
                   .toList()),
         ],
       ]);
+  }
 
   Widget _connector() => Container(
       width: 1.5,
       height: 30,
       color: AppTheme.heritageBrown.withValues(alpha: 0.4));
 
-  List<Widget> _listNodes(TreeNode node, String relation) => [
-        Padding(padding: const EdgeInsets.only(top: 12), child: Text(relation)),
-        _nodeCard(node, fullWidth: true),
-        if (_direction != 'Descendants')
-          ...node.ancestors.expand((ancestor) =>
-              _listNodes(ancestor, 'पुर्खा (Ancestor) · ${node.nameNepali}')),
-        ...node.spouses.expand((spouse) =>
-            _listNodes(spouse, 'दम्पती (Spouse) · ${node.nameNepali}')),
-        if (_direction != 'Ancestors')
-          ...node.children.expand((child) =>
-              _listNodes(child, 'सन्तान (Descendant) · ${node.nameNepali}')),
-      ];
+  String _nodeName(BuildContext context, TreeNode node) {
+    final usesNepali = context.usesNepali;
+    final preferred = usesNepali ? node.nameNepali : node.nameEnglish;
+    final fallback = usesNepali ? node.nameEnglish : node.nameNepali;
+    if (preferred != null && preferred.trim().isNotEmpty) return preferred;
+    if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+    return context.launchText(ne: 'अज्ञात', en: 'Unknown');
+  }
 
-  Widget _nodeCard(TreeNode node, {bool fullWidth = false}) {
+  List<Widget> _listNodes(BuildContext context, TreeNode node, String relation) {
+    final copy = context.launchText;
+    final labelName = _nodeName(context, node);
+    return [
+        Padding(padding: const EdgeInsets.only(top: 12), child: Text(relation)),
+        _nodeCard(context, node, fullWidth: true),
+        if (_direction != 'Descendants')
+          ...node.ancestors.expand((ancestor) => _listNodes(
+              context, ancestor, '${copy(ne: 'पुर्खा', en: 'Ancestor')} · $labelName')),
+        ...node.spouses.expand((spouse) => _listNodes(
+            context, spouse, '${copy(ne: 'दम्पती', en: 'Spouse')} · $labelName')),
+        if (_direction != 'Ancestors')
+          ...node.children.expand((child) => _listNodes(
+              context, child, '${copy(ne: 'सन्तान', en: 'Descendant')} · $labelName')),
+      ];
+  }
+
+  Widget _nodeCard(BuildContext context, TreeNode node, {bool fullWidth = false}) {
+    final copy = context.launchText;
+    final displayName = _nodeName(context, node);
+    final secondaryName = context.usesNepali ? node.nameEnglish : node.nameNepali;
     final focus = node.id == _treeRoot?.id;
     return SizedBox(
         width: fullWidth ? null : 170,
@@ -364,30 +404,30 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
               padding: const EdgeInsets.all(12),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 HeritageAvatar(
-                    name: node.nameNepali,
+                    name: displayName,
                     size: fullWidth ? 52 : 44,
                     deceased: node.livingStatus == LivingStatus.deceased),
                 const SizedBox(height: 10),
                 Text(
-                    node.nameNepali.isNotEmpty
-                        ? node.nameNepali
-                        : 'अज्ञात (Unknown)',
+                    displayName,
                     textAlign: TextAlign.center,
                     maxLines: fullWidth ? null : 2, overflow: TextOverflow.ellipsis,
                     style: AppTheme.editorial.copyWith(
                         fontSize: 17,
                         fontWeight: focus ? FontWeight.bold : FontWeight.w600)),
-                if (node.nameEnglish?.isNotEmpty == true)
-                  Text(node.nameEnglish!, textAlign: TextAlign.center),
-                if (node.generation != null) Text('पुस्ता · G${node.generation}', style: const TextStyle(fontSize: 11)),
+                if (secondaryName?.isNotEmpty == true && secondaryName != displayName)
+                  Text(secondaryName!, textAlign: TextAlign.center),
+                if (node.generation != null)
+                  Text(copy(ne: 'पुस्ता ${node.generation}', en: 'G${node.generation}'),
+                      style: const TextStyle(fontSize: 11)),
                 Text(node.livingStatus == LivingStatus.deceased
-                    ? 'दिवंगत (Deceased)'
-                    : 'जीवित (Living)', style: const TextStyle(fontSize: 11)),
+                    ? copy(ne: 'दिवंगत', en: 'Deceased')
+                    : copy(ne: 'जीवित', en: 'Living'), style: const TextStyle(fontSize: 11)),
                 if (!fullWidth) Wrap(alignment: WrapAlignment.center, children: [
-                  IconButton(key: ValueKey('tree-detail-${node.id}'), tooltip:'विवरण (Details)', onPressed:()=>_openPerson(node),icon:const Icon(Icons.person_outline,size:18)),
-                  if(!focus) IconButton(key: ValueKey('tree-focus-${node.id}'), tooltip:'केन्द्र (Focus)',onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.center_focus_strong,size:18)),
-                  if(node.hasMoreAncestors) IconButton(key:ValueKey('tree-ancestors-${node.id}'),tooltip:'थप पुर्खा (More ancestors)',onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.expand_less,size:18)),
-                  if(node.hasMoreDescendants) IconButton(key:ValueKey('tree-descendants-${node.id}'),tooltip:'थप सन्तान (More descendants)',onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.expand_more,size:18)),
+                  IconButton(key: ValueKey('tree-detail-${node.id}'), tooltip: copy(ne: 'विवरण', en: 'Details'), onPressed:()=>_openPerson(node),icon:const Icon(Icons.person_outline,size:18)),
+                  if(!focus) IconButton(key: ValueKey('tree-focus-${node.id}'), tooltip: copy(ne: 'केन्द्र', en: 'Focus'),onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.center_focus_strong,size:18)),
+                  if(node.hasMoreAncestors) IconButton(key:ValueKey('tree-ancestors-${node.id}'),tooltip: copy(ne: 'थप पुर्खा', en: 'More ancestors'),onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.expand_less,size:18)),
+                  if(node.hasMoreDescendants) IconButton(key:ValueKey('tree-descendants-${node.id}'),tooltip: copy(ne: 'थप सन्तान', en: 'More descendants'),onPressed:()=>_loadTree(focus:node.id),icon:const Icon(Icons.expand_more,size:18)),
                 ]) else
                 Wrap(alignment: WrapAlignment.center, children: [
                   TextButton(
@@ -395,28 +435,28 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                       onPressed: () => _openPerson(node),
                       style:
                           TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                      child: const Text('विवरण (Details)')),
+                      child: Text(copy(ne: 'विवरण', en: 'Details'))),
                   if (!focus)
                     TextButton(
                         key: ValueKey('tree-focus-${node.id}'),
                         onPressed: () => _loadTree(focus: node.id),
                         style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48)),
-                        child: const Text('केन्द्र (Focus)')),
+                        child: Text(copy(ne: 'केन्द्र', en: 'Focus'))),
                   if (node.hasMoreAncestors)
                     TextButton(
                         key: ValueKey('tree-ancestors-${node.id}'),
                         onPressed: () => _loadTree(focus: node.id),
                         style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48)),
-                        child: const Text('थप पुर्खा (More ancestors)')),
+                        child: Text(copy(ne: 'थप पुर्खा', en: 'More ancestors'))),
                   if (node.hasMoreDescendants)
                     TextButton(
                         key: ValueKey('tree-descendants-${node.id}'),
                         onPressed: () => _loadTree(focus: node.id),
                         style: TextButton.styleFrom(
                             minimumSize: const Size(48, 48)),
-                        child: const Text('थप सन्तान (More descendants)')),
+                        child: Text(copy(ne: 'थप सन्तान', en: 'More descendants'))),
                 ]),
               ])),
         ));

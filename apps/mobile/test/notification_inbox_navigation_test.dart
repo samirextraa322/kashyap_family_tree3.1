@@ -103,7 +103,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    final destination = find.text('प्रशासनिक सूचनाहरू (Official notices)');
+    final destination = find.text('Official notices');
     final drawerScroll = find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable));
     await tester.scrollUntilVisible(destination, 200, scrollable: drawerScroll.first);
     await tester.pumpAndSettle();
@@ -123,7 +123,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    expect(find.text('प्रशासनिक सूचनाहरू (Official notices)'), findsNothing);
+    expect(find.text('Official notices'), findsNothing);
   });
 
   testWidgets('Mocked official inbox notice opens authorized notice destination after read', (tester) async {
@@ -189,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(readRequests,1);
     expect(find.byType(MyChangeRequestsScreen),findsOneWidget);
-    expect(find.text('मेरा संशोधनहरू (My change requests)'),findsOneWidget);
+    expect(find.text('My change requests'),findsOneWidget);
   });
 
   testWidgets('Mocked follow manager saves an authorized branch choice and removes it', (tester) async {
@@ -214,17 +214,17 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:FollowManagerScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('शाखा (Branch)'),250,
+    await tester.scrollUntilVisible(find.text('Branch'),250,
       scrollable:find.byType(Scrollable).first);
-    final branchField=find.ancestor(of:find.text('शाखा (Branch)'),
+    final branchField=find.ancestor(of:find.text('Branch'),
       matching:find.byType(DropdownButtonFormField<String>));
     await tester.tap(branchField);
     await tester.pumpAndSettle();
     await tester.tap(find.text('काल्पनिक शाखा').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('शाखा अनुसरण (Follow branch)'),200,
+    await tester.scrollUntilVisible(find.text('Follow branch'),200,
       scrollable:find.byType(Scrollable).first);
-    await tester.tap(find.text('शाखा अनुसरण (Follow branch)'));
+    await tester.tap(find.text('Follow branch'));
     await tester.pumpAndSettle();
     expect(saved?['branchId'],branchId);
     await tester.scrollUntilVisible(find.textContaining('BRANCH ·'),300,scrollable:find.byType(Scrollable).first);

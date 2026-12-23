@@ -27,7 +27,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
       _loading = false,
       _opening = false,
       _recovering = false;
-  String? _error, _nextCursor, _notice;
+  String? _errorKey, _nextCursor, _noticeKey;
   bool _olderPage = false, _confirming = false;
   List<_ClaimSummary> _claims = [];
 
@@ -53,7 +53,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
         _expired = true;
         _claims = [];
         _nextCursor = null;
-        _error = _notice = null;
+        _errorKey = _noticeKey = null;
         _loading = _confirming = false;
       });
     }
@@ -82,7 +82,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
       _claims = [];
       _nextCursor = null;
       _olderPage = false;
-      _error = _notice = null;
+      _errorKey = _noticeKey = null;
     });
     try {
       // Ownership is enforced by this dedicated endpoint, including for accounts
@@ -118,7 +118,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
             (claim['id'] as String).isEmpty ||
             !ids.add(claim['id'] as String) ||
             claim['status'] is! String ||
-            !claimStatusLabels.containsKey(claim['status'])) {
+            !claimStatusLabels().containsKey(claim['status'])) {
           throw const FormatException('Unavailable claim');
         }
         summaries.add(
@@ -131,7 +131,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
         _olderPage = cursor != null;
       });
     } catch (_) {
-      if (_current) setState(() => _error = myClaimLabels['unavailable']);
+      if (_current) setState(() => _errorKey = 'unavailable');
     } finally {
       if (_current) setState(() => _loading = false);
     }
@@ -167,7 +167,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     }
     setState(() {
       _recovering = true;
-      _error = null;
+      _errorKey = null;
     });
     var confirmed = false;
     try {
@@ -183,7 +183,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
           builder: (_) => ClaimStatusScreen(claimId: id, api: _api)));
     } catch (_) {
       if (_current) {
-        setState(() => _error = myClaimLabels['recoveryUnconfirmed']);
+        setState(() => _errorKey = 'recoveryUnconfirmed');
       }
     } finally {
       if (_current) {
@@ -203,7 +203,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     }
     setState(() {
       _recovering = _confirming = true;
-      _error = _notice = null;
+      _errorKey = _noticeKey = null;
     });
     var confirmed = false, abandoned = false, answered = false;
     void answer(BuildContext dialogContext, bool value) {
@@ -217,19 +217,20 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     }
 
     try {
+      final dialogLabels = myClaimLabels(nepali: context.usesNepali);
       final accepted = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-                title: Text(myClaimLabels['resolve']!),
-                content: Text(myClaimLabels['resolveExplanation']!),
+                title: Text(dialogLabels['resolve']!),
+                content: Text(dialogLabels['resolveExplanation']!),
                 actions: [
                   TextButton(
                       onPressed: () => answer(dialogContext, false),
-                      child: Text(myClaimLabels['resolveCancel']!)),
+                      child: Text(dialogLabels['resolveCancel']!)),
                   TextButton(
                       key: const ValueKey('confirm-claim-resolution'),
                       onPressed: () => answer(dialogContext, true),
-                      child: Text(myClaimLabels['resolveConfirm']!)),
+                      child: Text(dialogLabels['resolveConfirm']!)),
                 ],
               ));
       if (!_current || accepted != true) return;
@@ -250,7 +251,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
       }
     } catch (_) {
       if (_current) {
-        setState(() => _error = myClaimLabels['resolveUnconfirmed']);
+        setState(() => _errorKey = 'resolveUnconfirmed');
       }
     } finally {
       if (_current) {
@@ -260,7 +261,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
         if (confirmed) {
           await _reload();
           if (_current && abandoned) {
-            setState(() => _notice = myClaimLabels['closed']);
+            setState(() => _noticeKey = 'closed');
           }
         }
       }
@@ -275,10 +276,15 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(myClaimLabels['title']!), actions: [
+  Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final labels = myClaimLabels(nepali: usesNepali);
+    final statuses = claimStatusLabels(nepali: usesNepali);
+    return Scaffold(
+        appBar: AppBar(title: Text(labels['title']!), actions: [
           IconButton(
-              tooltip: 'मेरा विवाद (My disputes)',
+              tooltip: copy(ne: 'मेरा विवाद', en: 'My disputes'),
               icon: const Icon(Icons.flag_outlined),
               onPressed: _current
                   ? () => Navigator.push(
@@ -288,21 +294,21 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                   : null)
         ]),
         body: !_current
-            ? Center(child: Text(myClaimLabels['session']!))
+            ? Center(child: Text(labels['session']!))
             : ListView(padding: const EdgeInsets.all(16), children: [
                 if (_loading || (_recovering && !_confirming))
                   const Center(child: CircularProgressIndicator()),
-                if (_error != null)
-                  Semantics(liveRegion: true, child: Text(_error!)),
-                if (_notice != null)
-                  Semantics(liveRegion: true, child: Text(_notice!)),
+                if (_errorKey != null)
+                  Semantics(liveRegion: true, child: Text(labels[_errorKey]!)),
+                if (_noticeKey != null)
+                  Semantics(liveRegion: true, child: Text(labels[_noticeKey]!)),
                 if (_api.hasPendingProfileClaim) ...[
                   HeritageHeading(
-                    context.launchText(
+                    copy(
                         ne: 'पेश भएको पुष्टि बाँकी',
                         en: 'Submission unconfirmed'),
                     icon: Icons.sync_problem,
-                    subtitle: context.launchText(
+                    subtitle: copy(
                         ne: 'पहिलेको अनुरोध दर्ता भयो कि जाँच्नुहोस्। अर्को अनुरोध पठाउन हतार नगर्नुहोस्।',
                         en: 'Check whether your earlier request was received before sending another.'),
                   ),
@@ -310,49 +316,50 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       key: const ValueKey('recover-pending-claim'),
                       onPressed:
                           _loading || _opening || _recovering ? null : _recover,
-                      child: Text(myClaimLabels['recover']!)),
-                  Text(myClaimLabels['resolveExplanation']!),
+                      child: Text(labels['recover']!)),
+                  Text(labels['resolveExplanation']!),
                   OutlinedButton(
                       key: const ValueKey('resolve-pending-claim'),
                       onPressed:
                           _loading || _opening || _recovering ? null : _resolve,
-                      child: Text(myClaimLabels['resolve']!)),
+                      child: Text(labels['resolve']!)),
                 ],
                 if (!_loading &&
                     !_recovering &&
-                    _error == null &&
+                    _errorKey == null &&
                     _claims.isEmpty &&
                     !_api.hasPendingProfileClaim)
                   HeritageEmpty(
                     icon: Icons.fact_check_outlined,
-                    message: myClaimLabels['empty']!,
-                    action: Text(context.launchText(
+                    message: labels['empty']!,
+                    action: Text(copy(
                         ne: 'सम्भावित अभिलेख खोज्न परिवार खोजीमा फर्कनुहोस्।',
                         en: 'Return to Find my family to look for a matching record.')),
                   ),
                 if (_claims.isNotEmpty)
-                  Text(myClaimLabels[_olderPage ? 'olderPage' : 'limit']!),
+                  Text(labels[_olderPage ? 'olderPage' : 'limit']!),
                 if (_nextCursor != null)
                   OutlinedButton(
                       key: const ValueKey('older-claims'),
                       onPressed: _loading || _opening || _recovering
                           ? null
                           : _loadOlder,
-                      child: Text(myClaimLabels['older']!)),
+                      child: Text(labels['older']!)),
                 OutlinedButton(
                     onPressed:
                         _loading || _opening || _recovering ? null : _reload,
-                    child: Text(myClaimLabels['reload']!)),
+                    child: Text(labels['reload']!)),
                 for (final claim in _claims)
                   ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
                       leading: Icon(claimStatusIcon(claim.status)),
-                      title: Text(claimStatusLabels[claim.status]!),
+                      title: Text(statuses[claim.status]!),
                       subtitle:
-                          Text('${myClaimLabels['reference']} ${claim.id}'),
+                          Text('${labels['reference']} ${claim.id}'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap:
                           _opening || _recovering ? null : () => _open(claim)),
               ]),
       );
+  }
 }

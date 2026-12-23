@@ -173,7 +173,7 @@ void main() {
     await tester.scrollUntilVisible(viewAll, 180, scrollable: homeList);
     await tester.tap(viewAll);
     await tester.pumpAndSettle();
-    expect(find.text('पारिवारिक पात्रो · Calendar'), findsOneWidget);
+    expect(find.text('Calendar'), findsOneWidget);
     expect(find.text('Synthetic family gathering'), findsOneWidget);
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();

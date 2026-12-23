@@ -108,11 +108,11 @@ void main(){
    return jsonResponse([]);
   }))..setAuthToken('fixture');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
-  await tester.enterText(find.byKey(titleKey),'Rejected fixture');await chooseDate(tester);await tapButton(tester,calendarLabels['save']!);
+  await tester.enterText(find.byKey(titleKey),'Rejected fixture');await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
   expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isFalse);
-  await tapButton(tester,calendarLabels['resolveCreate']!);expect(find.byType(AlertDialog),findsNothing);expect(api.hasPendingCalendarCreate,isFalse);
+  await tapButton(tester,calendarLabels()['resolveCreate']!);expect(find.byType(AlertDialog),findsNothing);expect(api.hasPendingCalendarCreate,isFalse);
   await createDialog(tester);expect(tester.widget<TextField>(find.byKey(titleKey)).controller!.text,'');
-  await tester.enterText(find.byKey(titleKey),'Fresh fixture');await chooseDate(tester);await tapButton(tester,calendarLabels['save']!);
+  await tester.enterText(find.byKey(titleKey),'Fresh fixture');await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
   expect(creates.length,2);expect(creates[1]['creationKey'],isNot(creates[0]['creationKey']));expect(tester.takeException(),isNull);
  });
 }

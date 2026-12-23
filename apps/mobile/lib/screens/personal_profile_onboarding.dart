@@ -10,10 +10,12 @@ class PersonalProfileGate extends StatefulWidget {
       {super.key,
       required this.api,
       required this.content,
-      required this.onSignOut});
+      required this.onSignOut,
+      this.onLanguageSelected});
   final GenealogyApiService api;
   final Widget Function(bool findFamilyOnOpen, bool canFindFamily) content;
   final Future<void> Function() onSignOut;
+  final ValueChanged<Locale>? onLanguageSelected;
 
   @override
   State<PersonalProfileGate> createState() => _PersonalProfileGateState();
@@ -85,8 +87,10 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   @override
   Widget build(BuildContext context) {
     if (!_current) {
-      return const Scaffold(
-          body: Center(child: Text('सत्र बदलियो (Session changed)')));
+      return Scaffold(
+          body: Center(
+              child: Text(context.launchText(
+                  ne: 'सत्र बदलियो', en: 'Session changed'))));
     }
     if (_ready) {
       return widget.content(_findFamilyOnOpen, _canFindFamily);
@@ -104,6 +108,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
               });
             }
           },
+          onLanguageSelected: widget.onLanguageSelected,
           onSignOut: widget.onSignOut);
     }
     return Scaffold(
@@ -132,11 +137,13 @@ class PersonalProfileOnboarding extends StatefulWidget {
       required this.api,
       required this.profile,
       required this.onCompleted,
-      required this.onSignOut});
+      required this.onSignOut,
+      this.onLanguageSelected});
   final GenealogyApiService api;
   final Map<String, dynamic> profile;
   final ValueChanged<bool> onCompleted;
   final Future<void> Function() onSignOut;
+  final ValueChanged<Locale>? onLanguageSelected;
 
   @override
   State<PersonalProfileOnboarding> createState() =>
@@ -276,6 +283,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                           MaterialPageRoute(
                               builder: (_) => MemberAccountScreen(
                                   api: widget.api,
+                                  onLanguageSelected: widget.onLanguageSelected,
                                   onSignOut: widget.onSignOut))),
                   icon: const Icon(Icons.manage_accounts_outlined)),
               TextButton(

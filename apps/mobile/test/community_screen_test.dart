@@ -27,7 +27,7 @@ void main() {
     expect(find.textContaining('must verify your membership'), findsOneWidget);
     expect(find.textContaining('Exception:'), findsNothing);
     expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.text('समीक्षा (Moderation)'), findsNothing);
+    expect(find.text('Moderation'), findsNothing);
 
     verified = true;
     await tester.tap(find.text('Check access again'));
@@ -55,7 +55,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
       await tester.pumpAndSettle();
       expect(paths, contains('/capabilities'));
-      expect(find.text('भिडियो (Reels)'), serverOn ? findsOneWidget : findsNothing);
+      expect(find.text('Reels'), serverOn ? findsOneWidget : findsNothing);
     });
   }
 
@@ -136,17 +136,17 @@ void main() {
     service.setAuthToken('reply-session'); addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('टिप्पणी (1)')); await tester.pumpAndSettle();
-    await tester.tap(find.text('जवाफ (Reply)')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Comments (1)')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Reply')); await tester.pumpAndSettle();
     expect(find.text('Replying to: Fictional parent'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'Fictional child'); await tester.pump();
-    await tester.tap(find.text('पठाउनुहोस् (Send comment)')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Send comment')); await tester.pumpAndSettle();
     expect(submitted,{'content':'Fictional child','parentCommentId':'parent-id'});
     expect(find.text('Reply to: Fictional parent'),findsOneWidget);
-    await tester.tap(find.text('जवाफ (Reply)').first); await tester.pumpAndSettle();
+    await tester.tap(find.text('Reply').first); await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel reply')); await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Top-level comment'); await tester.pump();
-    await tester.tap(find.text('पठाउनुहोस् (Send comment)')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Send comment')); await tester.pumpAndSettle();
     expect(submitted,{'content':'Top-level comment'});
   });
   testWidgets('Comment pages append older records and reset to latest with parent context', (tester) async {
@@ -163,7 +163,7 @@ void main() {
     }));
     service.setAuthToken('page-session'); addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service))); await tester.pumpAndSettle();
-    await tester.tap(find.text('टिप्पणी (2)')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Comments (2)')); await tester.pumpAndSettle();
     expect(find.text('Reply to: Older parent'),findsOneWidget);
     await tester.tap(find.text('Older comments')); await tester.pumpAndSettle();
     expect(requests.last,'before=cursor-id'); expect(find.text('Older parent'),findsOneWidget);
@@ -185,7 +185,7 @@ void main() {
     }));
     service.setAuthToken('removal-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('टिप्पणी (2)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Comments (2)'));await tester.pumpAndSettle();
     expect(find.byTooltip('Remove comment'),findsOneWidget);
     await tester.tap(find.byTooltip('Remove comment'));await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm comment removal')).onPressed,isNull);
@@ -254,8 +254,8 @@ void main() {
     await tester.tap(find.byTooltip('Create post'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'Fictional title');
     await tester.enterText(find.byType(TextFormField).at(1), 'Fictional body');
-    await tester.ensureVisible(find.text('समीक्षामा पठाउनुहोस् (Submit for review)'));
-    await tester.tap(find.text('समीक्षामा पठाउनुहोस् (Submit for review)'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit for review'));
+    await tester.tap(find.text('Submit for review'));await tester.pumpAndSettle();
     expect(submitted, {'title':'Fictional title','content':'Fictional body','category':'DISCUSSION'});
     expect(submitted!.containsKey('authorUserId'), isFalse);
     expect(find.textContaining('Submitted for independent moderation'), findsOneWidget);
@@ -282,12 +282,12 @@ void main() {
     }));
     service.setAuthToken('revision-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('सम्पादन (Edit)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));await tester.pumpAndSettle();
     expect(find.text('Original fictional message'),findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(1),'Updated fictional message');
     await tester.enterText(find.byType(TextFormField).at(2),'Correct gathering details');
-    await tester.ensureVisible(find.text('समीक्षामा पठाउनुहोस् (Submit for review)'));
-    await tester.tap(find.text('समीक्षामा पठाउनुहोस् (Submit for review)'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit for review'));
+    await tester.tap(find.text('Submit for review'));await tester.pumpAndSettle();
     expect(edited,{'title':'Fictional discussion','content':'Updated fictional message','category':'DISCUSSION','version':2,'reason':'Correct gathering details'});
     expect(find.text('PENDING'),findsOneWidget);expect(find.text('♡ 0 · Like'),findsNothing);
     await tester.tap(find.text('Revision history'));await tester.pumpAndSettle();
@@ -305,7 +305,7 @@ void main() {
     }));
     service.setAuthToken('history-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('समीक्षा इतिहास (Moderation history)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Moderation history'));await tester.pumpAndSettle();
     expect(find.text('Fictional review reason'),findsOneWidget);
     expect(find.text('Appeal: RESOLVED'),findsOneWidget);
     expect(find.text('Fictional appeal explanation'),findsOneWidget);
@@ -325,7 +325,7 @@ void main() {
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"image-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('तस्बिर थप्नुहोस् (Add image)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Add image'));await tester.pumpAndSettle();
     await tester.tap(find.text('Choose image'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Fictional image reason');await tester.pump();
     await tester.tap(find.text('Submit image for review'));await tester.pumpAndSettle();
@@ -342,7 +342,7 @@ void main() {
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"sharing-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('स्थान / सम्पर्क (Location/contact sharing)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Location/contact sharing'));await tester.pumpAndSettle();
     expect(tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).every((tile)=>!tile.value),isTrue);
     await tester.enterText(find.byType(TextField).at(0),'Kaski');await tester.enterText(find.byType(TextField).at(1),'Pokhara');
     await tester.tap(find.text('Share approximate locality with verified post readers'));await tester.pump();
@@ -362,11 +362,11 @@ void main() {
     }));
     service.setAuthToken('case-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await tester.tap(find.text('रिपोर्ट प्रमाण (Report evidence)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Report evidence'));await tester.pumpAndSettle();
     expect(find.text('Fictional private report concern'),findsOneWidget);
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Older reports')).onPressed,isNull);
     await tester.pageBack();await tester.pumpAndSettle();
-    await tester.tap(find.text('केन्द्रीय समीक्षा (Escalate to central)'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Escalate to central'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Fictional central review request');await tester.pump();
     await tester.tap(find.text('Submit escalation'));await tester.pumpAndSettle();
     expect(submitted,{'version':7,'reason':'Fictional central review request'});
@@ -422,8 +422,8 @@ void main() {
       home: CommunityScreen(apiService: service, reelsOnly: true),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('भिडियो तयार हुँदैछ (Processing)'), findsOneWidget);
-    expect(find.text('भिडियो प्रशोधन असफल भयो (Processing failed)'),
+    expect(find.text('Processing'), findsOneWidget);
+    expect(find.text('Processing failed'),
         findsOneWidget);
     expect(find.text('Play reel · 24 s'), findsOneWidget);
   });

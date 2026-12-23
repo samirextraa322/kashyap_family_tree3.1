@@ -9,10 +9,10 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 import 'parent_proposal_creation_test.dart' show choose, submit;
 
-const parentLabel = 'जैविक अभिभावक थप (Add Biological Parent)';
-const spouseLabel = 'जीवनसाथी थप (Add Spouse)';
-const existingLabel = 'पहिलेको व्यक्ति (Existing person)';
-const newLabel = 'नयाँ व्यक्ति (New person)';
+const parentLabel = 'Add Biological Parent';
+const spouseLabel = 'Add Spouse';
+const existingLabel = 'Existing person';
+const newLabel = 'New person';
 
 Map<String, dynamic> person(String id, String name) => {
       'id': id,
@@ -168,7 +168,7 @@ void main() {
     await search(tester, 'spouse', 'Spouse');
     await select(tester, 'spouse', 'Spouse');
     await choose(tester, 'proposal-request-type', parentLabel);
-    expect(find.textContaining('Selected): Parent'), findsOneWidget);
+    expect(find.textContaining('Selected: Parent'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('new-proposal-reason')),
         'Synthetic parent link');
     await submit(tester);
@@ -230,7 +230,7 @@ void main() {
     expect(find.text('Old result'), findsNothing);
     expect(find.text('New result'), findsOneWidget);
     await select(tester, 'parent', 'new-id');
-    expect(find.textContaining('Selected): New result'), findsOneWidget);
+    expect(find.textContaining('Selected: New result'), findsOneWidget);
   });
 
   testWidgets('session replacement clears selection and ignores pending search',
@@ -266,7 +266,7 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    expect(find.text('सत्र बदलियो (Session changed)'), findsOneWidget);
+    expect(find.text('Session changed'), findsOneWidget);
     expect(find.text('Private old result'), findsNothing);
     expect(find.byKey(const ValueKey('parent-person-selected')), findsNothing);
   });

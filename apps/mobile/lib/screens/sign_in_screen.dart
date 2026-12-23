@@ -182,7 +182,9 @@ class _SignInScreenState extends State<SignInScreen> {
                       if (widget.accountDeletionConfirmed)
                         Semantics(
                             liveRegion: true,
-                            child: Text(accountDeletionLabels['done']!,
+                            child: Text(
+                                accountDeletionLabels(
+                                    nepali: context.usesNepali)['done']!,
                                 key: const Key('account-deletion-confirmed'))),
                       if (_otpSessionId == null) ...[
                         Center(
