@@ -11,10 +11,11 @@ import 'chat_outbox.dart';
 import 'api_endpoint_config.dart';
 
 class ApiRequestException implements Exception {
-  const ApiRequestException(this.statusCode, this.message);
+  const ApiRequestException(this.statusCode, this.message, {this.errorCode});
 
   final int statusCode;
   final String message;
+  final String? errorCode;
 
   @override
   String toString() => 'Exception: $message';
@@ -262,7 +263,7 @@ class GenealogyApiService {
     return true;
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration}) async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
     // clearing do not. Never replay an older user's request in a new session.
     final requestGeneration = boundSessionGeneration ?? (authenticated ? _sessionGeneration : null);
@@ -276,6 +277,7 @@ class GenealogyApiService {
       if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Message session changed');}
       final request = http.Request(method, uri);
       request.headers.addAll(authenticated ? _headers : {'Content-Type': 'application/json'});
+      if (headers != null) { request.headers.addAll(headers); }
       if (body != null) { request.body = body; }
       final result = await _client.send(request).timeout(const Duration(seconds: 20));
       return http.Response.fromStream(result).timeout(const Duration(seconds: 20));
@@ -424,12 +426,24 @@ class GenealogyApiService {
     final response = await _send(method, Uri.parse('$baseUrl$path'),
       body: data == null ? null : json.encode(data), boundAccountId: boundAccountId);
     if(boundAccountId!=null&&chatAccountId!=boundAccountId){throw StateError('Request session changed');}
+    return _decodeJson(response);
+  }
+
+  /// POST whose retries carry the same Idempotency-Key.
+  Future<dynamic> postIdempotent(String path, {required String idempotencyKey, required Map<String, dynamic> data}) async =>
+    _decodeJson(await _send('POST', Uri.parse('$baseUrl$path'),
+      body: json.encode(data), headers: {'Idempotency-Key': idempotencyKey}));
+
+  dynamic _decodeJson(http.Response response) {
     final decoded = response.body.isEmpty ? null : json.decode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiRequestException(
         response.statusCode,
         (decoded is Map ? decoded['message'] : null)?.toString() ??
             'Request failed (${response.statusCode})',
+        errorCode: decoded is Map
+            ? (decoded['errorCode'] ?? decoded['code'])?.toString()
+            : null,
       );
     }
     return decoded;

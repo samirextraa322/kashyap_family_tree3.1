@@ -1,0 +1,303 @@
+import 'dart:math';
+import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
+import '../models/person.dart';
+import '../services/genealogy_api_service.dart';
+import '../widgets/heritage.dart';
+import 'link_requests_screen.dart';
+
+/// Proposes a parent-child relationship. Pops with the resulting status, or
+/// `unconfirmed` when the request exists but the sender's side is not recorded.
+class LinkRequestCreateScreen extends StatefulWidget {
+  const LinkRequestCreateScreen(
+      {super.key, required this.api, required this.ownPersonId});
+  final GenealogyApiService api;
+
+  /// Null for an account that is not yet in the tree; the server then only
+  /// lets it ask for a parent.
+  final String? ownPersonId;
+  @override
+  State<LinkRequestCreateScreen> createState() =>
+      _LinkRequestCreateScreenState();
+}
+
+class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
+  final _query = TextEditingController();
+  late final int _session;
+  List<PersonSummary> _results = [];
+  PersonSummary? _selected;
+  String _relation = 'PARENT_OF_ME';
+  String _role = 'BIOLOGICAL';
+  String? _searchMessage;
+  String? _error;
+  String? _key;
+  String? _keyFor;
+  bool _searching = false;
+  bool _busy = false;
+  int _searchSerial = 0;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.api.sessionChanges.removeListener(_changed);
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted && !_current) {
+      _query.clear();
+      setState(() {
+        _results = [];
+        _selected = null;
+        _searchMessage = null;
+        _error = null;
+        _key = null;
+        _keyFor = null;
+      });
+    }
+  }
+
+  String _name(PersonSummary person) {
+    final ne = person.primaryNameNepali.trim();
+    final en = person.primaryNameEnglish?.trim() ?? '';
+    final name = context.usesNepali
+        ? (ne.isNotEmpty ? ne : en)
+        : (en.isNotEmpty ? en : ne);
+    return name.isNotEmpty
+        ? name
+        : context.launchText(ne: 'नाम उपलब्ध छैन', en: 'Name unavailable');
+  }
+
+  Future<void> _search() async {
+    final query = _query.text.trim();
+    if (!_current || _busy || query.isEmpty) return;
+    final serial = ++_searchSerial;
+    setState(() {
+      _searching = true;
+      _selected = null;
+      _results = [];
+      _searchMessage = null;
+      _error = null;
+    });
+    try {
+      final found = await widget.api.searchPersons(query: query);
+      if (!mounted || !_current || serial != _searchSerial) return;
+      final results = found
+          .where((person) =>
+              person.id.isNotEmpty &&
+              person.id != widget.ownPersonId &&
+              !person.isArchived &&
+              person.livingStatus == LivingStatus.living)
+          .toList();
+      setState(() {
+        _results = results;
+        _searching = false;
+        if (results.isEmpty) {
+          _searchMessage = context.launchText(
+              ne: 'कोही भेटिएन। नाम मिलाएर फेरि खोज्नुहोस्।',
+              en: 'Nobody found. Refine the name and search again.');
+        }
+      });
+    } catch (_) {
+      if (mounted && _current && serial == _searchSerial) {
+        setState(() {
+          _searching = false;
+          _searchMessage = context.launchText(
+              ne: 'खोजी गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+              en: 'Could not search. Try again.');
+        });
+      }
+    }
+  }
+
+  String _newKey() {
+    final random = Random.secure();
+    return List<String>.generate(
+        16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  Future<void> _send() async {
+    final person = _selected;
+    if (!_current || _busy || person == null) return;
+    final body = <String, dynamic>{
+      'targetPersonId': person.id,
+      'relation': _relation,
+      'parentRole': _role,
+    };
+    // Same request, same key; any change is a new request.
+    final identity = '${person.id}|$_relation|$_role';
+    if (_keyFor != identity) {
+      _keyFor = identity;
+      _key = _newKey();
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final request = LinkRequest.parse(await widget.api.postIdempotent(
+          '/genealogy/link-requests',
+          idempotencyKey: _key!,
+          data: body));
+      if (!_current) return;
+      var status = request.status;
+      // The server does not count proposing as consent, so record ours now.
+      if (request.actionable && !request.viewerAccepted) {
+        try {
+          status = LinkRequest.parse(await widget.api.requestJson(
+                  '/genealogy/link-requests/${Uri.encodeComponent(request.id)}/accept',
+                  method: 'POST'))
+              .status;
+        } catch (_) {
+          status = 'unconfirmed';
+        }
+      }
+      if (mounted && _current) Navigator.pop(context, status);
+    } catch (error) {
+      if (mounted && _current) {
+        setState(() {
+          _busy = false;
+          _error = linkRequestFailure(context, error);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    if (!_current) {
+      return Scaffold(
+          body: Center(
+              child:
+                  Text(copy(ne: 'सत्र बदलियो।', en: 'Your session changed.'))));
+    }
+    final selected = _selected;
+    Widget choice(String key, String label, bool picked, VoidCallback pick) =>
+        ChoiceChip(
+            key: Key(key),
+            label: Text(label),
+            selected: picked,
+            onSelected: _busy ? null : (_) => setState(pick));
+    return Scaffold(
+        appBar: AppBar(
+            title: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
+        body: SafeArea(
+            child: HeritagePaper(
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                    children: [
+              Text(copy(
+                  ne: 'अर्को व्यक्तिले पुष्टि गर्नुपर्छ। जीवनसाथी, दिवंगत आफन्त वा खाता नभएका व्यक्तिका लागि संशोधन अनुरोध नै प्रयोग गर्नुहोस्।',
+                  en: 'The other person must confirm. For spouses, deceased relatives or people without an account, use a change request.')),
+              const SizedBox(height: 16),
+              Wrap(spacing: 8, children: [
+                choice(
+                    'link-relation-parent',
+                    copy(ne: 'मेरो अभिभावक थप्ने', en: 'Add my parent'),
+                    _relation == 'PARENT_OF_ME',
+                    () => _relation = 'PARENT_OF_ME'),
+                if (widget.ownPersonId != null)
+                  choice(
+                      'link-relation-child',
+                      copy(ne: 'मेरो सन्तान थप्ने', en: 'Add my child'),
+                      _relation == 'CHILD_OF_ME',
+                      () => _relation = 'CHILD_OF_ME'),
+              ]),
+              const SizedBox(height: 12),
+              TextField(
+                  key: const Key('link-search'),
+                  controller: _query,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _search(),
+                  decoration: InputDecoration(
+                      labelText: copy(
+                          ne: 'नामबाट खोज्नुहोस्', en: 'Search by name'),
+                      suffixIcon: IconButton(
+                          key: const Key('link-search-go'),
+                          tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
+                          onPressed: _busy || _searching ? null : _search,
+                          icon: const Icon(Icons.search)))),
+              if (_searching)
+                const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator())),
+              if (_searchMessage != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                        liveRegion: true, child: Text(_searchMessage!))),
+              for (final person in _results)
+                ListTile(
+                  key: Key('link-person-${person.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  selected: selected?.id == person.id,
+                  title: Text(_name(person)),
+                  subtitle: person.generation == null
+                      ? null
+                      : Text(copy(
+                          ne: 'पुस्ता ${person.generation}',
+                          en: 'Generation ${person.generation}')),
+                  trailing: selected?.id == person.id
+                      ? const Icon(Icons.check_circle)
+                      : null,
+                  onTap: _busy
+                      ? null
+                      : () => setState(() {
+                            _selected = person;
+                            _error = null;
+                          }),
+                ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                choice(
+                    'link-role-biological',
+                    copy(ne: 'जैविक', en: 'Biological'),
+                    _role == 'BIOLOGICAL',
+                    () => _role = 'BIOLOGICAL'),
+                choice(
+                    'link-role-adoptive',
+                    copy(ne: 'दत्तक', en: 'Adoptive'),
+                    _role == 'ADOPTIVE',
+                    () => _role = 'ADOPTIVE'),
+              ]),
+              if (selected != null) ...[
+                HeritageHeading(copy(ne: 'जाँच्नुहोस्', en: 'Review')),
+                Text(_relation == 'PARENT_OF_ME'
+                    ? copy(
+                        ne: '${_name(selected)} तपाईंको अभिभावक (${_role == 'ADOPTIVE' ? 'दत्तक' : 'जैविक'})',
+                        en: '${_name(selected)} is your parent (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
+                    : copy(
+                        ne: '${_name(selected)} तपाईंको सन्तान (${_role == 'ADOPTIVE' ? 'दत्तक' : 'जैविक'})',
+                        en: '${_name(selected)} is your child (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')),
+              ],
+              if (_error != null)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_error!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error)))),
+              const SizedBox(height: 16),
+              FilledButton(
+                  key: const Key('link-send'),
+                  onPressed: _busy || selected == null ? null : _send,
+                  child: Text(_busy
+                      ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+                      : copy(
+                          ne: 'पुष्टि गरी पठाउनुहोस्',
+                          en: 'Confirm and send'))),
+            ]))));
+  }
+}
