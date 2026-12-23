@@ -1,0 +1,22 @@
+/**
+ * What a phone notification says on a lock screen: the kind of update only. Never a name, title,
+ * message, place or date, because anyone near the phone can read it. Details open inside the app.
+ */
+const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
+  ['CHAT_MESSAGE_CREATED', 'नयाँ सन्देश / New message'],
+  ['BIRTHDAY_', 'आज परिवारमा जन्मदिन छ / A family birthday today'],
+  ['CALENDAR_EVENT_CREATED', 'नयाँ पारिवारिक कार्यक्रम / New family event'],
+  ['CALENDAR_EVENT_CANCELLED', 'कार्यक्रम रद्द भयो / An event was cancelled'],
+  ['CALENDAR_EVENT_UPDATED', 'कार्यक्रममा परिवर्तन / An event changed'],
+  ['CALENDAR_EVENT_RSVP_CHANGED', 'कार्यक्रममा नयाँ जवाफ / New reply to an event'],
+  ['CALENDAR_EVENT_DAY_REMINDER', 'कार्यक्रमको सम्झना / Family event reminder'],
+  ['CALENDAR_EVENT_REMINDER_DUE', 'कार्यक्रमको सम्झना / Family event reminder'],
+  ['LINK_REQUEST_', 'पारिवारिक सम्बन्धको अनुरोध / Family connection update'],
+  ['NOTIFICATION_BROADCAST_CREATED', 'नयाँ सूचना / New notice'],
+];
+const DEFAULT_TEXT = 'नयाँ जानकारी / You have a new update';
+
+export function pushText(eventType: string | null | undefined): { title: string; body: string } {
+  const body = TEXT.find(([prefix]) => prefix.endsWith('_') ? eventType?.startsWith(prefix) : eventType === prefix)?.[1];
+  return { title: 'Nepali Bansawali', body: body ?? DEFAULT_TEXT };
+}

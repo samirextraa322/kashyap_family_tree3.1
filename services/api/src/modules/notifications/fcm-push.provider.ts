@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, createPrivateKey, sign } from 'crypto';
 import { CalendarPushDeferred, PushBatchItem, PushBatchOutcome, PushNotificationProvider, PushProviderOutcome } from './push-provider.interface';
+import { pushText } from './push-text';
 
 const OAUTH_URL = 'https://oauth2.googleapis.com/token';
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
@@ -67,7 +68,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     return value.access_token;
   }
 
-  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>): Promise<PushProviderOutcome> {
+  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string): Promise<PushProviderOutcome> {
     let credentials: ReturnType<FcmPushProvider['credentials']>, access: string;
     try {
       if (deliveryId.length!==36 || !uuid.test(deliveryId) || typeof token!=='string' || token.length<16 || token.length>500 || /\s|[\x00-\x1f\x7f]/.test(token)) throw new Error();
@@ -78,7 +79,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:{title:'Nepali Bansawali',body:'You have a new update / नयाँ सूचना'},
+        body:JSON.stringify({message:{token,notification:pushText(eventType),
           data:{deliveryId}}}),
       });
       if (result.ok) {
@@ -119,7 +120,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:{title:'Nepali Bansawali',body:'You have a new update / नयाँ सूचना'},data:{deliveryId}}}),
+        body:JSON.stringify({message:{token,notification:pushText(item.eventType),data:{deliveryId}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;

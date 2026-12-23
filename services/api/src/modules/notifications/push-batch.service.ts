@@ -4,7 +4,7 @@ import { DatabaseService } from '../../database/database.service';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { ELIGIBLE_REGISTRATION } from './push-delivery.service';
 import { openPushToken } from './push-token.crypto';
-import { PUSH_NOTIFICATION_PROVIDER, PushBatchOutcome, PushNotificationProvider } from './push-provider.interface';
+import { PUSH_NOTIFICATION_PROVIDER, PushBatchItem, PushBatchOutcome, PushNotificationProvider } from './push-provider.interface';
 
 /** Calendar notices are the burst workload (event-day reminders); other actions keep the per-dispatch path. */
 export const CALENDAR_PUSH_ACTIONS = ['CALENDAR_EVENT_CREATED', 'CALENDAR_EVENT_UPDATED', 'CALENDAR_EVENT_CANCELLED',
@@ -37,7 +37,7 @@ const REASONS: Record<Exclude<Decision, 'SEND' | 'STALE'>, string> = {
   REVOKED: 'Event access or revision revoked', ELAPSED: 'Event day has elapsed', COALESCED: 'Coalesced with publication push',
 };
 interface Registration { attempt_id: string; id: string; user_id: string; session_family_id: string; platform: string; generation: string; token_envelope: string }
-interface Claimed { id: string; dispatch_id: string; claim_id: string }
+interface Claimed { id: string; dispatch_id: string; claim_id: string; event_type?: string }
 interface Result { attempt: string; claim: string; outcome: string; hash: string | null }
 interface QueryExecutor { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[]; rowCount: number | null }> }
 
@@ -266,17 +266,17 @@ export class PushBatchService {
       lease_expires_at=clock_timestamp()+${ATTEMPT_LEASE},completed_at=NULL
       WHERE id=ANY($1::uuid[]) AND (status='PLANNED' OR (status='RETRY' AND next_attempt_at<=clock_timestamp()))
         AND dispatch_id IN (SELECT id FROM notification_dispatches WHERE worker_id=$2 AND delivery_status='PROCESSING')
-      RETURNING id,dispatch_id,claim_id`, [go, owner])).rows;
+      RETURNING id,dispatch_id,claim_id,(SELECT d.event_type FROM notification_dispatches d WHERE d.id=dispatch_id) AS event_type`, [go, owner])).rows;
     if (!claimed.length) return { sent: 0, deferred: chunkCheck.deferred };
 
     const results: Result[] = [];
-    const items: { token: string; deliveryId: string }[] = [], itemClaims: Claimed[] = [];
+    const items: PushBatchItem[] = [], itemClaims: Claimed[] = [];
     for (const claim of claimed) {
       const reg = byAttempt.get(claim.id);
       if (!reg) { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'SKIPPED', hash: null }); continue; }
       try {
         const token = openPushToken(reg.token_envelope, JSON.stringify([reg.id, reg.user_id, reg.session_family_id, reg.platform, reg.generation]));
-        items.push({ token, deliveryId: claim.dispatch_id });
+        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type });
         itemClaims.push(claim);
       } catch { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'REJECTED', hash: null }); }
     }
