@@ -501,6 +501,7 @@ class _SignInScreenState extends State<SignInScreen> {
               height: photoHeight,
               reduceMotion: reduceMotion,
             ),
+            if (photoHeight == 0) SizedBox(height: media.padding.top),
             const DhakaRibbon(height: 10),
           ],
           Expanded(
