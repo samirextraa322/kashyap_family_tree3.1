@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import '../services/bs_calendar.dart';
+import '../services/calendar_time.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../theme/app_theme.dart';
+import '../widgets/family_date_picker.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/profile_photo_editor.dart';
@@ -201,6 +205,49 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       RegExp(r'[०-९]'),
       (match) => (match[0]!.codeUnitAt(0) - 0x0966).toString());
 
+  String _formatAdIso(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  Future<void> _pickBirthDate() async {
+    if (!_current || _busy) return;
+    final copy = context.launchText;
+    final normalized = _birthValue(_birth.text);
+    final initial = _calendar == 'BS'
+        ? BsDay.parse(normalized)?.ad
+        : parseIsoDateOnly(normalized);
+    final nepalNow = nepalWallClock(DateTime.now());
+    final today = DateTime.utc(nepalNow.year, nepalNow.month, nepalNow.day);
+
+    final picked = await showFamilyDatePicker(
+      context,
+      initial: initial,
+      first: DateTime.utc(1900, 1, 1),
+      last: today,
+      startInBs: _calendar == 'BS',
+      startWithYear: true,
+      title: copy(ne: 'जन्ममिति छान्नुहोस्', en: 'Choose birth date'),
+    );
+    if (!_current || picked == null) return;
+    setState(() {
+      if (_calendar == 'BS') {
+        final bs = picked.bs ?? BsDay.fromAd(picked.ad);
+        if (bs != null) {
+          _birth.text = bs.iso;
+        } else {
+          _calendar = 'AD';
+          _birth.text = _formatAdIso(picked.ad);
+        }
+      } else {
+        _birth.text = _formatAdIso(picked.ad);
+      }
+      _error = null;
+    });
+  }
+
   String? _validateBirth(String? input) {
     final value = _birthValue(input ?? '');
     final copy = context.launchText;
@@ -379,6 +426,9 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
 
   List<Widget> _birthStep(BuildContext context) {
     final copy = context.launchText;
+    final parsedAd =
+        _calendar == 'AD' ? parseIsoDateOnly(_birthValue(_birth.text)) : null;
+    final matchingBs = parsedAd == null ? null : BsDay.fromAd(parsedAd);
     return [
       Text(copy(ne: 'तपाईंको जन्ममिति', en: 'Your birth date'),
           style: Theme.of(context).textTheme.headlineSmall),
@@ -414,11 +464,31 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           key: const Key('onboarding-birth'),
           controller: _birth,
           enabled: !_busy,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
               labelText: copy(
                   ne: 'जन्ममिति', en: 'Birth date'),
-              hintText: 'YYYY-MM-DD'),
+              hintText: 'YYYY-MM-DD',
+              suffixIcon: IconButton(
+                key: const Key('onboarding-birth-date-pick'),
+                tooltip:
+                    copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _busy ? null : _pickBirthDate,
+              )),
           validator: _validateBirth),
+      if (matchingBs != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            context.bsDate(matchingBs),
+            key: const Key('onboarding-birth-bs-match'),
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: AppTheme.textMuted),
+          ),
+        ),
       if (_calendar == 'BS')
         Padding(
           padding: const EdgeInsets.only(top: 8),
