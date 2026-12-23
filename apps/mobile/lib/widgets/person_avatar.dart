@@ -121,3 +121,35 @@ class _PersonAvatarState extends State<PersonAvatar> {
                 : ResizeImage(MemoryImage(bytes), width: pixels)));
   }
 }
+
+/// The avatar of a member a server row talks about. [photo] is the row's
+/// `{personId, version}`, present only when this account may see it.
+class MemberAvatar extends StatelessWidget {
+  const MemberAvatar(
+      {super.key,
+      required this.api,
+      required this.photo,
+      required this.name,
+      this.size = 46});
+
+  final GenealogyApiService api;
+  final Object? photo;
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = photo;
+    final personId = value is Map ? value['personId'] : null;
+    final version = value is Map ? value['version'] : null;
+    if (personId is! String || version is! String) {
+      return HeritageAvatar(name: name, size: size);
+    }
+    return PersonAvatar(
+        api: api,
+        personId: personId,
+        photoVersion: version,
+        name: name,
+        size: size);
+  }
+}

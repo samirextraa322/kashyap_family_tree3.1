@@ -751,6 +751,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                 ),
                               ),
                             CommunityPostCard(
+                              api: widget.apiService,
                               post: _posts[i] as Map,
                               busy: _busy,
                               showReels: _reelsEnabled || widget.reelsOnly,

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../services/friendly_time.dart';
 import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/heritage.dart';
+import '../../widgets/person_avatar.dart';
 import '../../widgets/look/app_icon.dart';
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
@@ -241,7 +242,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
                     copy(
-                      ne: 'नयाँ टिप्पणी पहिले · $loadedCount लोड भयो',
+                      ne: 'नयाँ टिप्पणी पहिले · ${localDigits('$loadedCount', nepali: true)} लोड भयो',
                       en: 'Newest comments first · $loadedCount loaded',
                     ),
                     style: Theme.of(context).textTheme.bodySmall,
@@ -366,7 +367,11 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HeritageAvatar(name: authorDisplay, size: 36),
+          MemberAvatar(
+              api: widget.api,
+              photo: comment['authorPhoto'],
+              name: authorDisplay,
+              size: 36),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

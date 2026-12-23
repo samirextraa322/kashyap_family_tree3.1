@@ -511,7 +511,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           linked: linked,
           onPressed: () => _openFamilyDate(item),
           label: item.isBirthday
-              ? copy(ne: 'शुभकामना पठाउनुहोस्', en: 'Send wishes')
+              ? copy(ne: 'शुभकामना दिनुहोस्', en: 'Send wishes')
               : copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event')),
     );
   }

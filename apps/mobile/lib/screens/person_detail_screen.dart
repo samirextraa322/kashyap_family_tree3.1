@@ -390,7 +390,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ),
       ] else ...[
         if (isDeceased && signedIn) ...[
-          OutlinedButton.icon(
+          FilledButton.icon(
             key: const Key('person-action-memorial'),
             onPressed: () => _openMemorial(p, displayName),
             icon: const Icon(Icons.local_florist_outlined),
@@ -398,12 +398,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           ),
           gap,
         ],
-        FilledButton.icon(
-          key: const Key('person-action-tree'),
-          onPressed: () => _openTree(p),
-          icon: treeIcon,
-          label: treeLabel,
-        ),
+        if (isDeceased && signedIn)
+          OutlinedButton.icon(
+            key: const Key('person-action-tree'),
+            onPressed: () => _openTree(p),
+            icon: treeIcon,
+            label: treeLabel,
+          )
+        else
+          FilledButton.icon(
+            key: const Key('person-action-tree'),
+            onPressed: () => _openTree(p),
+            icon: treeIcon,
+            label: treeLabel,
+          ),
       ],
       if (!isSelf && signedIn) ...[
         gap,

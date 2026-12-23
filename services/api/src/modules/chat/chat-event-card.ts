@@ -1,3 +1,5 @@
+import type { MemberPhoto } from '../genealogy/person-photo.service';
+
 export interface AvailableChatEventCard {
   eventId: string;
   available: true;
@@ -37,6 +39,8 @@ export interface ChatMessageRecord {
   senderName: string | null;
   senderNameNepali: string | null;
   senderNameEnglish: string | null;
+  /** Present only when this viewer may see the sender's photo. */
+  senderPhoto?: MemberPhoto;
   sequence: number;
   content: string;
   isDeleted: boolean;

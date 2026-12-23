@@ -530,7 +530,11 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           _language == 'en' ? 'English' : 'नेपाली'),
       _answer(
           copy(ne: 'जन्ममिति', en: 'Birth date'),
-          '${_birth.text.trim()} · ${_calendar == 'BS' ? copy(ne: 'विक्रम संवत्', en: 'BS (Bikram Sambat)') : copy(ne: 'ईस्वी संवत्', en: 'AD (Gregorian)')}'),
+          _calendar == 'BS'
+              ? context.bsText(_birthValue(_birth.text))
+              : friendlyDateOnly(_birthValue(_birth.text),
+                      nepali: context.usesNepali, includeYear: true) ??
+                  _birth.text.trim()),
       if (_father.text.trim().isNotEmpty)
         _answer(copy(ne: 'बुबाको नाम', en: 'Father’s name'), _father.text.trim()),
       if (_mother.text.trim().isNotEmpty)

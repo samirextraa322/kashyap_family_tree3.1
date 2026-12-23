@@ -1,3 +1,4 @@
+import { PersonPhotoService, type MemberPhoto } from '../genealogy/person-photo.service';
 import { authorFields, memberNames, type MemberName } from '../../common/names/member-names';
 import { decodeCursor, encodeCursor, feedLimit, searchPattern } from '../../common/search/feed-search';
 import { assertReportQuota } from '../../common/abuse/report-quota';
@@ -22,7 +23,17 @@ const REVIEWED_CATEGORIES = ['MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE'];
 export class CommunityService {
   private readonly privacy=new PrivacyEngineService();
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService,
-    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig) {}
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig, @Optional() private readonly photos?: PersonPhotoService) {}
+
+  /** Adds `authorPhoto` where the viewer sees the author's name and may see their photo. */
+  private async withPhotos<T extends { authorUserId?: string | null }>(items: T[], names: ReadonlyMap<string, MemberName>, user: AuthenticatedUser): Promise<Array<T & { authorPhoto?: MemberPhoto }>> {
+    const photos = names.size && await this.photos?.memberPhotos(names.keys(), user);
+    if (!photos || !photos.size) return items;
+    return items.map(item => {
+      const authorPhoto = photos.get(item.authorUserId ?? '');
+      return authorPhoto ? { ...item, authorPhoto } : item;
+    });
+  }
 
   private autoPublishes(category: string): boolean {
     return this.config?.communityPosts.autoPublish === true && !REVIEWED_CATEGORIES.includes(category);
@@ -142,7 +153,7 @@ export class CommunityService {
         options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1]);
     const rows = result.rows.slice(0, limit);
     const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id);
-    const items = rows.map(row => this.dto(row, user, names));
+    const items = await this.withPhotos(rows.map(row => this.dto(row, user, names)), names, user);
     const last = rows[rows.length - 1];
     return { items, nextCursor: result.rows.length > limit && last ? encodeCursor({ ts: last.cursor_ts, id: last.id }) : null };
   }
@@ -320,12 +331,12 @@ export class CommunityService {
     const rows = (await this.db.query<{ authorUserId: string | null }>(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
       content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 200`, [id])).rows;
     const names = await memberNames(this.db, rows.map(c => c.authorUserId), user.id);
-    return rows.map(c => ({ ...c, ...authorFields(names, c.authorUserId) }));
+    return this.withPhotos(rows.map(c => ({ ...c, ...authorFields(names, c.authorUserId) })), names, user);
   }
 
   async browseComments(id: string, user: AuthenticatedUser, before?: string) {
     const cursor = before === undefined ? null : uuid(before, 'comment cursor');
-    return this.db.transaction(async client => {
+    const page = await this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
       if (cursor && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2', [cursor,id])).rows.length) {
         throw new BadRequestException('Comment cursor does not belong to this post');
@@ -338,8 +349,11 @@ export class CommunityService {
           (c.created_at,c.id) < (SELECT boundary.created_at,boundary.id FROM community_comments boundary WHERE boundary.id=$2 AND boundary.post_id=$1))
         ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor])).rows;
       const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client);
-      return {items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
+      return {names,items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
     });
+    // Asked after the transaction, so a page never holds two connections.
+    const { names, ...rest } = page;
+    return { ...rest, items: await this.withPhotos(rest.items, names, user) };
   }
 
   async addComment(id: string, user: AuthenticatedUser, body: any) {

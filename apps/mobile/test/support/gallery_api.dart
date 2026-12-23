@@ -762,6 +762,8 @@ class GalleryFixture {
         {
           'id': 'm-dm-1',
           'senderUserId': 'user-hari',
+        'senderNameNepali': 'हरि अधिकारी',
+        'senderNameEnglish': 'Hari Adhikari',
           'sequence': 1,
           'content': _pick(
             'Looking forward to seeing everyone this week.',
@@ -778,6 +780,8 @@ class GalleryFixture {
       {
         'id': 'm-g-1',
         'senderUserId': 'user-hari',
+        'senderNameNepali': 'हरि अधिकारी',
+        'senderNameEnglish': 'Hari Adhikari',
         'sequence': 1,
         'content': _pick(
           'Who can bring people from Pokhara?',
@@ -791,6 +795,8 @@ class GalleryFixture {
       {
         'id': 'm-g-2',
         'senderUserId': 'user-krishna',
+        'senderNameNepali': 'कृष्ण अधिकारी',
+        'senderNameEnglish': 'Krishna Adhikari',
         'sequence': 2,
         'content': _pick(
           'I have three free seats. Leaving Friday morning.',
@@ -817,6 +823,8 @@ class GalleryFixture {
       {
         'id': 'm-g-4',
         'senderUserId': 'user-sita',
+        'senderNameNepali': 'सीता अधिकारी',
+        'senderNameEnglish': 'Sita Adhikari',
         'sequence': 4,
         'content': '',
         'isDeleted': false,

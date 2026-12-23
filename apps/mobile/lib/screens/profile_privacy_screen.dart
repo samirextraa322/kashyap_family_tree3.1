@@ -44,7 +44,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   bool _saving = false;
   bool _loaded = false;
   bool _linked = false;
-  String? _avatarAsset;
+  String? _avatarAsset, _nameNepali, _nameEnglish;
   _Notice? _notice;
 
   bool get _current =>
@@ -81,7 +81,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     _savedScopes.clear();
     _unknownScopes.clear();
     _scopes.clear();
-    _avatarAsset = null;
+    _avatarAsset = _nameNepali = _nameEnglish = null;
     _notice = null;
     _linked = _loaded = false;
   }
@@ -118,6 +118,10 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       _linked = profile['personId'] is String &&
           (profile['personId'] as String).isNotEmpty;
       final person = profile['person'] as Map<String, dynamic>? ?? {};
+      final own = profile['personalProfile'];
+      final given = own is Map ? own['fullName'] as String? : null;
+      _nameNepali = person['primaryNameNepali'] as String? ?? given;
+      _nameEnglish = person['primaryNameEnglish'] as String? ?? given;
       for (final entry in _controllers.entries) {
         entry.value.text = person[entry.key] as String? ?? '';
       }
@@ -393,7 +397,12 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             ),
           ],
           HeritageHeading(copy(ne: 'व्यक्तिगत विवरण', en: 'Personal details')),
-          ProfilePhotoEditor(api: _api, initialAsset: _avatarAsset),
+          ProfilePhotoEditor(
+              api: _api,
+              initialAsset: _avatarAsset,
+              displayName: context.usesNepali
+                  ? _nameNepali ?? _nameEnglish
+                  : _nameEnglish ?? _nameNepali),
           const SizedBox(height: 12),
           _detailsField('currentAddress',
               copy(ne: 'हालको ठेगाना', en: 'Current address')),

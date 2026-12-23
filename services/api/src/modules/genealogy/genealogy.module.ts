@@ -62,6 +62,7 @@ import { RelativesContextService } from './privacy/relatives-context.service';
     LinkSampleEscalationPollerService,
     PrivacyEngineService,
     KinshipReadPort,
+    PersonPhotoService,
   ],
 })
 export class GenealogyModule {}

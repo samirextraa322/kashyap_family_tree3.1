@@ -6,6 +6,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
 import { PoolClient } from 'pg';
 import { GenealogyService } from '../genealogy/genealogy.service';
+import { PersonPhotoService } from '../genealogy/person-photo.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
@@ -33,7 +34,7 @@ function senderFields(names: ReadonlyMap<string, MemberName>, accountId: string)
 @Injectable()
 export class ChatService {
  constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly genealogy:GenealogyService,private readonly privacy:PrivacyEngineService,
-  private readonly media: ChatMediaService = new ChatMediaService(),@Optional() private readonly events?:ChatEvents,@Optional() private readonly analytics?:AnalyticsService) {}
+  private readonly media: ChatMediaService = new ChatMediaService(),@Optional() private readonly events?:ChatEvents,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly photos?:PersonPhotoService) {}
 
  /** Run a transaction, then publish a change signal once it has committed (E0-5). Never publishes on rollback. */
  private async tx<T>(id:string,kind:ChatSignalKind,fn:(client:PoolClient)=>Promise<T>):Promise<T>{
@@ -78,7 +79,12 @@ export class ChatService {
   const partners=new Map((await this.db.query<{conversation_id:string;user_id:string}>('SELECT conversation_id,user_id FROM chat_participants WHERE conversation_id=ANY($1::uuid[]) AND user_id<>$2',
    [[...eligibleDirectIds],user.id])).rows.map(row=>[row.conversation_id,row.user_id]));
   const names=await memberNames(this.db,[...partners.values()],user.id);
-  return visible.map(row=>row.type==='DIRECT'?{...row,...partnerFields(names,partners.get(row.id))}:row);
+  const photos=await this.photos?.memberPhotos(names.keys(),user);
+  return visible.map(row=>{
+   if(row.type!=='DIRECT')return row;
+   const partner=partners.get(row.id),partnerPhoto=photos?.get(partner??'');
+   return {...row,...partnerFields(names,partner),...(partnerPhoto?{partnerPhoto}:{})};
+  });
  }
  async create(user:AuthenticatedUser,body:any) {
   allowedFields(body,['type','personId','branchId','title','description','memberPersonIds']);member(user);
@@ -467,8 +473,10 @@ export class ChatService {
   }
   // One lookup for every sender on the page.
   const names=await memberNames(this.db,ordered.map(r=>r.senderUserId),user.id);
+  const photos=await this.photos?.memberPhotos(names.keys(),user);
   return ordered.map(({_eventId,...row}):ChatMessageRecord=>{
-   const message={...row,...senderFields(names,row.senderUserId)};
+   const senderPhoto=photos?.get(row.senderUserId);
+   const message={...row,...senderFields(names,row.senderUserId),...(senderPhoto?{senderPhoto}:{})};
    return typeof _eventId==='string'?{...message,eventCard:renderEventCard(_eventId,visibleEvents.get(_eventId)??null)}:message;
   });
  }

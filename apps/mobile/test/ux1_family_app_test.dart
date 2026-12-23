@@ -153,9 +153,12 @@ void main() {
 
     testWidgets('card shows only Like and Comment with 48dp targets, hides chip when published, and scopes menu by role', (tester) async {
       final now = DateTime.utc(2026, 12, 24, 2, 0);
+      final api = GenealogyApiService();
+      addTearDown(api.dispose);
       Widget card(Map post) => _localizedApp(
             Scaffold(
               body: CommunityPostCard(
+                api: api,
                 post: post,
                 busy: false,
                 showReels: false,

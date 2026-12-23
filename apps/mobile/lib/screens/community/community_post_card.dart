@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/heritage.dart';
+import '../../services/genealogy_api_service.dart';
+import '../../widgets/person_avatar.dart';
 import '../../widgets/look/app_icon.dart';
 import 'community_format.dart';
 
@@ -28,6 +29,7 @@ enum CommunityPostMenuAction {
 class CommunityPostCard extends StatelessWidget {
   const CommunityPostCard({
     super.key,
+    required this.api,
     required this.post,
     required this.busy,
     required this.showReels,
@@ -38,6 +40,7 @@ class CommunityPostCard extends StatelessWidget {
     this.now,
   });
 
+  final GenealogyApiService api;
   final Map post;
   final bool busy;
   final bool showReels;
@@ -174,7 +177,8 @@ class CommunityPostCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                HeritageAvatar(name: authorDisplay, size: 46),
+                MemberAvatar(
+                    api: api, photo: post['authorPhoto'], name: authorDisplay),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

@@ -63,6 +63,29 @@ void main() {
     expect(find.text('SS'), findsOneWidget);
   });
 
+  testWidgets('a member shows a photo only when the server row has one',
+      (tester) async {
+    final paths = <String>[];
+    final api = apiWith((request) async {
+      paths.add(request.url.path);
+      return photo();
+    });
+    await tester.pumpWidget(host([
+      MemberAvatar(
+          api: api,
+          photo: const {'personId': 'p1', 'version': 'v1'},
+          name: 'Sita Sharma'),
+      MemberAvatar(api: api, photo: null, name: 'Hari Rai'),
+      MemberAvatar(
+          api: api, photo: const {'personId': 'p2'}, name: 'Gita Karki'),
+    ]));
+    await tester.pumpAndSettle();
+    expect(paths, ['/genealogy/people/p1/photo']);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('HR'), findsOneWidget);
+    expect(find.text('GK'), findsOneWidget);
+  });
+
   testWidgets('asks nothing without a photo version', (tester) async {
     var requests = 0;
     final api = apiWith((request) async {

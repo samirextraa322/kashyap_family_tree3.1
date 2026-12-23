@@ -3,12 +3,13 @@ import { ReelTranscoderService } from './reel-transcoder.service';
 import { ProfileModule } from '../profile/profile.module';
 import { CommunityMediaService } from './community-media.service';
 import { CommunityReelService } from './community-reel.service';
+import { GenealogyModule } from '../genealogy/genealogy.module';
 import { Module } from '@nestjs/common';
 import { CommunityService } from './community.service';
 import { CommunityController } from './community.controller';
 
 @Module({
-  imports:[ProfileModule],
+  imports:[ProfileModule,GenealogyModule],
   controllers: [CommunityController],
   providers: [CommunityService,CommunityMediaService,CommunityReelService,ReelTranscoderService,CommunityReelWorkerService],
   exports: [CommunityService,CommunityReelWorkerService,ReelTranscoderService],

@@ -646,7 +646,7 @@ class _StepProgress extends StatelessWidget {
       children: [
         Text(
           copy(
-            ne: 'चरण ${step + 1} / $totalSteps',
+            ne: localDigits('चरण ${step + 1} / $totalSteps', nepali: true),
             en: 'Step ${step + 1} of $totalSteps',
           ),
           style: Theme.of(context).textTheme.bodySmall,

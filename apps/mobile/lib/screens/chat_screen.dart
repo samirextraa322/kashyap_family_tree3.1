@@ -19,6 +19,7 @@ import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../widgets/chat_parts.dart';
 import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../localization/chat_group_labels.dart';
@@ -569,7 +570,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         color: AppTheme.textDark,
                       ),
                     )
-                  : HeritageAvatar(name: title, size: 46),
+                  : MemberAvatar(
+                      api: widget.apiService,
+                      photo: row['partnerPhoto'],
+                      name: title),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -601,7 +605,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (date != null)
                     Text(
                       today
-                          ? locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))
+                          ? friendlyClock(date, nepali: context.usesNepali)
                           : locale.formatShortDate(date),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
@@ -878,7 +882,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           ? copy(ne: 'घण्टी बज्दैछ', en: 'Ringing')
           : copy(ne: 'आउँदै गरेको कल', en: 'Incoming call'),
       'ACTIVE' => copy(
-          ne: '${call['participantCount']} सहभागी',
+          ne: '${localDigits('${call['participantCount']}', nepali: true)} सहभागी',
           en: '${call['participantCount']} joined',
         ),
       'DECLINED' => copy(ne: 'अस्वीकृत', en: 'Declined'),
@@ -1435,7 +1439,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               width: 34,
               child: endsRun
                   ? ExcludeSemantics(
-                      child: HeritageAvatar(name: who, size: 34))
+                      child: MemberAvatar(
+                          api: widget.api,
+                          photo: m['senderPhoto'],
+                          name: who,
+                          size: 34))
                   : null,
             ),
             const SizedBox(width: 9),
@@ -1651,8 +1659,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ? copy(ne: '${context.bsNumber(memberCount.toInt())} जना', en: '${memberCount.toInt()} people')
         : null;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
+    final direct = widget.conversation['type'] == 'DIRECT';
+    final title = _conversationTitle(widget.conversation, usesNepali);
     return AppBar(
       titleSpacing: canPop ? 4 : 20,
+      // Two lines of large text need more room than the usual bar.
+      toolbarHeight: MediaQuery.textScalerOf(context)
+          .scale(kToolbarHeight)
+          .clamp(kToolbarHeight, 92),
       leading: canPop
           ? IconButton(
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -1661,12 +1675,23 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               icon: const AppIcon(AppGlyph.back, size: 24),
             )
           : null,
-      title: Column(
+      title: Row(children: [
+        if (direct) ...[
+          ExcludeSemantics(
+            child: MemberAvatar(
+                api: widget.api,
+                photo: widget.conversation['partnerPhoto'],
+                name: title,
+                size: 38),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            _conversationTitle(widget.conversation, usesNepali),
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleLarge,
@@ -1678,7 +1703,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
-      ),
+      )),
+      ]),
       actions: [
         if (_callsEnabled) ...[
           IconButton(

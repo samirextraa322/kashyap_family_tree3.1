@@ -218,7 +218,7 @@ class CalendarEventCard extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           copy(
-                              ne: '${labels['attendance']}: ${counts['going'] ?? 0} जानेछु · ${counts['maybe'] ?? 0} सम्भवतः',
+                              ne: localDigits('${labels['attendance']}: ${counts['going'] ?? 0} जानेछु · ${counts['maybe'] ?? 0} सम्भवतः', nepali: true),
                               en: '${labels['attendance']}: ${counts['going'] ?? 0} Going · ${counts['maybe'] ?? 0} Maybe'),
                           style: theme.textTheme.bodySmall,
                         ),

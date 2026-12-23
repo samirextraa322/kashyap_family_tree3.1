@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/heritage.dart';
 import 'link_requests_screen.dart';
@@ -245,7 +246,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                   subtitle: person.generation == null
                       ? null
                       : Text(copy(
-                          ne: 'पुस्ता ${person.generation}',
+                          ne: 'पुस्ता ${localDigits('${person.generation}', nepali: true)}',
                           en: 'Generation ${person.generation}')),
                   trailing: selected?.id == person.id
                       ? const Icon(Icons.check_circle)

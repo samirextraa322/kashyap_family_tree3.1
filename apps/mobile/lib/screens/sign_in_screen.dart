@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
@@ -615,7 +616,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                   child: Text(
                                     _cooldown > 0
                                         ? copy(
-                                            ne: 'फेरि पठाउन $_cooldown सेकेन्ड',
+                                            ne: 'फेरि पठाउन ${localDigits('$_cooldown', nepali: true)} सेकेन्ड',
                                             en: 'Resend in $_cooldown s',
                                           )
                                         : copy(

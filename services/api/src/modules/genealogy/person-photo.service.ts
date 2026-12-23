@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { LivingStatus, PersonDetailDto, PrivacyVisibility } from '@kashyap/contracts';
+import { LivingStatus, PersonDetailDto, PrivacyVisibility, Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { MediaStorageService } from '../../media/media-storage.service';
+import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { RelativesContextService } from './privacy/relatives-context.service';
 
@@ -57,6 +58,12 @@ const CANDIDATES_SQL = `
     AND t.retention_status IN ('ACTIVE','LEGAL_HOLD')
     AND NOT EXISTS (SELECT 1 FROM chat_blocks b
       WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))`;
+
+/** What the app needs to draw a member's photo: the Person route to ask and the version to ask for. */
+export interface MemberPhoto {
+  personId: string;
+  version: string;
+}
 
 /** Opaque: changes when the photo changes and cannot be turned back into a media id. */
 export function photoVersionOf(row: Pick<PersonPhotoRow, 'asset_id' | 'thumbnail_checksum'>): string {
@@ -113,6 +120,27 @@ export class PersonPhotoService {
       const version = versions.get(summary.id);
       if (version) summary.photoVersion = version;
     }
+  }
+
+  /**
+   * Photos of members (chat partners, message senders, authors) by account id, under the same rule as every
+   * other Person photo. An account without a photo this viewer may see is absent from the map.
+   */
+  async memberPhotos(accountIds: Iterable<string>, user: AuthenticatedUser): Promise<Map<string, MemberPhoto>> {
+    const ids = [...new Set(accountIds)].filter((id) => UUID.test(id));
+    if (ids.length === 0) return new Map();
+    const accounts = (await this.db.query<{ id: string; person_id: string }>(
+      'SELECT id, person_id FROM user_accounts WHERE id = ANY($1::uuid[]) AND person_id IS NOT NULL', [ids])).rows;
+    const versions = await this.photoVersions(accounts.map((a) => a.person_id), {
+      // The same viewer the photo route builds, so a version is only given for a photo that will open.
+      userId: user.id, personId: user.personId, roles: user.roles as Role[], roleAssignments: user.roleAssignments,
+      branchId: user.branchIds?.[0], branchIds: user.branchIds ?? [],
+      isVerifiedMember: [Role.VERIFIED_MEMBER, Role.SUPER_ADMIN, Role.BRANCH_ADMIN].some((role) => user.roles.includes(role)),
+    });
+    return new Map(accounts.flatMap((a) => {
+      const version = versions.get(a.person_id);
+      return version ? [[a.id, { personId: a.person_id, version }] as const] : [];
+    }));
   }
 
   /** "Not allowed", "no photo", "not ready" and "no such person" are the same 404. */

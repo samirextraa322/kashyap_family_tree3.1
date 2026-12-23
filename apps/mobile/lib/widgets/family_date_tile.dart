@@ -110,7 +110,7 @@ class FamilyDateTile extends StatelessWidget {
             minimumSize: const Size(48, 48)),
         onPressed: onSendWishes,
         child:
-            Text(copy(ne: 'शुभकामना पठाउनुहोस्', en: 'Send wishes')),
+            Text(copy(ne: 'शुभकामना दिनुहोस्', en: 'Send wishes')),
       );
     }
     if (!showReply || item.isPrivate) return null;

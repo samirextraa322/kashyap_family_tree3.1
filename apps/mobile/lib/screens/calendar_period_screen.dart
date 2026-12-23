@@ -1,6 +1,7 @@
 import '../localization/bs_calendar_labels.dart';
 import '../localization/calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/bs_calendar.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -193,7 +194,7 @@ class _CalendarPeriodScreenState extends State<CalendarPeriodScreen> with Calend
      ...days.map((d)=>SizedBox(width:width, child:OutlinedButton(key:ValueKey('calendar-day-${d['date']}'),
       style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(vertical:10,horizontal:1),minimumSize:const Size(0,60),backgroundColor:(d['count'] as num)>0?AppTheme.softPeach:Colors.white),
       onPressed:()=>_load(view:'DAY',date:d['date'] as String),
-      child:Column(children:[Text(d['date'].toString().substring(8),style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600)),if(d['date']==today) Text(copy(ne:'आज',en:'Today'),style:const TextStyle(fontSize:8,fontWeight:FontWeight.bold)),Text(copy(ne:"${d['count']} कार्यक्रम",en:"${d['count']} events"),style:const TextStyle(fontSize:8))])))),
+      child:Column(children:[Text(localDigits('${int.parse(d['date'].toString().substring(8))}',nepali:context.usesNepali),style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600)),if(d['date']==today) Text(copy(ne:'आज',en:'Today'),style:const TextStyle(fontSize:11,fontWeight:FontWeight.bold)),if(d['count'] is int && (d['count'] as int)>0) Text('•',semanticsLabel:copy(ne:"${d['count']} कार्यक्रम",en:"${d['count']} events"),style:const TextStyle(fontSize:14,height:1,color:AppTheme.sindoor))])))),
     ]),
    ]);
   })));

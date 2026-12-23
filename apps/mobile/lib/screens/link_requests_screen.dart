@@ -445,6 +445,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 ),
               const SizedBox(height: 8),
               _statusPill(request),
+              const SizedBox(height: 8),
               if (canConfirm && unnamed)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

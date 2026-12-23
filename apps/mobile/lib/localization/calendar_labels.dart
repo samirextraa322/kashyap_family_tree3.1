@@ -24,7 +24,7 @@ const _calendarLabelsNe = <String, String>{
   'reloadRequired':
       'मस्यौदा यहाँ राखिएको छ। हालको कार्यक्रम फेरि लोड गरेर समीक्षा गर्नुहोस्।',
   'closeReload': 'मस्यौदा हटाएर फेरि लोड गर्नुहोस्',
-  'time': 'मिति (ई.सं.) र समय',
+  'time': 'मिति र समय',
   'reminder': 'एक घण्टा पहिले सम्झना',
   'save': 'सुरक्षित गर्नुहोस्',
   'close': 'बन्द गर्नुहोस्',
@@ -63,7 +63,7 @@ const _calendarLabelsEn = <String, String>{
   'reloadRequired':
       'Draft retained here. Reload and review the current event before editing again.',
   'closeReload': 'Discard draft and reload',
-  'time': 'Date (AD) and time',
+  'time': 'Date and time',
   'reminder': 'Reminder one hour before',
   'save': 'Save',
   'close': 'Close',

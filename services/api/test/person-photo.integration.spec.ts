@@ -117,6 +117,27 @@ describe("Person photo route (PostgreSQL/HTTP)", () => {
     expect((await search('stranger')).some((i: any) => i.photoVersion)).toBe(false);
   });
 
+  it('gives chat partners, message senders and post authors the photo the viewer may see', async () => {
+    const expected = { personId: ownerPerson, version: (await detail('relative')).photoVersion };
+    const chat = (await request(server()).post('/chat/conversations').set(auth('relative')).send({ type: 'DIRECT', personId: ownerPerson }).expect(201)).body;
+    await request(server()).post(`/chat/conversations/${chat.id}/messages`).set(auth('owner'))
+      .send({ content: 'Fictional hello', clientMessageId: randomUUID() }).expect(201);
+    const list = async () => (await request(server()).get('/chat/conversations').set(auth('relative')).expect(200)).body.find((c: any) => c.id === chat.id);
+    const messages = async () => (await request(server()).get(`/chat/conversations/${chat.id}/messages`).set(auth('relative')).expect(200)).body;
+    expect((await list()).partnerPhoto).toEqual(expected);
+    expect((await messages())[0].senderPhoto).toEqual(expected);
+    const post = (await db.query("INSERT INTO community_posts(author_user_id,branch_id,title,content,category,status) VALUES($1,$2,'Fictional','Fictional post','GENERAL','PUBLISHED') RETURNING id",
+      [accounts.owner.id, branch])).rows[0];
+    const feed = async () => (await request(server()).get('/community/posts').set(auth('relative')).expect(200)).body.find((p: any) => p.id === post.id);
+    expect((await feed()).authorPhoto).toEqual(expected);
+
+    await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1", [ownerPerson]);
+    expect((await list())?.partnerPhoto).toBeUndefined();
+    expect((await messages())[0].senderPhoto).toBeUndefined();
+    expect((await feed()).authorPhoto).toBeUndefined();
+    await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [ownerPerson]);
+  });
+
   it('refuses strangers, signed-out callers and unknown people without telling them apart', async () => {
     await hidden('stranger');
     await request(server()).get(`/genealogy/people/${ownerPerson}/photo`).expect(401);
