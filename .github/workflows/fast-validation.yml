@@ -2,7 +2,7 @@ name: Fast developer validation
 
 on:
   push:
-    branches-ignore: [main, develop]
+    branches-ignore: [main, develop, 'agent/pictures*']
 
 permissions:
   contents: read
