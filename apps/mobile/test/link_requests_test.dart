@@ -77,6 +77,7 @@ void main() {
 
   Future<void> press(WidgetTester tester, Key key) async {
     await tester.ensureVisible(find.byKey(key));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(key));
     await tester.pumpAndSettle();
   }
@@ -115,6 +116,7 @@ void main() {
           findsOneWidget);
       expect(writes, isEmpty);
       await tester.ensureVisible(find.byKey(send));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(send));
       await tester.tap(find.byKey(send), warnIfMissed: false);
       await tester.pumpAndSettle();
