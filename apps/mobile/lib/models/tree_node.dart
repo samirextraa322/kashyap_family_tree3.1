@@ -9,6 +9,9 @@ class TreeNode {
   final int? generation;
   final bool isClaimed;
   final String? avatarUrl;
+
+  /// Set only when this account may see a photo of the person.
+  final String? photoVersion;
   final List<TreeNode> spouses;
   final List<TreeNode> children;
   final List<TreeNode> ancestors;
@@ -24,6 +27,7 @@ class TreeNode {
     this.generation,
     this.isClaimed = false,
     this.avatarUrl,
+    this.photoVersion,
     this.spouses = const [],
     this.children = const [],
     this.ancestors = const [],
@@ -54,6 +58,7 @@ class TreeNode {
       generation: json['generation'],
       isClaimed: json['isClaimed'] == true,
       avatarUrl: json['avatarUrl'],
+      photoVersion: json['photoVersion'],
       spouses: spousesList,
       children: childrenList,
       ancestors: ancestorsList,

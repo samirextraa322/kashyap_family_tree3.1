@@ -1004,6 +1004,15 @@ class GenealogyApiService {
     if(response.statusCode!=200){throw Exception('Photo unavailable');}return response;
   }
 
+  /// A relative's thumbnail. The server checks permission every time and
+  /// answers 404 for anything the viewer may not see.
+  Future<http.Response> downloadPersonPhoto(String personId, String owner) =>
+      _send(
+          'GET',
+          Uri.parse(
+              '$baseUrl/genealogy/people/${Uri.encodeComponent(personId)}/photo'),
+          boundAccountId: owner);
+
   Future<void> rsvpEvent(String eventId, String response) async {
     final result = await _send('POST', Uri.parse('$baseUrl/calendar/events/$eventId/rsvp'),
       body: json.encode({'response': response}));

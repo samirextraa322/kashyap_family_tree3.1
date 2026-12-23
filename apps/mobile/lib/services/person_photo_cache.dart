@@ -1,0 +1,104 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:typed_data';
+
+import 'genealogy_api_service.dart';
+
+/// Relatives' thumbnails, held in memory only for the signed-in account: never
+/// written to disk or logged, and dropped on sign-out or account change.
+class PersonPhotoCache {
+  PersonPhotoCache._(this._api) {
+    _api.sessionChanges.addListener(_clear);
+  }
+
+  static final _caches = Expando<PersonPhotoCache>();
+
+  /// One cache for each API connection.
+  static PersonPhotoCache of(GenealogyApiService api) =>
+      _caches[api] ??= PersonPhotoCache._(api);
+
+  /// Enough for a tree of 200 people; the oldest is dropped first.
+  static const maxEntries = 240;
+  static const maxDownloads = 4;
+
+  final GenealogyApiService _api;
+  final _photos = <String, Uint8List>{};
+  final _pending = <String, Future<Uint8List?>>{};
+  final _waiting = Queue<Completer<void>>();
+  int _active = 0;
+  int _epoch = 0;
+  String? _owner;
+
+  /// The photo if it is already here, without asking the server.
+  Uint8List? peek(String personId, String version) {
+    _followAccount();
+    final key = '$personId $version';
+    final bytes = _photos.remove(key);
+    if (bytes != null) {
+      _photos[key] = bytes; // Now the newest.
+    }
+    return bytes;
+  }
+
+  /// Everyone asking for the same photo shares one download. Null on any
+  /// failure, so the caller keeps the initials.
+  Future<Uint8List?> load(String personId, String version) {
+    final ready = peek(personId, version);
+    final owner = _owner;
+    if (ready != null || owner == null) {
+      return Future.value(ready);
+    }
+    final key = '$personId $version';
+    return _pending[key] ??= _download(key, personId, owner, _epoch);
+  }
+
+  Future<Uint8List?> _download(
+      String key, String personId, String owner, int epoch) async {
+    if (_active < maxDownloads) {
+      _active++;
+    } else {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future; // The finished download hands its place over.
+    }
+    try {
+      if (epoch != _epoch) {
+        return null;
+      }
+      final response = await _api.downloadPersonPhoto(personId, owner);
+      if (epoch != _epoch || response.statusCode != 200) {
+        return null;
+      }
+      _photos[key] = response.bodyBytes;
+      if (_photos.length > maxEntries) {
+        _photos.remove(_photos.keys.first);
+      }
+      return response.bodyBytes;
+    } catch (_) {
+      return null; // A photo is never required.
+    } finally {
+      if (_waiting.isEmpty) {
+        _active--;
+      } else {
+        _waiting.removeFirst().complete();
+      }
+      if (epoch == _epoch) {
+        unawaited(_pending.remove(key));
+      }
+    }
+  }
+
+  void _followAccount() {
+    final account = _api.chatAccountId;
+    if (account != _owner) {
+      _clear();
+      _owner = account;
+    }
+  }
+
+  void _clear() {
+    _epoch++;
+    _photos.clear();
+    _pending.clear();
+  }
+}

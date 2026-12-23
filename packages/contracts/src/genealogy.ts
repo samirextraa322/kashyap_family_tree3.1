@@ -26,6 +26,8 @@ export interface PersonSummaryDto {
   birthYearAd?: number;
   deathYearBs?: number;
   avatarUrl?: string;
+  /** Opaque; present only when the viewer may see a photo (GET /genealogy/people/:id/photo). */
+  photoVersion?: string;
   isClaimed: boolean;
   claimedByUserId?: string;
   isArchived?: boolean;
@@ -92,6 +94,7 @@ export interface TreeNodeDto {
   livingStatus: LivingStatus;
   isClaimed: boolean;
   avatarUrl?: string;
+  photoVersion?: string;
   spouses: TreeNodeDto[];
   children: TreeNodeDto[];
   ancestors?: TreeNodeDto[];
@@ -228,6 +231,7 @@ export interface PersonSearchItemDto {
   isClaimed: boolean;
   similarityScore?: number;
   version: number;
+  photoVersion?: string;
 }
 
 export interface PersonSearchResponseDto {
