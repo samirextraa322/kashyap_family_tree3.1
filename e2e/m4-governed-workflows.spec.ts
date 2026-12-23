@@ -15,11 +15,11 @@ async function loginAdmin(page: Page, phone = '9800000001') {
   await page.goto(`${ADMIN_BASE}/login`);
   await page.locator('input[type="tel"]').fill(phone);
   await page.getByRole('button', { name: /Send OTP/ }).click();
-  await expect(page.getByText('प्रमाणीकरण कोड (Verification OTP)', { exact: true })).toBeVisible();
+  await expect(page.getByText('Verification code', { exact: true })).toBeVisible();
   const { otp } = await checkedJson(await page.request.get(`${API_BASE}/auth/test-otp`, { params: { phoneNumber: `+977${phone}` } }));
   expect(otp).toMatch(/^\d{6}$/);
-  await page.locator('input[placeholder="6-अंकको कोड"]').fill(otp);
-  await page.getByRole('button', { name: /Verify & Log In/ }).click();
+  await page.locator('input[placeholder="6-digit code"]').fill(otp);
+  await page.getByRole('button', { name: /Verify and sign in/ }).click();
   await expect(page).toHaveURL(/\/(people|dashboard)?$/);
   await expect(page.getByRole('button', { name: /Logout/ })).toBeVisible();
 }
@@ -88,7 +88,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       expect((await download).suggestedFilename()).toContain(image.assetId);
       await reviewer.locator('textarea').fill('Independent branch reviewer verified this fictional fixture.');
       const tier1Response = reviewer.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier1-review`) && r.request().method() === 'POST');
-      await reviewer.getByRole('button', { name: /\(Vouch\)/ }).click();
+      await reviewer.getByRole('button', { name: /Vouch/ }).click();
       expect((await tier1Response).ok()).toBeTruthy();
       await expect(reviewer.getByText('Tier 1 review recorded: VOUCHED')).toBeVisible();
       const tier1 = await checkedJson(await api.get(`${API_BASE}/claims/${claim.id}`, { headers: auth(member.accessToken) }));
@@ -170,10 +170,10 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       const title = `Fictional gathering ${randomUUID()}`;
       await page.goto('/calendar');
       await page.getByRole('button', { name: /Create Event/ }).click();
-      await page.locator('input[placeholder*="उदा: कुल पूजा २०८३"]').fill(title);
+      await page.locator('input[placeholder*="e.g. Kul Puja BS 2083"]').fill(title);
       await page.locator('input[placeholder*="2083-08-15"]').fill('2083-08-15');
       const creation = page.waitForResponse(r => r.url().endsWith('/calendar/events') && r.request().method() === 'POST');
-      await page.getByRole('button', { name: /सिर्जना गर्नुहोस् \(Save\)/ }).click();
+      await page.getByRole('button', { name: /^Save$/ }).click();
       const createdResponse = await creation;
       expect(createdResponse.ok()).toBeTruthy();
       const created = await createdResponse.json();
@@ -204,11 +204,11 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
   test('4. Profile save reloads the database-backed address', async ({ page }) => {
     await page.goto('/profile');
     const address = `Fictional address ${randomUUID()}`;
-    const input = page.locator('input[placeholder*="पोखरा"]');
+    const input = page.locator('#profile-address');
     await expect(input).toBeVisible();
     await input.fill(address);
-    await page.getByRole('button', { name: /विवरण सुरक्षित गर्नुहोस्/ }).click();
-    await expect(page.getByText('व्यक्तिगत विवरण सफलतापूर्वक सुरक्षित गरियो')).toBeVisible();
+    await page.getByRole('button', { name: /Save Profile/ }).click();
+    await expect(page.getByText('Profile details saved successfully.')).toBeVisible();
     await page.reload();
     await expect(input).toHaveValue(address);
     const token = await browserToken(page);

@@ -12,8 +12,8 @@ const detailResult = (id = first) => ({ ...dispatch(id), acceptanceOnly: true, a
   { id: device, status: 'UNKNOWN', effectiveOutcome: 'ACCEPTED', recordedOutcome: 'ACCEPTED', observationRecorded: true, claimExpired: false },
   { id: second, status: 'SENDING', effectiveOutcome: 'SENDING', recordedOutcome: null, observationRecorded: false, claimExpired: true },
 ] });
-const panel = (page: Page) => page.getByRole('region', { name: 'रोकिएका पुश समीक्षा (Held push investigation)', exact: true });
-const refresh = (page: Page) => panel(page).getByRole('button', { name: 'पुश समीक्षा ताजा गर्नुहोस् (Refresh push investigation)', exact: true });
+const panel = (page: Page) => page.getByRole('region', { name: 'Held push investigation', exact: true });
+const refresh = (page: Page) => panel(page).getByRole('button', { name: 'Refresh push investigation', exact: true });
 const inspect = (page: Page, id = first) => panel(page).getByRole('button', { name: `Inspect push dispatch ${id}`, exact: true });
 
 test('Actual investigation API requires verified MFA and branch reviewers cannot see the panel', async ({ page, browser }) => {
@@ -43,15 +43,15 @@ test('Keyboard inspection and microsecond pagination show bounded provider evide
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
   await page.goto('/audit'); await expect(inspect(page)).toBeEnabled();
-  await expect(panel(page).getByRole('link', { name: 'प्रमाणक जाँच (Verify authenticator)', exact: true })).toHaveAttribute('href', '/mfa');
+  await expect(panel(page).getByRole('link', { name: 'Verify authenticator', exact: true })).toHaveAttribute('href', '/mfa');
   await inspect(page).focus(); await page.keyboard.press('Enter');
-  const outcomes = panel(page).getByRole('region', { name: 'प्रेषण नतिजा (Dispatch outcomes)', exact: true });
+  const outcomes = panel(page).getByRole('region', { name: 'Dispatch outcomes', exact: true });
   await expect(outcomes).toContainText('Effective outcome): ACCEPTED');
   await expect(outcomes).toContainText('Provider claim expired');
   await expect(outcomes).toContainText('Not recorded');
   await expect(panel(page)).toContainText('Provider acceptance does not confirm device delivery.');
   await expect(page.getByText('PRIVATE_FICTIONAL_TOKEN', { exact: false })).toHaveCount(0);
-  const next = panel(page).getByRole('button', { name: 'अर्को पृष्ठ (Next review page)', exact: true });
+  const next = panel(page).getByRole('button', { name: 'Next review page', exact: true });
   await next.focus(); await page.keyboard.press('Enter'); await expect(inspect(page, second)).toBeEnabled();
   await expect(inspect(page)).toHaveCount(0); await expect(outcomes).toHaveCount(0); expect(cursors).toContain(cursor);
   await refresh(page).focus(); await page.keyboard.press('Enter'); await expect(inspect(page)).toBeEnabled();
@@ -65,7 +65,7 @@ test('Unavailable refresh removes retained page and detail without displaying pr
     body: JSON.stringify(failed ? { message: 'PRIVATE_FICTIONAL_PROVIDER_ERROR' } :
       (new URL(route.request().url()).pathname.endsWith(`/${first}`) ? detailResult() : pageResult())) }));
   await page.goto('/audit'); await inspect(page).click();
-  await expect(panel(page).getByRole('heading', { name: 'प्रेषण नतिजा (Dispatch outcomes)', exact: true })).toBeVisible();
+  await expect(panel(page).getByRole('heading', { name: 'Dispatch outcomes', exact: true })).toBeVisible();
   failed = true; await refresh(page).click();
   await expect(panel(page).getByRole('alert')).toContainText('Push investigation is unavailable');
   await expect(inspect(page)).toHaveCount(0); await expect(panel(page).getByText(first, { exact: false })).toHaveCount(0);
@@ -83,7 +83,7 @@ test('Malformed successful evidence is unavailable and an empty roster infers no
   });
   await page.goto('/audit'); await inspect(page).click();
   await expect(panel(page).getByRole('alert')).toContainText('Push investigation is unavailable');
-  await expect(panel(page).getByRole('heading', { name: 'प्रेषण नतिजा (Dispatch outcomes)', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('heading', { name: 'Dispatch outcomes', exact: true })).toHaveCount(0);
   await expect(page.getByText('PRIVATE_FICTIONAL_DETAIL', { exact: false })).toHaveCount(0);
   malformed = false; await refresh(page).click(); await inspect(page).click();
   await expect(panel(page)).toContainText('No retained device attempts; no provider result is inferred.');
@@ -113,5 +113,5 @@ test('A delayed response from an obsolete authority cannot restore prior investi
     localStorage.setItem(key, newValue); window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue }));
   });
   await expect(inspect(page)).toBeEnabled();
-  await expect(panel(page).getByRole('heading', { name: 'प्रेषण नतिजा (Dispatch outcomes)', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('heading', { name: 'Dispatch outcomes', exact: true })).toHaveCount(0);
 });

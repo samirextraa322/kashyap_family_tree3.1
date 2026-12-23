@@ -4,11 +4,16 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { IssuePersonInvitationDto, PersonInvitationReceiptDto } from '@kashyap/contracts';
 import { ApiClient, SessionRefreshError } from '../lib/api-client';
+import { formatEnumLabel } from '../lib/format';
+import { Alert, Button, Card, CardContent, Field, Input, Select, Textarea } from './ui';
 
-const field = 'block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
-const button = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
-
-export function PersonInvitationPanel({ personId, accessToken }: { personId: string; accessToken: string }) {
+export function PersonInvitationPanel({
+  personId,
+  accessToken,
+}: {
+  personId: string;
+  accessToken: string;
+}) {
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<'EMAIL' | 'PHONE'>('EMAIL');
   const [receipt, setReceipt] = useState<PersonInvitationReceiptDto | null>(null);
@@ -24,7 +29,8 @@ export function PersonInvitationPanel({ personId, accessToken }: { personId: str
     if (inFlight.current) return;
     const data = new FormData(event.currentTarget);
     const draft = pendingIssue.current ?? {
-      creationKey: crypto.randomUUID(), personId,
+      creationKey: crypto.randomUUID(),
+      personId,
       recipient: { channel, value: String(data.get('recipient') || '').trim() },
       expiresInHours: Number(data.get('expiry')),
       reason: String(data.get('reason') || '').trim(),
@@ -35,8 +41,13 @@ export function PersonInvitationPanel({ personId, accessToken }: { personId: str
     setError('');
     try {
       const result = await ApiClient.issuePersonInvitation(draft, accessToken);
-      if (typeof result.id !== 'string' || !result.id || !['PENDING', 'REVOKED', 'EXPIRED', 'REDEEMED'].includes(result.status) ||
-          !Number.isFinite(Date.parse(result.expiresAt)) || (result.token !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(result.token))) {
+      if (
+        typeof result.id !== 'string' ||
+        !result.id ||
+        !['PENDING', 'REVOKED', 'EXPIRED', 'REDEEMED'].includes(result.status) ||
+        !Number.isFinite(Date.parse(result.expiresAt)) ||
+        (result.token !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(result.token))
+      ) {
         throw new Error('Invalid invitation response');
       }
       pendingIssue.current = null;
@@ -84,7 +95,9 @@ export function PersonInvitationPanel({ personId, accessToken }: { personId: str
     setError('');
     try {
       const result = await ApiClient.revokePersonInvitation(receipt.id, reason, accessToken);
-      if (result.id !== receipt.id || result.revoked !== true) throw new Error('Invalid revocation response');
+      if (result.id !== receipt.id || result.revoked !== true) {
+        throw new Error('Invalid revocation response');
+      }
       setReceipt({ ...receipt, status: 'REVOKED', token: undefined });
     } catch {
       setError('Revocation could not be confirmed. Check the invitation or retry.');
@@ -105,43 +118,150 @@ export function PersonInvitationPanel({ personId, accessToken }: { personId: str
     setChannel('EMAIL');
   }
 
-  return <section aria-labelledby="person-invitation-title" className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-    <h3 id="person-invitation-title" className="font-bold text-slate-900">परिवारको निमन्त्रणा · Family invitation</h3>
-    {!open ? <div className="flex flex-wrap gap-2">
-      <button type="button" className={button} onClick={() => setOpen(true)}>Create invitation</button>
-      <button type="button" className={button} onClick={showPending}>Pending invitations</button>
-    </div> : <>
-      {receipt ? <div className="space-y-3">
-        <p role="status">{receipt.status === 'PENDING' ? 'Invitation created.' : `Invitation status: ${receipt.status.toLowerCase()}.`}</p>
-        <p className="text-sm">Expires {new Date(receipt.expiresAt).toLocaleString()}</p>
-        {receipt.status === 'PENDING' && (receipt.token ? <>
-          <label className="block text-sm">Invitation code<input className={field} readOnly value={receipt.token} autoComplete="off" spellCheck={false} /></label>
-          <p className="text-sm">This code is shown once. Share it privately with the intended recipient, who can enter it in My Profile.</p>
-        </> : <p className="text-sm">The code was already issued. Revoke this invitation and create a new one if the recipient needs a code.</p>)}
-        {receipt.status === 'PENDING' && <form onSubmit={revoke} className="space-y-2">
-          <label className="block text-sm">Revocation reason<input name="reason" className={field} required maxLength={1000} disabled={busy} /></label>
-          <button type="submit" className={button} disabled={busy}>Revoke invitation</button>
-        </form>}
-      </div> : pendingList !== null ? <ul className="space-y-2 text-sm">
-        {busy && <li role="status">Loading pending invitations…</li>}
-        {!busy && pendingList.length === 0 && !error && <li>You have no pending invitations for this person.</li>}
-        {pendingList.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2">
-          <span>Expires {new Date(item.expiresAt).toLocaleString()}</span>
-          <button type="button" className={button} onClick={() => setReceipt(item)}>Manage invitation {item.id.slice(0, 8)}</button>
-        </li>)}
-      </ul> : <form onSubmit={issue} className="space-y-3">
-        <fieldset disabled={busy || issueUnconfirmed} className="space-y-3">
-          <label className="block text-sm">Recipient verification<select value={channel} onChange={event => setChannel(event.target.value === 'PHONE' ? 'PHONE' : 'EMAIL')} className={field}>
-            <option value="EMAIL">Email address</option><option value="PHONE">International phone number</option>
-          </select></label>
-          <label className="block text-sm">{channel === 'EMAIL' ? 'Recipient email' : 'Recipient phone'}<input key={channel} name="recipient" type={channel === 'EMAIL' ? 'email' : 'tel'} className={field} required maxLength={254} autoComplete="off" /></label>
-          <label className="block text-sm">Expires in hours<input name="expiry" type="number" min={1} max={168} defaultValue={24} className={field} required /></label>
-          <label className="block text-sm">Reason<textarea name="reason" className={field} required maxLength={1000} /></label>
-        </fieldset>
-        <button type="submit" className={button} disabled={busy}>{issueUnconfirmed && !busy ? 'Retry issuance' : 'Issue invitation'}</button>
-      </form>}
-      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button type="button" className={button} disabled={busy} onClick={close}>Close invitation panel</button>
-    </>}
-  </section>;
+  return (
+    <Card>
+      <CardContent>
+        <section aria-labelledby="person-invitation-title" className="space-y-3">
+          <h3 id="person-invitation-title" className="text-base font-semibold text-slate-900">
+            Family invitation
+          </h3>
+          {!open ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+                Create invitation
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void showPending()}>
+                Pending invitations
+              </Button>
+            </div>
+          ) : (
+            <>
+              {receipt ? (
+                <div className="space-y-3">
+                  <p role="status" className="text-sm font-medium text-slate-800">
+                    {receipt.status === 'PENDING'
+                      ? 'Invitation created.'
+                      : `Invitation status: ${formatEnumLabel(receipt.status).toLowerCase()}.`}
+                  </p>
+                  <p className="text-sm text-slate-600">
+                    Expires {new Date(receipt.expiresAt).toLocaleString()}
+                  </p>
+                  {receipt.status === 'PENDING' &&
+                    (receipt.token ? (
+                      <>
+                        <Field label="Invitation code" htmlFor="invitation-code">
+                          <Input
+                            id="invitation-code"
+                            readOnly
+                            value={receipt.token}
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="font-mono"
+                          />
+                        </Field>
+                        <p className="text-sm text-slate-600">
+                          This code is shown once. Share it privately with the intended recipient,
+                          who can enter it in My Profile.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-600">
+                        The code was already issued. Revoke this invitation and create a new one if
+                        the recipient needs a code.
+                      </p>
+                    ))}
+                  {receipt.status === 'PENDING' && (
+                    <form onSubmit={revoke} className="space-y-2">
+                      <Field label="Revocation reason" htmlFor="invitation-revoke-reason" required>
+                        <Input
+                          id="invitation-revoke-reason"
+                          name="reason"
+                          required
+                          maxLength={1000}
+                          disabled={busy}
+                        />
+                      </Field>
+                      <Button type="submit" variant="danger" size="sm" disabled={busy}>
+                        Revoke invitation
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              ) : pendingList !== null ? (
+                <ul className="space-y-2 text-sm">
+                  {busy && <li role="status">Loading pending invitations...</li>}
+                  {!busy && pendingList.length === 0 && !error && (
+                    <li className="text-slate-600">
+                      You have no pending invitations for this person.
+                    </li>
+                  )}
+                  {pendingList.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-center gap-2">
+                      <span>Expires {new Date(item.expiresAt).toLocaleString()}</span>
+                      <Button size="sm" variant="outline" onClick={() => setReceipt(item)}>
+                        Manage invitation {item.id.slice(0, 8)}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <form onSubmit={issue} className="space-y-3">
+                  <fieldset disabled={busy || issueUnconfirmed} className="space-y-3">
+                    <Field label="Recipient verification" htmlFor="invitation-channel">
+                      <Select
+                        id="invitation-channel"
+                        value={channel}
+                        onChange={(event) =>
+                          setChannel(event.target.value === 'PHONE' ? 'PHONE' : 'EMAIL')
+                        }
+                      >
+                        <option value="EMAIL">Email address</option>
+                        <option value="PHONE">International phone number</option>
+                      </Select>
+                    </Field>
+                    <Field
+                      label={channel === 'EMAIL' ? 'Recipient email' : 'Recipient phone'}
+                      htmlFor="invitation-recipient"
+                      required
+                    >
+                      <Input
+                        id="invitation-recipient"
+                        key={channel}
+                        name="recipient"
+                        type={channel === 'EMAIL' ? 'email' : 'tel'}
+                        required
+                        maxLength={254}
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field label="Expires in hours" htmlFor="invitation-expiry" required>
+                      <Input
+                        id="invitation-expiry"
+                        name="expiry"
+                        type="number"
+                        min={1}
+                        max={168}
+                        defaultValue={24}
+                        required
+                      />
+                    </Field>
+                    <Field label="Reason" htmlFor="invitation-reason" required>
+                      <Textarea id="invitation-reason" name="reason" required maxLength={1000} />
+                    </Field>
+                  </fieldset>
+                  <Button type="submit" variant="primary" size="sm" disabled={busy}>
+                    {issueUnconfirmed && !busy ? 'Retry issuance' : 'Issue invitation'}
+                  </Button>
+                </form>
+              )}
+              {error && <Alert variant="error">{error}</Alert>}
+              <Button variant="ghost" size="sm" disabled={busy} onClick={close}>
+                Close invitation panel
+              </Button>
+            </>
+          )}
+        </section>
+      </CardContent>
+    </Card>
+  );
 }

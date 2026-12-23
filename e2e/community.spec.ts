@@ -8,12 +8,12 @@ test('Community publication, likes, comments and reports persist through authent
  try {
   await login(page,'9800000002');await page.goto('/community');
   const title=`Fictional community ${randomUUID()}`;
-  await page.getByLabel('शीर्षक (Title)',{exact:true}).fill(title);
-  await page.getByLabel('सन्देश (Message)',{exact:true}).fill('Fictional family gathering discussion for browser acceptance.');
+  await page.getByLabel('Title',{exact:true}).fill(title);
+  await page.getByLabel('Message',{exact:true}).fill('Fictional family gathering discussion for browser acceptance.');
   const branchResponse=await page.request.get(`${API}/genealogy/branches`);expect(branchResponse.ok()).toBeTruthy();
   const branch=(await branchResponse.json()).find((b:any)=>b.code==='KASKI');
-  await page.getByLabel('दायरा (Audience)').selectOption(branch.id);
-  await page.getByLabel('प्रकार (Category)').selectOption('ASSISTANCE');
+  await page.getByLabel('Audience').selectOption(branch.id);
+  await page.getByLabel('Category').selectOption('ASSISTANCE');
   await page.getByRole('button',{name:/Submit for review/}).click();
   await expect(page.getByRole('status')).toContainText('Submitted for independent moderation');
   const authorCard=page.getByRole('article',{name:title});await expect(authorCard).toContainText('PENDING');
@@ -126,7 +126,7 @@ test('Community publication, likes, comments and reports persist through authent
   await expect(authorCard).toContainText('50 loaded');
 
   await reviewer.getByRole('button',{name:/Feed/}).click();
-  await reviewCard.getByRole('button',{name:'रिपोर्ट (Report)',exact:true}).click();
+  await reviewCard.getByRole('button',{name:'Report',exact:true}).click();
   await reviewer.getByRole('dialog').getByLabel(/Reason \/ notes/).fill('Fictional report for a second moderation review.');
   await reviewer.getByRole('dialog').getByRole('button',{name:/Submit report/}).click();
   await expect(reviewer.getByRole('dialog')).toHaveCount(0);

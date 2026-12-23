@@ -50,7 +50,7 @@ test('private group creation, admin promotion, settings, removal and transfer pe
   await page.getByRole('button',{name:/Group information/}).click();const dialog=page.getByRole('dialog',{name:/Group information/});
   const memberRow=dialog.locator(`[data-user-id="${member.id}"]`);
   await memberRow.getByRole('button',{name:/Make admin/}).click();await expect(memberRow).toContainText('ADMIN');
-  await dialog.getByLabel('समूह शीर्षक (Group title)',{exact:true}).fill(title+' edited');
+  await dialog.getByLabel('Group title',{exact:true}).fill(title+' edited');
   await dialog.getByRole('button',{name:/Save group settings/}).click();
   await expect(dialog.getByText(title+' edited',{exact:false}).first()).toBeVisible();
   page.once('dialog',d=>d.accept());await memberRow.getByRole('button',{name:/Remove/}).click();

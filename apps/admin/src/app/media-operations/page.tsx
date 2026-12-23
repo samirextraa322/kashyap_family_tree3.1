@@ -1,32 +1,472 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-import {useAuth} from '../../context/auth-context';
-const API=process.env.NEXT_PUBLIC_API_URL||'http://127.0.0.1:3000';
-export default function MediaOperations(){
- const {user,accessToken,isLoading}=useAuth();const [runs,setRuns]=useState<any[]>([]),[report,setReport]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(''),[after,setAfter]=useState('0'),[reason,setReason]=useState('');
- const generation=useRef(0),current=useRef(user?.id);current.current=user?.id;
- async function request(path='',method='GET',data?:any){const response=await fetch(`${API}/media-operations/inventories${path}`,{method,headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},cache:'no-store',...(data?{body:JSON.stringify(data)}:{})});const result=await response.json();if(!response.ok)throw new Error(result.message||'Operation unavailable');return result;}
- useEffect(()=>{const mine=++generation.current;setReport(null);setSelected([]);setReason('');setNotice('');setError('');setBusy(false);if(!accessToken){setRuns([]);return;}void request().then(value=>{if(mine===generation.current)setRuns(value);}).catch(e=>{if(mine===generation.current)setError(e.message);});return()=>{generation.current++;};},[accessToken,user?.id]);
- async function operate(work:()=>Promise<any>,runId?:string,cursor='0'){
-  if(busy)return;const mine=generation.current,owner=user?.id;setBusy(true);setError('');setNotice('');
-  try{const result=await work();if(mine!==generation.current||current.current!==owner)return;const id=runId||result?.id;if(id){const value=await request(`/${id}?after=${cursor}`);if(mine!==generation.current)return;setReport(value);setAfter(cursor);setSelected([]);setReason('');}const list=await request();if(mine!==generation.current)return;setRuns(list);if(result?.scheduled!==undefined)setNotice(`Scheduled: ${result.scheduled}${result.skipped!==undefined?`; skipped: ${result.skipped}`:''}`);}catch(e:any){if(mine===generation.current)setError(e.message);}finally{if(mine===generation.current)setBusy(false);}
- }
- const recoveryIds=report?.items.filter((item:any)=>selected.includes(String(item.id))&&['IMAGE_JOB_MISSING','DELETION_QUEUE_MISSING'].includes(item.finding)).map((item:any)=>String(item.id))||[];
- const migrationIds=report?.items.filter((item:any)=>selected.includes(String(item.id))&&item.finding==='LEGACY_MIGRATION_REVIEW').map((item:any)=>String(item.id))||[];
- const orphanIds=report?.items.filter((item:any)=>selected.includes(String(item.id))&&['ABANDONED_UPLOAD_REVIEW','CLEANUP_FENCED'].includes(item.finding)).map((item:any)=>String(item.id))||[];
- if(isLoading)return <p>लोड हुँदैछ / Loading</p>;
- if(!user||!accessToken)return <p>साइन इन गर्नुहोस् / Sign in to continue</p>;
- return <section className="space-y-5"><h1 className="text-2xl font-bold">मिडिया सञ्चालन / Media operations</h1><p>Check private storage and resume interrupted inventories. Findings describe observations at scan time. Recovery schedules eligible existing assets after checking their current state.</p><p>Only expired journaled uploads can be approved for cleanup after review. Untracked objects remain for reconciliation; legal holds cannot be released here. Reviewed legacy migration copies verified bytes to private storage and retains local source files.</p>
- {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
- <button className="border rounded p-2" disabled={busy||runs.some(r=>r.status==='RUNNING')} onClick={()=>void operate(()=>request('','POST',{}))}>नयाँ जाँच / Start inventory</button>
- <ul>{runs.map(run=><li key={run.id}><button disabled={busy} className="underline py-2" onClick={()=>void operate(()=>request(`/${run.id}`),run.id)}>{run.status} · {run.phase} · {new Date(run.created_at).toLocaleString()}</button></li>)}</ul>
- {report&&<div className="space-y-4"><h2 className="text-lg font-semibold">{report.run.status} · {report.run.phase}</h2>
- {report.run.status==='RUNNING'&&<div className="flex gap-3"><button disabled={busy} className="border rounded p-2" onClick={()=>void operate(()=>request(`/${report.run.id}/advance`,'POST',{}),report.run.id)}>अर्को चरण जाँच / Scan next batch</button><button disabled={busy} className="border rounded p-2" onClick={()=>void operate(()=>request(`/${report.run.id}/cancel`,'POST',{}),report.run.id)}>जाँच रोक्नुहोस् / Cancel inventory</button></div>}
- <ul>{report.summary.map((entry:any)=><li key={entry.finding}>{entry.finding}: {entry.count}</li>)}</ul>
- <table className="w-full text-left text-sm"><caption className="text-left">जाँच विवरण / Inventory findings</caption><thead><tr><th>Select</th><th>Finding</th><th>Asset</th><th>Area</th><th>Upload / cleanup</th></tr></thead><tbody>{report.items.map((item:any)=><tr key={item.id} className="border-b"><td>{report.run.status==='COMPLETE'&&['IMAGE_JOB_MISSING','DELETION_QUEUE_MISSING','ABANDONED_UPLOAD_REVIEW','CLEANUP_FENCED','LEGACY_MIGRATION_REVIEW'].includes(item.finding)&&!['PENDING','PROCESSED'].includes(item.cleanup_status)&&!['PENDING','PROCESSED'].includes(item.migration_status)&&<input type="checkbox" aria-label={`Select finding ${item.id}`} checked={selected.includes(String(item.id))} disabled={busy||!selected.includes(String(item.id))&&selected.length>=20} onChange={e=>setSelected(previous=>e.target.checked?[...previous,String(item.id)]:previous.filter(id=>id!==String(item.id)))}/>}</td><td>{item.finding}</td><td>{item.asset_id||item.item_key.slice(0,12)}</td><td>{item.bucket}</td><td>{item.migration_status||item.cleanup_status||item.upload_state}{item.expected_type&&<p>{item.expected_type} · {item.expected_bytes} bytes</p>}{item.expected_checksum&&<p className="font-mono break-all">SHA256 {item.expected_checksum}</p>}{item.cleanup_error&&<p>{item.cleanup_error}</p>}{item.migration_error&&<p>{item.migration_error}</p>}</td></tr>)}</tbody></table>
- {after!=='0'&&<button disabled={busy} onClick={()=>void operate(()=>request(`/${report.run.id}`),report.run.id)}>First page</button>}{report.next&&<button disabled={busy} onClick={()=>void operate(()=>request(`/${report.run.id}?after=${report.next}`),report.run.id,report.next)}>Next findings</button>}
- {recoveryIds.length>0&&<button disabled={busy} className="border rounded p-2" onClick={()=>{if(window.confirm('Schedule selected image/deletion jobs? Current permissions and legal holds will be checked.'))void operate(()=>request(`/${report.run.id}/recover`,'POST',{itemIds:recoveryIds}),report.run.id,after);}}>चयन गरिएको पुनःस्थापना / Schedule selected recovery</button>}
- {(orphanIds.length>0||migrationIds.length>0)&&<div className="space-y-2"><label className="block">समीक्षाको कारण / Review reason<textarea aria-label="Review reason" className="border rounded p-2 block w-full" maxLength={1000} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)}/></label>{migrationIds.length>0&&<button disabled={busy||reason.trim().length<5} className="border rounded p-2" onClick={()=>{if(window.confirm(`Copy ${migrationIds.length} verified legacy assets to private storage? Original local files will be retained.`))void operate(()=>request(`/${report.run.id}/legacy-migration`,'POST',{itemIds:migrationIds,reason}),report.run.id,after);}}>स्थानान्तरण स्वीकृत गर्नुहोस् / Approve legacy migration</button>}{orphanIds.length>0&&<button disabled={busy||reason.trim().length<5} className="border border-red-700 text-red-800 rounded p-2" onClick={()=>{if(window.confirm(`Approve permanent deletion of ${orphanIds.length} selected expired uploads? References, checksums and legal holds will be rechecked.`))void operate(()=>request(`/${report.run.id}/orphan-cleanup`,'POST',{itemIds:orphanIds,reason}),report.run.id,after);}}>सफाइ स्वीकृत गर्नुहोस् / Approve orphan cleanup</button>}</div>}
- </div>}
- </section>;
+
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../context/auth-context';
+import { formatEnumLabel } from '../../lib/format';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Field,
+  PageHeader,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableWrapper,
+  Textarea,
+} from '../../components/ui';
+
+const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+
+interface InventoryRun {
+  id: string;
+  status: string;
+  phase: string;
+  created_at: string;
+}
+
+interface InventoryItem {
+  id: string | number;
+  finding: string;
+  asset_id?: string | null;
+  item_key: string;
+  bucket: string;
+  migration_status?: string | null;
+  cleanup_status?: string | null;
+  upload_state?: string | null;
+  expected_type?: string | null;
+  expected_bytes?: number | null;
+  expected_checksum?: string | null;
+  cleanup_error?: string | null;
+  migration_error?: string | null;
+}
+
+interface InventoryReport {
+  run: InventoryRun;
+  summary: Array<{ finding: string; count: number }>;
+  items: InventoryItem[];
+  next?: string | null;
+}
+
+export default function MediaOperations() {
+  const { user, accessToken, isLoading } = useAuth();
+  const [runs, setRuns] = useState<InventoryRun[]>([]);
+  const [report, setReport] = useState<InventoryReport | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [notice, setNotice] = useState('');
+  const [after, setAfter] = useState('0');
+  const [reason, setReason] = useState('');
+  const generation = useRef(0);
+  const current = useRef(user?.id);
+  current.current = user?.id;
+
+  async function request(path = '', method = 'GET', data?: unknown) {
+    const response = await fetch(`${API}/media-operations/inventories${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Operation unavailable');
+    return result;
+  }
+
+  useEffect(() => {
+    const mine = ++generation.current;
+    setReport(null);
+    setSelected([]);
+    setReason('');
+    setNotice('');
+    setError('');
+    setBusy(false);
+    if (!accessToken) {
+      setRuns([]);
+      return;
+    }
+    void request()
+      .then((value) => {
+        if (mine === generation.current) setRuns(value);
+      })
+      .catch((e) => {
+        if (mine === generation.current) setError(e.message);
+      });
+    return () => {
+      generation.current++;
+    };
+  }, [accessToken, user?.id]);
+
+  async function operate(work: () => Promise<any>, runId?: string, cursor = '0') {
+    if (busy) return;
+    const mine = generation.current;
+    const owner = user?.id;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await work();
+      if (mine !== generation.current || current.current !== owner) return;
+      const id = runId || result?.id;
+      if (id) {
+        const value = await request(`/${id}?after=${cursor}`);
+        if (mine !== generation.current) return;
+        setReport(value);
+        setAfter(cursor);
+        setSelected([]);
+        setReason('');
+      }
+      const list = await request();
+      if (mine !== generation.current) return;
+      setRuns(list);
+      if (result?.scheduled !== undefined) {
+        setNotice(
+          `Scheduled: ${result.scheduled}${
+            result.skipped !== undefined ? `; skipped: ${result.skipped}` : ''
+          }`,
+        );
+      }
+    } catch (e: unknown) {
+      if (mine === generation.current) {
+        setError(e instanceof Error ? e.message : 'Operation unavailable');
+      }
+    } finally {
+      if (mine === generation.current) setBusy(false);
+    }
+  }
+
+  const recoveryIds =
+    report?.items
+      .filter(
+        (item) =>
+          selected.includes(String(item.id)) &&
+          ['IMAGE_JOB_MISSING', 'DELETION_QUEUE_MISSING'].includes(item.finding),
+      )
+      .map((item) => String(item.id)) || [];
+  const migrationIds =
+    report?.items
+      .filter(
+        (item) =>
+          selected.includes(String(item.id)) && item.finding === 'LEGACY_MIGRATION_REVIEW',
+      )
+      .map((item) => String(item.id)) || [];
+  const orphanIds =
+    report?.items
+      .filter(
+        (item) =>
+          selected.includes(String(item.id)) &&
+          ['ABANDONED_UPLOAD_REVIEW', 'CLEANUP_FENCED'].includes(item.finding),
+      )
+      .map((item) => String(item.id)) || [];
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+  if (!user || !accessToken) {
+    return <Alert variant="info">Sign in to continue.</Alert>;
+  }
+
+  return (
+    <section className="space-y-6">
+      <PageHeader
+        eyebrow="Operations"
+        title="Media operations"
+        description="Check private storage and resume interrupted inventories. Findings describe observations at scan time."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={busy || runs.some((r) => r.status === 'RUNNING')}
+            onClick={() => void operate(() => request('', 'POST', {}))}
+          >
+            Start inventory
+          </Button>
+        }
+      />
+
+      <Alert variant="info">
+        Only expired journaled uploads can be approved for cleanup after review. Untracked objects
+        remain for reconciliation; legal holds cannot be released here. Reviewed legacy migration
+        copies verified bytes to private storage and retains local source files.
+      </Alert>
+
+      {error && <Alert variant="error">{error}</Alert>}
+      {notice && <Alert variant="success">{notice}</Alert>}
+
+      <ul className="space-y-2">
+        {runs.map((run) => (
+          <li key={run.id}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void operate(() => request(`/${run.id}`), run.id)}
+              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
+            >
+              <span className="font-medium text-slate-900">
+                {run.status} · {run.phase} · {new Date(run.created_at).toLocaleString()}
+              </span>
+              <Badge variant={run.status === 'COMPLETE' ? 'success' : 'neutral'}>
+                {formatEnumLabel(run.status)}
+              </Badge>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {report && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">
+              {report.run.status} · {report.run.phase}
+            </h2>
+            {report.run.status === 'RUNNING' && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void operate(() => request(`/${report.run.id}/advance`, 'POST', {}), report.run.id)
+                  }
+                >
+                  Scan next batch
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() =>
+                    void operate(() => request(`/${report.run.id}/cancel`, 'POST', {}), report.run.id)
+                  }
+                >
+                  Cancel inventory
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {report.summary.map((entry) => (
+              <Badge key={entry.finding} variant="neutral">
+                {formatEnumLabel(entry.finding)}: {entry.count}
+              </Badge>
+            ))}
+          </div>
+
+          <TableWrapper>
+            <Table>
+              <caption className="px-4 py-2 text-left text-xs font-medium text-slate-600">
+                Inventory findings
+              </caption>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Select</TableHeaderCell>
+                  <TableHeaderCell>Finding</TableHeaderCell>
+                  <TableHeaderCell>Asset</TableHeaderCell>
+                  <TableHeaderCell>Area</TableHeaderCell>
+                  <TableHeaderCell>Upload / cleanup</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {report.items.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      {report.run.status === 'COMPLETE' &&
+                        [
+                          'IMAGE_JOB_MISSING',
+                          'DELETION_QUEUE_MISSING',
+                          'ABANDONED_UPLOAD_REVIEW',
+                          'CLEANUP_FENCED',
+                          'LEGACY_MIGRATION_REVIEW',
+                        ].includes(item.finding) &&
+                        !['PENDING', 'PROCESSED'].includes(item.cleanup_status || '') &&
+                        !['PENDING', 'PROCESSED'].includes(item.migration_status || '') && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select finding ${item.id}`}
+                            checked={selected.includes(String(item.id))}
+                            disabled={
+                              busy || (!selected.includes(String(item.id)) && selected.length >= 20)
+                            }
+                            onChange={(e) =>
+                              setSelected((previous) =>
+                                e.target.checked
+                                  ? [...previous, String(item.id)]
+                                  : previous.filter((id) => id !== String(item.id)),
+                              )
+                            }
+                          />
+                        )}
+                    </TableCell>
+                    <TableCell className="text-xs font-medium">
+                      {formatEnumLabel(item.finding)}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {item.asset_id || item.item_key.slice(0, 12)}
+                    </TableCell>
+                    <TableCell className="text-xs">{item.bucket}</TableCell>
+                    <TableCell className="text-xs">
+                      {formatEnumLabel(
+                        item.migration_status || item.cleanup_status || item.upload_state,
+                      )}
+                      {item.expected_type && (
+                        <p className="text-slate-600">
+                          {item.expected_type} · {item.expected_bytes} bytes
+                        </p>
+                      )}
+                      {item.expected_checksum && (
+                        <p className="break-all font-mono text-slate-600">
+                          SHA256 {item.expected_checksum}
+                        </p>
+                      )}
+                      {item.cleanup_error && <p className="text-red-700">{item.cleanup_error}</p>}
+                      {item.migration_error && (
+                        <p className="text-red-700">{item.migration_error}</p>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableWrapper>
+
+          <div className="flex flex-wrap gap-2">
+            {after !== '0' && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void operate(() => request(`/${report.run.id}`), report.run.id)}
+              >
+                First page
+              </Button>
+            )}
+            {report.next && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void operate(
+                    () => request(`/${report.run.id}?after=${report.next}`),
+                    report.run.id,
+                    report.next!,
+                  )
+                }
+              >
+                Next findings
+              </Button>
+            )}
+          </div>
+
+          {recoveryIds.length > 0 && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Schedule selected image/deletion jobs? Current permissions and legal holds will be checked.',
+                  )
+                ) {
+                  void operate(
+                    () =>
+                      request(`/${report.run.id}/recover`, 'POST', { itemIds: recoveryIds }),
+                    report.run.id,
+                    after,
+                  );
+                }
+              }}
+            >
+              Schedule selected recovery
+            </Button>
+          )}
+
+          {(orphanIds.length > 0 || migrationIds.length > 0) && (
+            <Card>
+              <CardContent className="space-y-3">
+                <Field label="Review reason" htmlFor="media-review-reason">
+                  <Textarea
+                    id="media-review-reason"
+                    aria-label="Review reason"
+                    maxLength={1000}
+                    disabled={busy}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  {migrationIds.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={busy || reason.trim().length < 5}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Copy ${migrationIds.length} verified legacy assets to private storage? Original local files will be retained.`,
+                          )
+                        ) {
+                          void operate(
+                            () =>
+                              request(`/${report.run.id}/legacy-migration`, 'POST', {
+                                itemIds: migrationIds,
+                                reason,
+                              }),
+                            report.run.id,
+                            after,
+                          );
+                        }
+                      }}
+                    >
+                      Approve legacy migration
+                    </Button>
+                  )}
+                  {orphanIds.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy || reason.trim().length < 5}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Approve permanent deletion of ${orphanIds.length} selected expired uploads? References, checksums and legal holds will be rechecked.`,
+                          )
+                        ) {
+                          void operate(
+                            () =>
+                              request(`/${report.run.id}/orphan-cleanup`, 'POST', {
+                                itemIds: orphanIds,
+                                reason,
+                              }),
+                            report.run.id,
+                            after,
+                          );
+                        }
+                      }}
+                    >
+                      Approve orphan cleanup
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

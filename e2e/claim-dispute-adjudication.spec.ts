@@ -66,15 +66,15 @@ test('Super Admin inspects and adjudicates disputes while non-adjudicators canno
 
       await page.goto('/claims');
       await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
-      const panel = page.getByRole('region', { name: 'दाबी विवाद (Claim disputes)' });
+      const panel = page.getByRole('region', { name: 'Claim disputes' });
       await expect(panel.getByText(reason, { exact: true })).toBeVisible();
-      const close = page.getByRole('button', { name: /बन्द गर्नुहोस् \(Close\)/ });
+      const close = page.getByRole('button', { name: /^Close$/ });
       await close.scrollIntoViewIfNeeded();
       await expect(close).toBeInViewport();
       const button = panel.getByRole('button', { name: decision === 'DISMISSED' ? /Dismiss dispute/ : /Uphold dispute/ });
       await expect(button).toBeDisabled();
       const notes = `Independent fictional ${decision} decision`;
-      await panel.getByLabel('विवाद निर्णयको कारण (Dispute resolution reason)').fill(notes);
+      await panel.getByLabel('Dispute resolution reason').fill(notes);
       const resolution = page.waitForResponse(response => response.url().endsWith(`/claims/disputes/${dispute.id}/resolve`) && response.request().method() === 'POST');
       await button.click();
       const result = await resolution;

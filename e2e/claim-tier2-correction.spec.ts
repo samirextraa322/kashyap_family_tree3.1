@@ -41,22 +41,22 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     await login(reviewer, '9800000002');
     await reviewer.goto('/claims');
     await reviewer.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
-    await reviewer.getByLabel('समीक्षा टिप्पणी (Reviewer Notes):').fill('Independent first-tier fictional review');
+    await reviewer.getByLabel('Reviewer Notes:').fill('Independent first-tier fictional review');
     const vouch = reviewer.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier1-review`) && r.request().method() === 'POST');
-    await reviewer.getByRole('button', { name: /\(Vouch\)/ }).click();
+    await reviewer.getByRole('button', { name: /Vouch/ }).click();
     expect((await vouch).ok()).toBeTruthy();
     const pending = await checked(await api.get(`${API}/claims/${claim.id}`, { headers: memberHeaders }));
     expect(pending.status).toBe('PENDING_TIER2');
     await page.goto('/claims');
     await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
     const notes = 'Please clarify the fictional family relationship before independent review.';
-    await page.getByLabel('समीक्षा टिप्पणी (Reviewer Notes):').fill(notes);
+    await page.getByLabel('Reviewer Notes:').fill(notes);
     const correction = page.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier2-review`) && r.request().method() === 'POST');
     await page.getByRole('button', { name: /Need Correction/ }).click();
     const correctionResponse = await correction;
     expect(correctionResponse.request().postDataJSON()).toEqual({ decision: 'CORRECTION_REQUESTED', notes });
     expect(correctionResponse.ok()).toBeTruthy();
-    await expect(page.getByText('Tier 2 adjudication recorded: CORRECTION_REQUESTED')).toBeVisible();
+    await expect(page.getByText('Tier 2 adjudication recorded: Correction requested')).toBeVisible();
     const corrected = await checked(await api.get(`${API}/claims/${claim.id}`, { headers: memberHeaders }));
     expect(corrected.status).toBe('CORRECTION_REQUESTED');
     expect(corrected.correctionRequestNotes).toBe(notes);
@@ -64,10 +64,10 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBeUndefined();
     await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
     await expect(page.getByText(notes, { exact: true })).toBeVisible();
-    await expect(page.getByText('संस्करण (Version):', { exact: true }).locator('..').locator('span').last()).toHaveText(String(corrected.version));
-    await expect(page.getByText('पुनः पेश संख्या (Resubmissions):', { exact: true }).locator('..').locator('span').last()).toHaveText('0');
+    await expect(page.getByText('Version', { exact: true }).locator('..').locator('span').last()).toHaveText(String(corrected.version));
+    await expect(page.getByText('Resubmissions', { exact: true }).locator('..').locator('span').last()).toHaveText('0');
     await expect(page.getByRole('button', { name: /Approve & Link/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /\(Vouch\)/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Vouch/ })).toHaveCount(0);
     const resubmitted = await checked(await api.post(`${API}/claims/${claim.id}/resubmit`, {
       headers: memberHeaders, data: { relationshipDescription: 'Corrected fictional relationship', statementOfTruth: true, expectedVersion: corrected.version },
     }));
@@ -84,13 +84,13 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     const final = await checked(await api.get(`${API}/claims/${claim.id}`, { headers: memberHeaders }));
     expect(final.status).toBe('PENDING_TIER1');
     expect(final.version).toBe(resubmitted.version);
-    await page.getByRole('button', { name: /बन्द गर्नुहोस् \(Close\)/ }).click();
+    await page.getByRole('button', { name: /^Close$/ }).click();
     const reload = page.waitForResponse(r => new URL(r.url()).pathname === '/claims' && r.request().method() === 'GET');
-    await page.getByRole('button', { name: /रिफ्रेस गर्नुहोस् \(Refresh\)/ }).click();
+    await page.getByRole('button', { name: /^Refresh$/ }).click();
     expect((await reload).ok()).toBeTruthy();
     await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
     await expect(page.locator('span').filter({ hasText: /^Corrected fictional relationship$/ })).toBeVisible();
-    await expect(page.getByText('पुनः पेश संख्या (Resubmissions):', { exact: true }).locator('..').locator('span').last()).toHaveText('1');
+    await expect(page.getByText('Resubmissions', { exact: true }).locator('..').locator('span').last()).toHaveText('1');
     await expect(page.getByRole('button', { name: /Approve & Link/ })).toHaveCount(0);
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBeUndefined();
   } finally {

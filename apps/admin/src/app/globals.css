@@ -4,31 +4,47 @@
 
 :root {
   --foreground-rgb: 15, 23, 42;
-  --background-start-rgb: 248, 250, 252;
-  --background-end-rgb: 255, 255, 255;
+  --background-rgb: 248, 250, 252;
+  --brand-maroon: 101, 23, 23;
+  --accent-gold: 217, 119, 6;
 }
 
-body {
-  color: rgb(var(--foreground-rgb));
-  background: rgb(var(--background-start-rgb));
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+@layer base {
+  html {
+    background-color: rgb(var(--background-rgb));
+    color: rgb(var(--foreground-rgb));
+  }
+
+  body {
+    color: rgb(var(--foreground-rgb));
+    background: rgb(var(--background-rgb));
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #991b1b;
+    outline-offset: 2px;
+  }
 }
 
 .skip-to-content {
   position: fixed;
-  z-index: 50;
+  z-index: 60;
   top: 0.75rem;
   left: 0.75rem;
   transform: translateY(-200%);
-  border-radius: 0.375rem;
-  padding: 0.75rem 1rem;
-  background: #0f172a;
-  color: #fff;
+  border-radius: 0.5rem;
+  padding: 0.625rem 1rem;
+  background: #4c1111;
+  color: #ffffff;
+  font-size: 0.875rem;
   font-weight: 600;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
 }
 
 .skip-to-content:focus-visible {
   transform: translateY(0);
-  outline: 3px solid #f59e0b;
-  outline-offset: 3px;
+  outline: 3px solid #d97706;
+  outline-offset: 2px;
 }

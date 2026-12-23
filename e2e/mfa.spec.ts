@@ -23,7 +23,7 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     const assigned = await page.request.post(`${API}/auth/roles/assign`, { headers: adminHeaders, data: { userId: subject.user.id, role: 'SUPER_ADMIN' } }); expect(assigned.ok()).toBeTruthy();
     const view = await subjectContext.newPage();
     await login(view, phoneNumber.slice(4));
-    await expect(view.getByText('ड्यासवोर्ड सारांश (Executive Dashboard)', { exact: true })).toBeVisible();
+    await expect(view.getByText('Executive Dashboard', { exact: true })).toBeVisible();
     await view.goto(`http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}/mfa?setup=1`);
     await expect(view.getByRole('button', { name: 'Set up authenticator', exact: true })).toBeVisible();
     const enrollment = view.waitForResponse(response => response.url() === `${API}/auth/mfa/enroll` && response.request().method() === 'POST');
@@ -38,15 +38,15 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     await expect(view.getByRole('heading', { name: 'Save your recovery codes' })).toBeVisible();
     await expect(view.locator('li code')).toHaveCount(10);
     await view.getByRole('button', { name: 'I saved the codes — continue', exact: true }).click();
-    await expect(view.getByText('ड्यासवोर्ड सारांश (Executive Dashboard)', { exact: true })).toBeVisible();
+    await expect(view.getByText('Executive Dashboard', { exact: true })).toBeVisible();
     await view.getByRole('button', { name: /Logout/ }).click();
     await expect(view).toHaveURL(/\/login$/);
     await view.request.post(`${API}/auth/test-clear-cooldown`, { data: { phoneNumber } });
     await view.locator('input[type="tel"]').fill(phoneNumber.slice(4));
     await view.getByRole('button', { name: /Send OTP/ }).click();
     const challengeOtp = await (await view.request.get(`${API}/auth/test-otp`, { params: { phoneNumber } })).json();
-    await view.locator('input[placeholder="6-अंकको कोड"]').fill(challengeOtp.otp);
-    await view.getByRole('button', { name: /Verify & Log In/ }).click();
+    await view.locator('input[placeholder="6-digit code"]').fill(challengeOtp.otp);
+    await view.getByRole('button', { name: /Verify and sign in/ }).click();
     await expect(view).toHaveURL(/\/mfa$/);
     // Route navigation can precede restored-session rotation. Assert the
     // authenticated MFA state is ready before checking the protected route.
@@ -55,7 +55,7 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     await view.getByRole('button', { name: 'Use a recovery code', exact: true }).click();
     await view.getByLabel('Recovery code', { exact: true }).fill(result.recoveryCodes[0]);
     await view.getByRole('button', { name: 'Verify', exact: true }).click();
-    await expect(view.getByText('ड्यासवोर्ड सारांश (Executive Dashboard)', { exact: true })).toBeVisible();
+    await expect(view.getByText('Executive Dashboard', { exact: true })).toBeVisible();
     expect((await view.request.get(`${API}/audit/dashboard`, { headers: await headers(view) })).ok()).toBeTruthy();
     await view.goto(`http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}/mfa?setup=1`);
     await expect(view.getByRole('button', { name: 'Renew recovery codes', exact: true })).toBeVisible();
@@ -66,7 +66,7 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     expect((await renewal).ok()).toBeTruthy();
     await expect(view.locator('li code')).toHaveCount(10);
     await view.getByRole('button', { name: 'I saved the codes — continue', exact: true }).click();
-    await expect(view.getByText('ड्यासवोर्ड सारांश (Executive Dashboard)', { exact: true })).toBeVisible();
+    await expect(view.getByText('Executive Dashboard', { exact: true })).toBeVisible();
     // A fresh old-authenticator counter is required for another lifecycle action.
     while (Math.floor(Date.now() / 30000) < renewedCounter) await view.waitForTimeout(500);
     await view.goto(`http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}/mfa?setup=1`);
@@ -82,7 +82,7 @@ test('Authenticator setup, one-time recovery display and new-session enforcement
     expect((await replacementConfirmation).ok()).toBeTruthy();
     await expect(view.locator('li code')).toHaveCount(10);
     await view.getByRole('button', { name: 'I saved the codes — continue', exact: true }).click();
-    await expect(view.getByText('ड्यासवोर्ड सारांश (Executive Dashboard)', { exact: true })).toBeVisible();
+    await expect(view.getByText('Executive Dashboard', { exact: true })).toBeVisible();
 
   } finally { await subjectContext.close(); await api.dispose(); }
 });

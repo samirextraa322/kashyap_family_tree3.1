@@ -4,9 +4,9 @@ import { API, login, headers } from './helpers/auth';
 
 test('A keyboard user can skip the administration navigation to the main landmark', async ({ page }) => {
   await page.goto('/login');
-  const skip = page.getByRole('link', { name: 'मुख्य सामग्रीमा जानुहोस् (Skip to main content)' });
+  const skip = page.getByRole('link', { name: 'Skip to main content' });
   await expect(skip).toHaveAttribute('href', '#main-content');
-  await expect(page.getByRole('navigation', { name: 'प्रशासन नेभिगेसन (Administration navigation)' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toHaveCount(0);
   await skip.focus();
   await expect(skip).toBeFocused();
   await skip.press('Enter');
@@ -15,7 +15,7 @@ test('A keyboard user can skip the administration navigation to the main landmar
 
 test('Keyboard sign-in has associated labels, announced errors and focus across phone, OTP and denied access', async ({ page }) => {
   await page.goto('/login');
-  const phone = page.getByRole('textbox', { name: 'मोबाइल नम्बर (Mobile Number)', exact: true });
+  const phone = page.getByRole('textbox', { name: 'Mobile number', exact: true });
   await expect(phone).toBeFocused();
   await expect(phone).toHaveAttribute('autocomplete', 'tel-national');
   await phone.fill('123');
@@ -26,7 +26,7 @@ test('Keyboard sign-in has associated labels, announced errors and focus across 
   await page.request.post(`${API}/auth/test-clear-cooldown`, { data: { phoneNumber: '9847788991' } });
   await phone.fill('9847788991');
   await phone.press('Enter');
-  const code = page.getByRole('textbox', { name: 'प्रमाणीकरण कोड (Verification OTP)', exact: true });
+  const code = page.getByRole('textbox', { name: 'Verification code', exact: true });
   await expect(code).toBeFocused();
   await expect(code).toHaveAttribute('autocomplete', 'one-time-code');
   await expect(code).toHaveAttribute('inputmode', 'numeric');
@@ -34,8 +34,8 @@ test('Keyboard sign-in has associated labels, announced errors and focus across 
   expect(response.ok()).toBeTruthy();
   await code.fill((await response.json()).otp);
   await code.press('Enter');
-  await expect(page.getByRole('heading', { name: 'पहुँच अस्वीकृत (Access Denied)', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: /Try Another Account/ }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: /Try another account/i }).press('Enter');
   await expect(phone).toBeFocused();
 });
 
@@ -60,9 +60,11 @@ test('A current central administrator can sign in normally, restore the session 
     await page.getByRole('button', { name: /Logout/ }).click();
     await expect(page).toHaveURL(/\/login/);
     await login(page, phone);
-    await expect(page.getByRole('heading', { name: 'ड्यासवोर्ड सारांश (Executive Dashboard)', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Executive Dashboard', exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'ड्यासवोर्ड सारांश (Executive Dashboard)', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Executive Dashboard', exact: true })).toBeVisible();
     const delivery = await page.request.get(`${API}/audit/delivery`, { headers: await headers(page) });
     expect(delivery.ok(), await delivery.text()).toBeTruthy();
     expect(delivery.headers()['cache-control']).toBe('no-store');
