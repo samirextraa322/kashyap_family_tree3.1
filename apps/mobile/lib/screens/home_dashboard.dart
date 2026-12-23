@@ -12,6 +12,7 @@ import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import 'calendar_event_detail_screen.dart';
+import 'calendar_events_screen.dart';
 import 'home_cards.dart';
 import 'link_requests_screen.dart';
 import 'profile_privacy_screen.dart';
@@ -415,6 +416,20 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (_current) await _loadDates();
   }
 
+  Future<void> _addEvent() async {
+    if (!_current) return;
+    final id = await addCalendarEvent(context, widget.api);
+    if (!mounted || !_current) return;
+    if (id != null) {
+      await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+              builder: (_) =>
+                  CalendarEventDetailScreen(api: widget.api, eventId: id)));
+    }
+    if (_current) await _loadDates();
+  }
+
   void _openFamilyDate(FamilyDateItem item) {
     if (item.isBirthday) {
       _sendWishes(item);
@@ -446,7 +461,9 @@ class _HomeDashboardState extends State<HomeDashboard>
       else if (!dates.eventsFailed)
         _quietCard(context, linked: linked),
       const SizedBox(height: 12),
-      HomeSectionTitle(copy(ne: 'आउँदै छ', en: 'Coming up'),
+      // No heading over an empty list.
+      HomeSectionTitle(
+          items.length > 1 ? copy(ne: 'आउँदै छ', en: 'Coming up') : '',
           action: TextButton(
               key: const ValueKey('home-all-events'),
               onPressed: widget.onEvents ?? widget.onCalendar,
@@ -542,7 +559,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 _cardButton(
                     key: const ValueKey('home-add-event'),
                     linked: linked,
-                    onPressed: widget.onCalendar,
+                    onPressed: _addEvent,
                     label: copy(
                         ne: 'पारिवारिक कार्यक्रम थप्नुहोस्',
                         en: 'Add a family event'))

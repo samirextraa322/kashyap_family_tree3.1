@@ -7,6 +7,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_card.dart';
+import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
 import 'events/calendar_event_history_screen.dart';
@@ -285,9 +286,12 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (_busy || _event == null || !checkCalendarSession()) return;
     switch (action) {
       case 'edit':
-        _manage(widget.onEdit!);
+        _manage(widget.onEdit ??
+            (event) => manageCalendarEvent(context, widget.api, event));
       case 'cancel':
-        _manage(widget.onCancel!);
+        _manage(widget.onCancel ??
+            (event) =>
+                manageCalendarEvent(context, widget.api, event, cancel: true));
       case 'history':
         Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => CalendarEventHistoryScreen(
@@ -334,10 +338,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               enabled: !_busy,
               onSelected: _menu,
               itemBuilder: (_) => [
-                if (!cancelled && widget.onEdit != null)
+                if (!cancelled)
                   _menuItem('edit', Icons.edit_outlined,
                       copy(ne: 'सम्पादन', en: 'Edit event')),
-                if (!cancelled && widget.onCancel != null)
+                if (!cancelled)
                   _menuItem('cancel', Icons.event_busy_outlined,
                       copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
                 _menuItem('history', Icons.history,

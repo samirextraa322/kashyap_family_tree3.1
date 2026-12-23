@@ -15,11 +15,58 @@ import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
 import '../widgets/look/app_icon.dart';
 
+/// Opens the add-event form from any screen. Returns the new event's id, or
+/// null when nothing was added.
+Future<String?> addCalendarEvent(
+    BuildContext context, GenealogyApiService api) async {
+  // An earlier save with an unknown outcome is settled on the full screen.
+  if (api.hasPendingCalendarCreate) {
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => CalendarEventsScreen(apiService: api)));
+    return null;
+  }
+  return Navigator.push(context, _formRoute(CalendarEventsScreen._form(api)));
+}
+
+/// Opens the edit or cancel form for one event from any screen.
+Future<void> manageCalendarEvent(
+    BuildContext context, GenealogyApiService api, Map<String, dynamic> event,
+    {bool cancel = false}) async {
+  await Navigator.push(
+      context,
+      _formRoute(
+          CalendarEventsScreen._form(api, event: event, cancel: cancel)));
+}
+
+/// See-through, so the screen the member came from stays behind the form.
+Route<String> _formRoute(Widget child) => PageRouteBuilder<String>(
+    opaque: false,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    pageBuilder: (_, __, ___) => child);
+
 class CalendarEventsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
 
   final DateTime? preferredAdDate;
-  const CalendarEventsScreen({super.key, required this.apiService, this.preferredAdDate});
+  const CalendarEventsScreen({super.key, required this.apiService, this.preferredAdDate})
+      : _formOnly = false,
+        _event = null,
+        _cancel = false;
+
+  const CalendarEventsScreen._form(this.apiService,
+      {Map<String, dynamic>? event, bool cancel = false})
+      : preferredAdDate = null,
+        _formOnly = true,
+        _event = event,
+        _cancel = cancel;
+
+  /// Shows one form over the previous screen, then closes itself.
+  final bool _formOnly;
+  final Map<String, dynamic>? _event;
+  final bool _cancel;
 
   @override
   State<CalendarEventsScreen> createState() => _CalendarEventsScreenState();
@@ -56,11 +103,39 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   @override
   void initState() {
     super.initState();
-    _loadEvents();
+    if (widget._formOnly) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runForm());
+    } else {
+      _loadEvents();
+    }
+  }
+
+  String? _createdId;
+
+  Future<void> _runForm() async {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    final event = widget._event;
+    try {
+      if (event == null) {
+        await _create();
+      } else {
+        await _manage(event, cancel: widget._cancel);
+      }
+    } finally {
+      if (route != null && route.isActive) {
+        if (route.isCurrent) {
+          navigator.pop(_createdId);
+        } else {
+          navigator.removeRoute(route);
+        }
+      }
+    }
   }
 
   Future<void> _loadEvents() async {
-    if (!checkCalendarSession()) return;
+    if (widget._formOnly || !checkCalendarSession()) return;
     final epoch = ++_epoch;
     setState(() {
       _loading = true;
@@ -620,7 +695,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         error = null;
                                       });
                                       try {
-                                        await widget.apiService
+                                        final created = await widget
+                                            .apiService
                                             .createCalendarEvent({
                                           'title': title.text.trim(),
                                           'description':
@@ -645,6 +721,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                               reminder ? [60] : <int>[],
                                         });
                                         if (!checkCalendarSession()) return;
+                                        _createdId =
+                                            (created as Map)['id'] as String;
                                         if (dialogContext.mounted) {
                                           Navigator.pop(dialogContext);
                                         }
@@ -866,6 +944,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             ? copy(ne: 'कार्यक्रम लोड गर्न सकिएन।', en: 'Could not load family events.')
             : null;
     final pending = widget.apiService.hasPendingCalendarCreate;
+    if (widget._formOnly) return const SizedBox.shrink();
     return Scaffold(
       appBar: AppBar(
         title: Text(copy(ne: 'पारिवारिक पात्रो', en: 'Calendar')),

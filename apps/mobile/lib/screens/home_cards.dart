@@ -129,7 +129,8 @@ class HomeSectionTitle extends StatelessWidget {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Semantics(
+            if (title.isNotEmpty)
+              Semantics(
                 header: true,
                 child: Text(title,
                     style: Theme.of(context).textTheme.titleLarge)),

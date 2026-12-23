@@ -94,6 +94,14 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     if (mounted) await _load();
   }
 
+  /// The new event opens at once, so it can be shared with the family.
+  Future<void> _add() async {
+    final id = await addCalendarEvent(context, widget.api);
+    if (!mounted) return;
+    if (id == null) return _load();
+    await _open(CalendarEventDetailScreen(api: widget.api, eventId: id));
+  }
+
   Future<void> _sendWishes(FamilyDateItem item) async {
     if (_wishing) return;
     _wishing = true;
@@ -199,8 +207,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                   child: FloatingActionButton.extended(
                     key: const ValueKey('events-add'),
                     heroTag: 'events-add',
-                    onPressed: () =>
-                        _open(CalendarEventsScreen(apiService: widget.api)),
+                    onPressed: _add,
                     icon: const AppIcon(AppGlyph.plus,
                         size: 22, color: Colors.white),
                     label: Text(
