@@ -69,7 +69,8 @@ void main(){
   await tester.tap(submit);await tester.pumpAndSettle();
   expect(api.hasPendingDispute,isTrue);
   expect(find.text(disputeLabels()['unavailable']!).hitTestable(),findsOneWidget);
-  expect(find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!).hitTestable(),findsOneWidget);
+  expect(find.widgetWithText(ElevatedButton,disputeLabels()['retry']!).hitTestable(),findsOneWidget);
+  expect(find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!),findsOneWidget);
  });
 
  test('authoritative closure reuses immutable body and survives uncertain durable cleanup',()async{
