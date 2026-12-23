@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
@@ -70,7 +71,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = friendlyError(e, nepali: context.usesNepali);
           _comments = [];
           _before = null;
           _loadedOlder = false;
@@ -101,7 +102,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {
@@ -134,7 +135,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {
@@ -161,7 +162,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {

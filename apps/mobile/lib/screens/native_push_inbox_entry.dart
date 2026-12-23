@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
+import '../widgets/notification_invite.dart';
 import 'notification_inbox_screen.dart';
 
 /// Lives below authentication/MFA and uses the authenticated route's navigator.
@@ -31,6 +32,13 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
     super.initState();
     _generation = widget.apiService.pushSessionGeneration;
     _detach = widget.router.attach(openInbox: _open, prompt: _prompt);
+    final enable = widget.onEnablePush;
+    if (enable != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_current || _inboxOpen) { return; }
+        offerNotificationsOnce(context, api: widget.apiService, onEnable: enable);
+      });
+    }
   }
 
   void _open() {

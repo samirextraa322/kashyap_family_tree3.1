@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
 import '../models/person.dart';
@@ -59,7 +60,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
     try {
       final result = await widget.api.requestJson('/genealogy/branches');
       if (epoch == _epoch && checkCalendarSession()) setState(() => _branches = result as List);
-    } catch (e) { if (epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = e.toString(); }); }
+    } catch (e) { if (mounted && epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = friendlyError(e, nepali: context.usesNepali); }); }
     finally { if (epoch == _epoch && checkCalendarSession()) setState(() => _busy = false); }
   }
   Map<String, dynamic>? _selection() {
@@ -79,7 +80,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
     try {
       final roots = await widget.api.searchPersons(query: _query.text.trim());
       if (epoch == _epoch && checkCalendarSession()) setState(() => _roots = roots);
-    } catch(e) {if (epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = e.toString(); });}
+    } catch(e) {if (mounted && epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = friendlyError(e, nepali: context.usesNepali); });}
     finally {if (epoch == _epoch && checkCalendarSession()) setState(() => _busy = false);}
   }
   Future<void> _resolve() async {
@@ -94,7 +95,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
       });
       if (epoch != _epoch || !checkCalendarSession()) return;
       setState(() => _preview = Map<String, dynamic>.from(result as Map));
-    } catch(e) {if (epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = e.toString(); });}
+    } catch(e) {if (mounted && epoch == _epoch && checkCalendarSession()) setState(() { _errorKey = null; _errorText = friendlyError(e, nepali: context.usesNepali); });}
     finally {if (epoch == _epoch && checkCalendarSession()) setState(() => _busy = false);}
   }
   @override

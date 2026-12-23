@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
+import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
@@ -36,7 +38,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
   Future<void> _search() async {
     setState((){_busy=true;_error=null;});
     try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState(()=>_people=people);}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
   @override
@@ -80,7 +82,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
   void dispose(){_title.dispose();_description.dispose();_query.dispose();super.dispose();}
   Future<void> _reload()async{
     try{final info=await widget.api.requestJson(_path) as Map<String,dynamic>;if(mounted){setState((){_info=info;_title.text=info['title'];_description.text=info['description']??'';});}}
-    catch(e){if(mounted){setState((){_info=null;_error=e.toString();});}}
+    catch(e){if(mounted){setState((){_info=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
   }
   Future<void> _change(String path,String method,Map<String,dynamic> data,{String? confirm})async{
     if(_busy||_info==null){return;}
@@ -91,13 +93,13 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
       FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(labels['confirm']!))]));if(accepted!=true||!mounted){return;}}
     setState((){_busy=true;_error=null;});
     try{await widget.api.requestJson('$_path$path',method:method,data:{...data,'version':_info!['version']});}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     await _reload();if(mounted){setState(()=>_busy=false);}
   }
   Future<void> _search()async{
     setState((){_busy=true;_error=null;});
     try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState(()=>_people=people);}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
   @override
@@ -241,7 +243,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            '${m['name']} · ${m['role']}',
+                            [(m['name'] ?? '').toString(), if (groupRoleLabel(context, m['role']) case final role?) role].join(' · '),
                             style: Theme.of(context).textTheme.bodyLarge,
                           ),
                         ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
@@ -15,7 +16,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
  Future<void> _load([String? before]) async {
   setState(()=>_busy=true);
   try {final page=await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports${before==null?'':'?before=${Uri.encodeComponent(before)}'}');if(mounted){setState((){_page=page as Map;_error=null;});}}
-  catch(e){if(mounted){setState((){_page=null;_error=e.toString();});}}
+  catch(e){if(mounted){setState((){_page=null;_error=friendlyError(e, nepali: context.usesNepali);});}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _review(Map c,String decision) async {
@@ -23,7 +24,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports/${c['sequence']}/review',method:'POST',data:{'decision':decision,'notes':result['reason']});if(mounted){await _load();}}
-  catch(e){if(mounted){setState(()=>_error=e.toString());}}
+  catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _restore(Map c) async {
@@ -31,7 +32,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comments/${c['commentId']}/restore',method:'POST',data:{'version':c['moderationVersion'],'reason':result['reason']});if(mounted){await _load();}}
-  catch(e){if(mounted){setState(()=>_error=e.toString());}}
+  catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  @override

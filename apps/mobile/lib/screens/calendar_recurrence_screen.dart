@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
@@ -74,7 +75,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
     if (_busy || !_current()) return;
     setState(() { _busy = true; _errorKey = null; _errorText = null; _preview = null; });
     try { await action(); }
-    catch (e) { if (_current()) setState(() { _errorKey = null; _errorText = e.toString(); }); }
+    catch (e) { if (mounted && _current()) setState(() { _errorKey = null; _errorText = friendlyError(e, nepali: context.usesNepali); }); }
     finally { if (_current()) setState(() => _busy = false); }
   }
   Future<void> _propose() async {

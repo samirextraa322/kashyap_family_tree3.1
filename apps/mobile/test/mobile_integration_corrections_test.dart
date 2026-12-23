@@ -120,7 +120,7 @@ void main() {
     expect(sent!['proposedChanges'],
         {'deathDateBs': '2083-02-03', 'evidenceAssetId': 'retain'});
     expect(submit, findsNothing);
-    expect(find.text('RECORD_DEATH · PENDING'), findsOneWidget);
+    expect(find.text('Record a death · Waiting for review'), findsOneWidget);
   });
   for (final existingChild in [false, true]) {
     testWidgets('child correction preserves link identity: $existingChild',

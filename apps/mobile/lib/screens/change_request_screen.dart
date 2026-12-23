@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/friendly_error.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 
@@ -319,7 +320,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       setState(() {
         _isSuccess = false;
         _messageKey = null;
-        _message = e.toString().replaceAll('Exception: ', '');
+        _message = friendlyError(e, nepali: context.usesNepali);
       });
     } finally {
       if (mounted) {

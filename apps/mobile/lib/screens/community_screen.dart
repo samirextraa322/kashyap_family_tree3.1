@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -169,12 +170,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
       await work();
       await _load();
     } catch (error) {
-      if (!_current) return;
+      if (!mounted || !_current) return;
       final access = socialAccessFailure(error);
       if (access == SocialAccess.signedOut || access == SocialAccess.unknown) {
         await _load();
       } else {
-        setState(() => _error = error.toString());
+        setState(() => _error = friendlyError(error, nepali: context.usesNepali));
       }
     } finally {
       if (_current) setState(() => _busy = false);
@@ -266,7 +267,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     }
   }

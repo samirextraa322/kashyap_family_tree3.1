@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -33,7 +34,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
       setState(() { _articles = data as List<dynamic>; });
     } catch (e) {
       if (mounted && epoch == _epoch && widget.apiService.authToken == token) {
-        setState(() { _error = e.toString().replaceAll('Exception: ', ''); });
+        setState(() { _error = friendlyError(e, nepali: context.usesNepali); });
       }
     } finally {
       if (mounted && epoch == _epoch) { setState(() { _loading = false; }); }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -24,7 +25,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       final response=await widget.apiService.requestJson('/map/households${_district.text.trim().isEmpty?'':'?district=${Uri.encodeQueryComponent(_district.text.trim())}'}');
       final mine=widget.apiService.authToken==null?null:await widget.apiService.requestJson('/map/mine');
       if(mounted){setState((){_points=response['data'] as List;_mine=mine as Map<String,dynamic>?;_error=null;_loading=false;});}
-    }catch(e){if(mounted){setState((){_error=e.toString();_loading=false;});}}
+    }catch(e){if(mounted){setState((){_error=friendlyError(e, nepali: context.usesNepali);_loading=false;});}}
   }
   Future<void> _edit()async{
     await Navigator.push(context,MaterialPageRoute(builder:(_)=>_HouseholdEditor(api:widget.apiService,record:_mine)));
@@ -32,7 +33,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
   }
   Future<void> _withdraw()async{
     try{await widget.apiService.requestJson('/map/mine',method:'DELETE');await _load();}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   String _statusText(BuildContext context, Object? status) {
     final copy = context.launchText;
@@ -95,7 +96,7 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
   Future<void> _save()async{
     if(!_form.currentState!.validate()){return;}setState(()=>_busy=true);
     try{await widget.api.requestJson('/map/mine',method:'PUT',data:{for(final k in ['title','district','municipality'])k:_fields[k]!.text.trim(),'latitude':double.tryParse(_fields['latitude']!.text),'longitude':double.tryParse(_fields['longitude']!.text),'visibility':_visibility,'mapConsent':_consent,'protectedLocation':_protected,'version':widget.record?['version']??0});if(mounted){Navigator.pop(context);}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
   @override

@@ -70,7 +70,7 @@ void main() {
         'primaryNameEnglish': 'Corrected',
         'gender': 'OTHER',
       });
-      expect(find.text('$type · PENDING'), findsOneWidget);
+      expect(find.text('Add a parent · Waiting for review'), findsOneWidget);
       expect(find.byKey(const ValueKey('proposal-resubmit')), findsNothing);
     });
     for (final alias in ['parentPersonId', 'parentId']) {
@@ -203,13 +203,14 @@ void main() {
 
   testWidgets('parent terminal and already pending proposals remain read-only',
       (tester) async {
-    for (final status in [
-      'PENDING',
-      'APPROVED',
-      'REJECTED',
-      'WITHDRAWN',
-      'SUPERSEDED'
-    ]) {
+    const labels = {
+      'PENDING': 'Waiting for review',
+      'APPROVED': 'Approved',
+      'REJECTED': 'Not approved',
+      'WITHDRAWN': 'Withdrawn',
+      'SUPERSEDED': 'Replaced by a newer request',
+    };
+    for (final status in labels.keys) {
       final api = GenealogyApiService(client: MockClient((r) async {
         expect(r.method, 'GET');
         return jsonResponse(proposalRow(
@@ -221,7 +222,7 @@ void main() {
           home: MyChangeRequestsScreen(
               key: ValueKey(status), api: api, initialId: 'parent')));
       await tester.pumpAndSettle();
-      expect(find.text('ADD_PARENT_LINK · $status'), findsOneWidget);
+      expect(find.text('Add a parent · ${labels[status]}'), findsOneWidget);
       expect(find.byKey(const ValueKey('proposal-resubmit')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       api.dispose();

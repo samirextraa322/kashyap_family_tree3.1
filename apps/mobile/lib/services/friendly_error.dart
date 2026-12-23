@@ -1,0 +1,49 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'genealogy_api_service.dart';
+
+/// Turns any failure into plain words with a next step, in one language.
+/// Server texts are technical and English only, so they are never shown.
+String friendlyError(Object error, {required bool nepali}) {
+  String say(String ne, String en) => nepali ? ne : en;
+  if (error is SocketException ||
+      error is http.ClientException ||
+      error is TimeoutException) {
+    return say('इन्टरनेट जडान भएन। जडान जाँचेर फेरि प्रयास गर्नुहोस्।',
+        'No connection. Check your internet and try again.');
+  }
+  return switch (_status(error)) {
+    400 || 422 => say('यो विवरण स्वीकार भएन। जाँचेर फेरि प्रयास गर्नुहोस्।',
+        'Something here was not accepted. Check it and try again.'),
+    401 => say('तपाईंको साइन इन सकिएको छ। फेरि साइन इन गर्नुहोस्।',
+        'Your sign-in has ended. Please sign in again.'),
+    403 => say('तपाईंलाई यो गर्ने अनुमति छैन।',
+        'You do not have permission to do this.'),
+    404 || 410 => say('यो अब उपलब्ध छैन।', 'This is no longer available.'),
+    409 => say('यो अरू कसैले परिवर्तन गरेको छ। नयाँ विवरण हेरेर फेरि प्रयास गर्नुहोस्।',
+        'This was changed in the meantime. Refresh and try again.'),
+    413 => say('यो फाइल धेरै ठूलो छ। सानो फाइल छान्नुहोस्।',
+        'This file is too large. Choose a smaller one.'),
+    415 => say('यस्तो फाइल मिल्दैन। अर्को फाइल छान्नुहोस्।',
+        'This type of file does not work. Choose another one.'),
+    429 => say('धेरै पटक प्रयास भयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+        'Too many tries. Wait a little and try again.'),
+    final status? when status >= 500 => say(
+        'हाम्रो तर्फबाट समस्या भयो। केही समयपछि फेरि प्रयास गर्नुहोस्।',
+        'Something went wrong on our side. Try again in a little while.'),
+    _ => say('यो काम पूरा भएन। फेरि प्रयास गर्नुहोस्।',
+        'That did not work. Please try again.'),
+  };
+}
+
+int? _status(Object error) {
+  if (error is ApiRequestException) {
+    return error.statusCode;
+  }
+  // Older calls put the status in brackets at the end of the message.
+  final match = RegExp(r'\((\d{3})\)$').firstMatch(error.toString());
+  return match == null ? null : int.parse(match[1]!);
+}

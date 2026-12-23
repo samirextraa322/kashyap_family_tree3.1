@@ -355,7 +355,7 @@ class _MemorialFormState extends State<MemorialForm> {
         idempotencyKey: _idempotencyKey!,
         data: body,
       );
-      if (!_current) {
+      if (!mounted || !_current) {
         return;
       }
       setState(() {
@@ -366,14 +366,14 @@ class _MemorialFormState extends State<MemorialForm> {
     } on StateError {
       if (mounted && !_current) {
         _expireSession();
-      } else if (_current) {
+      } else if (mounted && _current) {
         setState(() {
           _submitting = false;
           _submitError = memorialErrorMessage(context, const FormatException());
         });
       }
     } catch (error) {
-      if (!_current) {
+      if (!mounted || !_current) {
         return;
       }
       setState(() {

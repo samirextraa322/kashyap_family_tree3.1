@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import 'community_format.dart';
@@ -348,7 +349,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {
@@ -373,7 +374,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     }
   }
@@ -511,7 +512,7 @@ class _CommunityModerationHistoryScreenState
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = friendlyError(e, nepali: context.usesNepali);
           _items = [];
           _loading = false;
         });
@@ -639,7 +640,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     }
   }
@@ -676,7 +677,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {
@@ -939,7 +940,7 @@ class _CommunityReportEvidenceScreenState
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = friendlyError(e, nepali: context.usesNepali);
           _page = null;
         });
       }
@@ -1117,7 +1118,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString());
+        setState(() => _error = friendlyError(error, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {
@@ -1140,7 +1141,9 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
     final video = _video;
     final caption = _caption.text.trim();
     if (owner == null || video == null || caption.isEmpty) {
-      setState(() => _error = 'Sign in, choose a video and add a caption');
+      setState(() => _error = context.launchText(
+          ne: 'भिडियो छानेर छोटो विवरण लेख्नुहोस्।',
+          en: 'Choose a video and add a caption.'));
       return;
     }
     setState(() {
@@ -1167,7 +1170,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString());
+        setState(() => _error = friendlyError(error, nepali: context.usesNepali));
       }
     } finally {
       if (mounted) {

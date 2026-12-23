@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/look_parts.dart';
@@ -339,7 +340,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 child: ListTile(
                     title: Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: SoftPill('${item['type']} · ${item['status']}',
+                        child: SoftPill('${changeTypeLabel(context, item['type'])} · ${changeStatusLabel(context, item['status'])}',
                             background: AppTheme.stone)),
                     subtitle: Text(item['reason']?.toString() ?? ''),
                     onTap: () {
@@ -349,7 +350,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           if (row != null) ...[
             Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: SoftPill('${row['type']} · ${row['status']}')),
+                child: SoftPill('${changeTypeLabel(context, row['type'])} · ${changeStatusLabel(context, row['status'])}')),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)
