@@ -168,7 +168,7 @@ void main() {
     expect(
         (calls.single.arguments as Map)['text'],
         'Fictional gathering\n'
-        '2 Jan 2027, 10:00 AM · Nepal time\n'
+        'Sat, 2 Jan 2027 · 10:00 AM · Nepal time\n'
         'Venue: Fictional hall\n'
         'Reply in the Nepali Bansawali app');
   });
