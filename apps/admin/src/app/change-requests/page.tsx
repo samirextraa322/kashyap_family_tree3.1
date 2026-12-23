@@ -94,6 +94,8 @@ export default function ChangeRequestsAdminPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string>('PENDING');
   const [activeRequest, setActiveRequest] = useState<ChangeRequestDetailDto | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeRequest?.id ?? null;
   const [reviewNotes, setReviewNotes] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -111,6 +113,14 @@ export default function ChangeRequestsAdminPage() {
     void loadRequests();
   }, [accessToken, selectedStatus, identity]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function changeStatus(status: string) {
+    if (status === selectedStatus) return;
+    setRequests([]);
+    setActiveRequest(null);
+    setReviewNotes('');
+    setSelectedStatus(status);
+  }
+
   async function loadRequests() {
     if (!accessToken) return;
     const sequence = ++listSequence.current;
@@ -123,7 +133,10 @@ export default function ChangeRequestsAdminPage() {
       );
       if (scopeRef.current !== scope || listSequence.current !== sequence) return;
       setRequests(data);
-      setActiveRequest(data.length > 0 ? data[0] : null);
+      // A background refresh must never swap the request under review for another one.
+      const open = data.find((r) => r.id === activeIdRef.current) ?? null;
+      setActiveRequest(open);
+      if (!open) setReviewNotes('');
     } catch (err: unknown) {
       if (scopeRef.current !== scope || listSequence.current !== sequence) return;
       setLoadError(err instanceof Error ? err.message : 'Unable to load change requests');
@@ -196,14 +209,14 @@ export default function ChangeRequestsAdminPage() {
             key={st}
             size="sm"
             variant={selectedStatus === st ? 'primary' : 'secondary'}
-            onClick={() => setSelectedStatus(st)}
+            onClick={() => changeStatus(st)}
           >
             {st === 'ALL' ? 'All' : formatEnumLabel(st)}
           </Button>
         ))}
       </div>
 
-      {loading ? (
+      {loading && requests.length === 0 ? (
         <div
           className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
           aria-label="Loading change requests"
@@ -218,7 +231,7 @@ export default function ChangeRequestsAdminPage() {
           description="Proposed edits and relationship updates from members will appear here for side-by-side review."
           action={
             selectedStatus !== 'ALL' ? (
-              <Button variant="outline" size="sm" onClick={() => setSelectedStatus('ALL')}>
+              <Button variant="outline" size="sm" onClick={() => changeStatus('ALL')}>
                 Show all requests
               </Button>
             ) : undefined

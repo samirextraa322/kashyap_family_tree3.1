@@ -22,17 +22,15 @@ export function Field({
 }: FieldProps) {
   return (
     <div className={cn('space-y-1.5', className)}>
-      <label
-        htmlFor={htmlFor}
-        className="block text-sm font-medium text-slate-700"
-      >
-        {label}
+      <div className="flex gap-1 text-sm font-medium text-slate-700">
+        <label htmlFor={htmlFor}>{label}</label>
+        {/* Outside the label, so the field's name stays the plain label text. */}
         {required && (
-          <span className="ml-1 text-red-700" aria-hidden="true">
+          <span className="text-red-700" aria-hidden="true">
             *
           </span>
         )}
-      </label>
+      </div>
       {children}
       {hint && !error && <p className="text-xs text-slate-500">{hint}</p>}
       {error && (

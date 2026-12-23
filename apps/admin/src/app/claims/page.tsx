@@ -99,7 +99,6 @@ export default function ClaimsAdminPage() {
       if (requestVersion === loadVersion.current && scopeRef.current === scope) {
         setClaims(data);
         setLoadedScope(scope);
-        if (data.length > 0) setActiveClaim(data[0]);
       }
     } catch {
       if (requestVersion === loadVersion.current && scopeRef.current === scope) {

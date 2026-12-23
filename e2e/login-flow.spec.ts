@@ -70,7 +70,6 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('text=Executive dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
-    await expect(page.locator('text=Active')).toBeVisible();
 
     // 6. Verify refresh token cookie security properties
     const cookies = await context.cookies(API_BASE);

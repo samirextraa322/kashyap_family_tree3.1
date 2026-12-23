@@ -76,6 +76,7 @@ test('review and final decision requests use the signed-in actor and exact separ
   // The same reviewer cannot be offered a final decision, even in a mocked response.
   await expect(page.getByRole('button', { name: /Request final approval/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer, reviewerNotes: 'Different independent reviewer' };
+  await page.getByRole('button', { name: 'Close panel' }).click();
   await page.getByRole('button', { name: /Reload/ }).click(); await inspect(page);
   await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional final rejection');
   await page.getByRole('button', { name: /Request final rejection/ }).click();
@@ -84,6 +85,7 @@ test('review and final decision requests use the signed-in actor and exact separ
     authorityComments: 'Explicit fictional final rejection', decision: 'REJECTED' } });
   await expect(page.getByRole('button', { name: /Request review|Request final/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer };
+  await page.getByRole('button', { name: 'Close panel' }).click();
   await page.getByRole('button', { name: /Reload/ }).click(); await inspect(page);
   await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional proposal-only approval');
   await page.getByRole('button', { name: /Request final approval/ }).click();
