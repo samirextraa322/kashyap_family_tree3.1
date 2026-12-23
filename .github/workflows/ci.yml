@@ -446,7 +446,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m/' apps/mobile/android/gradle.properties
-          printf '\nkotlin.compiler.execution.strategy=in-process\norg.gradle.workers.max=2\n' >> apps/mobile/android/gradle.properties
+          # Runner-level settings: build_usb_test.py accepts only the reviewed memory cap inside the project file.
+          mkdir -p "$HOME/.gradle"
+          printf 'kotlin.compiler.execution.strategy=in-process\norg.gradle.workers.max=2\n' >> "$HOME/.gradle/gradle.properties"
       - name: Install, launch and verify the Android app
         uses: reactivecircus/android-emulator-runner@v2
         with:
