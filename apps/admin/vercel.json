@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "cd ../.. && npx --yes pnpm@9.15.9 install --frozen-lockfile",
+  "buildCommand": "cd ../.. && npx --yes pnpm@9.15.9 build:packages && npx --yes pnpm@9.15.9 --filter @kashyap/admin build",
+  "build": {
+    "env": {
+      "ADMIN_API_ORIGIN": "https://kashyap-api-staging.onrender.com",
+      "NEXT_PUBLIC_API_URL": "/backend",
+      "NEXT_PUBLIC_SOCKET_ORIGIN": "https://kashyap-api-staging.onrender.com",
+      "NEXT_PUBLIC_ENABLE_EMAIL_PILOT": "true"
+    }
+  }
+}

@@ -24,6 +24,7 @@ function blueprintEnv(): Record<string, string> {
 
 const OWNER_VALUES: Record<string, string> = {
   DATABASE_URL: 'postgresql://fictional:fictional@pooler.example.invalid:5432/postgres?uselibpqcompat=true&sslmode=require',
+  CORS_ORIGINS: 'https://admin.example.invalid',
   REDIS_URL: 'rediss://default:fictional@redis.example.invalid:6379',
   RESEND_API_KEY: 'fictional-key',
   EMAIL_SENDER: 'Fictional <no-reply@example.invalid>',

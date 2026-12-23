@@ -19,7 +19,7 @@ import { ProcessRole, processRole } from '../runtime/process-role';
 const BOOLEAN_FLAGS = [
   'AUTH_DEV_LOGIN_ENABLED', 'MALWARE_SCAN_DEV_HEURISTIC_ONLY', 'USE_PG_MEM', 'USE_REAL_POSTGRES',
   'SEED_ADMINS', 'RUN_ORPHAN_WORKER', 'RUN_LEGACY_MEDIA_WORKER', 'RUN_IMAGE_WORKER', 'CHAT_MEDIA_ENABLED',
-  'COMMUNITY_REELS_ENABLED', 'CHAT_CALLS_ENABLED', 'AUTH_EMAIL_PILOT_ENABLED', 'ALLOW_SIMULATED_NOTIFICATIONS',
+  'COMMUNITY_REELS_ENABLED', 'CHAT_CALLS_ENABLED', 'AUTH_EMAIL_PILOT_ENABLED', 'AUTH_EMAIL_PILOT_OPEN', 'ALLOW_SIMULATED_NOTIFICATIONS',
   'ALLOW_IN_MEMORY_AUTH_FALLBACK', 'MEDIA_S3_FORCE_PATH_STYLE', 'MEDIA_REQUIRE_BUCKET_VERSIONING',
   'SIMULATE_SCANNER_FAILURE', 'USE_SPARROW_SMS', 'MIN_AGE_ENFORCEMENT_ENABLED',
   'AUTH_ACCESS_INVITES_ENFORCED', 'ANALYTICS_ENABLED', 'CALENDAR_REMINDER_EDGES_ENABLED', 'RETENTION_PURGE_ENABLED',
@@ -136,6 +136,11 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const accessInviteHashKey = (env.ACCESS_INVITE_HASH_KEY || '').trim();
   if (accessInvitesEnforced && accessInviteHashKey.length < SECRET_MIN) {
     problems.push(`ACCESS_INVITE_HASH_KEY is required when AUTH_ACCESS_INVITES_ENFORCED=true and must be at least ${SECRET_MIN} characters`);
+  }
+
+  // Enforced invites silently win over open sign-up, so refuse the contradiction instead of blocking testers.
+  if (accessInvitesEnforced && env.AUTH_EMAIL_PILOT_OPEN === 'true') {
+    problems.push('AUTH_EMAIL_PILOT_OPEN=true needs AUTH_ACCESS_INVITES_ENFORCED=false');
   }
 
   const analyticsEnabled = env.ANALYTICS_ENABLED === 'true';

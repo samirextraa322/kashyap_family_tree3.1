@@ -9,6 +9,8 @@ import { ApiClient } from '../../lib/api-client';
 interface Conversation {id:string;title:string;type:string;isParticipant:boolean;unreadCount:number}
 interface Message {attachment?:{id:string;mimeType:string;byteSize:number;fileName:string}|null;id:string;senderUserId:string;content:string;sequence:number;isDeleted:boolean;readByUserIds:string[];deliveredToUserIds:string[]}
 const API=process.env.NEXT_PUBLIC_API_URL||'http://127.0.0.1:3000';
+// Hosting proxies do not carry WebSockets, so the socket connects to the API origin directly.
+const SOCKET_ORIGIN=process.env.NEXT_PUBLIC_SOCKET_ORIGIN||API;
 export default function ChatPage(){
  const {accessToken,user,isLoading,refreshSession}=useAuth();
  const [conversations,setConversations]=useState<Conversation[]>([]),[selected,setSelected]=useState<Conversation|null>(null),[messages,setMessages]=useState<Message[]>([]);
@@ -47,7 +49,7 @@ export default function ChatPage(){
   const acknowledgeRead=()=>{if(document.visibilityState==='visible'&&socket.current?.readyState===WebSocket.OPEN&&latestReceived>0)socket.current.send(JSON.stringify({type:'read',sequence:latestReceived}));};
   document.addEventListener('visibilitychange',acknowledgeRead);
   function connect(){
-   const ws=new WebSocket(`${API.replace(/^http/,'ws')}/chat/socket`);socket.current=ws;
+   const ws=new WebSocket(`${SOCKET_ORIGIN.replace(/^http/,'ws')}/chat/socket`);socket.current=ws;
    ws.onopen=()=>ws.send(JSON.stringify({type:'auth',token:accessToken}));
    ws.onmessage=(event)=>{
     const data=JSON.parse(event.data);

@@ -32,6 +32,31 @@ describe('Email identity and delivery boundaries', () => {
     }
   });
 
+  it('sends codes to any address only while AUTH_EMAIL_PILOT_OPEN is exactly true', async () => {
+    const env = process.env;
+    process.env = { ...env, AUTH_EMAIL_PILOT_ENABLED: 'true', AUTH_EMAIL_PILOT_ALLOWLIST: '',
+      AUTH_EMAIL_PILOT_OPEN: 'false', EMAIL_OTP_HASH_KEY: 'x'.repeat(32) };
+    try {
+      const redis = { isReady: () => true, eval: jest.fn().mockResolvedValue(1) };
+      const provider = { sendCode: jest.fn() };
+      const auth = new EmailAuthService(redis as any, {} as any, {} as any, {} as any,
+        { recordAuditIntent: jest.fn() } as any, {} as any, provider as any);
+      await auth.request('new-friend@example.org', 'test');
+      expect(provider.sendCode).not.toHaveBeenCalled();
+      process.env.AUTH_EMAIL_PILOT_OPEN = 'true';
+      await auth.request('new-friend@example.org', 'test');
+      expect(provider.sendCode).toHaveBeenCalledTimes(1);
+    } finally {
+      process.env = env;
+    }
+  });
+
+  it('refuses open sign-up together with enforced invites', () => {
+    const base = { NODE_ENV: 'test', AUTH_EMAIL_PILOT_OPEN: 'true', ACCESS_INVITE_HASH_KEY: 'y'.repeat(32) };
+    expect(() => loadAppConfig({ ...base, AUTH_ACCESS_INVITES_ENFORCED: 'true' })).toThrow('AUTH_EMAIL_PILOT_OPEN');
+    expect(() => loadAppConfig({ ...base, AUTH_ACCESS_INVITES_ENFORCED: 'false' })).not.toThrow();
+  });
+
   it('AC-IAM-09-1: writes a decoy Redis challenge without provider delivery when access invites are enforced', async () => {
     const env = process.env;
     process.env = { ...env, EMAIL_OTP_HASH_KEY: 'x'.repeat(32) };

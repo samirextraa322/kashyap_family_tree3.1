@@ -50,7 +50,7 @@ Use a **separate, empty** Supabase database for staging. Don't point staging at 
 | `MEDIA_S3_REGION` | Region shown on the S3 Connection page |
 | `AWS_ACCESS_KEY_ID` | S3 access key ID |
 | `AWS_SECRET_ACCESS_KEY` | S3 secret access key |
-| `AUTH_EMAIL_PILOT_ALLOWLIST` | Comma-separated test mailboxes allowed to sign in, starting with yours |
+| `AUTH_EMAIL_PILOT_ALLOWLIST` | Comma-separated test mailboxes. Used only when `AUTH_EMAIL_PILOT_OPEN` is `false`; it can stay empty |
 
 Render generates `JWT_SECRET`, `EMAIL_OTP_HASH_KEY`, `ACCESS_INVITE_HASH_KEY`, `MEDIA_HMAC_SECRET` and `MFA_ENCRYPTION_KEY` for you. Don't change them later, or every sign-in, code and signed link becomes invalid.
 
@@ -71,9 +71,8 @@ Free services sleep after 15 minutes without traffic. While asleep, reminders an
 
 ## Step 5: make yourself the first admin
 
-1. The first sign-in needs a temporary switch. While `AUTH_ACCESS_INVITES_ENFORCED=true`, the allowlist is ignored and a new database has no invites, so nobody gets a code (audit event `ACCESS_INVITE_DENIED`). In Render, open **Environment**, set `AUTH_ACCESS_INVITES_ENFORCED` to `false`, and save. Only allowlisted emails can sign in meanwhile. After step 2, set it back to `true`: existing accounts keep access.
+1. Sign in once from the app with your email. This creates your account. Sign-in is open to every email address while `AUTH_EMAIL_PILOT_OPEN=true` and `AUTH_ACCESS_INVITES_ENFORCED=false`. The app refuses to start if both are `true`.
 
-   Then sign in once from the app (or with `POST /auth/email/request` and `POST /auth/email/verify`) using an allowlisted email. This creates your account.
 2. In the Supabase **SQL editor** for the staging database, run the query below. Use your own email.
 
 ```sql
@@ -83,7 +82,9 @@ FROM account_email_identities WHERE email = lower('you@example.com');
 ```
 
 3. Sign in again so your new role is in your token. Admin actions may ask you to set up MFA first.
-4. From there, issue access invites to your other test accounts in the app. Invites are required (`AUTH_ACCESS_INVITES_ENFORCED=true`).
+4. New people sign in the same way. Their accounts start unlinked; an admin links them to a family record on the admin website (Step 7).
+
+**To close open testing:** set `AUTH_EMAIL_PILOT_OPEN` to `false` and `AUTH_ACCESS_INVITES_ENFORCED` to `true`. Existing accounts keep access; new people then need an invite from **My account → Invite family member**. Resend's sending limits also apply to sign-in codes, so check your plan before sharing widely.
 
 ## Step 6: turn on BS dates (decision DL-20261212-001)
 
@@ -143,3 +144,12 @@ If startup logs `DATABASE_SSL_CONFIG_INVALID`, the message says which part is wr
 - **To an earlier build:** in Render, open **Events**, pick an earlier deploy and choose **Rollback**. The data stays.
 - **Schema:** migrations only move forward on deploy. The down migrations are tested, but run them by hand only after checking `docs/development-control/R0_RC1_BACKEND.md`.
 - **To start fresh:** delete and recreate the staging Supabase database. Staging holds fictional data only.
+
+## Step 7: put the admin website online (Vercel)
+
+The build settings are in `apps/admin/vercel.json`. The site calls the API through its own `/backend` path, because the sign-in cookie only works on one site.
+
+1. In Vercel, import `samirextraa322/kashyap_family_tree3.1` and set **Root Directory** to `apps/admin`. Leave "include files outside the root directory" on.
+2. Set the production branch to `feat/application-completion`, then deploy.
+3. In Render, set `CORS_ORIGINS` to the exact site address, for example `https://your-project.vercel.app` (no slash at the end). Until this is set, the site cannot sign in.
+4. Open the site, sign in with your admin email and set up the authenticator app when asked.
