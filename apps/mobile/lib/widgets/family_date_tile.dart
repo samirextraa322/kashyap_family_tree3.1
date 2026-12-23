@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
+import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import 'heritage.dart';
+import 'look/look_parts.dart';
 
 /// One birthday or event, shared by Home and the Events tab. Heights follow the
 /// text, so long names and large text wrap instead of overflowing.
@@ -36,64 +39,95 @@ class FamilyDateTile extends StatelessWidget {
         ? '${item.relativeDayLabel(context)} · ${item.formattedDate(context)}'
         : item.formattedDate(context);
     final venue = item.venue;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(item.displayTitle(context), style: theme.textTheme.titleMedium),
+        if (item.isBirthday)
+          Text(copy(ne: 'जन्मदिन', en: 'Birthday'),
+              style: theme.textTheme.bodySmall),
+        Text(date, style: theme.textTheme.bodySmall),
+        if (venue != null) Text(venue, style: theme.textTheme.bodySmall),
+      ],
+    );
+    final trailing = _trailing(context);
+    return Material(
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                item.isBirthday ? Icons.cake_outlined : Icons.event_outlined,
-                color: AppTheme.saffron,
-              ),
-              const SizedBox(width: 12),
+        borderRadius: BorderRadius.circular(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              _dateTile(context),
+              const SizedBox(width: 14),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(item.displayTitle(context),
-                        style: theme.textTheme.titleMedium),
-                    if (item.isBirthday)
-                      Text(copy(ne: 'जन्मदिन', en: 'Birthday'),
-                          style: theme.textTheme.bodySmall),
-                    Text(date, style: theme.textTheme.bodyMedium),
-                    if (venue != null)
-                      Text(venue, style: theme.textTheme.bodySmall),
-                    if (showReply && !item.isBirthday && !item.isPrivate)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          copy(
-                              ne: 'तपाईंको जवाफ: ${rsvpStatusLabel(context, item.myRsvp)}',
-                              en: 'Your reply: ${rsvpStatusLabel(context, item.myRsvp)}'),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    if (item.isBirthday && onSendWishes != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: OutlinedButton.icon(
-                          key: ValueKey('send-wishes-${item.id}'),
-                          style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48)),
-                          onPressed: onSendWishes,
-                          icon: const Icon(Icons.chat_bubble_outline),
-                          label: Text(copy(
-                              ne: 'शुभकामना पठाउनुहोस्', en: 'Send wishes')),
-                        ),
-                      ),
-                  ],
+                // The pill or button moves under the words when it cannot fit.
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [words, if (trailing != null) trailing],
+                  ),
                 ),
               ),
-              if (onOpen != null) const Icon(Icons.chevron_right),
-            ],
+            ]),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _dateTile(BuildContext context) {
+    final date = parseIsoDateOnly(item.nepalDateYmd)!;
+    // "24 Dec 2026" in the chosen language; only the day and month are shown.
+    final parts =
+        friendlyDate(date, nepali: context.usesNepali).split(' ');
+    return DateTile(
+        day: parts[0],
+        month: parts[1],
+        color: item.daysAway <= 1 ? AppTheme.softPeach : AppTheme.marigoldSoft);
+  }
+
+  Widget? _trailing(BuildContext context) {
+    final copy = context.launchText;
+    if (item.isBirthday) {
+      if (onSendWishes == null) {
+        return ExcludeSemantics(
+            child: HeritageAvatar(name: item.displayTitle(context), size: 44));
+      }
+      return OutlinedButton(
+        key: ValueKey('send-wishes-${item.id}'),
+        style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.sindoor,
+            side: const BorderSide(color: AppTheme.sindoor, width: 1.5),
+            minimumSize: const Size(48, 48)),
+        onPressed: onSendWishes,
+        child:
+            Text(copy(ne: 'शुभकामना पठाउनुहोस्', en: 'Send wishes')),
+      );
+    }
+    if (!showReply || item.isPrivate) return null;
+    final reply = rsvpStatusLabel(context, item.myRsvp);
+    final (text, background, foreground) = switch (item.myRsvp) {
+      'GOING' => (reply, AppTheme.softPeach, AppTheme.sindoor),
+      'MAYBE' || 'DECLINED' => (reply, AppTheme.stone, AppTheme.textMuted),
+      _ => (
+          copy(ne: 'जवाफ दिनुहोस्', en: 'Reply'),
+          AppTheme.marigoldSoft,
+          AppTheme.marigoldInk
+        ),
+    };
+    return Semantics(
+      label: copy(ne: 'तपाईंको जवाफ: $reply', en: 'Your reply: $reply'),
+      excludeSemantics: true,
+      child: SoftPill(text, background: background, foreground: foreground),
     );
   }
 }

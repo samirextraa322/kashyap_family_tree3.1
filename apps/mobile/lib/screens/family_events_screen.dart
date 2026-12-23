@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/dhaka.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
@@ -108,28 +111,50 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     }
   }
 
+  /// A white pill on a grey track; the chosen side is also bolder.
   Widget _switch(BuildContext context) {
     final copy = context.launchText;
+    final style = Theme.of(context).textTheme.titleMedium;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: SegmentedButton<bool>(
-        key: const ValueKey('events-view-switch'),
-        showSelectedIcon: false,
-        segments: [
-          ButtonSegment(
-              value: false,
-              icon: const Icon(Icons.view_agenda_outlined),
-              label: Text(copy(ne: 'आउँदा', en: 'Upcoming'))),
-          ButtonSegment(
-              value: true,
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: Text(copy(ne: 'पात्रो', en: 'Calendar'))),
-        ],
-        selected: {_calendar},
-        onSelectionChanged: (selection) {
-          setState(() => _calendar = selection.first);
-          if (!_calendar) _load();
-        },
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+            color: AppTheme.stone, borderRadius: BorderRadius.circular(32)),
+        child: SegmentedButton<bool>(
+          key: const ValueKey('events-view-switch'),
+          showSelectedIcon: false,
+          expandedInsets: EdgeInsets.zero,
+          style: ButtonStyle(
+            minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+            side: const WidgetStatePropertyAll(BorderSide.none),
+            shape: const WidgetStatePropertyAll(StadiumBorder()),
+            backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.selected)
+                    ? Colors.white
+                    : AppTheme.stone),
+            foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.selected)
+                    ? AppTheme.textDark
+                    : AppTheme.textMuted),
+            textStyle: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.selected)
+                    ? style?.copyWith(fontWeight: FontWeight.w700)
+                    : style?.copyWith(fontWeight: FontWeight.w500)),
+          ),
+          segments: [
+            ButtonSegment(
+                value: false,
+                label: Text(copy(ne: 'आउँदा', en: 'Upcoming'))),
+            ButtonSegment(
+                value: true, label: Text(copy(ne: 'पात्रो', en: 'Calendar'))),
+          ],
+          selected: {_calendar},
+          onSelectionChanged: (selection) {
+            setState(() => _calendar = selection.first);
+            if (!_calendar) _load();
+          },
+        ),
       ),
     );
   }
@@ -153,9 +178,14 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.showBackButton,
-        title: Text(copy(ne: 'कार्यक्रम', en: 'Events')),
+        flexibleSpace: const SafeArea(
+            child:
+                Align(alignment: Alignment.topCenter, child: DhakaRibbon())),
+        title: Text(copy(ne: 'कार्यक्रम', en: 'Events'),
+            style: Theme.of(context).textTheme.headlineSmall),
         actions: [
           if (widget.messagesAction != null) widget.messagesAction!,
+          const SizedBox(width: 8),
         ],
       ),
       // Outside the scroll area, so the button never covers a row.
@@ -171,7 +201,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                     heroTag: 'events-add',
                     onPressed: () =>
                         _open(CalendarEventsScreen(apiService: widget.api)),
-                    icon: const Icon(Icons.add),
+                    icon: const AppIcon(AppGlyph.plus,
+                        size: 22, color: Colors.white),
                     label: Text(
                         copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
                   ),
@@ -183,7 +214,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
             _switch(context),
             if (!signedIn)
@@ -243,11 +274,14 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       if (item.bucket != previous) {
         previous = item.bucket;
         children.add(Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
           child: Semantics(
             header: true,
             child: Text(headings[item.bucket]!,
-                style: Theme.of(context).textTheme.titleLarge),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(color: AppTheme.textMuted)),
           ),
         ));
       }

@@ -157,10 +157,10 @@ void main() {
 
     final messages = find.byTooltip('Messages');
     final notifications = find.byTooltip('Notifications');
-    expect(find.descendant(of: find.byType(AppBar), matching: messages),
-        findsOneWidget);
-    expect(tester.getCenter(messages).dx,
-        lessThan(tester.getCenter(notifications).dx));
+    final header = find.byKey(const ValueKey('home-header'));
+    expect(find.descendant(of: header, matching: messages), findsOneWidget);
+    expect(tester.getCenter(notifications).dx,
+        lessThan(tester.getCenter(messages).dx));
     expect(find.byTooltip('Calendar'), findsNothing);
     expect(find.text('Calendar'), findsNothing);
     expect(tester.takeException(), isNull);

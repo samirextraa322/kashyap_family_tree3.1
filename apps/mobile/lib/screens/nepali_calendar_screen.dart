@@ -6,6 +6,9 @@ import '../services/genealogy_api_service.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/dhaka.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
   const NepaliCalendarScreen({
@@ -161,6 +164,12 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.showBackButton,
+        // The border marks the main tab; the calendar opened by itself has none.
+        flexibleSpace: widget.header == null
+            ? null
+            : const SafeArea(
+                child: Align(
+                    alignment: Alignment.topCenter, child: DhakaRibbon())),
         title: Text(
             context.launchText(ne: 'पारिवारिक पात्रो', en: 'Family calendar')),
         actions: [
@@ -189,7 +198,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     apiService: widget.api,
                     preferredAdDate: _day.ad,
                   )),
-                  icon: const Icon(Icons.event_outlined),
+                  icon: const AppIcon(AppGlyph.event, size: 20),
                   label: Text(context.launchText(
                       ne: 'कार्यक्रम व्यवस्थापन', en: 'Manage events')),
                 ),
@@ -249,7 +258,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               for (final event in _events)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_outlined),
+                  leading: const AppIcon(AppGlyph.event,
+                      color: AppTheme.sindoor),
                   title: Text(event.title),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _open(CalendarEventDetailScreen(
@@ -271,6 +281,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final next = BsDay.fromAd(last.add(const Duration(days: 1)));
     final offset = first.weekday % 7;
     return Card(
+      color: Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(children: [
@@ -372,11 +383,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         child: Material(
           color: selected ? colors.primaryContainer : Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
             side: isToday ? BorderSide(color: colors.primary) : BorderSide.none,
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => _select(day),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),

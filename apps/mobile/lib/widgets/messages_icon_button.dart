@@ -2,6 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
+
+/// The round grey button behind the icons at the top of a main tab.
+ButtonStyle roundIconStyle([Color background = AppTheme.stone]) =>
+    IconButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: AppTheme.textDark,
+        minimumSize: const Size(48, 48));
 
 /// Top-right Messages icon button (48 dp target) with optional unread badge.
 /// Shows no badge when signed out, not admitted, or unread count is 0.
@@ -25,13 +34,15 @@ class MessagesIconButton extends StatelessWidget {
             en: 'Messages, $unreadCount unread',
           )
         : label;
+    const chat = AppIcon(AppGlyph.chat, size: 24, color: AppTheme.textDark);
     final iconWidget = unreadCount > 0
         ? Badge(
             key: const ValueKey('messages-unread-badge'),
+            backgroundColor: AppTheme.sindoor,
             label: Text(context.bsNumber(unreadCount)),
-            child: const Icon(Icons.chat_bubble_outline),
+            child: chat,
           )
-        : const Icon(Icons.chat_bubble_outline);
+        : chat;
     return Semantics(
       label: semanticsLabel,
       button: true,
@@ -40,6 +51,7 @@ class MessagesIconButton extends StatelessWidget {
         child: IconButton(
           key: const ValueKey('appbar-messages-button'),
           tooltip: label,
+          style: roundIconStyle(),
           onPressed: onPressed,
           icon: iconWidget,
         ),

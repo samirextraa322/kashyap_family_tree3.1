@@ -162,7 +162,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify search results rendered
-      expect(find.text('Nepali Bansawali'), findsOneWidget);
+      // Home carries a greeting instead of an app name.
+      expect(find.byKey(const ValueKey('home-header')), findsOneWidget);
       expect(find.text('Krishna Bahadur Adhikari (Synthetic Test)'), findsOneWidget);
       expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
 
