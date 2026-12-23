@@ -81,7 +81,7 @@ export class PushDeliveryService {
         const row=(await this.db.query(`UPDATE push_delivery_attempts SET status='SENDING',claim_id=$2,
           lease_expires_at=clock_timestamp()+INTERVAL '2 minutes'
           WHERE id=$1 AND (status='PLANNED' OR (status='RETRY' AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())))
-          RETURNING *`,[attempt.id,claim])).rows[0];
+          RETURNING *,(SELECT d.event_type FROM notification_dispatches d WHERE d.id=dispatch_id) AS event_type`,[attempt.id,claim])).rows[0];
         if (!row) continue;
         let outcome: PushProviderOutcome={status:'REJECTED'};
         // Definite pre-send failures and ambiguous provider failures stay distinct.
@@ -92,7 +92,7 @@ export class PushDeliveryService {
           else {
             token=openPushToken(registration.token_envelope,JSON.stringify([registration.id,userId,registration.session_family_id,registration.platform,registration.generation]));
             try {
-              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize());
+              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize(),row.event_type);
               if (!outcome || !['ACCEPTED','INVALID_TOKEN','REJECTED','UNKNOWN','SKIPPED'].includes(outcome.status) ||
                 (outcome.status==='ACCEPTED' && !/^[a-f0-9]{64}$/.test(outcome.receiptHash))) outcome={status:'UNKNOWN'};
             } catch (err) {
