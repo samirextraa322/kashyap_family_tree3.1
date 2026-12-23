@@ -9,8 +9,9 @@ export function textField(value: unknown, label: string, max: number, min = 1): 
   return value.trim();
 }
 
+/** Any UUID PostgreSQL stores; version bits are not checked, since existing records may lack them. */
 export function uuid(value: unknown, label = 'ID'): string {
-  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
     throw new BadRequestException(`Invalid ${label}`);
   }
   return value;
