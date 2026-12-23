@@ -357,7 +357,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     final copy = context.launchText;
     final theme = Theme.of(context);
     final now = widget.now?.call();
-    final first = name.trim().split(RegExp(r'\s+')).first;
+    // A linked member is greeted by first name; others see the name they gave.
+    final first = status ? name.trim().split(RegExp(r'\s+')).first : name.trim();
     final bs = BsDay.today(now);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
