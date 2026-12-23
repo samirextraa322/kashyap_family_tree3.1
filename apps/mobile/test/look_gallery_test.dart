@@ -19,8 +19,10 @@ import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
+import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/family_date_picker.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 
@@ -459,6 +461,58 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    _registerShot(
+      name: '25-date-picker',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    key: const Key('open-picker'),
+                    onPressed: () => showFamilyDatePicker(
+                      context,
+                      initial: DateTime.utc(2027, 1, 2),
+                      first: DateTime.utc(2026, 12, 24),
+                      last: DateTime.utc(2030, 1, 1),
+                    ),
+                    child: const Text('·'),
+                  ),
+                ),
+              ),
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('open-picker')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '26-tree-picture',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            ReadOnlyTreeScreen(
+              rootPersonId: GalleryFixture.mePersonId,
+              apiService: api,
+            ),
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const ValueKey('tree-share')));
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+        });
+        await tester.pumpAndSettle();
       },
     );
 
