@@ -71,8 +71,20 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_complete) { return widget.child(); }
     final copy = context.launchText;
+    // Opened from settings by an account that has no authenticator and cannot
+    // set one up: say so plainly instead of offering a code box.
+    if (widget.manageCredentials && _status?['enrolled'] == false && _status?['eligible'] != true) {
+      return Scaffold(
+        appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Security verification'))),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          Text(copy(ne: 'तपाईंको खातामा अतिरिक्त सुरक्षा बन्द छ।', en: 'Extra security is off for your account.')),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () => Navigator.maybePop(context), child: Text(copy(ne: 'फर्कनुहोस्', en: 'Go back'))),
+        ]),
+      );
+    }
+    if (_complete) { return widget.child(); }
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
     final valid = RegExp(_recovery ? r'^[a-f0-9]{32}$' : r'^\d{6}$').hasMatch(_code.text.trim());
@@ -103,6 +115,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
           ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'recovery-codes/renew'), child: Text(copy(ne: 'रिकभरी कोड नवीकरण गर्नुहोस्', en: 'Renew recovery codes'))),
           ElevatedButton(onPressed: _busy || !valid ? null : () => _submit(requestedOperation: 'replace/start'), child: Text(copy(ne: 'प्रमाणीकरणकर्ता बदल्नुहोस्', en: 'Replace authenticator'))),
         ] else if (_status != null) ...[
+          if (setup && _secret == null) Text(copy(ne: 'तपाईंको खातामा अतिरिक्त सुरक्षा बन्द छ।', en: 'Extra security is off for your account.')),
           Text(setup ? copy(ne: 'नेपाली वंशावलीका लागि समय-आधारित प्रमाणीकरणकर्ता सेटअप गर्नुहोस्।', en: 'Set up a time-based authenticator for Nepali Bansawali.') : copy(ne: 'जारी राख्न आफ्नो प्रमाणीकरणकर्ता कोड प्रविष्ट गर्नुहोस्।', en: 'Enter your authenticator code to continue.')),
           if (_secret != null) ...[
             Text(copy(ne: 'यो सेटअप कुञ्जी आफ्नो प्रमाणीकरणकर्तामा प्रविष्ट गर्नुहोस्। सेटअप १० मिनेटपछि समाप्त हुन्छ।', en: 'Enter this setup key in your authenticator. Setup expires after 10 minutes.')),

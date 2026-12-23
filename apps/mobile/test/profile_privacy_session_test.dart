@@ -168,8 +168,8 @@ void main() {
         .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
     await tester.pumpAndSettle();
     expect(find.text('Relatives'), findsOneWidget);
-    expect(
-        find.textContaining('within N generations as configured'), findsWidgets);
+    expect(find.textContaining('up to a set number of generations'), findsWidgets);
+    expect(find.textContaining('N generations'), findsNothing);
 
     final contact = find.byKey(const ValueKey('contactVisibility'));
     await tester.ensureVisible(contact);

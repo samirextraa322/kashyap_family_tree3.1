@@ -136,21 +136,47 @@ class _CalendarPeriodScreenState extends State<CalendarPeriodScreen> with Calend
    if(_busy)const Center(child:CircularProgressIndicator()),
    if(_page!=null)...[
     Text(copy(
-      ne:"${_page!['period']['source']} · ${_page!['period']['view']} · ${_page!['period']['date']}। सङ्ख्याले हाल उपलब्ध सबै कार्यक्रम समेट्छ; प्रत्येक पृष्ठमा बढीमा ५० कार्यक्रम हुन्छन्।",
-      en:"${_page!['period']['source']} · ${_page!['period']['view']} · ${_page!['period']['date']}. Counts cover all currently accessible events; each event page contains at most 50.")),
+      ne:"${_periodText(context)}। सङ्ख्याले हाल उपलब्ध सबै कार्यक्रम समेट्छ; प्रत्येक पृष्ठमा बढीमा ५० कार्यक्रम हुन्छन्।",
+      en:"${_periodText(context)}. Counts cover all currently accessible events; each event page contains at most 50.")),
     Wrap(children:[TextButton(onPressed:_page!['period']['previousDate']==null?null:(){if(checkCalendarSession() && !_busy && _page!=null)_load(date:_page!['period']['previousDate'] as String);},child:Text(copy(ne:'अघिल्लो पात्रो अवधि',en:'Previous calendar period'))),TextButton(onPressed:_page!['period']['nextDate']==null?null:(){if(checkCalendarSession() && !_busy && _page!=null)_load(date:_page!['period']['nextDate'] as String);},child:Text(copy(ne:'अर्को पात्रो अवधि',en:'Next calendar period')))]),
     if(_view=='MONTH') _monthGrid(context),
     if((_page!['undatedCount'] as int)>0)Text(copy(ne:"मिति नतोकेका तिथि: ${_page!['undatedCount']} कार्यक्रम। रूपान्तरण उपलब्ध छैन।",en:"Undated Tithi: ${_page!['undatedCount']} events. Conversion unavailable; these events are not assigned to a day.")),
     if(items.isEmpty)Text(copy(ne:'यस अवधिमा उपलब्ध कार्यक्रम छैनन्।',en:'No accessible events in this period.')),
     ...groups.map((group)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text(group=='UNDATED'?copy(ne:'मिति नतोकेका तिथि — रूपान्तरण उपलब्ध छैन',en:'Undated Tithi — conversion unavailable'):group as String),
-     ...items.where((e)=>(e['displayDate']??'UNDATED')==group).map((e)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CalendarEventDetailScreen(api:widget.api,eventId:e['id'] as String))),child:Text(e['title'] as String)),Text(e['startsAt']!=null?formatNepalInstant(e['startsAt'] as String,nepali:usesNepali):e['solarDate']!=null?"${copy(ne:'वि.सं.',en:'BS')}: ${e['solarDate']}":"${copy(ne:'तिथि',en:'Tithi')}: ${e['tithiYearBs']} / ${e['tithiMonthBs']} · ${e['tithiPaksha']} ${e['tithiNumber']}"),Text("${e['eventType']} · ${e['lifecycleState']}"),if(e['description']!=null)Text(e['description'] as String)])))),
+     ...items.where((e)=>(e['displayDate']??'UNDATED')==group).map((e)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CalendarEventDetailScreen(api:widget.api,eventId:e['id'] as String))),child:Text(e['title'] as String)),Text(e['startsAt']!=null?formatNepalInstant(e['startsAt'] as String,nepali:usesNepali):e['solarDate']!=null?"${copy(ne:'वि.सं.',en:'BS')}: ${e['solarDate']}":"${copy(ne:'तिथि',en:'Tithi')}: ${e['tithiYearBs']} / ${e['tithiMonthBs']} · ${_pakshaText(context, e['tithiPaksha'])} ${e['tithiNumber']}"),Text('${_typeText(context, e['eventType'])} · ${e['lifecycleState'] == 'CANCELLED' ? copy(ne: 'रद्द भएको', en: 'Cancelled') : copy(ne: 'सक्रिय', en: 'Active')}'),if(e['description']!=null)Text(e['description'] as String)])))),
     ])),
     TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'पहिलो पात्रो पृष्ठ',en:'First calendar period page'))),
     TextButton(onPressed:_busy||_page!['nextBefore']==null?null:(){if(checkCalendarSession() && !_busy && _page!=null)_load(before:_page!['nextBefore'] as String);},child:Text(copy(ne:'थप कार्यक्रम',en:'More period events'))),
    ],
   ]));
  }
+ String _periodText(BuildContext context) {
+  final copy = context.launchText;
+  final period = _page!['period'] as Map;
+  final source = period['source'] == 'BS'
+      ? copy(ne: 'वि.सं.', en: 'BS')
+      : copy(ne: 'ई.सं.', en: 'AD');
+  final view = switch (period['view']) {
+    'DAY' => copy(ne: 'दिन', en: 'Day'),
+    'MONTH' => copy(ne: 'महिना', en: 'Month'),
+    _ => copy(ne: 'कार्यसूची', en: 'Agenda'),
+  };
+  return '$source · $view · ${period['date']}';
+ }
+ String _typeText(BuildContext context, Object? type) {
+  final labels = calendarLabels(nepali: context.usesNepali);
+  return switch (type) {
+    'GENERAL_EVENT' => labels['generalEvent']!,
+    'COMMUNITY_MEETING' => labels['communityMeeting']!,
+    _ => context.launchText(ne: 'पारिवारिक कार्यक्रम', en: 'Family event'),
+  };
+ }
+ String _pakshaText(BuildContext context, Object? paksha) => switch (paksha) {
+  'SHUKLA' => context.launchText(ne: 'शुक्ल पक्ष', en: 'Shukla Paksha'),
+  'KRISHNA' => context.launchText(ne: 'कृष्ण पक्ष', en: 'Krishna Paksha'),
+  _ => '',
+ };
  Widget _monthGrid(BuildContext context) {
   final copy = context.launchText;
   final days = _page!['days'] as List;

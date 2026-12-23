@@ -227,8 +227,8 @@ void main() {
     await tester.tap(find.text('Follow branch'));
     await tester.pumpAndSettle();
     expect(saved?['branchId'],branchId);
-    await tester.scrollUntilVisible(find.textContaining('BRANCH ·'),300,scrollable:find.byType(Scrollable).first);
-    expect(find.textContaining('BRANCH ·'),findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Branch: काल्पनिक शाखा'),300,scrollable:find.byType(Scrollable).first);
+    expect(find.textContaining('Branch: काल्पनिक शाखा'),findsOneWidget);
     final unfollow=find.byTooltip('Unfollow');
     await Scrollable.ensureVisible(tester.element(unfollow),alignment:0.3);
     await tester.pumpAndSettle();

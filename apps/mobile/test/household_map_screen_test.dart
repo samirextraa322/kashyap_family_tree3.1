@@ -17,6 +17,6 @@ void main(){
   }));api.setAuthToken('map-session');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:HouseholdMapScreen(apiService:api)));await tester.pumpAndSettle();expect(find.text('Fictional locality'),findsOneWidget);
   await tester.scrollUntilVisible(find.text('Withdraw map consent'),200,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));await tester.tap(find.text('Withdraw map consent'));await tester.pumpAndSettle();
-  expect(calls,contains('DELETE /map/mine'));expect(find.text('Fictional locality'),findsNothing);expect(find.text('Review status: WITHDRAWN'),findsOneWidget);
+  expect(calls,contains('DELETE /map/mine'));expect(find.text('Fictional locality'),findsNothing);expect(find.text('Review status: Withdrawn'),findsOneWidget);
  });
 }

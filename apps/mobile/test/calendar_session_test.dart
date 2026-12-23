@@ -12,6 +12,7 @@ import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_session_guard.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
+import 'calendar_composition_test.dart' show tapEventAction, refreshCalendar;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 
 Map<String, dynamic> event([String title = 'Private fictional invitation']) => {
@@ -45,12 +46,15 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Calendar day month agenda'));
+    await tester.tap(find.byKey(const ValueKey('calendar-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Day and month view'));
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPeriodScreen), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pageBack(); await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Browse all calendar events')); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-more'))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse all events')); await tester.pumpAndSettle();
     expect(find.byType(CalendarBrowseScreen), findsOneWidget);
     expect(paths, ['/calendar/events', '/calendar/period', '/calendar/browse']);
     expect(find.byType(AlertDialog), findsNothing);
@@ -61,13 +65,13 @@ void main() {
     final api = GenealogyApiService(client: MockClient((_) async { reads++; return jsonResponse([event()]); }))..setAuthToken('same-bearer');
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
-    final refresh = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh)).onPressed!;
+    final more = tester.widget<PopupMenuButton<String>>(find.byKey(const ValueKey('calendar-more'))).onSelected!;
     expect(find.text('Private fictional invitation'), findsOneWidget);
-    api.setAuthToken('same-bearer'); refresh(); await tester.pumpAndSettle();
+    api.setAuthToken('same-bearer'); more('refresh'); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing);
     expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
     expect(reads, 1);
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add)).onPressed, isNull);
+    expect(tester.widget<FloatingActionButton>(find.byType(FloatingActionButton)).onPressed, isNull);
   });
 
   testWidgets('replacing service identity expires existing calendar route before new reads', (tester) async {
@@ -106,7 +110,8 @@ void main() {
     final api = GenealogyApiService(client: MockClient((_) => ++reads == 1 ? first.future : second.future))..setAuthToken('same');
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pump();
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh)); await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('calendar-more'))); await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Refresh')); await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
     second.complete(jsonResponse([event('Latest invitation')])); await tester.pumpAndSettle();
     first.complete(jsonResponse([event('Stale invitation')])); await tester.pumpAndSettle();
     expect(find.text('Latest invitation'), findsOneWidget); expect(find.text('Stale invitation'), findsNothing);
@@ -132,9 +137,9 @@ void main() {
       return jsonResponse([event()]);
     }))..setAuthToken('old'); addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api))); await tester.pumpAndSettle();
-    await tapText(tester, calendarLabels()['edit']!);
+    await tapEventAction(tester, calendarLabels()['edit']!);
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Private edit draft');
-    final save = tester.widget<TextButton>(find.widgetWithText(TextButton, calendarLabels()['save']!)).onPressed!;
+    final save = tester.widget<FilledButton>(find.widgetWithText(FilledButton, calendarLabels()['save']!)).onPressed!;
     api.setAuthToken('new'); save(); await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing); expect(find.text('Private edit draft'), findsNothing);
     expect(writes, 0); expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(tester.takeException(), isNull);
@@ -240,10 +245,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService:api))); await tester.pumpAndSettle();
     final generation = api.pushSessionGeneration;
     expect(find.text('Private fictional invitation'), findsOneWidget);
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh)); await tester.pumpAndSettle();
+    await refreshCalendar(tester);
     expect(api.authToken,'new-access'); expect(api.pushSessionGeneration,generation);
     expect(refreshes, 1); expect(calendarReads, 3);
     expect(find.text('Private fictional invitation'), findsOneWidget); expect(find.text(calendarSessionChangedMessage()), findsNothing);
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton,Icons.add)).onPressed,isNotNull);
+    expect(tester.widget<FloatingActionButton>(find.byType(FloatingActionButton)).onPressed,isNotNull);
   });
 }

@@ -27,7 +27,7 @@ void main() {
   await tester.enterText(find.widgetWithText(TextField,'Preview year (AD 2000–2090)'),'2027');
   await tap(tester,'Preview');expect(find.byKey(const ValueKey('recurrence-preview')),findsOneWidget);
   await tester.enterText(find.widgetWithText(TextField,'Decision or withdrawal reason'),'Fictional consent withdrawal');
-  await tap(tester,'Withdraw');expect(find.textContaining('WITHDRAWN'),findsOneWidget);expect(find.text('Withdraw'),findsNothing);
+  await tap(tester,'Withdraw');expect(find.textContaining('· Withdrawn ·'),findsOneWidget);expect(find.text('Withdraw'),findsNothing);
   await tester.pumpWidget(const SizedBox());
  });
  testWidgets('paging carries exact cursor and denied reviewer queue clears owner evidence', (tester) async {

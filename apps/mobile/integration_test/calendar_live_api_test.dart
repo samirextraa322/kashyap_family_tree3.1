@@ -34,6 +34,12 @@ class CalendarOutcomeClient extends http.BaseClient {
   void close() => _inner.close();
 }
 
+Future<void> openPeriodView(WidgetTester tester) async {
+  await press(tester, find.byKey(const ValueKey('calendar-more')));
+  await tester.pumpAndSettle();
+  await press(tester, find.text('Day and month view'));
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
@@ -87,12 +93,11 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('calendar-location')),
           'Synthetic test venue');
       await press(tester, find.byKey(const ValueKey('calendar-private-event')));
-      await press(
-          tester, find.widgetWithText(TextButton, calendarLabels()['time']!));
+      await press(tester, find.byKey(const ValueKey('calendar-datetime')));
       await press(tester, find.text('OK').last);
       await press(tester, find.text('OK').last);
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
+          tester, find.widgetWithText(FilledButton, calendarLabels()['save']!));
       await until(tester, find.text(original));
       final events =
           await api('/calendar/events', token: service.authToken) as List;
@@ -102,7 +107,7 @@ void main() {
       expect(event['audienceScope'], 'PRIVATE');
       final wall = nepalWallClock(DateTime.parse(event['startsAt'] as String));
       final date = wall.toIso8601String().substring(0, 10);
-      await press(tester, find.byTooltip('Calendar day month agenda'));
+      await openPeriodView(tester);
       await until(tester, find.byType(CalendarPeriodScreen));
       await tester.enterText(find.byType(TextField), date);
       await press(tester, find.text('Show calendar period'));
@@ -124,7 +129,7 @@ void main() {
         'solarDate': '2083-11-01'
       });
       expect(bs['solarDate'], '2083-11-01');
-      await press(tester, find.byTooltip('Calendar day month agenda'));
+      await openPeriodView(tester);
       await until(tester, find.byType(CalendarPeriodScreen));
       await press(tester, find.byType(DropdownButtonFormField<String>).first);
       await press(tester, find.text('BS').last);
@@ -151,22 +156,16 @@ void main() {
               matching: find.text(original)));
       // The tile also contains RSVP controls; tap its title to open detail.
       await until(tester, find.byType(CalendarEventDetailScreen));
-      await until(tester, find.text('v1 · CALENDAR_EVENT_CREATED'));
-      await press(tester, find.byKey(const ValueKey('detail-rsvp-GOING')));
-      final rsvp = find.byKey(const ValueKey('detail-rsvp-GOING'));
-      await until(tester, rsvp,
-          ready: () => tester.widget<ChoiceChip>(rsvp).selected);
-      expect(
-          (await api('/calendar/events/$id',
-              token: service.authToken))['myRsvp'],
-          'GOING');
+      await until(tester, find.text('Version 1 · Created'));
+      // A private event asks nobody for a reply.
+      expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
       await press(tester, find.text('Edit event'));
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Updated synthetic calendar integration');
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
+          tester, find.widgetWithText(FilledButton, calendarLabels()['save']!));
       await until(tester, find.text('Updated synthetic calendar integration'));
-      await until(tester, find.text('v2 · CALENDAR_EVENT_UPDATED'));
+      await until(tester, find.text('Version 2 · Changed'));
       final other = await reviewerLogin('+9779847100072');
       final hidden = await http.get(Uri.parse('$base/calendar/events/$id'),
           headers: {'Authorization': 'Bearer $other'});
@@ -191,7 +190,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Synthetic test cancellation');
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
+          tester, find.widgetWithText(FilledButton, calendarLabels()['save']!));
       await until(tester, find.byType(CalendarEventDetailScreen),
           ready: () => find
               .byKey(const ValueKey('calendar-create-form'))
@@ -203,7 +202,7 @@ void main() {
       debugPrint('[CALENDAR DEVICE] Persisted cancellation version=${saved['version']} state=${saved['lifecycleState']}');
       expect(saved['lifecycleState'], 'CANCELLED');
       expect(saved['version'], 3);
-      await until(tester, find.text('v3 · CALENDAR_EVENT_CANCELLED'));
+      await until(tester, find.text('Version 3 · Cancelled'));
       expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
       final late = await http.post(Uri.parse('$base/calendar/events/$id/rsvp'),
           headers: {
@@ -212,6 +211,25 @@ void main() {
           },
           body: '{"response":"GOING"}');
       expect(late.statusCode, 409);
+      // Replies are exercised on a community event.
+      final shared = await api('/calendar/events', token: service.authToken, data: {
+        'title': 'Synthetic community reply',
+        'eventType': 'GENERAL_EVENT',
+        'audienceScope': 'COMMUNITY',
+        'solarDate': '2083-11-02'
+      });
+      final sharedId = shared['id'] as String;
+      await tester.pumpWidget(MaterialApp(
+          home: CalendarEventDetailScreen(api: service, eventId: sharedId)));
+      final rsvp = find.byKey(const ValueKey('detail-rsvp-GOING'));
+      await until(tester, rsvp);
+      await press(tester, rsvp);
+      await until(tester, rsvp,
+          ready: () => tester.widget<ChoiceChip>(rsvp).selected);
+      expect(
+          (await api('/calendar/events/$sharedId',
+              token: service.authToken))['myRsvp'],
+          'GOING');
       debugPrint(
           '[CALENDAR DEVICE] Real UI AD/BS month/create/detail/update/RSVP/cancel/history and unauthorized mutation/history verified');
     } finally {

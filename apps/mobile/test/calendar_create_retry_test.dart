@@ -111,7 +111,7 @@ void main() {
   await tester.enterText(find.byKey(titleKey),'Original draft');await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
   expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isFalse);
   await tapButton(tester,calendarLabels()['close']!);
-  await tester.tap(find.widgetWithIcon(IconButton,Icons.add));await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('calendar-add')));await tester.pumpAndSettle();
   expect(sent.length,2);expect(sent[1],sent[0]);expect(find.byType(AlertDialog),findsNothing);expect(api.hasPendingCalendarCreate,isFalse);
  });
 }

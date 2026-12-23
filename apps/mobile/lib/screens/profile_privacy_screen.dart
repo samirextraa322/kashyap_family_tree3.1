@@ -231,7 +231,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             );
     } else if (value == _Visibility.relatives) {
       helper =
-          '$description ${copy(ne: 'कन्फिगर गरिएअनुसार N पुस्ताभित्रका नातेदारका लागि।', en: 'Applies to relatives within N generations as configured.')}';
+          '$description ${copy(ne: '“नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्, नजिकको परिवार मात्र होइन।', en: '“Relatives” includes wider family up to a set number of generations, not only your close family.')}';
     } else {
       helper = description;
     }
@@ -352,8 +352,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             icon: Icons.lock_outline,
             subtitle: _linked
                 ? copy(
-                    ne: 'हरेक विवरणको पहुँच रोज्नुहोस्। “नातेदार” ले कन्फिगर गरिएअनुसार N पुस्ताभित्रका परिवारलाई समेट्छ। सुरक्षा र उमेरसम्बन्धी नियमले पहुँच थप सीमित गर्न सक्छन्।',
-                    en: 'Choose who can see each type of information. “Relatives” covers family within N generations as configured. Safety rules and age protections can further limit access.',
+                    ne: 'कसले के देख्ने भनी छान्नुहोस्। “नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। सुरक्षा र उमेरसम्बन्धी नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
+                    en: 'Choose who can see each kind of information. “Relatives” means family up to a set number of generations. Safety and age rules can show it to even fewer people.',
                   )
                 : copy(
                     ne: 'तपाईंको ठेगाना, पेशा, शिक्षा र परिचय समुदायको प्रोफाइलमा देखाइँदैनन्। परिवारसँग जोडिएपछि वंशावलीमा भएका विवरणको पहुँच यहाँ हेर्न र बदल्न सक्नुहुन्छ।',

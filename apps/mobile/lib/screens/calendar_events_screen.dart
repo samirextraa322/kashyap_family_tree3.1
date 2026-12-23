@@ -2,10 +2,12 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
+import '../services/friendly_time.dart';
+import 'calendar_event_card.dart';
+import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
 import 'calendar_period_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_recurrence_screen.dart';
@@ -88,20 +90,15 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       await widget.apiService.rsvpEvent(eventId, response);
       if (!checkCalendarSession()) return;
       await _loadEvents();
-    } catch (error) {
+    } catch (_) {
       if (mounted && checkCalendarSession()) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.launchText(
+            ne: 'तपाईंको जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
+            en: 'Your reply was not saved. Please try again.'))));
       }
     } finally {
       if (checkCalendarSession()) { setState(() => _savingRsvps.remove(eventId)); }
     }
-  }
-
-  String? _textError(Map<String, String> labels, String title, String description, String location) {
-    if (title.trim().isEmpty || title.trim().length > 255) return labels['titleLimit'];
-    if (description.trim().length > 10000) return labels['descriptionLimit'];
-    if (location.trim().length > 255) return labels['locationLimit'];
-    return null;
   }
 
   Future<bool> _resolvePendingCreate() async {
@@ -147,7 +144,23 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     var busy = false;
     var submitted = false;
     String? error;
+    String? titleError, descriptionError, locationError, dateError, audienceError;
     Map<String, dynamic>? audience;
+    final titleField = GlobalKey();
+    final descriptionField = GlobalKey();
+    final locationField = GlobalKey();
+    final dateField = GlobalKey();
+    final audienceField = GlobalKey();
+    final errorBox = GlobalKey();
+    void reveal(GlobalKey key) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = key.currentContext;
+        if (target != null && target.mounted) {
+          Scrollable.ensureVisible(target,
+              alignment: 0.1, duration: const Duration(milliseconds: 200));
+        }
+      });
+    }
     _clearDialogDraft = () {
       title.clear();
       description.clear();
@@ -177,18 +190,100 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextField(
-                              key: const ValueKey('calendar-title'),
-                              controller: title,
-                              enabled: !busy && !submitted,
-                              decoration: InputDecoration(
-                                  labelText: labels['title'])),
+                          KeyedSubtree(
+                              key: titleField,
+                              child: TextField(
+                                  key: const ValueKey('calendar-title'),
+                                  controller: title,
+                                  enabled: !busy && !submitted,
+                                  onChanged: (_) {
+                                    if (titleError != null) {
+                                      update(() => titleError = null);
+                                    }
+                                  },
+                                  decoration: InputDecoration(
+                                      labelText: labels['title'],
+                                      errorText: titleError,
+                                      errorMaxLines: 3,
+                                      border: const OutlineInputBorder()))),
+                          const SizedBox(height: 16),
+                          KeyedSubtree(
+                              key: dateField,
+                              child: CalendarDateTimeField(
+                                  label: labels['time']!,
+                                  placeholder: copy(
+                                      ne: 'छान्न थिच्नुहोस्',
+                                      en: 'Tap to choose'),
+                                  value: selected == null
+                                      ? null
+                                      : friendlyWall(selected!,
+                                          nepali: usesNepali),
+                                  errorText: dateError,
+                                  helperText: labels['dateNote'],
+                                  onTap: busy || submitted
+                                      ? null
+                                      : () async {
+                                          if (!dialogContext.mounted ||
+                                              !checkCalendarSession() ||
+                                              busy ||
+                                              _activeDialog?.isCurrent !=
+                                                  true) {
+                                            return;
+                                          }
+                                          final today =
+                                              nepalWallClock(DateTime.now());
+                                          final earliest = DateTime.utc(
+                                              today.year,
+                                              today.month,
+                                              today.day);
+                                          final preferred =
+                                              widget.preferredAdDate;
+                                          final date = await showDatePicker(
+                                              context: context,
+                                              initialDate: preferred != null &&
+                                                      !preferred.isBefore(
+                                                          earliest) &&
+                                                      !preferred.isAfter(
+                                                          DateTime.utc(2100))
+                                                  ? preferred
+                                                  : earliest.add(
+                                                      const Duration(days: 1)),
+                                              firstDate: DateTime.utc(
+                                                  today.year,
+                                                  today.month,
+                                                  today.day),
+                                              lastDate: DateTime.utc(2100));
+                                          if (date == null ||
+                                              !context.mounted ||
+                                              !checkCalendarSession()) {
+                                            return;
+                                          }
+                                          final time = await showTimePicker(
+                                              context: context,
+                                              initialTime: const TimeOfDay(
+                                                  hour: 10, minute: 0));
+                                          if (time != null &&
+                                              context.mounted &&
+                                              checkCalendarSession()) {
+                                            update(() {
+                                              selected = DateTime.utc(
+                                                  date.year,
+                                                  date.month,
+                                                  date.day,
+                                                  time.hour,
+                                                  time.minute);
+                                              dateError = null;
+                                            });
+                                          }
+                                        })),
+                          const SizedBox(height: 16),
                           DropdownButtonFormField<String>(
                               isExpanded: true,
                               key: const ValueKey('calendar-event-type'),
                               initialValue: eventType,
                               decoration: InputDecoration(
-                                  labelText: labels['eventType']),
+                                  labelText: labels['eventType'],
+                                  border: const OutlineInputBorder()),
                               items: [
                                 DropdownMenuItem(
                                     value: 'GENERAL_EVENT',
@@ -196,8 +291,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         overflow: TextOverflow.ellipsis)),
                                 DropdownMenuItem(
                                     value: 'COMMUNITY_MEETING',
-                                    child: Text(
-                                        labels['communityMeeting']!,
+                                    child: Text(labels['communityMeeting']!,
                                         overflow: TextOverflow.ellipsis))
                               ],
                               onChanged: busy || submitted
@@ -210,79 +304,73 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         update(() => eventType = value!);
                                       }
                                     }),
-                          TextButton(
-                              onPressed: busy || submitted
+                          const SizedBox(height: 16),
+                          Text(
+                              key: audienceField,
+                              copy(
+                                  ne: 'यो कसले देख्न सक्छ?',
+                                  en: 'Who can see this?'),
+                              style: Theme.of(context).textTheme.titleMedium),
+                          CalendarAudienceOption(
+                              key: const ValueKey(
+                                  'calendar-audience-community'),
+                              title: copy(
+                                  ne: 'समुदायका सबै',
+                                  en: 'Everyone in the community'),
+                              subtitle: copy(
+                                  ne: 'समुदायमा कार्यक्रम हेर्न अनुमति पाएका सदस्यहरूले यो देख्न सक्छन्।',
+                                  en: 'Community members with calendar access can see this event.'),
+                              selected: !privateEvent && audience == null,
+                              onTap: busy || submitted
                                   ? null
-                                  : () async {
-                                      if (!dialogContext.mounted ||
-                                          !checkCalendarSession() ||
-                                          busy ||
-                                          _activeDialog?.isCurrent != true) {
-                                        return;
-                                      }
-                                      final today =
-                                          nepalWallClock(DateTime.now());
-                                      final earliest = DateTime.utc(
-                                          today.year, today.month, today.day);
-                                      final preferred = widget.preferredAdDate;
-                                      final date = await showDatePicker(
-                                          context: context,
-                                          initialDate: preferred != null &&
-                                                  !preferred
-                                                      .isBefore(earliest) &&
-                                                  !preferred.isAfter(
-                                                      DateTime.utc(2100))
-                                              ? preferred
-                                              : earliest
-                                                  .add(const Duration(days: 1)),
-                                          firstDate: DateTime.utc(today.year,
-                                              today.month, today.day),
-                                          lastDate: DateTime.utc(2100));
-                                      if (date == null ||
-                                          !context.mounted ||
-                                          !checkCalendarSession()) {
-                                        return;
-                                      }
-                                      final time = await showTimePicker(
-                                          context: context,
-                                          initialTime: const TimeOfDay(
-                                              hour: 10, minute: 0));
-                                      if (time != null &&
-                                          context.mounted &&
-                                          checkCalendarSession()) {
-                                        update(() => selected = DateTime.utc(
-                                            date.year,
-                                            date.month,
-                                            date.day,
-                                            time.hour,
-                                            time.minute));
-                                      }
-                                    },
-                              child: Text(selected == null
-                                  ? labels['time']!
-                                  : formatNepalWallTime(selected!,
-                                      nepali: usesNepali))),
-                          CheckboxListTile(
-                              key: const ValueKey('calendar-private-event'),
-                              title: Text(copy(
-                                  ne: 'निजी कार्यक्रम · तपाईं मात्र',
-                                  en: 'Private event · only you')),
-                              value: privateEvent,
-                              onChanged: busy || submitted
-                                  ? null
-                                  : (value) {
+                                  : () {
                                       if (dialogContext.mounted &&
                                           checkCalendarSession() &&
                                           !busy &&
                                           !submitted) {
                                         update(() {
-                                          privateEvent = value ?? false;
+                                          privateEvent = false;
                                           audience = null;
+                                          audienceError = null;
                                         });
                                       }
                                     }),
-                          TextButton(
-                              onPressed: busy || submitted || privateEvent
+                          CalendarAudienceOption(
+                              key: const ValueKey('calendar-private-event'),
+                              title: copy(
+                                  ne: 'निजी · तपाईं मात्र',
+                                  en: 'Private · only you'),
+                              subtitle: copy(
+                                  ne: 'अरू कसैले देख्दैनन् र जवाफ मागिँदैन।',
+                                  en: 'Nobody else sees it and no replies are collected.'),
+                              selected: privateEvent,
+                              onTap: busy || submitted
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() {
+                                          privateEvent = true;
+                                          audience = null;
+                                          audienceError = null;
+                                        });
+                                      }
+                                    }),
+                          CalendarAudienceOption(
+                              key:
+                                  const ValueKey('calendar-audience-invited'),
+                              title: copy(
+                                  ne: 'आमन्त्रित समूह छान्नुहोस्',
+                                  en: 'Choose invitation audience'),
+                              subtitle: audience == null
+                                  ? copy(
+                                      ne: 'शाखा, पुस्ता वा वंशज मात्र',
+                                      en: 'Only a branch, generation or descendants')
+                                  : '${copy(ne: 'आमन्त्रित खाताहरू', en: 'Recipient accounts')}: ${audience!['recipientCount']}\n${copy(ne: 'छानिएको समूहका खाताहरू मात्र कार्यक्रम हेर्न सक्छन्।', en: 'Only invited accounts can view this event.')}',
+                              selected: audience != null,
+                              onTap: busy || submitted
                                   ? null
                                   : () async {
                                       if (!dialogContext.mounted ||
@@ -302,18 +390,19 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       if (dialogContext.mounted &&
                                           checkCalendarSession() &&
                                           picked != null) {
-                                        update(() => audience = picked);
+                                        update(() {
+                                          audience = picked;
+                                          privateEvent = false;
+                                          audienceError = null;
+                                        });
                                       }
-                                    },
-                              child: Text(copy(
-                                  ne: 'आमन्त्रित समूह छान्नुहोस्',
-                                  en: 'Choose invitation audience'))),
-                          if (audience != null) ...[
-                            Text(
-                                '${copy(ne: 'आमन्त्रित खाताहरू', en: 'Recipient accounts')}: ${audience!['recipientCount']}'),
-                            Text(copy(
-                                ne: 'छानिएको समूहका खाताहरू मात्र कार्यक्रम हेर्न सक्छन्।',
-                                en: 'Only invited accounts can view this event.')),
+                                    }),
+                          if (audienceError != null)
+                            Text(audienceError!,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
+                          if (audience != null)
                             TextButton(
                                 onPressed: busy || submitted
                                     ? null
@@ -322,34 +411,56 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             checkCalendarSession() &&
                                             !busy &&
                                             !submitted) {
-                                          update(() => audience = null);
+                                          update(() {
+                                            audience = null;
+                                            audienceError = null;
+                                          });
                                         }
                                       },
                                 child: Text(copy(
                                     ne: 'समूह हटाउनुहोस्',
                                     en: 'Clear audience'))),
-                          ],
-                          if (!privateEvent && audience == null)
-                            Text(copy(
-                              ne: 'समुदायमा कार्यक्रम हेर्न अनुमति पाएका सदस्यहरूले यो देख्न सक्छन्।',
-                              en: 'Community members with calendar access can see this event.',
-                            )),
+                          const SizedBox(height: 16),
                           Text(labels['detailsAudience']!),
-                          TextField(
-                              key: const ValueKey('calendar-description'),
-                              controller: description,
-                              enabled: !busy && !submitted,
-                              minLines: 2,
-                              maxLines: 4,
-                              decoration: InputDecoration(
-                                  labelText: labels['description'])),
-                          TextField(
-                              key: const ValueKey('calendar-location'),
-                              controller: location,
-                              enabled: !busy && !submitted,
-                              decoration: InputDecoration(
-                                  labelText: labels['location'])),
+                          const SizedBox(height: 8),
+                          KeyedSubtree(
+                              key: descriptionField,
+                              child: TextField(
+                                  key: const ValueKey('calendar-description'),
+                                  controller: description,
+                                  enabled: !busy && !submitted,
+                                  minLines: 2,
+                                  maxLines: 4,
+                                  onChanged: (_) {
+                                    if (descriptionError != null) {
+                                      update(() => descriptionError = null);
+                                    }
+                                  },
+                                  decoration: InputDecoration(
+                                      labelText: labels['description'],
+                                      errorText: descriptionError,
+                                      errorMaxLines: 3,
+                                      border: const OutlineInputBorder()))),
+                          const SizedBox(height: 16),
+                          KeyedSubtree(
+                              key: locationField,
+                              child: TextField(
+                                  key: const ValueKey('calendar-location'),
+                                  controller: location,
+                                  enabled: !busy && !submitted,
+                                  onChanged: (_) {
+                                    if (locationError != null) {
+                                      update(() => locationError = null);
+                                    }
+                                  },
+                                  decoration: InputDecoration(
+                                      labelText: labels['location'],
+                                      errorText: locationError,
+                                      errorMaxLines: 3,
+                                      border: const OutlineInputBorder()))),
+                          const SizedBox(height: 8),
                           CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
                               title: Text(labels['reminder']!),
                               value: reminder,
                               onChanged: busy || submitted
@@ -362,13 +473,12 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         update(() => reminder = value ?? false);
                                       }
                                     }),
-                          Text(copy(
-                              ne: 'नेपाल समय · UTC+05:45',
-                              en: 'Nepal UTC+05:45')),
-                          Text(labels['dateNote']!),
                           if (error != null)
                             Text(error!,
-                                style: const TextStyle(color: Colors.red)),
+                                key: errorBox,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
                         ],
                       ),
                     ),
@@ -418,7 +528,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       }
                                     },
                               child: Text(labels['close']!)),
-                          TextButton(
+                          FilledButton(
                               onPressed: busy
                                   ? null
                                   : () async {
@@ -428,29 +538,53 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           _activeDialog?.isCurrent != true) {
                                         return;
                                       }
-                                      final textError = _textError(
-                                          labels,
-                                          title.text,
-                                          description.text,
-                                          location.text);
-                                      if (textError != null) {
-                                        update(() => error = textError);
+                                      final trimmedTitle = title.text.trim();
+                                      final expiry = !submitted &&
+                                              audience != null
+                                          ? DateTime.tryParse(
+                                              audience!['expiresAt'] as String)
+                                          : null;
+                                      final expired = !submitted &&
+                                          audience != null &&
+                                          (expiry == null ||
+                                              !expiry.isAfter(DateTime.now()));
+                                      update(() {
+                                        error = null;
+                                        titleError = trimmedTitle.isEmpty
+                                            ? labels['titleRequired']
+                                            : trimmedTitle.length > 255
+                                                ? labels['titleLimit']
+                                                : null;
+                                        dateError = selected == null
+                                            ? labels['required']
+                                            : null;
+                                        audienceError = expired
+                                            ? labels['audienceExpired']
+                                            : null;
+                                        descriptionError =
+                                            description.text.trim().length >
+                                                    10000
+                                                ? labels['descriptionLimit']
+                                                : null;
+                                        locationError =
+                                            location.text.trim().length > 255
+                                                ? labels['locationLimit']
+                                                : null;
+                                      });
+                                      final invalid = titleError != null
+                                          ? titleField
+                                          : dateError != null
+                                              ? dateField
+                                              : audienceError != null
+                                                  ? audienceField
+                                                  : descriptionError != null
+                                                      ? descriptionField
+                                                      : locationError != null
+                                                          ? locationField
+                                                          : null;
+                                      if (invalid != null) {
+                                        reveal(invalid);
                                         return;
-                                      }
-                                      if (selected == null) {
-                                        update(() =>
-                                            error = labels['required']);
-                                        return;
-                                      }
-                                      if (!submitted && audience != null) {
-                                        final expiry = DateTime.tryParse(
-                                            audience!['expiresAt'] as String);
-                                        if (expiry == null ||
-                                            !expiry.isAfter(DateTime.now())) {
-                                          update(() => error = labels[
-                                              'audienceExpired']);
-                                          return;
-                                        }
                                       }
                                       update(() {
                                         busy = true;
@@ -494,6 +628,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             busy = false;
                                             error = labels['createFailed'];
                                           });
+                                          reveal(errorBox);
                                         }
                                       }
                                     },
@@ -527,10 +662,23 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final description = TextEditingController(text: ordinary ? event['description'] as String? ?? '' : '');
     final location = TextEditingController(text: ordinary ? event['location'] as String? ?? '' : '');
     final canReschedule = ordinary && event['startsAt'] != null && event['recurrenceRuleId'] == null;
-    final start = TextEditingController(text: canReschedule ? nepalWallClock(DateTime.parse(event['startsAt'] as String)).toIso8601String().substring(0,16) : '');
+    final start = TextEditingController(text: canReschedule ? nepalWallClock(DateTime.parse(event['startsAt'] as String)).toIso8601String().substring(0,16).replaceFirst('T', ' ') : '');
     var timeChanged = false;
     var busy = false, needsReload = false;
-    String? error;
+    String? error, titleError, descriptionError, locationError, startError;
+    final titleField = GlobalKey();
+    final descriptionField = GlobalKey();
+    final locationField = GlobalKey();
+    final startField = GlobalKey();
+    void reveal(GlobalKey key) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = key.currentContext;
+        if (target != null && target.mounted) {
+          Scrollable.ensureVisible(target,
+              alignment: 0.1, duration: const Duration(milliseconds: 200));
+        }
+      });
+    }
     _clearDialogDraft = () {title.clear(); description.clear(); location.clear(); start.clear();};
     try {
       final route = DialogRoute<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, update) {
@@ -538,20 +686,28 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
         final labels = calendarLabels(nepali: context.usesNepali);
         return AlertDialog(
         title: Text(labels[cancel ? 'cancel' : 'edit']!),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(key: const ValueKey('calendar-title'), controller: title, enabled: !busy,
-            decoration: InputDecoration(labelText: labels[cancel ? 'reason' : 'title'])),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          KeyedSubtree(key: titleField, child: TextField(key: const ValueKey('calendar-title'), controller: title, enabled: !busy,
+            decoration: InputDecoration(labelText: labels[cancel ? 'reason' : 'title'], errorText: titleError, errorMaxLines: 3, border: const OutlineInputBorder()))),
           if(ordinary) ...[
+            const SizedBox(height: 12),
             Text(labels['detailsAudience']!),
-            TextField(key: const ValueKey('calendar-description'), controller: description, enabled: !busy, minLines: 2, maxLines: 4,
-              decoration: InputDecoration(labelText: labels['description'])),
-            TextField(key: const ValueKey('calendar-location'), controller: location, enabled: !busy,
-              decoration: InputDecoration(labelText: labels['location'])),
+            const SizedBox(height: 8),
+            KeyedSubtree(key: descriptionField, child: TextField(key: const ValueKey('calendar-description'), controller: description, enabled: !busy, minLines: 2, maxLines: 4,
+              decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
+            const SizedBox(height: 12),
+            KeyedSubtree(key: locationField, child: TextField(key: const ValueKey('calendar-location'), controller: location, enabled: !busy,
+              decoration: InputDecoration(labelText: labels['location'], errorText: locationError, errorMaxLines: 3, border: const OutlineInputBorder()))),
           ],
-          if(canReschedule) TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
-            decoration: InputDecoration(labelText: copy(ne: 'सुरु समय · नेपाल UTC+05:45', en: 'Start · Nepal UTC+05:45'), hintText: 'YYYY-MM-DDTHH:mm'),
-            onChanged: (_) { timeChanged = true; }),
-          if(error != null) Text(error!, key: const ValueKey('calendar-edit-error'), style: const TextStyle(color: Colors.red)),
+          if(canReschedule) ...[
+            const SizedBox(height: 12),
+            KeyedSubtree(key: startField, child: TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
+              decoration: InputDecoration(labelText: labels['time'], helperText: copy(ne: 'वर्ष-महिना-दिन घण्टा:मिनेट · नेपाल समय', en: 'Year-month-day hour:minute · Nepal time'), helperMaxLines: 3,
+                prefixIcon: const Icon(Icons.calendar_today_outlined), border: const OutlineInputBorder()),
+              onChanged: (_) { timeChanged = true; })),
+          ],
+          if(startError != null) Text(startError!, key: const ValueKey('calendar-edit-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(needsReload) Text(labels['reloadRequired']!),
         ])),
         actions: [
@@ -561,17 +717,27 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             Navigator.pop(dialogContext);
             await _loadEvents();
           }, child: Text(labels['closeReload']!)),
-          TextButton(onPressed: busy || needsReload ? null : () async {
+          FilledButton(onPressed: busy || needsReload ? null : () async {
             if(!dialogContext.mounted || !checkCalendarSession() || busy || needsReload || _activeDialog?.isCurrent != true) return;
-            final textError = cancel
-                ? (title.text.trim().length < 5 || title.text.trim().length > 1000 ? labels['reasonLimit'] : null)
-                : _textError(labels, title.text, ordinary ? description.text : '', ordinary ? location.text : '');
-            if(textError != null) {update(() => error = textError); return;}
             String? updatedStart;
-            if(canReschedule && timeChanged) {
-              try { updatedStart = nepalWallInputToUtc(start.text); }
-              on FormatException { update(() => error = copy(ne: 'मान्य मिति र समय YYYY-MM-DDTHH:mm दिनुहोस्', en: 'Enter YYYY-MM-DDTHH:mm · Nepal UTC+05:45')); return; }
-            }
+            update(() {
+              error = null; startError = null;
+              final length = title.text.trim().length;
+              titleError = cancel
+                  ? (length < 5 || length > 1000 ? labels['reasonLimit'] : null)
+                  : (length == 0 || length > 255 ? labels['titleLimit'] : null);
+              descriptionError = ordinary && description.text.trim().length > 10000 ? labels['descriptionLimit'] : null;
+              locationError = ordinary && location.text.trim().length > 255 ? labels['locationLimit'] : null;
+              if(canReschedule && timeChanged) {
+                try { updatedStart = nepalWallInputToUtc(start.text.trim().replaceFirst(' ', 'T')); }
+                on FormatException { startError = copy(ne: 'मान्य मिति र समय लेख्नुहोस्, जस्तै 2027-01-02 10:00', en: 'Enter a valid date and time, like 2027-01-02 10:00'); }
+              }
+            });
+            final invalid = titleError != null ? titleField
+                : descriptionError != null ? descriptionField
+                : locationError != null ? locationField
+                : startError != null ? startField : null;
+            if(invalid != null) { reveal(invalid); return; }
             update(() {busy=true; error=null;});
             try {
               await widget.apiService.requestJson('/calendar/events/${event['id']}${cancel ? '/cancel' : ''}', method: cancel ? 'POST' : 'PATCH',
@@ -600,6 +766,55 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     }
   }
 
+  void _openPage(Widget page) {
+    if (!checkCalendarSession()) return;
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  void _more(String action) {
+    if (!checkCalendarSession()) return;
+    switch (action) {
+      case 'period':
+        _openPage(CalendarPeriodScreen(
+            api: widget.apiService, loadCurrentMonth: true));
+      case 'browse':
+        _openPage(CalendarBrowseScreen(api: widget.apiService));
+      case 'recurrence':
+        _openPage(CalendarRecurrenceScreen(api: widget.apiService));
+      case 'recover':
+        _resolvePendingCreate();
+      case 'refresh':
+        _loadEvents();
+    }
+  }
+
+  Future<void> _openEvent(Map event) async {
+    if (!checkCalendarSession()) return;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => CalendarEventDetailScreen(
+                api: widget.apiService,
+                eventId: event['id'] as String,
+                onEdit: (event) => _manage(event),
+                onCancel: (event) => _manage(event, cancel: true))));
+    if (checkCalendarSession()) await _loadEvents();
+  }
+
+  void _act(Map event, CalendarEventAction action) {
+    if (!checkCalendarSession()) return;
+    switch (action) {
+      case CalendarEventAction.edit:
+        _manage(event);
+      case CalendarEventAction.cancel:
+        _manage(event, cancel: true);
+      case CalendarEventAction.recurrence:
+        _openPage(CalendarRecurrenceScreen(
+            api: widget.apiService,
+            source: Map<String, dynamic>.from(event)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final usesNepali = context.usesNepali;
@@ -610,101 +825,110 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
         : _errorKey == 'loadFailed'
             ? copy(ne: 'कार्यक्रम लोड गर्न सकिएन।', en: 'Could not load family events.')
             : null;
+    final pending = widget.apiService.hasPendingCalendarCreate;
     return Scaffold(
       appBar: AppBar(
         title: Text(copy(ne: 'पारिवारिक पात्रो', en: 'Calendar')),
-        bottom: PreferredSize(preferredSize: const Size.fromHeight(52), child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-          IconButton(tooltip: copy(ne: 'पात्रो दृश्य', en: 'Calendar day month agenda'), onPressed: !calendarSessionCurrent ? null : () { if(checkCalendarSession()) Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarPeriodScreen(api: widget.apiService, loadCurrentMonth: true))); }, icon: const Icon(Icons.calendar_month)),
-          IconButton(tooltip: copy(ne: 'सबै कार्यक्रम खोज्नुहोस्', en: 'Browse all calendar events'), onPressed: !calendarSessionCurrent ? null : () { if(checkCalendarSession()) Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarBrowseScreen(api: widget.apiService))); }, icon: const Icon(Icons.list_alt)),
-          IconButton(tooltip: copy(ne: 'वार्षिक सम्झना', en: 'Annual reminders'), onPressed: !calendarSessionCurrent ? null : () { if(checkCalendarSession()) Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarRecurrenceScreen(api: widget.apiService))); }, icon: const Icon(Icons.event_repeat)),
-          IconButton(tooltip: labels['resolveCreate'], onPressed: !calendarSessionCurrent || _resolvingCreate || !widget.apiService.hasPendingCalendarCreate ? null : () { _resolvePendingCreate(); }, icon: const Icon(Icons.fact_check)),
-          IconButton(tooltip: widget.apiService.hasPendingCalendarCreate ? copy(ne: 'बाँकी सिर्जना पुनः प्रयास', en: 'Retry pending creation') : labels['create'], onPressed: !calendarSessionCurrent ? null : _create, icon: const Icon(Icons.add)),
-          IconButton(tooltip: copy(ne: 'पुनः लोड गर्नुहोस्', en: 'Refresh'), onPressed: !calendarSessionCurrent ? null : _loadEvents, icon: const Icon(Icons.refresh)),
-        ]))),
+        actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('calendar-more'),
+            tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
+            icon: const Icon(Icons.more_vert),
+            enabled: calendarSessionCurrent,
+            onSelected: _more,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                  value: 'period',
+                  child: Text(copy(
+                      ne: 'पात्रो दृश्य (दिन, महिना)',
+                      en: 'Day and month view'))),
+              PopupMenuItem(
+                  value: 'browse',
+                  child: Text(copy(
+                      ne: 'सबै कार्यक्रम खोज्नुहोस्',
+                      en: 'Browse all events'))),
+              PopupMenuItem(
+                  value: 'recurrence',
+                  child: Text(
+                      copy(ne: 'वार्षिक सम्झना', en: 'Annual reminders'))),
+              if (widget.apiService.hasPendingCalendarCreate &&
+                  !_resolvingCreate)
+                PopupMenuItem(
+                    value: 'recover', child: Text(labels['resolveCreate']!)),
+              PopupMenuItem(
+                  value: 'refresh',
+                  child: Text(copy(ne: 'पुनः लोड गर्नुहोस्', en: 'Refresh'))),
+            ],
+          ),
+        ],
       ),
-      body: !calendarSessionCurrent ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali))) : _loading
-          ? const Center(child: CircularProgressIndicator())
-          : errorMessage != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(errorMessage, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
-                        const SizedBox(height: 12),
-                        ElevatedButton(onPressed: !calendarSessionCurrent ? null : _loadEvents, child: Text(copy(ne: 'पुनः प्रयास गर्नुहोस्', en: 'Retry'))),
-                      ],
-                    ),
-                  ),
-                )
-              : _events.isEmpty
-                  ? Center(child: Text(copy(ne: 'कुनै कार्यक्रम दर्ता गरिएको छैन।', en: 'No events scheduled yet.')))
-                  : ListView.builder(
-                      itemCount: _events.length,
-                      padding: const EdgeInsets.all(12),
-                      itemBuilder: (context, idx) {
-                        final ev = _events[idx];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          child: ListTile(
-                            key: ValueKey('calendar-event-${ev['id']}'),
-                            onTap: () async {
-                              if (!checkCalendarSession()) return;
-                              await Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarEventDetailScreen(
-                                api: widget.apiService, eventId: ev['id'] as String,
-                                onEdit: (event) => _manage(event), onCancel: (event) => _manage(event, cancel: true))));
-                              if (checkCalendarSession()) await _loadEvents();
-                            },
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.softPeach,
-                              child: Icon(Icons.event, color: AppTheme.saffron),
-                            ),
-                            title: Text(
-                              ev['title'] ?? copy(ne: 'कार्यक्रम', en: 'Event'),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 4),
-                                Text('${copy(ne: 'मिति', en: 'Date')}: ${(ev['startsAt'] == null ? null : formatNepalInstant(ev['startsAt'] as String, nepali: usesNepali)) ?? ev['solarDate'] ?? copy(ne: 'तिथि आधारित', en: 'Tithi-based')} • ${copy(ne: 'दायरा', en: 'Scope')}: ${ev['audienceScope']}'),
-                                if(ev['lifecycleState'] == 'CANCELLED') Text(labels['cancelled']!),
-                                if(ev['rsvpCounts'] != null) Text(copy(
-                                  ne: '${labels['attendance']}: ${ev['rsvpCounts']['going']} जानेछु · ${ev['rsvpCounts']['maybe']} सम्भवतः',
-                                  en: '${labels['attendance']}: ${ev['rsvpCounts']['going']} Going · ${ev['rsvpCounts']['maybe']} Maybe',
-                                )),
-                                if(ev['canManage'] == true && ev['lifecycleState'] != 'CANCELLED') Wrap(children: [
-                                  if(ev['startsAt'] != null && ev['recurrenceRuleId'] == null && ['GENERAL_EVENT','COMMUNITY_MEETING'].contains(ev['eventType']))
-                                    TextButton(onPressed: () { if(checkCalendarSession()) Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarRecurrenceScreen(api: widget.apiService, source: Map<String,dynamic>.from(ev as Map)))); }, child: Text(copy(ne: 'वार्षिक सम्झना प्रस्ताव', en: 'Propose annual reminder'))),
-                                  TextButton(onPressed: _blockedEdits.contains(ev['id']) ? null : () => _manage(ev as Map), child: Text(labels['edit']!)),
-                                  TextButton(onPressed: _blockedEdits.contains(ev['id']) ? null : () => _manage(ev as Map, cancel: true), child: Text(labels['cancel']!)),
-                                ]),
-                                if (_blockedEdits.contains(ev['id'])) Text(labels['reloadRequired']!),
-                                if (['GENERAL_EVENT', 'COMMUNITY_MEETING'].contains(ev['eventType']))
-                                  Text(labels[ev['eventType'] == 'COMMUNITY_MEETING' ? 'communityMeeting' : 'generalEvent']!),
-                                if (ev['description'] is String && (ev['description'] as String).isNotEmpty) Text(ev['description'] as String),
-                                if (ev['location'] is String && (ev['location'] as String).isNotEmpty) Text('${labels['location']}: ${ev['location']}'),
-                                if (widget.apiService.authToken != null)
-                                  Wrap(spacing: 8, children: [
-                                    for (final option in {'GOING': copy(ne: 'जानेछु', en: 'Going'), 'MAYBE': copy(ne: 'सम्भवतः', en: 'Maybe'), 'DECLINED': copy(ne: 'जान्न', en: 'Decline')}.entries)
-                                      ChoiceChip(
-                                        key: ValueKey('rsvp-${ev['id']}-${option.key}'),
-                                        label: Text(option.value),
-                                        selected: ev['myRsvp'] == option.key,
-                                        onSelected: _savingRsvps.contains(ev['id']) || ev['lifecycleState'] == 'CANCELLED' ? null
-                                            : (_) => _rsvp(ev['id'] as String, option.key),
-                                      ),
-                                  ]),
-                              ],
-                            ),
-                            trailing: ev['myRsvp'] != null
-                                ? Chip(label: Text(ev['myRsvp'], style: const TextStyle(fontSize: 10)))
-                                : null,
-                          ),
-                        );
-                      },
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey('calendar-add'),
+        tooltip: pending
+            ? copy(ne: 'बाँकी सिर्जना पुनः प्रयास', en: 'Retry pending creation')
+            : labels['create'],
+        onPressed: !calendarSessionCurrent ? null : _create,
+        icon: const Icon(Icons.add),
+        label: Text(pending
+            ? copy(ne: 'पुनः प्रयास', en: 'Retry')
+            : labels['create']!),
+      ),
+      body: !calendarSessionCurrent
+          ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
+          : _loading && _events.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : errorMessage != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(errorMessage,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                                onPressed: _loadEvents,
+                                child: Text(copy(
+                                    ne: 'पुनः प्रयास गर्नुहोस्', en: 'Retry'))),
+                          ],
+                        ),
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _loadEvents,
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: _events.isEmpty ? 1 : _events.length,
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                        itemBuilder: (context, index) {
+                          if (_events.isEmpty) {
+                            return Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Text(
+                                  copy(
+                                      ne: 'कुनै कार्यक्रम दर्ता गरिएको छैन।',
+                                      en: 'No events scheduled yet.'),
+                                  textAlign: TextAlign.center),
+                            );
+                          }
+                          final event = _events[index] as Map;
+                          return CalendarEventCard(
+                            event: event,
+                            blocked: _blockedEdits.contains(event['id']),
+                            showReplies: widget.apiService.authToken != null,
+                            onOpen: () => _openEvent(event),
+                            onRsvp: _savingRsvps.contains(event['id'])
+                                ? null
+                                : (reply) =>
+                                    _rsvp(event['id'] as String, reply),
+                            onAction: (action) => _act(event, action),
+                          );
+                        },
+                      ),
                     ),
     );
   }

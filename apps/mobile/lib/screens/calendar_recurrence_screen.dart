@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/friendly_time.dart';
 import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
@@ -91,6 +92,27 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
     await _request('/${row['id']}/decisions', data: {'version': row['version'], 'decision': decision, 'reason': reason});
     await _load();
   }
+  String _leapText(BuildContext context, Object? policy) {
+    final copy = context.launchText;
+    return switch (policy) {
+      'SKIP_YEAR' => copy(ne: 'अधिवर्ष नभए छोड्ने', en: 'Skips non-leap years'),
+      'FEBRUARY_28' => copy(ne: 'अधिवर्ष नभए फेब्रुअरी २८', en: 'February 28 in non-leap years'),
+      'MARCH_01' => copy(ne: 'अधिवर्ष नभए मार्च १', en: 'March 1 in non-leap years'),
+      _ => '',
+    };
+  }
+
+  String _stateText(BuildContext context, Object? state) {
+    final copy = context.launchText;
+    return switch (state) {
+      'PENDING' => copy(ne: 'स्वीकृति बाँकी', en: 'Waiting for approval'),
+      'APPROVED' => copy(ne: 'स्वीकृत', en: 'Approved'),
+      'REJECTED' => copy(ne: 'अस्वीकृत', en: 'Rejected'),
+      'WITHDRAWN' => copy(ne: 'फिर्ता लिइएको', en: 'Withdrawn'),
+      _ => copy(ne: 'अवस्था उपलब्ध छैन', en: 'Status unavailable'),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final usesNepali = context.usesNepali;
@@ -124,9 +146,9 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         TextButton(onPressed: _busy ? null : () => _run(() => _load()), child: Text(copy(ne: 'पुनः लोड', en: 'Reload proposals'))),
         if (_preview != null) Text('${_preview!['year']}: ${_preview!['startsAt'] ?? copy(ne: 'यो वर्ष सम्झना छैन', en: 'No occurrence')} · Asia/Kathmandu · ${_preview!['deliveryEnabled'] == true ? copy(ne: 'पठाउन योग्य', en: 'Delivery eligible') : copy(ne: 'पठाइँदैन', en: 'Delivery blocked')}', key: const ValueKey('recurrence-preview')),
         ..._items.map((row) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${row['source_date']} · ${row['local_time']} Asia/Kathmandu · ${row['leap_policy']} · ${row['state']} · v${row['version']}'),
+          Text('${friendlyDateTime(row['source_date'], nepali: usesNepali)} · ${row['local_time']} ${copy(ne: 'नेपाल समय', en: 'Nepal time')} · ${_leapText(context, row['leap_policy'])} · ${_stateText(context, row['state'])} · ${copy(ne: 'संस्करण', en: 'Version')} ${row['version']}'),
           Text('${row['source_ref']}'),
-          Text('${copy(ne: 'मूल कार्यक्रम', en: 'Source')}: ${row['source_event_id']} · v${row['source_version']}'),
+          Text('${copy(ne: 'मूल कार्यक्रमको संस्करण', en: 'Source event version')}: ${row['source_version']}'),
           Wrap(children: [
             TextButton(onPressed: _busy ? null : () => _run(() async {
               final year = _year.text.trim();

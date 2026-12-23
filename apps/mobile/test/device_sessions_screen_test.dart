@@ -24,7 +24,7 @@ class DevicesApi extends GenealogyApiService {
 void main(){
   Future<void> open(WidgetTester tester,DevicesApi api) async {await tester.pumpWidget(MaterialApp(home:DeviceSessionsScreen(apiService:api)));await tester.pumpAndSettle();}
   testWidgets('current device has no revoke control and other device requires confirmation',(tester) async {
-    final api=DevicesApi();await open(tester,api);expect(find.text('This device'),findsOneWidget);expect(find.text('Sign out device'),findsOneWidget);
+    final api=DevicesApi();await open(tester,api);expect(find.text('This phone'),findsOneWidget);expect(find.text('Sign out device'),findsOneWidget);
     await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Cancel'));await tester.pumpAndSettle();expect(api.operations.where((s)=>s.startsWith('POST')),isEmpty);
     await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(api.operations,contains('POST /auth/sessions/other/revoke'));
   });

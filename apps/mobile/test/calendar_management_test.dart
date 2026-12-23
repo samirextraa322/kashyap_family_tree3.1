@@ -6,6 +6,7 @@ import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'calendar_composition_test.dart' show tapEventAction;
 import 'native_session_test.dart' show jsonResponse;
 
 void main() {
@@ -36,10 +37,10 @@ void main() {
     // The detail shows an active operation while its dialog is open.
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Fictional cancellation');
-    await tester.tap(find.widgetWithText(TextButton, calendarLabels()['save']!));
+    await tester.tap(find.widgetWithText(FilledButton, calendarLabels()['save']!));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
-    expect(find.text('v3 · CALENDAR_EVENT_CANCELLED'), findsOneWidget);
+    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
   });
   testWidgets('organizer cancellation sends current version and disables RSVP after reload', (tester) async {
     var cancelled = false;
@@ -56,14 +57,14 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(calendarLabels()['cancel']!));
-    await tester.pumpAndSettle();
+    await tapEventAction(tester, calendarLabels()['cancel']!);
     await tester.enterText(find.byType(TextField), 'Fictional cancellation');
     await tester.tap(find.text(calendarLabels()['save']!));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
     expect(find.text(calendarLabels()['cancelled']!), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey('rsvp-event-1-GOING'))).onSelected, isNull);
+    expect(find.byKey(const ValueKey('event-actions-event-1')), findsNothing);
     expect(find.text(calendarLabels()['edit']!), findsNothing);
   });
 
@@ -75,6 +76,7 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: service)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('event-actions-event-2')), findsNothing);
     expect(find.text(calendarLabels()['edit']!), findsNothing);
     expect(find.text(calendarLabels()['cancel']!), findsNothing);
     expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey('rsvp-event-2-GOING'))).onSelected, isNotNull);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../localization/policy_labels.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 
 class PolicyAcknowledgementsScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
   for(final d in _documents)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    Text('${(usesNepali ? d['titleNe'] : d['titleEn']) ?? d['titleEn'] ?? d['titleNe']} · ${d['version']}'),
    Text(((usesNepali ? d['bodyNe'] : d['bodyEn']) ?? d['bodyEn'] ?? d['bodyNe']) as String),
-   if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${d['acceptedAt']}")else ...[
+   if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${friendlyDateTime(d['acceptedAt'], nepali: usesNepali)}")else ...[
     CheckboxListTile(value:_checked.contains(d['id']),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(d['id'] as String);}else{_checked.remove(d['id']);}});},title:Text(labels['select']!)),
     ElevatedButton(onPressed:!_current||_busy||!_checked.contains(d['id'])?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
    ],
