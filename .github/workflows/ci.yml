@@ -415,17 +415,20 @@ jobs:
       # The emulator's userdata partition needs about 7.4 GB; run 51391909432 had 4.3 GB free, so it exited at once.
       - name: Free disk space for the emulator on the disposable runner
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          # Run 51403105415 filled the disk: the debug build and emulator used about 14 GB beside the swap file.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy \
+            /opt/hostedtoolcache/go /opt/hostedtoolcache/Ruby /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/local/julia* /opt/microsoft /opt/google /usr/share/miniconda
           available=$(df --output=avail -BM "$HOME" | tail -1 | tr -dc '0-9')
           echo "Free disk space: ${available} MB"
-          if [ "$available" -lt 12000 ]; then echo "::error::Only ${available} MB free; the emulator and app build need about 12000 MB"; exit 1; fi
+          if [ "$available" -lt 22000 ]; then echo "::error::Only ${available} MB free; swap, the emulator and the app build need about 22000 MB"; exit 1; fi
       # Run 51397921788 lost its runner while Gradle built beside the 4 GB emulator, API and database.
       - name: Add swap for the emulator and app build on the disposable runner
         run: |
           free -m
           sudo swapoff -a
           sudo rm -f /mnt/kashyap-swap /kashyap-swap
-          sudo fallocate -l 6G /kashyap-swap
+          sudo fallocate -l 4G /kashyap-swap
           sudo chmod 600 /kashyap-swap
           sudo mkswap /kashyap-swap
           sudo swapon /kashyap-swap
