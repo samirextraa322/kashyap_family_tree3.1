@@ -446,9 +446,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final links = <TreeLink>[];
     final tree = _buildTree(context, _treeRoot!, links, path: '0', level: 0);
     return Stack(
-      key: _viewportKey,
       children: [
+        // The buttons keep their own strip below, so they never cover anyone.
         Positioned.fill(
+          key: _viewportKey,
+          bottom: 60,
           child: InteractiveViewer(
             transformationController: _transform,
             constrained: false,
@@ -507,7 +509,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             icon: icon,
           ),
         );
-    // One low row, so the buttons do not cover relatives on the right.
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
