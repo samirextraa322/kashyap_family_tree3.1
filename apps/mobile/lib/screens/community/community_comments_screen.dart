@@ -242,7 +242,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
                     copy(
-                      ne: 'नयाँ टिप्पणी पहिले · ${localDigits('$loadedCount', nepali: true)} लोड भयो',
+                      ne: 'नयाँ टिप्पणी पहिले · ${localDigits(loadedCount, nepali: true)} लोड भयो',
                       en: 'Newest comments first · $loadedCount loaded',
                     ),
                     style: Theme.of(context).textTheme.bodySmall,

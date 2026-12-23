@@ -109,37 +109,39 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
     final scale = (width / 360).clamp(1.0, 2.4);
     return RepaintBoundary(
       key: _card,
-      child: Container(
-        width: width,
+      child: ColoredBox(
         color: Colors.white,
-        child: MediaQuery.withNoTextScaling(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            DhakaRibbon(height: 10 * scale),
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 18 * scale, 20, 4),
-              child: Text(_title(context),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .headlineSmall
-                      ?.copyWith(fontSize: 22 * scale)),
-            ),
-            SizedBox(
-              width: widget.treeSize.width,
-              height: widget.treeSize.height,
-              child: RawImage(image: widget.tree, fit: BoxFit.fill),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 14 * scale),
-              child: Text(
-                  context.launchText(
-                      ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                  style: TextStyle(
-                      fontSize: 13 * scale,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.sindoor)),
-            ),
-          ]),
+        child: SizedBox(
+          width: width,
+          child: MediaQuery.withNoTextScaling(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              DhakaRibbon(height: 10 * scale),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 18 * scale, 20, 4),
+                child: Text(_title(context),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineSmall
+                        ?.copyWith(fontSize: 22 * scale)),
+              ),
+              SizedBox(
+                width: widget.treeSize.width,
+                height: widget.treeSize.height,
+                child: RawImage(image: widget.tree, fit: BoxFit.fill),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 4, 20, 14 * scale),
+                child: Text(
+                    context.launchText(
+                        ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                    style: TextStyle(
+                        fontSize: 13 * scale,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.sindoor)),
+              ),
+            ]),
+          ),
         ),
       ),
     );

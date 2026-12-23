@@ -221,7 +221,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       return context.launchText(ne: 'उहाँको $step', en: 'Their $step');
     }
     final name = _nodeLabel(context, above, index - 1);
-    return context.launchText(ne: '${name}को $step', en: '$name’s $step');
+    return context.launchText(ne: '$nameको $step', en: '$name’s $step');
   }
 
   @override
