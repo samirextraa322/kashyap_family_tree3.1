@@ -127,6 +127,10 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
       if (selected.id != id) { throw const FormatException(); }
       setState(() { _selected = selected; });
       if (_scroll.hasClients) { _scroll.jumpTo(0); }
+      // The opened notice is inserted at the top, which can push the list down again.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) { _scroll.jumpTo(0); }
+      });
     } catch (_) {
       if (_canPresent(epoch)) { setState(() { _errorKey = 'noticeUnavailable'; }); }
     } finally {

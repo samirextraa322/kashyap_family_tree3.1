@@ -536,7 +536,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final next = scale * factor;
     if (next >= .35 && next <= 2.5) {
       _transform.value = _transform.value.clone()
-        ..multiply(Matrix4.diagonal3Values(factor, factor, 1));
+        ..multiply(Matrix4.diagonal3Values(factor, factor, factor));
     }
   }
 
@@ -834,4 +834,4 @@ class _Opening {
 
 Matrix4 _matrix(Offset move, double scale) => Matrix4.identity()
   ..translateByDouble(move.dx, move.dy, 0, 1)
-  ..scaleByDouble(scale, scale, 1, 1);
+  ..scaleByDouble(scale, scale, scale, 1);

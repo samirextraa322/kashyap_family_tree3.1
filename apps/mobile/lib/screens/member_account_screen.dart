@@ -157,6 +157,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
                     child: Text(
                       label,
                       style: TextStyle(
@@ -197,8 +199,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
               color: Colors.white,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Wrap(
               children: [
                 choice('ne', 'नेपाली', nepali),
                 choice('en', 'English', !nepali),

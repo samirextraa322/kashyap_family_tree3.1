@@ -1192,6 +1192,8 @@ export class GenealogyService {
     ascDepthRemaining: number = 0,
     visited: Set<string> = new Set(),
     viewer?: ViewerContext,
+    /** The child's other parents. Each gets an own ancestor node, so none is listed as a spouse instead. */
+    coParentIds: ReadonlySet<string> = new Set(),
   ): Promise<TreeNodeDto | null> {
     if (visited.size >= 500) {
       throw new BadRequestException({
@@ -1233,11 +1235,12 @@ export class GenealogyService {
 
     const ancestorNodes: TreeNodeDto[] = [];
     if (ascDepthRemaining > 0) {
+      const parentIds = new Set(parentLinks.map((link) => link.parent_id));
       for (const pl of parentLinks) {
         if (!visited.has(pl.parent_id)) {
           const parentP = await this.personRepo!.findById(pl.parent_id);
           if (parentP && (!this.privacyEngine || this.privacyEngine.isRecordVisible(parentP, viewer))) {
-            const ancestorNode = await this.buildSubtreeFromDb(pl.parent_id, 0, ascDepthRemaining - 1, visited, viewer);
+            const ancestorNode = await this.buildSubtreeFromDb(pl.parent_id, 0, ascDepthRemaining - 1, visited, viewer, parentIds);
             if (ancestorNode) ancestorNodes.push(ancestorNode);
           }
         }
@@ -1247,7 +1250,7 @@ export class GenealogyService {
     const spouseNodes: TreeNodeDto[] = [];
     if (descDepthRemaining > 0 || ascDepthRemaining > 0) {
       for (const sl of spouseLinks) {
-        if (!visited.has(sl.spouse_id)) {
+        if (!visited.has(sl.spouse_id) && !coParentIds.has(sl.spouse_id)) {
           if (visited.size >= 500) {
             throw new BadRequestException({
               errorCode: ErrorCode.MAX_TREE_DEPTH_EXCEEDED,

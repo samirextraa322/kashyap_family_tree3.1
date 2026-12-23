@@ -25,7 +25,7 @@ void main(){
     }))..setAuthToken('mock-access');addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:ChatGroupManagementScreen(api:api,conversationId:'group-1')));
     await tester.pumpAndSettle();
-    final promote=find.text(chatGroupLabels()['promote']!);await tester.ensureVisible(promote);await tester.tap(promote);await tester.pumpAndSettle();
+    final promote=find.text(chatGroupLabels()['promote']!);await tester.ensureVisible(promote);await tester.pumpAndSettle();await tester.tap(promote);await tester.pumpAndSettle();
     expect(promoted,isTrue);expect(find.text('Fictional member · ADMIN'),findsOneWidget);expect(find.text(chatGroupLabels()['demote']!),findsOneWidget);
   });
   testWidgets('ordinary member can inspect group information without management controls',(tester)async{

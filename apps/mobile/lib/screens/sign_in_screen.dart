@@ -132,8 +132,8 @@ class _SignInScreenState extends State<SignInScreen> {
                 ne: 'कोड पुष्टि भएन। कोड जाँच्नुहोस् वा नयाँ कोड अनुरोध गर्नुहोस्।',
                 en: 'Couldn’t verify that code. Check the code or request a new one.'),
             _ when _email && _emailPilot && !widget.linkEmail => copy(
-                ne: 'कोड अनुरोध गर्न सकिएन। निमन्त्रणा पाएको इमेल जाँच्नुहोस् वा केही समयपछि फेरि प्रयास गर्नुहोस्।',
-                en: 'Couldn’t request a code. Check the email on your pilot invitation or try again shortly.'),
+                ne: 'कोड पठाउन सकिएन। इमेल ठेगाना जाँच्नुहोस् वा केही समयपछि फेरि प्रयास गर्नुहोस्।',
+                en: 'Couldn’t send a code. Check the email address or try again shortly.'),
             _ => copy(
                 ne: 'अहिले कोड पठाउन सकिएन। विवरण जाँचेर फेरि प्रयास गर्नुहोस्।',
                 en: 'Couldn’t send a code. Check your details and try again.'),
@@ -250,33 +250,34 @@ class _SignInScreenState extends State<SignInScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!widget.linkEmail)
+          Text(
+            copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(color: AppTheme.sindoor),
+          ),
         Text(
           widget.linkEmail
               ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
-              : _email
-                  ? copy(ne: 'आफ्नो इमेल लेख्नुहोस्', en: 'Enter your email')
-                  : copy(
-                      ne: 'मोबाइल नम्बर लेख्नुहोस्',
-                      en: 'Enter your mobile number',
-                    ),
+              : copy(
+                  ne: 'परिवारको कुनै दिन नछुटाउनुहोस्',
+                  en: 'Never miss a family day',
+                ),
           style: Theme.of(context).textTheme.headlineLarge,
         ),
         const SizedBox(height: 6),
         Text(
-          _emailPilot && !widget.linkEmail
+          widget.linkEmail
               ? copy(
-                  ne: 'परीक्षणमा सहभागी हुन निमन्त्रणा पाएको इमेल प्रयोग गर्नुहोस्। पुष्टि कोड इमेलमा आउँछ।',
-                  en: 'Use the email address on your pilot invitation. We’ll send a sign-in code to that inbox.',
+                  ne: 'यो इमेलमा पुष्टि कोड पठाउँछौँ।',
+                  en: 'We’ll send a code to this email.',
                 )
-              : _email
-                  ? copy(
-                      ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
-                      en: 'Your family tree, birthdays and events in one private place.',
-                    )
-                  : copy(
-                      ne: 'तपाईंको मोबाइलमा पुष्टि कोड पठाउँछौँ।',
-                      en: 'We’ll text you a verification code.',
-                    ),
+              : copy(
+                  ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
+                  en: 'Your family tree, birthdays and events in one private place.',
+                ),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: AppTheme.textMuted,
               ),
@@ -478,7 +479,7 @@ class _SignInScreenState extends State<SignInScreen> {
         ? 0.0
         : keyboardOpen || availableHeight < 520
             ? 0.0
-            : (media.size.height * 0.42).clamp(140.0, 380.0);
+            : (media.size.height - 500).clamp(120.0, 340.0);
 
     return Scaffold(
       resizeToAvoidBottomInset: true,

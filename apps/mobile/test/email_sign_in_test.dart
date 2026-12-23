@@ -34,6 +34,8 @@ void main() {
     await tester.tap(find.byKey(const Key('sign-in-email-method')));
     await tester.pump();
     await tester.enterText(find.byKey(const Key('sign-in-email')), 'member@example.org');
+    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
