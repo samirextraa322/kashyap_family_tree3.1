@@ -25,6 +25,7 @@ const BOOLEAN_FLAGS = [
   'AUTH_ACCESS_INVITES_ENFORCED', 'ANALYTICS_ENABLED', 'CALENDAR_REMINDER_EDGES_ENABLED', 'RETENTION_PURGE_ENABLED',
   'IMPORT_PROMOTION_ENABLED', 'BIRTHDAY_NOTIFICATIONS_ENABLED', 'CHAT_INLINE_ATTACHMENTS_ENABLED',
   'COMMUNITY_REACTION_COUNTS_PUBLIC', 'CHAT_BREAK_GLASS_ENABLED',
+  'COMMUNITY_POSTS_AUTO_PUBLISH',
 ] as const;
 
 /** Flags that must never be on in a deployed environment. */
@@ -105,6 +106,8 @@ export interface AppConfig {
   birthdays: { enabled: boolean };
   /** COM-03 / D-09 (pending sign-off): reaction type (default like) and whether counts are shown to every viewer (default author only). */
   communityReactions: CommunityReactionConfig;
+  /** COM-04: verified members' posts publish at once; property/room, assistance, missing-person posts and reels still wait for review. Default off. */
+  communityPosts: { autoPublish: boolean };
   devLoginEnabled: boolean;
   devHeuristicOnlyScan: boolean;
   /** api | worker | all (default). See platform/runtime/process-role.ts. */
@@ -195,6 +198,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     chatBreakGlass: { enabled: env.CHAT_BREAK_GLASS_ENABLED === 'true' },
     birthdays: { enabled: env.BIRTHDAY_NOTIFICATIONS_ENABLED === 'true' },
     communityReactions: communityReactionConfig(env),
+    communityPosts: { autoPublish: env.COMMUNITY_POSTS_AUTO_PUBLISH === 'true' },
     devLoginEnabled: devLogin,
     devHeuristicOnlyScan: devScan,
     role,
