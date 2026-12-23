@@ -113,10 +113,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     }
 
     final p = _person!;
-    final displayName = usesNepali
-        ? p.primaryNameNepali
-        : (p.primaryNameEnglish?.isNotEmpty == true ? p.primaryNameEnglish! : p.primaryNameNepali);
-    final secondaryName = usesNepali ? p.primaryNameEnglish : p.primaryNameNepali;
+    final displayName = p.displayName(usesNepali);
+    final secondaryName = p.secondaryName(usesNepali);
 
     return Scaffold(
       appBar: AppBar(
@@ -176,8 +174,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                       Text(displayName,
                           textAlign: TextAlign.center,
                           style: AppTheme.editorial.copyWith(fontSize: 28)),
-                      if (secondaryName?.isNotEmpty == true && secondaryName != displayName)
-                        Text(secondaryName!,
+                      if (secondaryName != null)
+                        Text(secondaryName,
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: AppTheme.textMuted)),
                       const SizedBox(height: 8),
@@ -232,8 +230,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               ...p.parents.map((parent) => Card(
                     child: ListTile(
                       title: Text(
-                          parent.fullNameNepali.isNotEmpty
-                              ? parent.fullNameNepali
+                          parent.person?.displayName(usesNepali).isNotEmpty == true
+                              ? parent.person!.displayName(usesNepali)
                               : copy(ne: 'अज्ञात अभिभावक', en: 'Unknown parent'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(parent.gender == Gender.male
@@ -265,8 +263,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               ...p.spouses.map((spouse) => Card(
                     child: ListTile(
                       title: Text(
-                          spouse.fullNameNepali.isNotEmpty
-                              ? spouse.fullNameNepali
+                          spouse.person?.displayName(usesNepali).isNotEmpty == true
+                              ? spouse.person!.displayName(usesNepali)
                               : copy(ne: 'अज्ञात दम्पती', en: 'Unknown spouse'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(spouse.marriageDateBs != null
@@ -299,8 +297,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               ...p.children.map((child) => Card(
                     child: ListTile(
                       title: Text(
-                          child.fullNameNepali.isNotEmpty
-                              ? child.fullNameNepali
+                          child.person?.displayName(usesNepali).isNotEmpty == true
+                              ? child.person!.displayName(usesNepali)
                               : copy(ne: 'अज्ञात सन्तान', en: 'Unknown child'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(child.gender == Gender.male

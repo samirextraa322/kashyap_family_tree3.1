@@ -511,8 +511,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   }
 
   String _relativeDescription(BuildContext context, PersonSummary person) => [
-        if (person.primaryNameEnglish?.isNotEmpty == true)
-          person.primaryNameEnglish!,
+        if (person.secondaryName(context.usesNepali) case final other?) other,
         if (person.branchName?.isNotEmpty == true) person.branchName!,
         if (person.generation != null)
           '${context.launchText(ne: 'पुस्ता', en: 'Generation')}: ${person.generation}',
@@ -524,11 +523,6 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     final draft = _relativeSelection;
     final revision = draft.revision;
     final enabled = !_submitting && !_isSuccess;
-    String personName(PersonSummary p) => usesNepali
-        ? p.primaryNameNepali
-        : (p.primaryNameEnglish?.isNotEmpty == true
-            ? p.primaryNameEnglish!
-            : p.primaryNameNepali);
     return [
       Text(
         _addingParent
@@ -579,7 +573,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           key: ValueKey('$_relativeKey-person-selected'),
           leading: const Icon(Icons.check_circle),
           title: Text(
-            '${copy(ne: 'छानिएको व्यक्ति', en: 'Selected')}: ${personName(draft.selected!)}',
+            '${copy(ne: 'छानिएको व्यक्ति', en: 'Selected')}: ${draft.selected!.displayName(usesNepali)}',
           ),
           subtitle: Text(_relativeDescription(context, draft.selected!)),
           trailing: IconButton(
@@ -599,7 +593,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       for (final person in draft.results)
         ListTile(
           key: ValueKey('$_relativeKey-person-result-${person.id}'),
-          title: Text(personName(person)),
+          title: Text(person.displayName(usesNepali)),
           subtitle: Text(_relativeDescription(context, person)),
           trailing: const Icon(Icons.person_add_alt),
           onTap: !enabled

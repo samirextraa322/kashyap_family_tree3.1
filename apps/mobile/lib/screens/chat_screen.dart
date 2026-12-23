@@ -448,6 +448,15 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Map<String,String>? _attachment;
   List<dynamic> _messages=[];
   String? _error;
+  // Markers for our own errors. They are translated in build, because some are
+  // set from initState (no inherited widgets yet) and must follow the language.
+  static const _storageError='\u0000storage',_accessEnded='\u0000accessEnded',_interrupted='\u0000interrupted';
+  String _errorText(BuildContext context,String error)=>switch(error){
+    _storageError=>chatOutboxLabels(nepali:context.usesNepali)['storage']!,
+    _accessEnded=>context.launchText(ne:'यो कुराकानीमा पहुँच समाप्त भयो।',en:'Conversation access has ended.'),
+    _interrupted=>context.launchText(ne:'जडान टुट्यो। पुनः जोडिँदैछ…',en:'Connection interrupted. Reconnecting…'),
+    _=>error,
+  };
   bool _live=false,_sending=false,_typing=false,_active=true;
   int _attempt=0,_epoch=0,_lastTyping=0;
   String get _path=>'/chat/conversations/${widget.conversation['id']}';
@@ -588,26 +597,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           final received=frame['messages'] as List;
           if(received.isNotEmpty){connection.send({'type':'delivered','messageIds':received.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':received.last['sequence']});}}
         }
-      },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error='Conversation access has ended.');}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error='Connection interrupted. Reconnecting…';});_retry();}});
+      },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error=_accessEnded);}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error=_interrupted;});_retry();}});
     }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=e.toString());_retry();}}
   }
   Future<void> _loadPending() async {
-    final outboxLabels = chatOutboxLabels(nepali: mounted && context.usesNepali);
     try {
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
       final rows=await widget.api.chatOutbox.list();
-      if(mounted){setState((){_pending=rows.where((r)=>r.conversationId==widget.conversation['id']).toList();if(widget.api.chatOutbox.lastError!=null){_error=outboxLabels['storage'];}});}
-    }catch(e){if(mounted){setState((){_pending=[];_error=outboxLabels['storage'];});}}
+      if(mounted){setState((){_pending=rows.where((r)=>r.conversationId==widget.conversation['id']).toList();if(widget.api.chatOutbox.lastError!=null){_error=_storageError;}});}
+    }catch(e){if(mounted){setState((){_pending=[];_error=_storageError;});}}
   }
   Future<void> _pump() async {
-    final outboxLabels = chatOutboxLabels(nepali: mounted && context.usesNepali);
     try {await widget.api.chatOutbox.pump();}
-    catch(e){if(mounted){setState(()=>_error=outboxLabels['storage']);}}
+    catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _send() async {
     final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
-    final usesNepali = context.usesNepali;
-    final outboxLabels = chatOutboxLabels(nepali: usesNepali);
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
     setState(()=>_sending=true);
     try{
@@ -615,18 +620,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment);
       if(mounted){_text.clear();setState((){_error=null;_attachment=null;});}
       unawaited(_pump());
-    }catch(e){if(mounted){setState(()=>_error=outboxLabels['storage']);}}
+    }catch(e){if(mounted){setState(()=>_error=_storageError);}}
     finally{if(mounted){setState(()=>_sending=false);}}
   }
   Future<void> _queuedAction(QueuedChatMessage row,bool discard) async {
-    final outboxLabels = chatOutboxLabels(nepali: context.usesNepali);
     if(discard){
+      final outboxLabels = chatOutboxLabels(nepali: context.usesNepali);
       final cancelLabel = context.launchText(ne: 'रद्द', en: 'Cancel');
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(outboxLabels['confirmDiscard']!),content:Text(outboxLabels['discardNote']!),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(cancelLabel)),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(outboxLabels['discard']!))]));
       if(confirmed!=true){return;}
     }
     try {if(discard){await widget.api.chatOutbox.discard(row.id);}else{await widget.api.chatOutbox.retry(row.id);unawaited(_pump());}}
-    catch(e){if(mounted){setState(()=>_error=outboxLabels['storage']);}}
+    catch(e){if(mounted){setState(()=>_error=_storageError);}}
   }
   Future<void> _pickAttachment() async {
     final invalidPrefix = context.launchText(
@@ -914,7 +919,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     PopupMenuButton<String>(tooltip:copy(ne:'कुराकानी विकल्पहरू',en:'Conversation options'),onSelected:_action,itemBuilder:(_)=>[if(widget.conversation['type']!='DIRECT')PopupMenuItem(value:'Info',child:Text(groupLabels['info']!)),PopupMenuItem(value:'Leave',child:Text(copy(ne:'कुराकानी छोड्नुहोस्',en:'Leave conversation'))),if(widget.conversation['type']=='DIRECT')PopupMenuItem(value:'Block',child:Text(copy(ne:'सन्देश रोक्नुहोस्',en:'Block messages')))])]),
     body:Column(children:[
       if (_callsEnabled) _callStatus(context),
-      Text(_live?copy(ne:'जोडिएको',en:'Live'):copy(ne:'जोडिँदैछ…',en:'Connecting…')),if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
+      Text(_live?copy(ne:'जोडिएको',en:'Live'):copy(ne:'जोडिँदैछ…',en:'Connecting…')),if(_error!=null)Text(_errorText(context,_error!),style:const TextStyle(color:Colors.red)),
       Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
         if(_messages.length>=100)TextButton(onPressed:_older,child:Text(copy(ne:'पुराना सन्देश लोड गर्नुहोस्',en:'Load earlier messages'))),
         for (final m in _messages)

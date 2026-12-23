@@ -397,16 +397,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (context, index) {
                   final p = people[index];
-                  final preferred = usesNepali
-                      ? p.primaryNameNepali
-                      : p.primaryNameEnglish;
-                  final fallback = usesNepali
-                      ? p.primaryNameEnglish
-                      : p.primaryNameNepali;
-                  final displayName =
-                      (preferred != null && preferred.trim().isNotEmpty)
-                          ? preferred
-                          : (fallback ?? '');
+                  final displayName = p.displayName(usesNepali);
                   return SizedBox(
                       width: 84,
                       child: InkWell(

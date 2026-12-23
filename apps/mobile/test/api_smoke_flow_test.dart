@@ -163,11 +163,11 @@ void main() {
 
       // Verify search results rendered
       expect(find.text('Nepali Bansawali'), findsOneWidget);
-      expect(find.text('कृष्ण बहादुर अधिकारी (परीक्षण)'), findsOneWidget);
-      expect(find.text('हरि प्रसाद अधिकारी (परीक्षण)'), findsOneWidget);
+      expect(find.text('Krishna Bahadur Adhikari (Synthetic Test)'), findsOneWidget);
+      expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
 
       // 2. Tap on Person Result -> Navigate to PersonDetailScreen
-      await tester.tap(find.text('कृष्ण बहादुर अधिकारी (परीक्षण)'));
+      await tester.tap(find.text('Krishna Bahadur Adhikari (Synthetic Test)'));
       await tester.pumpAndSettle();
 
       // Verify PersonDetailScreen loaded with relative sections

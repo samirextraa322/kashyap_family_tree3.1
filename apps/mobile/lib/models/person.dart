@@ -109,6 +109,22 @@ class PersonSummary {
   String? get fullNameEnglish => primaryNameEnglish;
   String? get branchNameNepali => branchName;
 
+  /// The name in the chosen language, or the other one when it is missing.
+  String displayName(bool nepali) {
+    final english = primaryNameEnglish ?? '';
+    final preferred = nepali ? primaryNameNepali : english;
+    return preferred.trim().isNotEmpty
+        ? preferred
+        : (nepali ? english : primaryNameNepali);
+  }
+
+  /// The other-language name, when it adds something to [displayName].
+  String? secondaryName(bool nepali) {
+    final other = nepali ? primaryNameEnglish : primaryNameNepali;
+    if (other == null || other.trim().isEmpty) return null;
+    return other == displayName(nepali) ? null : other;
+  }
+
   static Gender parseGender(String? g) {
     if (g == null) return Gender.male;
     final upper = g.toUpperCase();

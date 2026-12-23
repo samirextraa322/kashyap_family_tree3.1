@@ -348,7 +348,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   MaterialPageRoute(
                     builder: (_) => ClaimProfileScreen(
                       personId: targetPerson.id,
-                      personName: targetPerson.primaryNameNepali,
+                      personName: targetPerson.displayName(context.usesNepali),
                       apiService: widget.apiService,
                     ),
                   ),
@@ -372,7 +372,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   MaterialPageRoute(
                     builder: (_) => ChangeRequestScreen(
                       personId: targetPerson.id,
-                      personName: targetPerson.primaryNameNepali,
+                      personName: targetPerson.displayName(context.usesNepali),
                       apiService: widget.apiService,
                     ),
                   ),
@@ -559,7 +559,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => ClaimProfileScreen(
         personId: person.id,
-        personName: person.primaryNameNepali,
+        personName: person.displayName(context.usesNepali),
         apiService: widget.apiService,
       ),
     ));
@@ -735,16 +735,16 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                             }
                           },
                           leading: HeritageAvatar(
-                              name: person.primaryNameNepali,
+                              name: person.displayName(context.usesNepali),
                               deceased:
                                   person.livingStatus == LivingStatus.deceased),
-                          title: Text(person.primaryNameNepali,
+                          title: Text(person.displayName(context.usesNepali),
                               style: Theme.of(context).textTheme.titleMedium),
                           subtitle: Text(
                               [
-                                if (person.primaryNameEnglish?.isNotEmpty ==
-                                    true)
-                                  person.primaryNameEnglish!,
+                                if (person.secondaryName(context.usesNepali)
+                                    case final other?)
+                                  other,
                                 if (person.branchName?.isNotEmpty == true)
                                   person.branchName!,
                                 if (person.generation case final generation?)

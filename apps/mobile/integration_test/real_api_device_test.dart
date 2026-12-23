@@ -81,6 +81,10 @@ void main() {
       debugPrint('[REAL_DEVICE_TEST] Tree API verified. Root: ${treeNode.nameNepali}, Ancestor: ${ancestorMatch.nameNepali}, Child: ${childMatch.nameNepali}');
 
       // 4. Real UI Rendering on Android Emulator
+      // This app instance has no locale set, so it shows English names.
+      final shownPersonName = personDetail.displayName(false);
+      final shownParentName = parentRelation.person!.displayName(false);
+      final shownChildName = childRelation.person!.displayName(false);
       debugPrint('[REAL_DEVICE_TEST] 4. Launching PersonSearchScreen on device...');
       await tester.pumpWidget(MaterialApp(
         home: PersonSearchScreen(apiService: realApi),
@@ -95,11 +99,11 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
       // Assert search result appears
-      final personCardFinder = find.text(expectedPersonName).first;
+      final personCardFinder = find.text(shownPersonName).first;
       expect(personCardFinder, findsOneWidget);
 
       // 5. Open PersonDetailScreen
-      debugPrint('[REAL_DEVICE_TEST] 5. Opening PersonDetailScreen for $expectedPersonName...');
+      debugPrint('[REAL_DEVICE_TEST] 5. Opening PersonDetailScreen for $shownPersonName...');
       await tester.tap(personCardFinder);
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
@@ -111,11 +115,11 @@ void main() {
       expect(find.text('Parents'), findsOneWidget);
       expect(find.text('Spouses'), findsOneWidget);
       expect(find.text('Children (${personDetail.children.length})'), findsOneWidget);
-      expect(find.text(expectedParentName), findsOneWidget);
+      expect(find.text(shownParentName), findsOneWidget);
 
       // 6. Unconditional Relative Navigation to Child (Asserting Person ID Destination)
-      debugPrint('[REAL_DEVICE_TEST] 6. Scrolling to and navigating to child relative: $expectedChildName (Target Person ID: $expectedChildPersonId)...');
-      final childWidgetFinder = find.text(expectedChildName).first;
+      debugPrint('[REAL_DEVICE_TEST] 6. Scrolling to and navigating to child relative: $shownChildName (Target Person ID: $expectedChildPersonId)...');
+      final childWidgetFinder = find.text(shownChildName).first;
       await tester.ensureVisible(childWidgetFinder);
       await tester.pumpAndSettle(const Duration(seconds: 1));
       
@@ -128,12 +132,12 @@ void main() {
       expect(destinationDetailScreen.personId, isNot(equals(expectedChildLinkId)), reason: 'Active PersonDetailScreen.personId must differ from relationship row link ID');
 
       // Assert destination child profile is rendered with expected identity
-      expect(find.text(expectedChildName), findsWidgets);
+      expect(find.text(shownChildName), findsWidgets);
       expect(find.text('Parents'), findsOneWidget);
-      debugPrint('[REAL_DEVICE_TEST] Destination child profile successfully rendered for $expectedChildName (Person ID: ${destinationDetailScreen.personId})');
+      debugPrint('[REAL_DEVICE_TEST] Destination child profile successfully rendered for $shownChildName (Person ID: ${destinationDetailScreen.personId})');
 
       // Navigate back to target person via Back button
-      debugPrint('[REAL_DEVICE_TEST] Navigating back to parent profile ($expectedPersonName)...');
+      debugPrint('[REAL_DEVICE_TEST] Navigating back to parent profile ($shownPersonName)...');
       final backButton = find.byType(BackButton);
       expect(backButton, findsOneWidget);
       await tester.tap(backButton);
@@ -142,7 +146,7 @@ void main() {
       // Assert active PersonDetailScreen widget has returned to original target person ID
       final returnedDetailScreen = tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen).last);
       expect(returnedDetailScreen.personId, equals(targetPersonId), reason: 'Active PersonDetailScreen.personId after back navigation must equal original target person ID');
-      expect(find.text(expectedPersonName), findsWidgets);
+      expect(find.text(shownPersonName), findsWidgets);
 
       final treeIconFinder = find.byIcon(Icons.account_tree);
       expect(treeIconFinder, findsOneWidget);
@@ -154,9 +158,9 @@ void main() {
 
       // Assert Tree Canvas renders title, ancestor, root, and child names on device
       expect(find.text('Family Tree'), findsOneWidget);
-      expect(find.text(expectedParentName), findsWidgets, reason: 'Ancestor name must be rendered on tree screen');
-      expect(find.text(expectedPersonName), findsWidgets, reason: 'Root focus name must be rendered on tree screen');
-      expect(find.text(expectedChildName), findsWidgets, reason: 'Child descendant name must be rendered on tree screen');
+      expect(find.text(shownParentName), findsWidgets, reason: 'Ancestor name must be rendered on tree screen');
+      expect(find.text(shownPersonName), findsWidgets, reason: 'Root focus name must be rendered on tree screen');
+      expect(find.text(shownChildName), findsWidgets, reason: 'Child descendant name must be rendered on tree screen');
 
       debugPrint('[REAL_DEVICE_TEST] Fully deterministic real device & live API verification PASSED completely!');
     });

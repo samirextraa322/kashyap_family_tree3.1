@@ -21,7 +21,7 @@ void main() {
                 'enrolled': false,
                 'eligible': false,
               });
-            case '/me':
+            case '/profile/me':
               return jsonResponse({
                 'id': 'fictional-user-1',
                 'personId': null,
@@ -68,7 +68,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('My profile'), findsOneWidget);
-    expect(find.text('भाषा / Language'), findsOneWidget);
 
     final neChip = find.byKey(const ValueKey('profile-language-ne'));
     final enChip = find.byKey(const ValueKey('profile-language-en'));
@@ -79,6 +78,8 @@ void main() {
     );
     await tester.ensureVisible(neChip);
     await tester.pumpAndSettle();
+
+    expect(find.text('भाषा / Language'), findsOneWidget);
 
     // Both language options always stay in their own language.
     expect(find.descendant(of: neChip, matching: find.text('नेपाली')),
@@ -130,6 +131,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
     await tester.tap(neChip);
     await tester.pumpAndSettle();
     expect(savedLanguage, 'ne');
@@ -156,8 +158,9 @@ void main() {
   testWidgets(
       'without saved choice, app follows device language and falls back to English',
       (tester) async {
-    tester.platformDispatcher.localeTestValue = const Locale('ne', 'NP');
-    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    // Locale resolution reads the device's preferred list, not only `locale`.
+    tester.platformDispatcher.localesTestValue = const [Locale('ne', 'NP')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
 
     final neApi = mockAppApi();
     addTearDown(neApi.dispose);
@@ -174,7 +177,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
-    tester.platformDispatcher.localeTestValue = const Locale('fr', 'FR');
+    tester.platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     final frApi = mockAppApi();
     addTearDown(frApi.dispose);
     await tester.pumpWidget(KashyapApp(

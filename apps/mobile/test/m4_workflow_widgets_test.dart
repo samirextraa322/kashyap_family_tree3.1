@@ -109,7 +109,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'हरि');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('हरि प्रसाद अधिकारी (परीक्षण)'));
+      await tester.tap(find.text('Hari Prasad Adhikari (Synthetic Test)'));
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();

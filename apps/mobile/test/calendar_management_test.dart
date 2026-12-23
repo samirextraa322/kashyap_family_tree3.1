@@ -123,7 +123,12 @@ void main() {
     final today = nepal.toIso8601String().substring(0, 10);
     expect(queries.single, {'source':'AD','view':'MONTH','date':today});
     await tester.ensureVisible(find.byKey(ValueKey('calendar-day-$today')));
-    expect(find.text('Today'), findsOneWidget);
+    // The "Today" button shares the label, so look for the marker in today's cell.
+    expect(
+        find.descendant(
+            of: find.byKey(ValueKey('calendar-day-$today')),
+            matching: find.text('Today')),
+        findsOneWidget);
   });
 
   testWidgets('month cells open the source day and agenda retains exact composite cursor', (tester) async {
