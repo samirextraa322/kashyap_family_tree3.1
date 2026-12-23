@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../localization/bs_calendar_labels.dart';
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/arch_frame.dart';
 import '../../widgets/look/look_parts.dart';
+import '../calendar_event_detail_screen.dart';
+import '../calendar_events_screen.dart';
 import 'memorial_data.dart';
 import 'memorial_form.dart';
 
@@ -222,6 +226,27 @@ class _MemorialPageState extends State<MemorialPage> {
     );
   }
 
+  /// The family chooses the day each year; the app never works it out.
+  Future<void> _addDay() async {
+    final id = await addCalendarEvent(
+      context,
+      _api,
+      title: context.launchText(
+        ne: '${widget.name}को सम्झनाको दिन',
+        en: 'Remembering ${widget.name}',
+      ),
+    );
+    if (id == null || !mounted || _state != _MemorialLoadState.loaded) {
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CalendarEventDetailScreen(api: _api, eventId: id),
+      ),
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     return switch (_state) {
       _MemorialLoadState.loading => const _MemorialLoadingView(),
@@ -231,6 +256,7 @@ class _MemorialPageState extends State<MemorialPage> {
           memorial: _memorial!,
           birthDateLabel: widget.birthDateLabel,
           deathDateLabel: widget.deathDateLabel,
+          onAddDay: _api.authToken == null ? null : _addDay,
         ),
       _MemorialLoadState.notFound => _MemorialEmptyView(
           name: widget.name,
@@ -364,6 +390,7 @@ class _MemorialContentView extends StatelessWidget {
     this.photo,
     this.birthDateLabel,
     this.deathDateLabel,
+    this.onAddDay,
   });
 
   final String name;
@@ -371,13 +398,16 @@ class _MemorialContentView extends StatelessWidget {
   final MemorialRecord memorial;
   final String? birthDateLabel;
   final String? deathDateLabel;
+  final VoidCallback? onAddDay;
 
   String? _datesLine(BuildContext context) {
     final deathBs = memorial.deathDateBs;
     final birth = birthDateLabel?.trim();
     final serverDeath = deathBs != null
-        ? '$deathBs ${context.launchText(ne: 'वि.सं.', en: 'BS')}'
-        : memorial.deathDateAd?.trim();
+        ? context.bsText(deathBs)
+        : friendlyDateOnly(memorial.deathDateAd ?? '',
+                nepali: context.usesNepali, includeYear: true) ??
+            memorial.deathDateAd?.trim();
     final passedDeath = deathDateLabel?.trim();
     final death = (serverDeath != null && serverDeath.isNotEmpty)
         ? serverDeath
@@ -425,6 +455,30 @@ class _MemorialContentView extends StatelessWidget {
                   biography,
                   key: const Key('memorial-biography'),
                   style: Theme.of(context).textTheme.bodyLarge,
+                ),
+              ],
+              if (onAddDay != null) ...[
+                const SizedBox(height: 28),
+                OutlinedButton.icon(
+                  key: const Key('memorial-add-day'),
+                  onPressed: onAddDay,
+                  icon: const AppIcon(AppGlyph.event, size: 22),
+                  label: Text(
+                    copy(
+                      ne: 'यो वर्षको सम्झनाको दिन थप्नुहोस्',
+                      en: 'Add this year’s remembrance day',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  copy(
+                    ne: 'श्राद्ध वा सम्झनाको मिति परिवारले नै छान्छ। हामी समयमै सम्झाउँछौं।',
+                    en: 'The family chooses the day. We will remind everyone in time.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
               const SizedBox(height: 32),

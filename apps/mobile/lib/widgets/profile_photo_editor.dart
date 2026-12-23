@@ -180,6 +180,13 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
             copy(ne: 'प्रोफाइल फोटो', en: 'Profile photo'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
+          Text(
+            copy(
+              ne: 'तपाईंको प्रोफाइल हेर्न पाउनेले यो फोटो पनि देख्छन्।',
+              en: 'Anyone who can see your profile can see this photo.',
+            ),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 12),
           Row(
             children: [

@@ -18,7 +18,8 @@ import '../widgets/look/app_icon.dart';
 /// Opens the add-event form from any screen. Returns the new event's id, or
 /// null when nothing was added.
 Future<String?> addCalendarEvent(
-    BuildContext context, GenealogyApiService api) async {
+    BuildContext context, GenealogyApiService api,
+    {String title = ''}) async {
   // An earlier save with an unknown outcome is settled on the full screen.
   if (api.hasPendingCalendarCreate) {
     await Navigator.push(
@@ -27,7 +28,8 @@ Future<String?> addCalendarEvent(
             builder: (_) => CalendarEventsScreen(apiService: api)));
     return null;
   }
-  return Navigator.push(context, _formRoute(CalendarEventsScreen._form(api)));
+  return Navigator.push(context, 
+      _formRoute(CalendarEventsScreen._form(api, title: title)));
 }
 
 /// Opens the edit or cancel form for one event from any screen.
@@ -53,12 +55,14 @@ class CalendarEventsScreen extends StatefulWidget {
   final DateTime? preferredAdDate;
   const CalendarEventsScreen({super.key, required this.apiService, this.preferredAdDate})
       : _formOnly = false,
+        _title = '',
         _event = null,
         _cancel = false;
 
   const CalendarEventsScreen._form(this.apiService,
-      {Map<String, dynamic>? event, bool cancel = false})
+      {Map<String, dynamic>? event, bool cancel = false, String title = ''})
       : preferredAdDate = null,
+        _title = title,
         _formOnly = true,
         _event = event,
         _cancel = cancel;
@@ -67,6 +71,9 @@ class CalendarEventsScreen extends StatefulWidget {
   final bool _formOnly;
   final Map<String, dynamic>? _event;
   final bool _cancel;
+
+  /// Words already filled in for a new event.
+  final String _title;
 
   @override
   State<CalendarEventsScreen> createState() => _CalendarEventsScreenState();
@@ -213,7 +220,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     if (!mounted) return;
     // An earlier message would sit on top of the form's main button.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    final title = TextEditingController();
+    final title = TextEditingController(text: widget._title);
     final description = TextEditingController();
     final location = TextEditingController();
     var eventType = 'GENERAL_EVENT';
