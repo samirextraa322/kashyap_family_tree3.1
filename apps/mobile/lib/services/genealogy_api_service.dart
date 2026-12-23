@@ -965,6 +965,77 @@ class GenealogyApiService {
     return result.map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
+  Future<Map<String, dynamic>> listEventPhotos(
+    String eventId,
+    String owner, {
+    String? before,
+  }) async {
+    final encodedEvent = Uri.encodeComponent(eventId);
+    final query = before == null || before.isEmpty
+        ? ''
+        : '?before=${Uri.encodeQueryComponent(before)}';
+    final result = await requestJson(
+      '/calendar/events/$encodedEvent/photos$query',
+      boundAccountId: owner,
+    );
+    if (result is! Map || result['items'] is! List) {
+      throw const FormatException('Invalid event photos response');
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
+  Future<String> uploadEventPhoto(
+    String eventId,
+    String owner, {
+    required String clientUploadId,
+    required String mimeType,
+    required String dataBase64,
+  }) async {
+    final result = await requestJson(
+      '/calendar/events/${Uri.encodeComponent(eventId)}/photos',
+      method: 'POST',
+      boundAccountId: owner,
+      data: {
+        'clientUploadId': clientUploadId,
+        'mimeType': mimeType,
+        'dataBase64': dataBase64,
+      },
+    );
+    if (result is! Map || result['id'] is! String) {
+      throw const FormatException('Invalid event photo upload response');
+    }
+    return result['id'] as String;
+  }
+
+  Future<http.Response> downloadEventPhoto(
+    String eventId,
+    String photoId,
+    String owner, {
+    required String variant,
+  }) =>
+      _send(
+        'GET',
+        Uri.parse(
+          '$baseUrl/calendar/events/${Uri.encodeComponent(eventId)}/photos/${Uri.encodeComponent(photoId)}?variant=${Uri.encodeQueryComponent(variant)}',
+        ),
+        boundAccountId: owner,
+      );
+
+  Future<void> deleteEventPhoto(
+    String eventId,
+    String photoId,
+    String owner,
+  ) async {
+    final result = await requestJson(
+      '/calendar/events/${Uri.encodeComponent(eventId)}/photos/${Uri.encodeComponent(photoId)}',
+      method: 'DELETE',
+      boundAccountId: owner,
+    );
+    if (result is! Map || result['success'] != true) {
+      throw const FormatException('Photo removal was not confirmed');
+    }
+  }
+
   Future<Map<String, dynamic>> getMyProfile() async {
     final response = await _send('GET', Uri.parse('$baseUrl/profile/me'));
     if (response.statusCode != 200) { throw Exception('Profile load failed (${response.statusCode})'); }

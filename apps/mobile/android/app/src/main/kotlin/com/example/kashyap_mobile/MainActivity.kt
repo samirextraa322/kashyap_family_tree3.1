@@ -10,6 +10,13 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -26,12 +33,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val SHARED_CARDS_DIR = "shared_cards"
         private const val MAX_SHARED_CARD_BYTES = 5 * 1024 * 1024
+        private const val PHOTO_EDGE = 2560
+        private const val MAX_PHOTO_BYTES = 5 * 1024 * 1024
         private val PNG_SIGNATURE = byteArrayOf(
             0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
         )
     }
 
     private var pending: MethodChannel.Result? = null
+    private var photoPick = false
     private var saveBytes: ByteArray? = null
     private var profilePick = false
     private var reelPick = false
@@ -337,6 +347,18 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) { pending = null; saveBytes = null; result.error("SAVE", "Attachment save unavailable", null) }
                 }
             }
+            else if (call.method == "pickPhoto") {
+                if (pending != null) { result.error("BUSY", "Attachment picker already open", null) }
+                else {
+                    pending = result; photoPick = true
+                    try {
+                        startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }, 4402)
+                    } catch (error: Exception) { pending = null; photoPick = false; result.error("PICKER", "Photo picker unavailable", null) }
+                }
+            }
             else if (call.method != "pick" && call.method != "pickProfile" && call.method != "pickReel") { result.notImplemented() }
             else if (pending != null) { result.error("BUSY", "Attachment picker already open", null) }
             else {
@@ -358,6 +380,8 @@ class MainActivity : FlutterActivity() {
         if (requestCode != 4402 && requestCode != 4403) return
         val result = pending ?: return
         pending = null
+        val photo = photoPick
+        photoPick = false
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) { saveBytes = null; result.success(null); return }
         if (requestCode == 4403) {
@@ -368,6 +392,15 @@ class MainActivity : FlutterActivity() {
                     contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) } ?: throw IllegalArgumentException()
                     runOnUiThread { result.success(true) }
                 } catch (error: Exception) { runOnUiThread { result.error("SAVE", "Attachment could not be saved", null) } }
+            }.start()
+            return
+        }
+        if (photo) {
+            Thread {
+                try {
+                    val encoded = Base64.encodeToString(smallerPhoto(uri), Base64.NO_WRAP)
+                    runOnUiThread { result.success(mapOf("mimeType" to "image/jpeg", "dataBase64" to encoded)) }
+                } catch (error: Throwable) { runOnUiThread { result.error("FILE", "This photo could not be opened", null) } }
             }.start()
             return
         }
@@ -392,5 +425,55 @@ class MainActivity : FlutterActivity() {
                     else result.success(mapOf("mimeType" to mime, "dataBase64" to Base64.encodeToString(bytes, Base64.NO_WRAP))) }
             } catch (error: Exception) { runOnUiThread { result.error("FILE", if (reel) "Choose an MP4 up to 20 MiB" else if (profile) "Choose a JPEG, PNG or WebP up to 10 MB" else "Choose a PNG, JPEG, WebP or PDF up to 5 MB", null) } }
         }.start()
+    }
+
+    /** Phone photos are often far over the upload limit, so send an upright, smaller JPEG. */
+    private fun smallerPhoto(uri: Uri): ByteArray {
+        val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val longest = maxOf(info.size.width, info.size.height)
+                if (longest > PHOTO_EDGE) {
+                    val scale = PHOTO_EDGE.toDouble() / longest
+                    decoder.setTargetSize(
+                        maxOf(1, (info.size.width * scale).toInt()),
+                        maxOf(1, (info.size.height * scale).toInt())
+                    )
+                }
+            }
+        } else olderPhoneBitmap(uri)
+        // JPEG has no transparency: put see-through pictures on white.
+        val flat = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(source, 0f, 0f, null) }
+        source.recycle()
+        try {
+            for (quality in intArrayOf(88, 75, 60)) {
+                val output = ByteArrayOutputStream()
+                if (flat.compress(Bitmap.CompressFormat.JPEG, quality, output) && output.size() in 1..MAX_PHOTO_BYTES) {
+                    return output.toByteArray()
+                }
+            }
+        } finally { flat.recycle() }
+        throw IllegalArgumentException("Photo is too large")
+    }
+
+    private fun olderPhoneBitmap(uri: Uri): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_EDGE) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalArgumentException("Photo unavailable")
+        val turn = contentResolver.openInputStream(uri)?.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+        if (turn == 0f) return decoded
+        return Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(turn) }, true)
     }
 }
