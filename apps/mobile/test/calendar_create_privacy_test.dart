@@ -9,19 +9,19 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, titleKey;
 import 'native_session_test.dart' show jsonResponse;
 
-const audienceButton = 'आमन्त्रित समूह छान्नुहोस् (Choose invitation audience)';
-const clearButton = 'समूह हटाउनुहोस् (Clear audience)';
+const audienceButton = 'Choose invitation audience';
+const clearButton = 'Clear audience';
 const selection = {'type': 'BRANCH', 'branchId': 'branch-1'};
 
 Future<void> selectAudience(WidgetTester tester) async {
   await tapButton(tester, audienceButton);
   await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('शाखा / Fictional branch').last);
+  await tester.tap(find.text('Fictional branch').last);
   await tester.pumpAndSettle();
-  final preview = find.text('समूह पूर्वावलोकन (Preview audience)');
+  final preview = find.text('Preview audience');
   await tester.ensureVisible(preview); await tester.tap(preview); await tester.pumpAndSettle();
-  final use = find.text('यो समूह प्रयोग गर्नुहोस् (Use audience)');
+  final use = find.text('Use audience');
   await tester.ensureVisible(use); await tester.tap(use); await tester.pumpAndSettle();
 }
 
@@ -45,7 +45,7 @@ void main() {
       await tester.ensureVisible(toggle); await tester.tap(toggle); await tester.pumpAndSettle();
       expect(tester.widget<TextButton>(find.widgetWithText(TextButton,audienceButton)).onPressed, isNull);
       expect(find.text(clearButton), findsNothing);
-      await tapButton(tester,calendarLabels['save']!);
+      await tapButton(tester,calendarLabels()['save']!);
       expect(submitted!['audienceScope'],'PRIVATE');
       expect(submitted!.containsKey('audienceSelection'),isFalse);
       expect(submitted!.containsKey('audiencePreviewId'),isFalse);
@@ -74,11 +74,11 @@ void main() {
       await tester.pumpAndSettle(); await createDialog(tester);
       await tester.enterText(find.byKey(titleKey),'Private fictional event');
       await chooseDate(tester); await selectAudience(tester);
-      await tapButton(tester,calendarLabels['save']!);
-      expect(find.text(calendarLabels['createFailed']!),findsOneWidget);
+      await tapButton(tester,calendarLabels()['save']!);
+      expect(find.text(calendarLabels()['createFailed']!),findsOneWidget);
       expect(find.textContaining('sensitive diagnostic fixture'),findsNothing);
       expect(find.text(clearButton),findsOneWidget);
-      await tapButton(tester,calendarLabels['save']!);
+      await tapButton(tester,calendarLabels()['save']!);
       expect(bodies.length,2);
       for (final body in bodies) {
         expect(body['audienceScope'],'INVITED_ONLY');
@@ -102,7 +102,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
     await tester.enterText(find.byKey(titleKey),'Private fictional event');await chooseDate(tester);await selectAudience(tester);
     await tapButton(tester,audienceButton);await tester.pageBack();await tester.pumpAndSettle();
-    expect(find.text(clearButton),findsOneWidget);await tapButton(tester,calendarLabels['save']!);
+    expect(find.text(clearButton),findsOneWidget);await tapButton(tester,calendarLabels()['save']!);
     expect(submitted!['audienceScope'],'INVITED_ONLY');expect(submitted!['audiencePreviewId'],'preview-1');
   });
 
@@ -118,10 +118,10 @@ void main() {
     // Model a preview which expires between picker return and submission.
     Navigator.of(tester.element(find.byType(CalendarAudiencePicker))).pop({'audienceSelection':selection,'audiencePreviewId':'expired-preview',
       'expiresAt':DateTime.now().subtract(const Duration(minutes:1)).toIso8601String(),'recipientCount':1});
-    await tester.pumpAndSettle();await tapButton(tester,calendarLabels['save']!);
-    expect(find.text(calendarLabels['audienceExpired']!),findsOneWidget);expect(find.text(clearButton),findsOneWidget);expect(bodies,isEmpty);
-    await tapButton(tester,calendarLabels['save']!);expect(bodies,isEmpty);
-    await tapButton(tester,clearButton);await tapButton(tester,calendarLabels['save']!);
+    await tester.pumpAndSettle();await tapButton(tester,calendarLabels()['save']!);
+    expect(find.text(calendarLabels()['audienceExpired']!),findsOneWidget);expect(find.text(clearButton),findsOneWidget);expect(bodies,isEmpty);
+    await tapButton(tester,calendarLabels()['save']!);expect(bodies,isEmpty);
+    await tapButton(tester,clearButton);await tapButton(tester,calendarLabels()['save']!);
     expect(bodies.single['audienceScope'],'COMMUNITY');expect(bodies.single.containsKey('audienceSelection'),isFalse);
   });
 }

@@ -24,10 +24,10 @@ void main() {
   }))..setAuthToken(token('owner'));
   addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarRecurrenceScreen(api:api)));await tester.pumpAndSettle();
-  await tester.enterText(find.widgetWithText(TextField,'AD वर्ष 2000–2090 (Preview year)'),'2027');
-  await tap(tester,'पूर्वावलोकन (Preview)');expect(find.byKey(const ValueKey('recurrence-preview')),findsOneWidget);
-  await tester.enterText(find.widgetWithText(TextField,'निर्णय वा फिर्ताको कारण (Decision or withdrawal reason)'),'Fictional consent withdrawal');
-  await tap(tester,'सहमति फिर्ता (Withdraw)');expect(find.textContaining('WITHDRAWN'),findsOneWidget);expect(find.text('सहमति फिर्ता (Withdraw)'),findsNothing);
+  await tester.enterText(find.widgetWithText(TextField,'Preview year (AD 2000–2090)'),'2027');
+  await tap(tester,'Preview');expect(find.byKey(const ValueKey('recurrence-preview')),findsOneWidget);
+  await tester.enterText(find.widgetWithText(TextField,'Decision or withdrawal reason'),'Fictional consent withdrawal');
+  await tap(tester,'Withdraw');expect(find.textContaining('WITHDRAWN'),findsOneWidget);expect(find.text('Withdraw'),findsNothing);
   await tester.pumpWidget(const SizedBox());
  });
  testWidgets('paging carries exact cursor and denied reviewer queue clears owner evidence', (tester) async {
@@ -38,7 +38,7 @@ void main() {
    return jsonResponse({'items':[q.containsKey('after')?{...rule('REJECTED'),'id':'rule-2','source_ref':'Second evidence'}:rule('PENDING')],'nextAfter':q.containsKey('after')?null:'cursor-exact'});
   }))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarRecurrenceScreen(api:api)));await tester.pumpAndSettle();
-  await tap(tester,'थप प्रस्ताव (More proposals)');expect(queries.last,{'queue':'false','after':'cursor-exact'});expect(find.text('Second evidence'),findsOneWidget);
+  await tap(tester,'More proposals');expect(queries.last,{'queue':'false','after':'cursor-exact'});expect(find.text('Second evidence'),findsOneWidget);
   await tester.scrollUntilVisible(find.byType(SwitchListTile),-200,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));await tester.tap(find.byType(SwitchListTile));await tester.pumpAndSettle();
   expect(find.text('Fictional date evidence'),findsNothing);expect(find.text('Second evidence'),findsNothing);expect(find.textContaining('Current reviewer authority required'),findsOneWidget);
   await tester.pumpWidget(const SizedBox());

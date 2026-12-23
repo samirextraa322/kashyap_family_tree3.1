@@ -81,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Fictional annual puja'), findsOneWidget);
-    expect(find.text('वि.सं. (BS): 2083-08-01'), findsOneWidget);
+    expect(find.text('BS: 2083-08-01'), findsOneWidget);
     expect(find.textContaining('2026-11-16 10:00'), findsOneWidget);
     expect(find.text('Location: Kaskikot Hall'), findsOneWidget);
     expect(find.text('My RSVP: Going'), findsOneWidget);

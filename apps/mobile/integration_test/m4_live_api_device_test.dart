@@ -239,7 +239,7 @@ void main() {
     expect(await SecureSessionStore().read(), isNotNull);
     debugPrint('[M4 DEVICE] Native OTP, required profile and encrypted session persistence passed');
 
-    await drawer(tester, 'प्रोफाइल तथा गोपनीयता (Profile Privacy)');
+    await drawer(tester, 'Profile Privacy');
     await until(tester, find.byType(TextField));
     const address = 'Fictional Android address';
     await tester.enterText(find.byType(TextField).at(0), address);
@@ -253,23 +253,23 @@ void main() {
     final results = await service.searchPersons(query: search);
     expect(results.indexWhere((p) => p.id == rootId), greaterThan(0));
     await tester.enterText(find.byType(TextField), search);
-    await until(tester, find.text('जनक अधिकारी'));
-    await press(tester, find.text('जनक अधिकारी'));
-    await until(tester, find.text('अभिभावकहरू (Parents)'));
+    await until(tester, find.text('$search जनक Adhikari'));
+    await press(tester, find.text('$search जनक Adhikari'));
+    await until(tester, find.text('Parents'));
     expect(tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen)).personId, rootId);
     final person = await service.getPerson(rootId);
     final child = person.children.singleWhere((c) => c.targetPersonId == childId);
     expect(child.id, isNot(childId));
     expect(person.parents.any((p) => p.targetPersonId == parentId), isTrue);
-    await press(tester, find.text('नन्दन अधिकारी'));
-    await until(tester, find.text('अभिभावकहरू (Parents)'));
+    await press(tester, find.text('$search नन्दन Adhikari'));
+    await until(tester, find.text('Parents'));
     expect(tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen)).personId, childId);
     await back(tester);
     expect(tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen)).personId, rootId);
     await press(tester, find.byIcon(Icons.account_tree));
-    await until(tester, find.text('पितामह अधिकारी'));
-    expect(find.text('जनक अधिकारी'), findsWidgets);
-    expect(find.text('नन्दन अधिकारी'), findsWidgets);
+    await until(tester, find.text('$search पितामह Adhikari'));
+    expect(find.text('$search जनक Adhikari'), findsWidgets);
+    expect(find.text('$search नन्दन Adhikari'), findsWidgets);
     final tree = await service.getTree(rootId);
     expect(tree.ancestors.any((p) => p.id == parentId), isTrue);
     expect(tree.children.any((p) => p.id == childId), isTrue);
@@ -277,12 +277,12 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Non-first search selection, relative IDs and rendered three-generation tree passed');
 
-    await drawer(tester, 'दाबी प्रमाणीकरण (Profile Claims)');
+    await drawer(tester, 'Profile Claims');
     expect(tester.widget<ClaimProfileScreen>(find.byType(ClaimProfileScreen)).personId, rootId);
     await tester.enterText(find.byType(TextField), 'Fictional Android claimant with independently reviewed lineage.');
-    await press(tester, find.widgetWithText(CheckboxListTile, claimLabels['truth']!));
-    await press(tester, find.text('दाबी पेश गर्नुहोस् (Submit Claim)'));
-    await until(tester, find.widgetWithText(OutlinedButton, claimLabels['check']!));
+    await press(tester, find.widgetWithText(CheckboxListTile, claimLabels()['truth']!));
+    await press(tester, find.text('Submit Claim'));
+    await until(tester, find.widgetWithText(OutlinedButton, claimLabels()['check']!));
     final claims = await api('/claims', token: service.authToken) as List;
     final claim = claims.singleWhere((c) => c['targetPersonId'] == rootId);
     expect(claim['status'], 'PENDING_TIER1');
@@ -295,7 +295,7 @@ void main() {
     final authoritativeCorrection = await api('/claims/${claim['id']}', token: service.authToken);
     expect(authoritativeCorrection['status'], 'CORRECTION_REQUESTED');
     expect(authoritativeCorrection['correctionRequestNotes'], correctionNotes);
-    final checkStatus = find.widgetWithText(OutlinedButton, claimLabels['check']!);
+    final checkStatus = find.widgetWithText(OutlinedButton, claimLabels()['check']!);
     expect(checkStatus, findsOneWidget);
     expect(tester.widget<OutlinedButton>(checkStatus).onPressed, isNotNull);
     await press(tester, checkStatus);
@@ -305,8 +305,8 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('claim-correction-description')),
       'Corrected fictional Android relationship for independent review.');
     await press(tester, find.byKey(const ValueKey('claim-correction-truth')));
-    await press(tester, find.text(claimLabels['resubmit']!));
-    await until(tester, find.text(claimStatusLabels['PENDING_TIER1']!));
+    await press(tester, find.text(claimLabels()['resubmit']!));
+    await until(tester, find.text(claimStatusLabels()['PENDING_TIER1']!));
     final resubmitted = await api('/claims/${claim['id']}', token: service.authToken);
     expect(resubmitted['status'], 'PENDING_TIER1');
     expect(resubmitted['version'], correction['version'] + 1);
@@ -326,12 +326,12 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Mobile claim submitted and two distinct API reviewers approved persisted ownership');
 
-    await drawer(tester, 'संशोधन अनुरोध (Change Requests)');
+    await drawer(tester, 'Change Requests');
     await tester.enterText(find.byType(TextField).at(0), 'Fictional Android birthplace');
     await tester.enterText(find.byType(TextField).at(1), 'Fictional Android occupation');
     await tester.enterText(find.byType(TextField).at(2), 'Independent review required for this fictional correction.');
-    await press(tester, find.text('प्रस्ताव पेश गर्नुहोस् (Submit Proposal)'));
-    await until(tester, find.text('वंशवृक्ष संशोधन अनुरोध सफलतापूर्वक दर्ता भयो। शाखा प्रशासकले परीक्षण गर्नेछन्।'));
+    await press(tester, find.text('Submit Proposal'));
+    await until(tester, find.text('Change request submitted successfully. A branch administrator will review it.'));
     final requests = await api('/change-requests', token: service.authToken) as List;
     final change = requests.singleWhere((r) => r['targetPersonId'] == rootId);
     expect(change['status'], 'PENDING');
@@ -342,13 +342,13 @@ void main() {
     expect(corrected['birthPlace'], 'Fictional Android birthplace');
     await back(tester);
 
-    await drawer(tester, 'प्रोफाइल तथा गोपनीयता (Profile Privacy)');
+    await drawer(tester, 'Profile Privacy');
     await until(tester, find.byType(TextField));
     await tester.enterText(find.byType(TextField).at(0), address);
     await press(tester, find.byKey(const Key('profile-privacy-save')));
     await until(tester, find.byKey(const Key('profile-privacy-saved')));
     await back(tester);
-    await drawer(tester, 'प्रोफाइल तथा गोपनीयता (Profile Privacy)');
+    await drawer(tester, 'Profile Privacy');
     await until(tester, find.byType(TextField));
     expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text, address);
     expect((await service.getMyProfile())['person']['currentAddress'], address);
@@ -369,17 +369,17 @@ void main() {
     expect(processedPhoto.headers['content-type'],contains('image/webp'));expect(utf8.decode(processedPhoto.bodyBytes.take(4).toList()),'RIFF');
     final originalPhoto=await http.get(Uri.parse('$base/profile/media/${uploadedPhoto['assetId']}'),headers:{'Authorization':'Bearer ${service.authToken}'});
     expect(originalPhoto.statusCode,200);expect(originalPhoto.bodyBytes,base64Decode(photoPng));
-    await drawer(tester,'प्रोफाइल तथा गोपनीयता (Profile Privacy)');
-    await until(tester,find.text('फोटो तयार छ / Photo ready'));
-    await press(tester,find.text('फोटो हटाउनुहोस् / Remove photo'));
+    await drawer(tester,'Profile Privacy');
+    await until(tester,find.text('Photo ready'));
+    await press(tester,find.text('Remove photo'));
     final removalDeadline=DateTime.now().add(const Duration(seconds:30));
-    while(find.text('फोटो हटाउनुहोस् / Remove photo').evaluate().isNotEmpty && DateTime.now().isBefore(removalDeadline)){await tester.pump(const Duration(milliseconds:100));}
-    expect(find.text('फोटो हटाउनुहोस् / Remove photo'),findsNothing);
+    while(find.text('Remove photo').evaluate().isNotEmpty && DateTime.now().isBefore(removalDeadline)){await tester.pump(const Duration(milliseconds:100));}
+    expect(find.text('Remove photo'),findsNothing);
     final photoRemoved=await service.getMyProfile();expect(photoRemoved['avatarAssetId'],isNull);
     await back(tester);
     debugPrint('[M4 DEVICE] Live image worker produced private cropped WebP, preserved original bytes and native photo removal cleared the display reference');
 
-    await drawer(tester, 'पात्रो तथा कार्यक्रम (Calendar)');
+    await drawer(tester, 'Calendar');
     final going = find.byKey(const ValueKey('rsvp-$eventId-GOING'));
     await until(tester, going);
     await press(tester, going);
@@ -588,7 +588,7 @@ void main() {
     expect((await service.getMyProfile())['personId'], deletionRoot);
     final oldToken = service.authToken!;
     expect((await api('/profile/me',token:independentToken))['personId'],deletionRoot);
-    await drawer(tester, 'प्रोफाइल तथा गोपनीयता (Profile Privacy)');
+    await drawer(tester, 'Profile Privacy');
     await press(tester, find.byKey(const Key('account-deletion-open')));
     await until(tester, find.byType(AccountDeletionScreen));
     await press(tester, find.byKey(const Key('deletion-request')));
@@ -659,25 +659,25 @@ void main() {
 
     addTearDown(()async{try{await service.logout();}finally{service.dispose();}});
     await tester.pumpWidget(MaterialApp(home:PersonDetailScreen(personId:target['id'] as String,apiService:service)));
-    await until(tester,find.byTooltip('दाबी विवाद (Dispute claim)'));
-    await press(tester,find.byTooltip('दाबी विवाद (Dispute claim)'));
+    await until(tester,find.byTooltip('Dispute claim'));
+    await press(tester,find.byTooltip('Dispute claim'));
     await until(tester,find.byKey(const ValueKey('dispute-reason')));
     for(final decision in ['DISMISSED','RESOLVED']){
       final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
       tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional device dispute $decision');
       await press(tester,find.byKey(const ValueKey('dispute-confirm')));
-      final submit=find.text(disputeLabels['submit']!);
+      final submit=find.text(disputeLabels()['submit']!);
       await tester.scrollUntilVisible(submit,200,scrollable:scroll);
       await press(tester,submit);
       if(decision=='DISMISSED'){
-        await until(tester,find.text(disputeLabels['resolve']!));
+        await until(tester,find.text(disputeLabels()['resolve']!));
         expect(service.hasPendingDispute,isTrue);
         final confirmation=find.byKey(const ValueKey('dispute-close-confirm'));
         await until(tester,confirmation,ready:()=>tester.widget<CheckboxListTile>(confirmation).onChanged!=null);
         await press(tester,confirmation);
         expect(tester.widget<CheckboxListTile>(confirmation).value,isTrue);
-        final recovery=find.widgetWithText(OutlinedButton,disputeLabels['resolve']!);
+        final recovery=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
         await until(tester,recovery,ready:()=>tester.widget<OutlinedButton>(recovery).onPressed!=null);
         await press(tester,recovery);
       }
@@ -694,8 +694,8 @@ void main() {
       expect(service.hasPendingDispute,isFalse,reason:'The original dispute must have an authoritative acknowledgement');
       tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pump();
       await until(tester,find.byKey(const ValueKey('dispute-reason')));
-      expect(find.text(disputeLabels['unavailable']!),findsNothing);
-      final status=find.text(disputeStatuses['OPEN']!);
+      expect(find.text(disputeLabels()['unavailable']!),findsNothing);
+      final status=find.text(disputeStatuses()['OPEN']!);
       await tester.scrollUntilVisible(status,200,scrollable:scroll);
       await until(tester,status);
       expect(service.hasPendingDispute,isFalse);
@@ -704,10 +704,10 @@ void main() {
       expect(open.containsKey('claimId'),isFalse);expect(open.containsKey('disputantUserId'),isFalse);
       final notes='Independent fictional $decision decision';
       await api('/claims/disputes/${open['id']}/resolve',token:admin,data:{'decision':decision,'notes':notes});
-      final refresh=find.text(disputeLabels['refresh']!);
+      final refresh=find.text(disputeLabels()['refresh']!);
       await tester.scrollUntilVisible(refresh,-200,scrollable:scroll);await press(tester,refresh);
       await tester.scrollUntilVisible(find.text(notes),200,scrollable:scroll);
-      await until(tester,find.text(notes));expect(find.text(disputeStatuses[decision]!),findsOneWidget);
+      await until(tester,find.text(notes));expect(find.text(disputeStatuses()[decision]!),findsOneWidget);
       final ownerProfile=await api('/profile/me',token:owner);
       expect(ownerProfile['personId'],decision=='DISMISSED'?target['id']:isNull);
       expect((await api('/genealogy/people/${target['id']}',token:admin))['id'],target['id']);
@@ -716,14 +716,14 @@ void main() {
     tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional unavailable claim closure');
     await press(tester,find.byKey(const ValueKey('dispute-confirm')));
-    final submit=find.text(disputeLabels['submit']!);await tester.scrollUntilVisible(submit,200,scrollable:scroll);await press(tester,submit);
-    await until(tester,find.text(disputeLabels['resolve']!));expect(service.hasPendingDispute,isTrue);
+    final submit=find.text(disputeLabels()['submit']!);await tester.scrollUntilVisible(submit,200,scrollable:scroll);await press(tester,submit);
+    await until(tester,find.text(disputeLabels()['resolve']!));expect(service.hasPendingDispute,isTrue);
     final lateBody=Map<String,dynamic>.from(transport.lastSubmission!);
     final confirmation=find.byKey(const ValueKey('dispute-close-confirm'));
     await until(tester,confirmation,ready:()=>tester.widget<CheckboxListTile>(confirmation).onChanged!=null);
     await press(tester,confirmation);
     expect(tester.widget<CheckboxListTile>(confirmation).value,isTrue);
-    final recovery=find.widgetWithText(OutlinedButton,disputeLabels['resolve']!);
+    final recovery=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
     await until(tester,recovery,ready:()=>tester.widget<OutlinedButton>(recovery).onPressed!=null);
     await press(tester,recovery);
     await until(tester,find.textContaining('Original submission permanently closed'));expect(service.hasPendingDispute,isFalse);

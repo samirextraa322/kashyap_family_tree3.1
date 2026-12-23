@@ -47,11 +47,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));await tester.pumpAndSettle();
     expect(resolutions,isEmpty);await openResolution(tester);expect(resolutions,isEmpty);
     expect(find.byType(AlertDialog),findsOneWidget);
-    await tester.tap(find.text(myClaimLabels['resolveCancel']!));await tester.pumpAndSettle();
+    await tester.tap(find.text(myClaimLabels()['resolveCancel']!));await tester.pumpAndSettle();
     expect(resolutions,isEmpty);expect(api.hasPendingProfileClaim,isTrue);
     await openResolution(tester);await confirmResolution(tester);
     expect(resolutions,[created.single]);expect(api.hasPendingProfileClaim,isFalse);
-    expect(find.text(myClaimLabels['closed']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['closed']!),findsOneWidget);
     expect(find.byKey(const ValueKey('resolve-pending-claim')),findsNothing);
     expect(find.byType(ClaimStatusScreen),findsNothing);
     await expectLater(api.createProfileClaim(body),throwsException);
@@ -93,7 +93,7 @@ void main() {
     confirm();confirm();await tester.pump();
     resolve();retry();await tester.pump();expect(resolutions,1);expect(creates,1);
     pending.complete(http.Response('{"message":"Private diagnostic"}',503));await tester.pumpAndSettle();
-    expect(api.hasPendingProfileClaim,isTrue);expect(find.text(myClaimLabels['resolveUnconfirmed']!),findsOneWidget);
+    expect(api.hasPendingProfileClaim,isTrue);expect(find.text(myClaimLabels()['resolveUnconfirmed']!),findsOneWidget);
     expect(find.textContaining('Private diagnostic'),findsNothing);expect(find.byType(ClaimStatusScreen),findsNothing);
   });
 
@@ -111,8 +111,8 @@ void main() {
     tester.widget<TextButton>(find.byKey(const ValueKey('confirm-claim-resolution'))).onPressed!();await tester.pump();
     expect(resolutions,1);api.setAuthToken('replacement');
     pending.complete(jsonResponse({'outcome':'CREATED','claimId':'old-recorded'}));await tester.pumpAndSettle();
-    expect(find.byType(ClaimStatusScreen),findsNothing);expect(find.text(myClaimLabels['closed']!),findsNothing);
-    expect(find.text(myClaimLabels['session']!),findsOneWidget);
+    expect(find.byType(ClaimStatusScreen),findsNothing);expect(find.text(myClaimLabels()['closed']!),findsNothing);
+    expect(find.text(myClaimLabels()['session']!),findsOneWidget);
   });
 
   final hundred = List.generate(100,(index)=>{...claim(),'id':'claim-$index'});
@@ -134,7 +134,7 @@ void main() {
     expect(find.byKey(const ValueKey('my-claim-old-claim')),findsOneWidget);
     expect(find.byKey(const ValueKey('my-claim-claim-0')),findsNothing);
     expect(older,findsNothing); // Terminal older page.
-    final latest = find.widgetWithText(OutlinedButton,myClaimLabels['reload']!);
+    final latest = find.widgetWithText(OutlinedButton,myClaimLabels()['reload']!);
     await Scrollable.ensureVisible(tester.element(latest),alignment:0.5);
     await tester.pumpAndSettle();await tester.tap(latest);await tester.pumpAndSettle();
     expect(queries.last,{'paged':'true'});
@@ -155,7 +155,7 @@ void main() {
     expect(reads,2);expect(find.byType(ListTile),findsNothing);
     expect(find.byKey(const ValueKey('older-claims')),findsNothing);
     expect(find.byType(ClaimStatusScreen),findsNothing);
-    expect(find.text(myClaimLabels['unavailable']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['unavailable']!),findsOneWidget);
     expect(find.textContaining('Private diagnostic'),findsNothing);
   });
 
@@ -172,7 +172,7 @@ void main() {
     pending.complete(jsonResponse(page([{...claim(),'id':'private-old'}])));
     await tester.pumpAndSettle();
     expect(reads,2);expect(find.byType(ListTile),findsNothing);
-    expect(find.text(myClaimLabels['session']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['session']!),findsOneWidget);
     expect(find.byType(OutlinedButton),findsNothing);
   });
 
@@ -183,7 +183,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.widget<OutlinedButton>(find.byKey(const ValueKey('older-claims'))).onPressed!();
     await tester.pumpAndSettle();
-    expect(find.text(myClaimLabels['unavailable']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['unavailable']!),findsOneWidget);
     expect(find.byType(ListTile),findsNothing);
     expect(find.byKey(const ValueKey('older-claims')),findsNothing);
   });
@@ -241,7 +241,7 @@ void main() {
     pending.complete(http.Response('{"message":"Private diagnostic"}',503));
     await tester.pumpAndSettle();
     expect(posts,2);expect(api.hasPendingProfileClaim,isTrue);
-    expect(find.text(myClaimLabels['recoveryUnconfirmed']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['recoveryUnconfirmed']!),findsOneWidget);
     expect(find.textContaining('Private diagnostic'),findsNothing);
     expect(find.byType(ClaimStatusScreen),findsNothing);
     expect(tester.widget<ElevatedButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed,isNotNull);
@@ -268,7 +268,7 @@ void main() {
     pending.complete(jsonResponse({'id':'old-claim','targetPersonId':'target'}));
     await tester.pumpAndSettle();
     expect(posts,2);expect(find.byType(ClaimStatusScreen),findsNothing);
-    expect(find.text(myClaimLabels['session']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['session']!),findsOneWidget);
     expect(find.byKey(const ValueKey('recover-pending-claim')),findsNothing);
   });
 
@@ -284,12 +284,12 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
-    expect(find.text('${myClaimLabels['reference']} owned-claim'),findsOneWidget);
+    expect(find.text('${myClaimLabels()['reference']} owned-claim'),findsOneWidget);
     expect(find.textContaining('private-'),findsNothing);
     await tester.tap(find.byKey(const ValueKey('my-claim-owned-claim')));
     await tester.pumpAndSettle();
     expect(find.byType(ClaimStatusScreen),findsOneWidget);
-    expect(find.text(claimStatusLabels['APPROVED']!),findsOneWidget);
+    expect(find.text(claimStatusLabels()['APPROVED']!),findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(paths,['/claims/mine','/claims/owned-claim','/claims/mine']);
@@ -300,7 +300,7 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
-    expect(find.text(myClaimLabels['empty']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['empty']!),findsOneWidget);
     expect(find.byType(ListTile),findsNothing);
   });
 
@@ -312,13 +312,13 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
     final retained = tester.widget<ListTile>(find.byKey(const ValueKey('my-claim-owned-claim'))).onTap!;
-    await tester.tap(find.widgetWithText(OutlinedButton,myClaimLabels['reload']!));
+    await tester.tap(find.widgetWithText(OutlinedButton,myClaimLabels()['reload']!));
     await tester.pumpAndSettle();
     retained();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('my-claim-owned-claim')),findsNothing);
     expect(find.text('Private diagnostic'),findsNothing);
-    expect(find.text(myClaimLabels['unavailable']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['unavailable']!),findsOneWidget);
     expect(find.byType(ClaimStatusScreen),findsNothing);
     expect(requests,2);
   });
@@ -334,7 +334,7 @@ void main() {
     pending.complete(jsonResponse(page([claim()])));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('my-claim-owned-claim')),findsNothing);
-    expect(find.text(myClaimLabels['session']!),findsOneWidget);
+    expect(find.text(myClaimLabels()['session']!),findsOneWidget);
     expect(find.byType(OutlinedButton),findsNothing);
     expect(requests,1);
   });
@@ -350,7 +350,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('my-claim-owned-claim')),findsNothing);
-      expect(find.text(myClaimLabels['unavailable']!),findsOneWidget);
+      expect(find.text(myClaimLabels()['unavailable']!),findsOneWidget);
       expect(find.byType(ListTile),findsNothing);
     });
   }
@@ -368,7 +368,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    final destination = find.text(myClaimLabels['title']!);
+    final destination = find.text(myClaimLabels()['title']!);
     final scroll = find.descendant(of:find.byType(Drawer),matching:find.byType(Scrollable));
     await tester.scrollUntilVisible(destination,150,scrollable:scroll.first);
     await tester.pumpAndSettle();
@@ -385,6 +385,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    expect(find.text(myClaimLabels['title']!),findsNothing);
+    expect(find.text(myClaimLabels()['title']!),findsNothing);
   });
 }

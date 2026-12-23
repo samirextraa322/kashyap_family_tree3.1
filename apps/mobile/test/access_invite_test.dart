@@ -133,7 +133,7 @@ void main() {
     api.setAuthToken('other-session');
     pending.complete();
     await tester.pumpAndSettle();
-    expect(find.text('सत्र बदलियो (Session changed)'), findsOneWidget);
+    expect(find.text('Session changed'), findsOneWidget);
     expect(find.textContaining('can now sign in'), findsNothing);
   });
 }

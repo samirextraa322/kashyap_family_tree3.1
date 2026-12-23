@@ -37,7 +37,7 @@ void main(){
   expect(find.byType(Slider), findsNothing);
   await tester.ensureVisible(find.byKey(const Key('save-profile-photo')));await tester.tap(find.byKey(const Key('save-profile-photo')));await tester.pumpAndSettle();
   expect(submitted?['dataBase64'],png);expect(submitted?['crop'],{'left':2500,'top':0,'width':7500,'height':10000});
-  expect(find.text('फोटो तयार भएन / Processing failed'),findsOneWidget);expect(find.text('पुनः प्रयास / Retry processing'),findsOneWidget);
+  expect(find.text('Processing failed'),findsOneWidget);expect(find.text('Retry processing'),findsOneWidget);
  });
  testWidgets('late native picker completion cannot attach a former account file after an account switch',(tester) async {
   final picker=Completer<Map<String,dynamic>>();var requests=0;

@@ -13,14 +13,21 @@ import 'screens/person_search_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/authenticator_screen.dart';
 import 'screens/personal_profile_onboarding.dart';
+import 'localization/launch_copy.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (!isUsableApiEndpoint(mobileApiBaseUrl)) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
-      padding: EdgeInsets.all(24),
-      child: Text('सेवा हाल उपलब्ध छैन। (Service unavailable.)',
-        textAlign: TextAlign.center),
+    final usesNepali =
+        WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ne';
+    runApp(MaterialApp(
+        home: Scaffold(
+            body: Center(
+                child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+          usesNepali ? 'सेवा हाल उपलब्ध छैन।' : 'Service unavailable.',
+          textAlign: TextAlign.center),
     )))));
     return;
   }
@@ -31,7 +38,16 @@ class KashyapApp extends StatefulWidget {
   final String? initialToken;
   final GenealogyApiService? apiService;
   final PushInboxEventSource? pushInboxSource;
-  const KashyapApp({super.key, this.initialToken, this.apiService, this.pushInboxSource});
+  final Future<String?> Function()? loadSavedLanguage;
+  final Future<void> Function(String languageCode)? saveLanguage;
+  const KashyapApp({
+    super.key,
+    this.initialToken,
+    this.apiService,
+    this.pushInboxSource,
+    this.loadSavedLanguage,
+    this.saveLanguage,
+  });
 
   @override
   State<KashyapApp> createState() => _KashyapAppState();
@@ -84,7 +100,10 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
 
   Future<void> _restoreLanguage() async {
     try {
-      final language = await SharedPreferencesAsync().getString(_languageKey);
+      final loader = widget.loadSavedLanguage;
+      final language = loader != null
+          ? await loader()
+          : await SharedPreferencesAsync().getString(_languageKey);
       if (mounted && _locale == null && (language == 'en' || language == 'ne')) {
         setState(() => _locale = Locale(language!));
       }
@@ -100,7 +119,12 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
 
   Future<void> _persistLanguage(String languageCode) async {
     try {
-      await SharedPreferencesAsync().setString(_languageKey, languageCode);
+      final saver = widget.saveLanguage;
+      if (saver != null) {
+        await saver(languageCode);
+      } else {
+        await SharedPreferencesAsync().setString(_languageKey, languageCode);
+      }
     } catch (_) {
       // The in-memory choice continues to work without platform preferences.
     }
@@ -137,7 +161,8 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       key: ValueKey(_sessionEpoch),
-      title: 'Nepali Bansawali — नेपाली वंशावली',
+      onGenerateTitle: (context) =>
+          context.launchText(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       locale: _locale,
@@ -156,6 +181,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   }
 
   Widget _authenticatedSearch() => PersonalProfileGate(api: _apiService,
+    onLanguageSelected: _selectLanguage,
     onSignOut: () async {
       try { await _push?.signOut(); }
       finally {

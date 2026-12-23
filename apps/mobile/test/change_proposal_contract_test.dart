@@ -73,15 +73,15 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    await tapVisible(find.text('निजी प्रमाण (Private evidence) · 0/5'));
+    await tapVisible(find.text('Private evidence · 0/5'));
     final upload = find.byKey(const ValueKey('proposal-evidence-upload'));
     expect(tester.widget<OutlinedButton>(upload).onPressed, isNull);
     await tapVisible(find.byKey(const ValueKey('proposal-evidence-notice')));
     await tapVisible(upload);
     expect(find.textContaining('Evidence upload unconfirmed'), findsOneWidget);
-    expect(find.text('निजी प्रमाण (Private evidence) · 0/5'), findsOneWidget);
+    expect(find.text('Private evidence · 0/5'), findsOneWidget);
     await tapVisible(upload);
-    expect(find.text('निजी प्रमाण (Private evidence) · 1/5'), findsOneWidget);
+    expect(find.text('Private evidence · 1/5'), findsOneWidget);
     await tapVisible(find.byKey(const ValueKey('new-proposal-submit')));
     expect(uploads, 2);
     expect(proposal?['evidenceAssetIds'], [assetId]);
@@ -111,8 +111,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find
           .text(type == 'ADD_CHILD'
-              ? 'सन्तान थप (Add Child)'
-              : 'मृत्यु दर्ता (Record Death)')
+              ? 'Add Child'
+              : 'Record Death')
           .last);
       await tester.pumpAndSettle();
       if (type == 'ADD_CHILD') {
@@ -126,7 +126,7 @@ void main() {
       }
       await tester.enterText(find.byType(TextField).last,
           'Synthetic owner proposal for independent review');
-      final save = find.text('प्रस्ताव पेश गर्नुहोस् (Submit Proposal)');
+      final save = find.text('Submit Proposal');
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);

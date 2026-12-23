@@ -28,7 +28,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
   bool truth = false, notice = false, busy = false, expired = false;
   bool _openingClaims = false, _recoveryFinished = false;
   String type = 'family_photo';
-  String? message;
+  String? messageKey;
   String? submittedClaimId;
   bool get success => submittedClaimId != null;
   bool get _showForm => !success && !_recoveryFinished;
@@ -56,7 +56,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
         truth = false;
         notice = false;
         busy = false;
-        message = claimLabels['session'];
+        messageKey = 'session';
       });
     }
   }
@@ -89,7 +89,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     }
     setState(() {
       busy = true;
-      message = null;
+      messageKey = null;
     });
     final selectedType = type;
     try {
@@ -119,7 +119,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
       }
     } catch (_) {
       if (current) {
-        setState(() => message = claimLabels['uploadFailed']);
+        setState(() => messageKey = 'uploadFailed');
       }
     } finally {
       if (current) {
@@ -143,7 +143,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
           _openingClaims = false;
           if (!_api.hasPendingProfileClaim) {
             _recoveryFinished = true;
-            message = null;
+            messageKey = null;
             description.clear();
             attachments.clear();
             truth = notice = false;
@@ -161,12 +161,12 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
         (!truth ||
             description.text.trim().isEmpty ||
             description.text.trim().length > 2000)) {
-      setState(() => message = claimLabels['required']);
+      setState(() => messageKey = 'required');
       return;
     }
     setState(() {
       busy = true;
-      message = null;
+      messageKey = null;
     });
     try {
       if (_api.hasPendingProfileClaim &&
@@ -193,7 +193,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     } catch (_) {
       if (current) {
         setState(() {
-          message = claimLabels['unconfirmed'];
+          messageKey = 'unconfirmed';
         });
       }
     } finally {
@@ -205,26 +205,28 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final labels = claimLabels(nepali: context.usesNepali);
     final hasUnconfirmed = _api.hasPendingProfileClaim;
     final otherUnconfirmed =
         hasUnconfirmed && _api.pendingProfileClaimTargetId != widget.personId;
     final editable = current && !busy && !_openingClaims && !hasUnconfirmed;
     return Scaffold(
         appBar: AppBar(
-            title: Text(context.launchText(
+            title: Text(copy(
                 ne: 'आफ्नो अभिलेख पुष्टि गर्नुहोस्',
                 en: 'Confirm your family record'))),
         body: !current
-            ? Center(child: Text(claimLabels['session']!))
+            ? Center(child: Text(labels['session']!))
             : ListView(padding: const EdgeInsets.all(20), children: [
                 if (success) ...[
                   Semantics(
                     liveRegion: true,
                     child: HeritageHeading(
-                      context.launchText(
+                      copy(
                           ne: 'अनुरोध दर्ता भयो', en: 'Request received'),
                       icon: Icons.task_alt,
-                      subtitle: context.launchText(
+                      subtitle: copy(
                           ne: 'समीक्षाको नतिजा हेर्न स्थिति खोल्नुहोस्।',
                           en: 'Open review status to see whether your family link has been verified.'),
                     ),
@@ -240,23 +242,23 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                           }
                         : null,
                     icon: const Icon(Icons.fact_check_outlined),
-                    label: Text(claimLabels['check']!),
+                    label: Text(labels['check']!),
                   ),
                 ] else if (_recoveryFinished) ...[
                   HeritageHeading(
-                    context.launchText(
+                    copy(
                         ne: 'मेरा दाबीहरू हेर्नुहोस्', en: 'Check My claims'),
                     icon: Icons.fact_check_outlined,
-                    subtitle: context.launchText(
+                    subtitle: copy(
                         ne: 'पहिलेको प्रयास जाँचिएको छ। अर्को अनुरोध पठाउनुअघि मेरा दाबीमा स्थिति हेर्नुहोस्।',
                         en: 'Your earlier attempt was checked. Review its outcome before making another request.'),
                   ),
                 ] else ...[
                   HeritageHeading(
-                    context.launchText(
+                    copy(
                         ne: 'सम्भावित मिलान', en: 'Possible match'),
                     icon: Icons.person_search_outlined,
-                    subtitle: context.launchText(
+                    subtitle: copy(
                         ne: 'आफू र आफ्नो परिवारसँग विवरण मिल्छ कि हेर्नुहोस्।',
                         en: 'Check whether this record matches you and your family.'),
                   ),
@@ -266,7 +268,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                     title: Text(widget.personName),
                   )),
                   if (!hasUnconfirmed) ...[
-                    Text(context.launchText(
+                    Text(copy(
                         ne: 'मिलानबारे निश्चित हुनुहुन्न भने खोजमा फर्कनुहोस् वा निमन्त्रणा पठाउने व्यक्तिसँग सहयोग माग्नुहोस्।',
                         en: 'If you are unsure, return to search or ask the person who invited you for help.')),
                     Align(
@@ -275,7 +277,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                         onPressed:
                             busy ? null : () => Navigator.maybePop(context),
                         icon: const Icon(Icons.search),
-                        label: Text(context.launchText(
+                        label: Text(copy(
                             ne: 'खोजमा फर्कनुहोस्', en: 'Back to search')),
                       ),
                     ),
@@ -290,21 +292,21 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                   ],
                   if (hasUnconfirmed)
                     Text(otherUnconfirmed
-                        ? context.launchText(
+                        ? copy(
                             ne:
                                 'अर्को अभिलेखका लागि पठाएको अनुरोध पुष्टि हुन बाँकी छ।',
                             en:
                                 'An earlier request for a different record is still unconfirmed.')
-                        : context.launchText(
+                        : copy(
                             ne: 'यो अनुरोध दर्ता भयो कि पुष्टि हुन बाँकी छ।',
                             en: 'We’re still waiting to confirm whether this request was received.')),
-                  if (message != null)
-                    Semantics(liveRegion: true, child: Text(message!)),
+                  if (messageKey != null)
+                    Semantics(liveRegion: true, child: Text(labels[messageKey]!)),
                   if (hasUnconfirmed)
                     TextButton(
                       onPressed:
                           busy || _openingClaims ? null : _openEarlierClaims,
-                      child: Text(context.launchText(
+                      child: Text(copy(
                           ne: 'मेरा दाबी खोल्नुहोस्', en: 'Open my claims')),
                     ),
                   TextField(
@@ -314,8 +316,8 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       maxLines: 3,
                       maxLength: 2000,
                       decoration: InputDecoration(
-                        labelText: claimLabels['description'],
-                        hintText: context.launchText(
+                        labelText: labels['description'],
+                        hintText: copy(
                             ne: 'परिवारको शाखा वा अभिलेखमा भएको आफन्तको नाम',
                             en: 'Family branch or a relative named in the record'),
                       )),
@@ -328,11 +330,11 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                               }
                             }
                           : null,
-                      title: Text(claimLabels['truth']!)),
+                      title: Text(labels['truth']!)),
                   HeritageHeading(
-                    context.launchText(
+                    copy(
                         ne: 'वैकल्पिक प्रमाण', en: 'Optional evidence'),
-                    subtitle: claimLabels['notice']!,
+                    subtitle: labels['notice']!,
                   ),
                   CheckboxListTile(
                       key: const ValueKey('claim-evidence-notice'),
@@ -344,25 +346,25 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                               }
                             }
                           : null,
-                      title: Text(claimLabels['noticeCheck']!)),
+                      title: Text(labels['noticeCheck']!)),
                   DropdownButtonFormField<String>(
                       isExpanded: true,
                       initialValue: type,
-                      decoration: const InputDecoration(
-                          labelText: 'प्रमाण प्रकार (Evidence category)'),
-                      items: const [
+                      decoration: InputDecoration(
+                          labelText: labels['evidenceCategory']),
+                      items: [
                         DropdownMenuItem(
                             value: 'family_photo',
-                            child: Text('पारिवारिक फोटो (Family photo)',
+                            child: Text(copy(ne: 'पारिवारिक फोटो', en: 'Family photo'),
                                 overflow: TextOverflow.ellipsis)),
                         DropdownMenuItem(
                             value: 'event_invitation',
                             child: Text(
-                                'कार्यक्रम निमन्त्रणा (Event invitation)',
+                                copy(ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
                                 overflow: TextOverflow.ellipsis)),
                         DropdownMenuItem(
                             value: 'clan_record',
-                            child: Text('पारिवारिक अभिलेख (Family record)',
+                            child: Text(copy(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
                                 overflow: TextOverflow.ellipsis))
                       ],
                       onChanged: editable
@@ -376,12 +378,12 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       onPressed: editable && notice && attachments.length < 5
                           ? choose
                           : null,
-                      child: Text(claimLabels['upload']!)),
+                      child: Text(labels['upload']!)),
                   for (final a in attachments)
                     ListTile(
                         title: Text(a['documentType'] as String),
                         trailing: IconButton(
-                            tooltip: claimLabels['remove'],
+                            tooltip: labels['remove'],
                             icon: const Icon(Icons.remove_circle_outline),
                             onPressed: editable
                                 ? () {
@@ -401,7 +403,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                                       widget.personId)
                           ? null
                           : submit,
-                      child: Text(claimLabels[
+                      child: Text(labels[
                           !_api.hasPendingProfileClaim ? 'submit' : 'retry']!)),
                 ],
               ]));

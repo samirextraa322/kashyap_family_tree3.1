@@ -19,7 +19,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
       widget.service ?? OemBatteryService();
   OemVendor? _vendor;
   bool _openingSettings = false;
-  String? _settingsStatus;
+  String? _settingsStatusKey;
 
   @override
   void initState() {
@@ -38,7 +38,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
     if (_openingSettings) return;
     setState(() {
       _openingSettings = true;
-      _settingsStatus = null;
+      _settingsStatusKey = null;
     });
     try {
       try {
@@ -49,10 +49,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
       try {
         if (await _service.openAppSettings()) {
           if (mounted) {
-            setState(() => _settingsStatus = context.launchText(
-                  ne: 'विशेष सेटिङ पृष्ठ उपलब्ध नभएकाले अनुप्रयोग सेटिङ खोलियो।',
-                  en: 'Opened app settings because the direct setting page was unavailable.',
-                ));
+            setState(() => _settingsStatusKey = 'openedAppSettings');
           }
           return;
         }
@@ -60,10 +57,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
         // Fall back to a neutral message.
       }
       if (mounted) {
-        setState(() => _settingsStatus = context.launchText(
-              ne: 'यो सेटिङ स्वतः खोल्न सकिएन। कृपया फोनको Settings → Apps बाट पृष्ठभूमि गतिविधि र ब्याट्री अनुमति जाँच गर्नुहोस्।',
-              en: 'Could not open this setting automatically. Please check background activity and battery settings in your phone’s Settings app.',
-            ));
+        setState(() => _settingsStatusKey = 'openFailed');
       }
     } finally {
       if (mounted) {
@@ -199,10 +193,18 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                               ),
                           ],
                         ),
-                        if (_settingsStatus != null) ...[
+                        if (_settingsStatusKey != null) ...[
                           const SizedBox(height: 12),
                           Text(
-                            _settingsStatus!,
+                            _settingsStatusKey == 'openedAppSettings'
+                                ? copy(
+                                    ne: 'विशेष सेटिङ पृष्ठ उपलब्ध नभएकाले अनुप्रयोग सेटिङ खोलियो।',
+                                    en: 'Opened app settings because the direct setting page was unavailable.',
+                                  )
+                                : copy(
+                                    ne: 'यो सेटिङ स्वतः खोल्न सकिएन। कृपया फोनको Settings → Apps बाट पृष्ठभूमि गतिविधि र ब्याट्री अनुमति जाँच गर्नुहोस्।',
+                                    en: 'Could not open this setting automatically. Please check background activity and battery settings in your phone’s Settings app.',
+                                  ),
                             key: const ValueKey('oem-settings-status'),
                           ),
                         ],
@@ -214,7 +216,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                 FilledButton(
                   key: const ValueKey('oem-checklist-done'),
                   onPressed: () => Navigator.of(context).pop(),
-                  child: Text(copy(ne: 'ठिक छ (बन्द गर्नुहोस्)', en: 'Done')),
+                  child: Text(copy(ne: 'ठिक छ', en: 'Done')),
                 ),
               ],
             ),

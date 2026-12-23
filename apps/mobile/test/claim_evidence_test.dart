@@ -26,10 +26,10 @@ Future<void> tap(WidgetTester t,Finder finder)async{
  await t.tap(finder);
  await t.pumpAndSettle();
 }
-Finder submit()=>find.widgetWithText(ElevatedButton,claimLabels['submit']!);
+Finder submit()=>find.widgetWithText(ElevatedButton,claimLabels()['submit']!);
 Future<void> form(WidgetTester t,GenealogyApiService api)async{await t.pumpWidget(MaterialApp(home:ClaimProfileScreen(personId:'fictional-person',personName:'Private fictional person',apiService:api)));await t.pumpAndSettle();}
 // The multiline input also owns a vertical Scrollable; select its page ancestor.
-Future<void> fill(WidgetTester t)async{await t.scrollUntilVisible(find.byKey(const ValueKey('claim-description')),-200,scrollable:find.ancestor(of:find.byKey(const ValueKey('claim-description')),matching:find.byType(Scrollable)));await t.enterText(find.byKey(const ValueKey('claim-description')),'Fictional relationship');await tap(t,find.widgetWithText(CheckboxListTile,claimLabels['truth']!));}
+Future<void> fill(WidgetTester t)async{await t.scrollUntilVisible(find.byKey(const ValueKey('claim-description')),-200,scrollable:find.ancestor(of:find.byKey(const ValueKey('claim-description')),matching:find.byType(Scrollable)));await t.enterText(find.byKey(const ValueKey('claim-description')),'Fictional relationship');await tap(t,find.widgetWithText(CheckboxListTile,claimLabels()['truth']!));}
 void main(){
  TestWidgetsFlutterBinding.ensureInitialized();
  tearDown(()=>TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,null));
@@ -40,14 +40,14 @@ void main(){
    if(request.url.path=='/me/claim-evidence'){uploads.add(jsonDecode(request.body));return jsonResponse({'mediaAssetId':asset,'documentType':'family_photo','quarantineStatus':'CLEAN'});}
    claims.add(jsonDecode(request.body));return claims.length==1?http.Response('{"message":"Private diagnostic"}',503):jsonResponse({'id':'claim','status':'PENDING_TIER1'});
   }))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
-  final choose=find.widgetWithText(OutlinedButton,claimLabels['upload']!);
+  final choose=find.widgetWithText(OutlinedButton,claimLabels()['upload']!);
   await t.scrollUntilVisible(choose,200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
   expect(t.widget<OutlinedButton>(choose).onPressed,isNull);
   await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,choose);expect(uploads.single,{'mimeType':'image/png','dataBase64':'fixture-bytes','documentType':'family_photo','evidenceNoticeAccepted':true});
   await fill(t);await tap(t,submit());expect(claims.length,1);expect(find.text('Private diagnostic'),findsNothing);
   expect(t.widget<TextField>(find.byKey(const ValueKey('claim-description'))).enabled,isFalse);
-  final retry=find.widgetWithText(ElevatedButton,claimLabels['retry']!);await tap(t,retry);expect(claims.length,2);expect(claims[0],claims[1]);
-  expect(find.widgetWithText(OutlinedButton,claimLabels['check']!),findsOneWidget);
+  final retry=find.widgetWithText(ElevatedButton,claimLabels()['retry']!);await tap(t,retry);expect(claims.length,2);expect(claims[0],claims[1]);
+  expect(find.widgetWithText(OutlinedButton,claimLabels()['check']!),findsOneWidget);
   expect(claims[0]['creationKey'],matches(RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$')));expect(claims[0]['evidenceAttachments'],[{'mediaAssetId':asset,'documentType':'family_photo'}]);
  });
  testWidgets('unconfirmed duplicate response offers owned history without another submission', (t) async {
@@ -94,7 +94,7 @@ void main(){
   expect(find.text('Request received'), findsOneWidget);
   expect(find.byKey(const ValueKey('claim-description')), findsNothing);
   expect(find.text('PENDING_TIER1'), findsNothing);
-  final check=find.widgetWithText(OutlinedButton,claimLabels['check']!);
+  final check=find.widgetWithText(OutlinedButton,claimLabels()['check']!);
   await t.scrollUntilVisible(check,200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
   await Scrollable.ensureVisible(t.element(check),alignment:0.5);await t.pumpAndSettle();
   expect(check.hitTestable(),findsOneWidget);await t.tap(check);await t.pump();
@@ -117,7 +117,7 @@ void main(){
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_)=>picker.future);
   final api=GenealogyApiService(client:MockClient((_)async{requests++;return jsonResponse({});}))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
   await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));
-  await t.ensureVisible(find.widgetWithText(OutlinedButton,claimLabels['upload']!));await t.tap(find.widgetWithText(OutlinedButton,claimLabels['upload']!));await t.pump();
+  await t.ensureVisible(find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await t.tap(find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await t.pump();
   api.setAuthToken('replacement');picker.complete({'mimeType':'image/png','dataBase64':'fixture'});await t.pumpAndSettle();expect(requests,0);expect(find.text('Private fictional person'),findsNothing);expect(find.byType(TextField),findsNothing);
  });
  testWidgets('retained submit callback sends once and ignores delayed response after logout',(t)async{
@@ -131,6 +131,6 @@ void main(){
   final claims=<dynamic>[];
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_)async=>{'mimeType':'image/png','dataBase64':'fixture'});
   final api=GenealogyApiService(client:MockClient((r)async{if(r.url.path=='/me/claim-evidence'){return http.Response('{"message":"private scan diagnostic"}',503);}claims.add(jsonDecode(r.body));return jsonResponse({'id':'claim'});}))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
-  await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,find.widgetWithText(OutlinedButton,claimLabels['upload']!));await fill(t);await tap(t,submit());expect(claims.single['evidenceAttachments'],isEmpty);expect(find.text('private scan diagnostic'),findsNothing);
+  await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await fill(t);await tap(t,submit());expect(claims.single['evidenceAttachments'],isEmpty);expect(find.text('private scan diagnostic'),findsNothing);
  });
 }

@@ -9,13 +9,20 @@ DateTime nepalWallTimeToUtc(DateTime wall) {
   return instant;
 }
 DateTime nepalWallClock(DateTime instant) => instant.toUtc().add(const Duration(minutes:345));
-String formatNepalInstant(String value) {
+String formatNepalInstant(String value, {bool nepali = false}) {
   final instant = DateTime.tryParse(value);
-  if (instant == null || !instant.isUtc) { return 'समय उपलब्ध छैन (Time unavailable)'; }
+  if (instant == null || !instant.isUtc) {
+    return nepali ? 'समय उपलब्ध छैन' : 'Time unavailable';
+  }
   final wall = nepalWallClock(instant);
-  return '${wall.toIso8601String().substring(0,16).replaceFirst('T',' ')} · नेपाल समय (Nepal UTC+05:45)';
+  final suffix = nepali ? 'नेपाल समय · UTC+05:45' : 'Nepal UTC+05:45';
+  return '${wall.toIso8601String().substring(0, 16).replaceFirst('T', ' ')} · $suffix';
 }
-String formatNepalWallTime(DateTime wall) => '${wall.toIso8601String().substring(0,16).replaceFirst('T',' ')} · नेपाल समय (Nepal UTC+05:45)';
+
+String formatNepalWallTime(DateTime wall, {bool nepali = false}) {
+  final suffix = nepali ? 'नेपाल समय · UTC+05:45' : 'Nepal UTC+05:45';
+  return '${wall.toIso8601String().substring(0, 16).replaceFirst('T', ' ')} · $suffix';
+}
 
 /// Parse explicit minute-precision Gregorian fields without accepting date rollover.
 String nepalWallInputToUtc(String value) {
