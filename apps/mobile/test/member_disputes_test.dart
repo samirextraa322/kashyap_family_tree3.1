@@ -54,8 +54,8 @@ void main(){
  testWidgets('a failed submission brings the message and recovery buttons into view',(tester)async{
   await tester.binding.setSurfaceSize(const Size(360,480));addTearDown(()=>tester.binding.setSurfaceSize(null));
   final api=GenealogyApiService(client:MockClient((r)async{
-   if(r.method=='GET')return jsonResponse({'items':[for(var i=0;i<8;i++){'id':dispute,'targetPersonId':person,
-    'reason':'Earlier synthetic dispute $i','status':'DISMISSED','resolutionNotes':'Fictional note $i'}],'nextCursor':null});
+   if(r.method=='GET'){return jsonResponse({'items':[for(var i=0;i<8;i++){'id':dispute,'targetPersonId':person,
+    'reason':'Earlier synthetic dispute $i','status':'DISMISSED','resolutionNotes':'Fictional note $i'}],'nextCursor':null});}
    return http.Response('{}',409);
   }))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api,personId:person)));await tester.pumpAndSettle();
