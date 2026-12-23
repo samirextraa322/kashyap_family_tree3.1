@@ -380,6 +380,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                                   ? copy(ne: 'जीवनसाथीको अंग्रेजी नाम', en: 'Spouse name in English')
                                   : copy(ne: 'बच्चाको अंग्रेजी नाम', en: 'Child name in English'))),
                   DropdownButtonFormField<String>(
+                      isExpanded: true,
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-gender'),
                       initialValue: _childGender,

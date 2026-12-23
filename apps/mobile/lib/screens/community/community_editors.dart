@@ -103,6 +103,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               ),
             ],
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _category,
               decoration: InputDecoration(
                 labelText: copy(ne: 'प्रकार', en: 'Category'),

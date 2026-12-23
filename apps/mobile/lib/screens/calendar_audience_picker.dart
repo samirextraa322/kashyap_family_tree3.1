@@ -105,11 +105,11 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
     return Scaffold(
     appBar: AppBar(title: Text(copy(ne: 'आमन्त्रित समूह', en: 'Invitation audience'))),
     body: !calendarSessionCurrent ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali))) : SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      DropdownButtonFormField<String>(initialValue: _type, decoration: InputDecoration(labelText: copy(ne: 'छनोट विधि', en: 'Selection method')),
+      DropdownButtonFormField<String>(isExpanded: true, initialValue: _type, decoration: InputDecoration(labelText: copy(ne: 'छनोट विधि', en: 'Selection method')),
         items: [DropdownMenuItem(value: 'BRANCH', child: Text(copy(ne: 'शाखा', en: 'Branch'))), DropdownMenuItem(value: 'GENERATION', child: Text(copy(ne: 'पुस्ता', en: 'Generation'))),
           DropdownMenuItem(value: 'DESCENDANTS', child: Text(copy(ne: 'वंशज', en: 'Descendants')))],
         onChanged: _busy ? null : (value) => _change(() {_type = value!; _ancestor = null; _roots = [];})),
-      if (_type != 'DESCENDANTS') DropdownButtonFormField<String>(initialValue: _branch, decoration: InputDecoration(labelText: copy(ne: 'आमन्त्रण शाखा', en: 'Invitation branch')),
+      if (_type != 'DESCENDANTS') DropdownButtonFormField<String>(isExpanded: true, initialValue: _branch, decoration: InputDecoration(labelText: copy(ne: 'आमन्त्रण शाखा', en: 'Invitation branch')),
         items: _branches.map((b) => DropdownMenuItem<String>(value: b['id'] as String, child: Text('${(usesNepali ? b['nameNepali'] : b['nameEnglish']) ?? b['nameEnglish'] ?? b['nameNepali']}'))).toList(),
         onChanged: _busy ? null : (value) => _change(() => _branch = value)),
       if (_type != 'DESCENDANTS' && _branches.isEmpty) TextButton(onPressed: _busy ? null : _loadBranches, child: Text(copy(ne: 'शाखा फेरि लोड गर्नुहोस्', en: 'Reload branches'))),

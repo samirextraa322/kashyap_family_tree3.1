@@ -165,7 +165,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         CheckboxListTile(key:const ValueKey('dispute-confirm'),value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
         Text(cLabels['notice']!),
         CheckboxListTile(key:const ValueKey('dispute-evidence-notice'),value:_notice,onChanged:_editable?(value){if(_editable)setState(()=>_notice=value??false);}:null,title:Text(cLabels['noticeCheck']!)),
-        DropdownButtonFormField<String>(initialValue:_type,decoration:InputDecoration(labelText:cLabels['evidenceCategory']),items:[
+        DropdownButtonFormField<String>(isExpanded: true, initialValue:_type,decoration:InputDecoration(labelText:cLabels['evidenceCategory']),items:[
           DropdownMenuItem(value:'family_photo',child:Text(copy(ne:'पारिवारिक फोटो',en:'Family photo'))),
           DropdownMenuItem(value:'event_invitation',child:Text(copy(ne:'कार्यक्रम निमन्त्रणा',en:'Event invitation'))),
           DropdownMenuItem(value:'clan_record',child:Text(copy(ne:'पारिवारिक अभिलेख',en:'Family record'))),

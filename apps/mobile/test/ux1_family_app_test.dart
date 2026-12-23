@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
@@ -17,6 +18,7 @@ import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
+import 'package:kashyap_mobile/services/chat_connection.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 
@@ -35,15 +37,21 @@ Widget _localizedApp(
       theme: AppTheme.theme,
       locale: locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
-      localizationsDelegates: const [
-        DefaultMaterialLocalizations.delegate,
-        DefaultWidgetsLocalizations.delegate,
-      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: MediaQuery(
         data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
         child: home,
       ),
     );
+
+/// Refuses the live chat socket at once, so no connection timer outlives a test.
+class _NoSocketApi extends GenealogyApiService {
+  _NoSocketApi({super.sessionStore, super.chatOutboxStore, super.client});
+
+  @override
+  Future<ChatConnection> openChatConnection() async =>
+      throw StateError('No live chat socket in tests');
+}
 
 class _FakeTreeApi extends GenealogyApiService {
   _FakeTreeApi(this.tree)
@@ -331,7 +339,7 @@ void main() {
         )..setAuthToken(_jwtForUser('me-user'));
         addTearDown(api.dispose);
         await tester.pumpWidget(_localizedApp(
-          PersonDetailScreen(personId: payload['id'] as String, apiService: api),
+          PersonDetailScreen(key: ValueKey(payload['id']), personId: payload['id'] as String, apiService: api),
         ));
         await tester.pumpAndSettle();
       }
@@ -387,7 +395,7 @@ void main() {
     testWidgets('Message opens conversation on success and offers Invite on refusal', (tester) async {
       // Success path
       Map<String, dynamic>? postedBody;
-      final successApi = GenealogyApiService(
+      final successApi = _NoSocketApi(
         sessionStore: MemorySessionStore(),
         chatOutboxStore: MemoryChatOutboxStore(),
         client: MockClient((request) async {

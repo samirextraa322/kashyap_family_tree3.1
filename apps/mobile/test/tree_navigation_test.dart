@@ -52,6 +52,10 @@ Future<void> tapNode(WidgetTester tester, String cardId, String key) async {
   // ensureVisible can jump the scroll position without laying out the next
   // frame. Complete that layout before deriving the control's tap position.
   await tester.pumpAndSettle();
+  // On a very short screen a scaled card is taller than the list; centre it so
+  // the tap lands on the card itself.
+  await Scrollable.ensureVisible(tester.element(card), alignment: 0.5);
+  await tester.pumpAndSettle();
   expect(card.hitTestable(), findsOneWidget);
   await tester.tap(card);
   await tester.pumpAndSettle();

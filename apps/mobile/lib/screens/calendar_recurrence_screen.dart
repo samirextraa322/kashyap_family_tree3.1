@@ -131,7 +131,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         if (widget.source != null) ...[
           Text('${widget.source!['title']} · v${widget.source!['version']}'),
           TextField(controller: _time, enabled: !_busy, decoration: InputDecoration(labelText: copy(ne: 'नेपाल समय HH:mm', en: 'Nepal time HH:mm'))),
-          DropdownButtonFormField<String>(initialValue: _policy, decoration: InputDecoration(labelText: copy(ne: 'फेब्रुअरी २९ नीति', en: 'Leap-day policy')), items: [
+          DropdownButtonFormField<String>(isExpanded: true, initialValue: _policy, decoration: InputDecoration(labelText: copy(ne: 'फेब्रुअरी २९ नीति', en: 'Leap-day policy')), items: [
             DropdownMenuItem(value: 'SKIP_YEAR', child: Text(copy(ne: 'वर्ष छोड्ने', en: 'Skip non-leap year'))),
             DropdownMenuItem(value: 'FEBRUARY_28', child: Text(copy(ne: 'फेब्रुअरी २८', en: 'February 28'))),
             DropdownMenuItem(value: 'MARCH_01', child: Text(copy(ne: 'मार्च १', en: 'March 1'))),
