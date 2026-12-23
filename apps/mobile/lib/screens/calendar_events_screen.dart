@@ -134,6 +134,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       }
       return;
     }
+    if (!mounted) return;
+    // An earlier message would sit on top of the form's main button.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final title = TextEditingController();
     final description = TextEditingController();
     final location = TextEditingController();
