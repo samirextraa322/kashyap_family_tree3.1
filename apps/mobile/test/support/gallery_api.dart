@@ -1,0 +1,1178 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/services/bs_calendar.dart';
+import 'package:kashyap_mobile/services/calendar_time.dart';
+import 'package:kashyap_mobile/services/chat_connection.dart';
+import 'package:kashyap_mobile/services/chat_outbox.dart';
+import 'package:kashyap_mobile/services/family_dates.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/services/review_features.dart';
+import 'package:kashyap_mobile/services/session_store.dart';
+
+/// Fixed clock (24 Dec 2026, 11:45 NPT) for screens that accept a clock override.
+final DateTime galleryNow = DateTime.utc(2026, 12, 24, 6);
+
+/// Which upcoming-date scenario the Home tab renders.
+enum GalleryHomeScenario { birthdayTomorrow, quietEvent, empty }
+
+/// Unsigned fictional token whose `sub` matches [GalleryFixture.meUserId].
+String galleryToken(String userId) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': userId})))}.signature';
+
+http.Response _json(Object body, [int status = 200]) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
+
+class GallerySessionStore implements SessionStore {
+  String? _value;
+
+  @override
+  Future<String?> read() async => _value;
+
+  @override
+  Future<void> write(String value) async {
+    _value = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    _value = null;
+  }
+}
+
+class GalleryChatOutboxStore implements ChatOutboxStore {
+  String? _value;
+
+  @override
+  Future<String?> read() async => _value;
+
+  @override
+  Future<void> write(String value) async {
+    _value = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    _value = null;
+  }
+}
+
+class GalleryChatConnection implements ChatConnection {
+  GalleryChatConnection(this._messagesFor);
+
+  final List<Map<String, dynamic>> Function(String conversationId) _messagesFor;
+  late final StreamController<Map<String, dynamic>> _controller =
+      StreamController<Map<String, dynamic>>(
+    onListen: () {
+      scheduleMicrotask(() {
+        if (!_controller.isClosed) {
+          _controller.add({'type': 'authenticated'});
+        }
+      });
+    },
+  );
+  bool _closed = false;
+
+  @override
+  Stream<Map<String, dynamic>> get frames => _controller.stream;
+
+  @override
+  int? get closeCode => _closed ? 1000 : null;
+
+  @override
+  void send(Map<String, dynamic> frame) {
+    if (_closed || _controller.isClosed) {
+      return;
+    }
+    if (frame['type'] == 'subscribe') {
+      final id = frame['conversationId'];
+      if (id is String) {
+        _controller.add({
+          'type': 'snapshot',
+          'conversationId': id,
+          'typingUserIds': <String>[],
+          'messages': _messagesFor(id),
+        });
+      }
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) {
+      return;
+    }
+    _closed = true;
+    if (!_controller.isClosed) {
+      await _controller.close();
+    }
+  }
+}
+
+/// Shared fictional family data in both English and Nepali.
+class GalleryFixture {
+  GalleryFixture({
+    required this.nepali,
+    this.homeScenario = GalleryHomeScenario.birthdayTomorrow,
+  });
+
+  final bool nepali;
+  final GalleryHomeScenario homeScenario;
+
+  static const String meUserId = 'user-maya';
+  static const String mePersonId = 'p-maya';
+  static const String hariPersonId = 'p-hari';
+  static const String bishnuPersonId = 'p-bishnu';
+  static const String gatheringEventId = 'evt-gathering';
+  static const String groupConversationId =
+      '22222222-2222-4222-8222-222222222222';
+  static const String hariConversationId =
+      '11111111-1111-4111-8111-111111111111';
+  static const String krishnaConversationId =
+      '33333333-3333-4333-8333-333333333333';
+
+  String _pick(String en, String ne) => nepali ? ne : en;
+
+  DateTime get _today => nepalTodayDate();
+
+  DateTime _adDay(int offsetDays) => _today.add(Duration(days: offsetDays));
+
+  String _ymd(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  String? _bsIso(DateTime ad) => BsDay.fromAd(ad)?.iso;
+
+  String _utcInstant(int offsetDays, {int hour = 10, int minute = 0}) {
+    final day = _adDay(offsetDays);
+    final wall = DateTime.utc(day.year, day.month, day.day, hour, minute);
+    return nepalWallTimeToUtc(wall).toIso8601String();
+  }
+
+  String _pastInstant(Duration ago) =>
+      DateTime.now().toUtc().subtract(ago).toIso8601String();
+
+  String get _branchName => _pick('Bhaktapur branch', 'भक्तपुर शाखा');
+
+  Map<String, dynamic> _summary({
+    required String id,
+    required String ne,
+    required String en,
+    required String gender,
+    required int generation,
+    bool deceased = false,
+    bool claimed = false,
+    String? claimedByUserId,
+  }) =>
+      {
+        'id': id,
+        'primaryNameNepali': ne,
+        'primaryNameEnglish': en,
+        'gender': gender,
+        'livingStatus': deceased ? 'DECEASED' : 'LIVING',
+        'generation': generation,
+        'branchId': 'br-bhaktapur',
+        'branchName': _branchName,
+        'isClaimed': claimed,
+        if (claimedByUserId != null) 'claimedByUserId': claimedByUserId,
+        'version': 1,
+      };
+
+  late final Map<String, Map<String, dynamic>> peopleSummaries = {
+    'p-maya': _summary(
+      id: 'p-maya',
+      ne: 'माया अधिकारी',
+      en: 'Maya Adhikari',
+      gender: 'FEMALE',
+      generation: 4,
+      claimed: true,
+      claimedByUserId: meUserId,
+    ),
+    'p-hari': _summary(
+      id: 'p-hari',
+      ne: 'हरि अधिकारी',
+      en: 'Hari Adhikari',
+      gender: 'MALE',
+      generation: 3,
+      claimed: true,
+      claimedByUserId: 'user-hari',
+    ),
+    'p-sita': _summary(
+      id: 'p-sita',
+      ne: 'सीता अधिकारी',
+      en: 'Sita Adhikari',
+      gender: 'FEMALE',
+      generation: 3,
+      claimed: true,
+      claimedByUserId: 'user-sita',
+    ),
+    'p-bishnu': _summary(
+      id: 'p-bishnu',
+      ne: 'विष्णु अधिकारी',
+      en: 'Bishnu Adhikari',
+      gender: 'MALE',
+      generation: 2,
+      deceased: true,
+    ),
+    'p-devi': _summary(
+      id: 'p-devi',
+      ne: 'देवी अधिकारी',
+      en: 'Devi Adhikari',
+      gender: 'FEMALE',
+      generation: 2,
+    ),
+    'p-ram': _summary(
+      id: 'p-ram',
+      ne: 'राम अधिकारी',
+      en: 'Ram Adhikari',
+      gender: 'MALE',
+      generation: 2,
+    ),
+    'p-gita': _summary(
+      id: 'p-gita',
+      ne: 'गीता अधिकारी',
+      en: 'Gita Adhikari',
+      gender: 'FEMALE',
+      generation: 2,
+    ),
+    'p-anil': _summary(
+      id: 'p-anil',
+      ne: 'अनिल अधिकारी',
+      en: 'Anil Adhikari',
+      gender: 'MALE',
+      generation: 4,
+      claimed: true,
+      claimedByUserId: 'user-anil',
+    ),
+    'p-nisha': _summary(
+      id: 'p-nisha',
+      ne: 'निशा अधिकारी',
+      en: 'Nisha Adhikari',
+      gender: 'FEMALE',
+      generation: 5,
+    ),
+    'p-rohan': _summary(
+      id: 'p-rohan',
+      ne: 'रोहन अधिकारी',
+      en: 'Rohan Adhikari',
+      gender: 'MALE',
+      generation: 5,
+    ),
+    'p-krishna': _summary(
+      id: 'p-krishna',
+      ne: 'कृष्ण अधिकारी',
+      en: 'Krishna Adhikari',
+      gender: 'MALE',
+      generation: 4,
+      claimed: true,
+      claimedByUserId: 'user-krishna',
+    ),
+  };
+
+  Map<String, dynamic> _rel(String relId, String personId, {String? key}) {
+    final target = peopleSummaries[personId]!;
+    return {
+      'id': relId,
+      if (key == 'spouse') 'spousePersonId': personId else 'personId': personId,
+      if (key == 'spouse') 'status': 'CURRENT' else 'parentType': 'BIOLOGICAL',
+      'person': target,
+    };
+  }
+
+  Map<String, dynamic> personDetail(String id) {
+    final base = peopleSummaries[id] ?? peopleSummaries[mePersonId]!;
+    final birthBs = switch (id) {
+      'p-maya' => _bsIso(DateTime.utc(1992, 5, 14)),
+      'p-hari' => _bsIso(DateTime.utc(1964, 12, 25)),
+      'p-sita' => _bsIso(DateTime.utc(1967, 8, 10)),
+      'p-bishnu' => _bsIso(DateTime.utc(1944, 4, 15)),
+      'p-devi' => _bsIso(DateTime.utc(1946, 1, 10)),
+      _ => null,
+    };
+    final deathBs = id == 'p-bishnu'
+        ? _bsIso(DateTime.utc(2015, 7, 28))
+        : null;
+
+    final parents = switch (id) {
+      'p-maya' => [
+          _rel('rel-m-h', 'p-hari'),
+          _rel('rel-m-s', 'p-sita'),
+        ],
+      'p-hari' => [
+          _rel('rel-h-b', 'p-bishnu'),
+          _rel('rel-h-d', 'p-devi'),
+        ],
+      'p-sita' => [
+          _rel('rel-s-r', 'p-ram'),
+          _rel('rel-s-g', 'p-gita'),
+        ],
+      'p-nisha' => [_rel('rel-n-m', 'p-maya'), _rel('rel-n-a', 'p-anil')],
+      'p-rohan' => [_rel('rel-ro-m', 'p-maya'), _rel('rel-ro-a', 'p-anil')],
+      _ => <Map<String, dynamic>>[],
+    };
+    final spouses = switch (id) {
+      'p-maya' => [_rel('sp-m-a', 'p-anil', key: 'spouse')],
+      'p-anil' => [_rel('sp-a-m', 'p-maya', key: 'spouse')],
+      'p-hari' => [_rel('sp-h-s', 'p-sita', key: 'spouse')],
+      'p-sita' => [_rel('sp-s-h', 'p-hari', key: 'spouse')],
+      'p-bishnu' => [_rel('sp-b-d', 'p-devi', key: 'spouse')],
+      'p-devi' => [_rel('sp-d-b', 'p-bishnu', key: 'spouse')],
+      'p-ram' => [_rel('sp-r-g', 'p-gita', key: 'spouse')],
+      'p-gita' => [_rel('sp-g-r', 'p-ram', key: 'spouse')],
+      _ => <Map<String, dynamic>>[],
+    };
+    final children = switch (id) {
+      'p-maya' => [
+          _rel('ch-m-n', 'p-nisha'),
+          _rel('ch-m-ro', 'p-rohan'),
+        ],
+      'p-anil' => [
+          _rel('ch-a-n', 'p-nisha'),
+          _rel('ch-a-ro', 'p-rohan'),
+        ],
+      'p-hari' => [_rel('ch-h-m', 'p-maya')],
+      'p-sita' => [_rel('ch-s-m', 'p-maya')],
+      'p-bishnu' => [_rel('ch-b-h', 'p-hari')],
+      'p-devi' => [_rel('ch-d-h', 'p-hari')],
+      'p-ram' => [_rel('ch-r-s', 'p-sita')],
+      'p-gita' => [_rel('ch-g-s', 'p-sita')],
+      _ => <Map<String, dynamic>>[],
+    };
+
+    return {
+      ...base,
+      'names': <Map<String, dynamic>>[],
+      if (birthBs != null) 'birthDateBs': birthBs,
+      if (deathBs != null) 'deathDateBs': deathBs,
+      'birthPlace': _pick('Bhaktapur', 'भक्तपुर'),
+      'moolGhar': _pick('Bhaktapur old house', 'भक्तपुरको पुरानो घर'),
+      'gotra': _pick('Kashyap', 'कश्यप'),
+      'currentAddress': _pick('Lalitpur, Nepal', 'ललितपुर, नेपाल'),
+      'occupation': _pick(
+        id == 'p-bishnu' ? 'Retired teacher' : 'Engineer',
+        id == 'p-bishnu' ? 'अवकाशप्राप्त शिक्षक' : 'इन्जिनियर',
+      ),
+      'education': _pick('Bachelor of Arts', 'स्नातक'),
+      'biography': _pick(
+        'Fictional family record for visual review.',
+        'डिजाइन समीक्षाको लागि काल्पनिक पारिवारिक विवरण।',
+      ),
+      'parents': parents,
+      'spouses': spouses,
+      'children': children,
+    };
+  }
+
+  Map<String, dynamic> _treeNode(
+    String id, {
+    List<Map<String, dynamic>> ancestors = const [],
+    List<Map<String, dynamic>> spouses = const [],
+    List<Map<String, dynamic>> children = const [],
+  }) {
+    final p = peopleSummaries[id]!;
+    return {
+      'id': p['id'],
+      'nameNepali': p['primaryNameNepali'],
+      'nameEnglish': p['primaryNameEnglish'],
+      'gender': p['gender'],
+      'generation': p['generation'],
+      'livingStatus': p['livingStatus'],
+      'isClaimed': p['isClaimed'] == true,
+      'spouses': spouses,
+      'children': children,
+      'ancestors': ancestors,
+      'hasMoreAncestors': false,
+      'hasMoreDescendants': false,
+    };
+  }
+
+  Map<String, dynamic> treeFor(String id) {
+    if (id == mePersonId) {
+      return _treeNode(
+        'p-maya',
+        ancestors: [
+          _treeNode(
+            'p-hari',
+            ancestors: [
+              _treeNode('p-bishnu'),
+              _treeNode('p-devi'),
+            ],
+          ),
+          _treeNode(
+            'p-sita',
+            ancestors: [
+              _treeNode('p-ram'),
+              _treeNode('p-gita'),
+            ],
+          ),
+        ],
+        spouses: [_treeNode('p-anil')],
+        children: [
+          _treeNode('p-nisha'),
+          _treeNode('p-rohan'),
+        ],
+      );
+    }
+    return _treeNode(id);
+  }
+
+  Map<String, dynamic> get onboardingProfile => {
+        'id': meUserId,
+        'userId': meUserId,
+        'personId': null,
+        'avatarAssetId': null,
+        'personalProfile': {
+          'fullName': _pick('Maya Adhikari', 'माया अधिकारी'),
+          'nameLanguage': nepali ? 'ne' : 'en',
+          'birthDate': const {'calendar': 'AD', 'value': '1992-05-14'},
+          'fatherName': _pick('Hari Adhikari', 'हरि अधिकारी'),
+          'motherName': _pick('Sita Adhikari', 'सीता अधिकारी'),
+        },
+        'onboarding': const {
+          'required': true,
+          'completed': false,
+          'familyStatus': 'UNLINKED',
+        },
+      };
+
+  Map<String, dynamic> get myProfile => {
+        'id': meUserId,
+        'userId': meUserId,
+        'personId': mePersonId,
+        'avatarAssetId': null,
+        'phoneNumber': '+9779800000001',
+        'isPhoneVerified': true,
+        'roles': const ['MEMBER'],
+        'person': personDetail(mePersonId),
+        'personalProfile': {
+          'fullName': _pick('Maya Adhikari', 'माया अधिकारी'),
+          'nameLanguage': nepali ? 'ne' : 'en',
+          'birthDate': const {'calendar': 'AD', 'value': '1992-05-14'},
+        },
+        'privacy': const {
+          'profileVisibility': 'VERIFIED_COMMUNITY',
+          'contactVisibility': 'IMMEDIATE_FAMILY',
+          'addressVisibility': 'PRIVATE',
+        },
+        'onboarding': const {
+          'required': true,
+          'completed': true,
+          'familyStatus': 'LINKED',
+        },
+      };
+
+  Map<String, dynamic> get gatheringEvent => {
+        'id': gatheringEventId,
+        'title': _pick('Family gathering', 'पारिवारिक भेटघाट'),
+        'description': _pick(
+          'Lunch together at the old house. Bring old family photos if you have any.',
+          'पुरानो घरमा सँगै खाना खाने कार्यक्रम। पुराना पारिवारिक तस्बिर भए ल्याउनुहोला।',
+        ),
+        'eventType': 'GENERAL_EVENT',
+        'audienceScope': 'COMMUNITY',
+        'lifecycleState': 'ACTIVE',
+        'startsAt': _utcInstant(9, hour: 10, minute: 0),
+        'solarDate': _bsIso(_adDay(9)),
+        'isAllDay': false,
+        'location': _pick(
+          'Adhikari house, Bhaktapur',
+          'अधिकारी निवास, भक्तपुर',
+        ),
+        'myRsvp': 'GOING',
+        'rsvpCounts': const {
+          'going': 12,
+          'maybe': 3,
+          'declined': 1,
+          'awaiting': 2,
+        },
+        'canManage': true,
+        'canMessageOrganizer': false,
+        'version': 1,
+      };
+
+  Map<String, dynamic> get _lunchEvent => {
+        'id': 'evt-lunch',
+        'title': _pick('Family lunch', 'पारिवारिक दिवाभोज'),
+        'description': _pick(
+          'Quiet lunch with parents and children.',
+          'आमाबुबा र नानीहरूसँग सामान्य दिवाभोज।',
+        ),
+        'eventType': 'GENERAL_EVENT',
+        'audienceScope': 'COMMUNITY',
+        'lifecycleState': 'ACTIVE',
+        'startsAt': _utcInstant(2, hour: 11, minute: 0),
+        'solarDate': _bsIso(_adDay(2)),
+        'isAllDay': false,
+        'location': _pick('Bhaktapur', 'भक्तपुर'),
+        'myRsvp': 'GOING',
+        'rsvpCounts': const {'going': 6, 'maybe': 1, 'declined': 0},
+        'canManage': true,
+        'version': 1,
+      };
+
+  Map<String, dynamic> get _pujaEvent => {
+        'id': 'evt-puja',
+        'title': _pick('Puja at Ram’s home', 'रामको घरमा पूजा'),
+        'description': _pick(
+          'Evening gathering with tea afterwards.',
+          'साँझको पूजा र त्यसपछि चियापान।',
+        ),
+        'eventType': 'GENERAL_EVENT',
+        'audienceScope': 'COMMUNITY',
+        'lifecycleState': 'ACTIVE',
+        'startsAt': _utcInstant(23, hour: 19, minute: 0),
+        'solarDate': _bsIso(_adDay(23)),
+        'isAllDay': false,
+        'location': _pick('Kirtipur', 'कीर्तिपुर'),
+        'myRsvp': null,
+        'rsvpCounts': const {'going': 9, 'maybe': 4, 'declined': 0},
+        'canManage': false,
+        'canMessageOrganizer': true,
+        'version': 1,
+      };
+
+  Map<String, dynamic> get _schoolEvent => {
+        'id': 'evt-school',
+        'title': _pick('Rohan’s school day', 'रोहनको विद्यालय दिवस'),
+        'description': _pick(
+          'Annual program at the school hall.',
+          'विद्यालयको सभाहलमा वार्षिक कार्यक्रम।',
+        ),
+        'eventType': 'GENERAL_EVENT',
+        'audienceScope': 'COMMUNITY',
+        'lifecycleState': 'ACTIVE',
+        'startsAt': _utcInstant(29, hour: 13, minute: 0),
+        'solarDate': _bsIso(_adDay(29)),
+        'isAllDay': false,
+        'location': _pick('Lalitpur', 'ललितपुर'),
+        'myRsvp': 'MAYBE',
+        'rsvpCounts': const {'going': 4, 'maybe': 2, 'declined': 0},
+        'canManage': false,
+        'version': 1,
+      };
+
+  Map<String, dynamic> get _todayAgendaEvent => {
+        'id': 'evt-today',
+        'title': _pick('Evening tea call', 'साँझको चिया र कुराकानी'),
+        'description': _pick(
+          'Short check-in before the weekend gathering.',
+          'भेटघाटअघिको छोटो पारिवारिक कुराकानी।',
+        ),
+        'eventType': 'COMMUNITY_MEETING',
+        'audienceScope': 'COMMUNITY',
+        'lifecycleState': 'ACTIVE',
+        'startsAt': _utcInstant(0, hour: 17, minute: 30),
+        'solarDate': _bsIso(_adDay(0)),
+        'isAllDay': false,
+        'location': _pick('Family group', 'पारिवारिक समूह'),
+        'myRsvp': 'GOING',
+        'canManage': true,
+        'version': 1,
+      };
+
+  List<Map<String, dynamic>> get calendarEvents => switch (homeScenario) {
+        GalleryHomeScenario.empty => <Map<String, dynamic>>[],
+        GalleryHomeScenario.quietEvent => [
+            gatheringEvent,
+            _pujaEvent,
+            _schoolEvent,
+          ],
+        GalleryHomeScenario.birthdayTomorrow => [
+            _lunchEvent,
+            gatheringEvent,
+            _pujaEvent,
+            _schoolEvent,
+          ],
+      };
+
+  List<Map<String, dynamic>> get allEvents => [
+        _todayAgendaEvent,
+        _lunchEvent,
+        gatheringEvent,
+        _pujaEvent,
+        _schoolEvent,
+      ];
+
+  Map<String, dynamic> get birthdaysResponse => switch (homeScenario) {
+        GalleryHomeScenario.birthdayTomorrow => {
+            'enabled': true,
+            'items': [
+              {
+                'personId': 'p-hari',
+                'displayName': _pick('Hari Adhikari', 'हरि अधिकारी'),
+                'date': _ymd(_adDay(1)),
+                'daysAway': 1,
+              },
+              {
+                'personId': 'p-devi',
+                'displayName': _pick('Devi Adhikari', 'देवी अधिकारी'),
+                'date': _ymd(_adDay(17)),
+                'daysAway': 17,
+              },
+            ],
+          },
+        GalleryHomeScenario.quietEvent || GalleryHomeScenario.empty => const {
+            'enabled': true,
+            'items': <Map<String, dynamic>>[],
+          },
+      };
+
+  List<Map<String, dynamic>> get broadcasts => switch (homeScenario) {
+        GalleryHomeScenario.empty => <Map<String, dynamic>>[],
+        _ => [
+            {
+              'id': 'bc-1',
+              'title': _pick(
+                'Photos for the family archive',
+                'पारिवारिक अभिलेखका लागि तस्बिरहरू',
+              ),
+              'body': _pick(
+                'Share scanned photos before the gathering in Bhaktapur.',
+                'भक्तपुरको भेटघाटअघि पुराना तस्बिर साझा गर्नुहोला।',
+              ),
+              'content': _pick(
+                'Share scanned photos before the gathering in Bhaktapur.',
+                'भक्तपुरको भेटघाटअघि पुराना तस्बिर साझा गर्नुहोला।',
+              ),
+              'publishedAt': _pastInstant(const Duration(hours: 6)),
+              'createdAt': _pastInstant(const Duration(hours: 6)),
+              'channel': 'IN_APP',
+              'status': 'SENT',
+            },
+          ],
+      };
+
+  List<Map<String, dynamic>> get communityPosts => [
+        {
+          'id': 'post-1',
+          'title': _pick('Morning walk to the temple', 'बिहानको मन्दिर यात्रा'),
+          'content': _pick(
+            'Morning walk to the temple before the family comes home.',
+            'परिवार घर आइपुग्नुअघि बिहान मन्दिरतर्फको शान्त हिँडाइ।',
+          ),
+          'authorNameEnglish': 'Krishna Adhikari',
+          'authorNameNepali': 'कृष्ण अधिकारी',
+          'createdAt': _pastInstant(const Duration(hours: 2)),
+          'category': 'GENERAL',
+          'moderationStatus': 'PUBLISHED',
+          'isLiked': true,
+          'likesCount': 24,
+          'commentsCount': 6,
+          'commentsEnabled': true,
+          'canModerate': false,
+          'canEdit': false,
+          'canDelete': false,
+          'version': 1,
+        },
+        {
+          'id': 'post-2',
+          'title': _pick('Old Bhaktapur photos', 'भक्तपुर घरका पुराना तस्बिर'),
+          'content': _pick(
+            'Does anyone have old photos from the Bhaktapur house? Please bring them along.',
+            'कसैसँग भक्तपुरको पुरानो घरका तस्बिर छन् कि? भेटघाटमा ल्याउनुहोला।',
+          ),
+          'authorNameEnglish': 'Sita Adhikari',
+          'authorNameNepali': 'सीता अधिकारी',
+          'createdAt': _pastInstant(const Duration(days: 1)),
+          'category': 'GENERAL',
+          'moderationStatus': 'PUBLISHED',
+          'isLiked': false,
+          'likesCount': 11,
+          'commentsCount': 9,
+          'commentsEnabled': true,
+          'canModerate': false,
+          'canEdit': false,
+          'canDelete': false,
+          'version': 1,
+        },
+        {
+          'id': 'post-3',
+          'title': _pick('Sel roti plans', 'सेल रोटीको तयारी'),
+          'content': _pick(
+            'Anil and I will arrive early on Saturday to help prepare lunch and tea.',
+            'खाना र चियाको तयारीमा सघाउन अनिल र म शनिबार छिट्टै आइपुग्नेछौँ।',
+          ),
+          'authorNameEnglish': 'Maya Adhikari',
+          'authorNameNepali': 'माया अधिकारी',
+          'createdAt': _pastInstant(const Duration(days: 3)),
+          'category': 'GENERAL',
+          'moderationStatus': 'PUBLISHED',
+          'isLiked': false,
+          'likesCount': 8,
+          'commentsCount': 3,
+          'commentsEnabled': true,
+          'canModerate': false,
+          'canEdit': true,
+          'canDelete': true,
+          'version': 1,
+        },
+      ];
+
+  Map<String, dynamic> get groupConversation => {
+        'id': groupConversationId,
+        'title': _pick('Family gathering', 'पारिवारिक भेटघाट'),
+        'description': _pick(
+          'Saturday lunch and ride sharing',
+          'शनिबारको खाना र यात्रा सल्लाह',
+        ),
+        'type': 'GROUP',
+        'memberCount': 12,
+        'isParticipant': true,
+        'unreadCount': 2,
+        'updatedAt': _pastInstant(const Duration(minutes: 18)),
+      };
+
+  List<Map<String, dynamic>> get conversations => [
+        groupConversation,
+        {
+          'id': hariConversationId,
+          'type': 'DIRECT',
+          'partnerNameEnglish': 'Hari Adhikari',
+          'partnerNameNepali': 'हरि अधिकारी',
+          'description': _pick(
+            'See you tomorrow evening!',
+            'भोलि साँझ भेटौँला!',
+          ),
+          'isParticipant': true,
+          'unreadCount': 1,
+          'updatedAt': _pastInstant(const Duration(hours: 2)),
+        },
+        {
+          'id': krishnaConversationId,
+          'type': 'DIRECT',
+          'partnerNameEnglish': 'Krishna Adhikari',
+          'partnerNameNepali': 'कृष्ण अधिकारी',
+          'description': _pick(
+            'I have three free seats.',
+            'मसँग तीन सिट खाली छन्।',
+          ),
+          'isParticipant': true,
+          'unreadCount': 0,
+          'updatedAt': _pastInstant(const Duration(days: 1)),
+        },
+      ];
+
+  List<Map<String, dynamic>> messagesFor(String conversationId) {
+    if (conversationId != groupConversationId) {
+      return [
+        {
+          'id': 'm-dm-1',
+          'senderUserId': 'user-hari',
+          'sequence': 1,
+          'content': _pick(
+            'Looking forward to seeing everyone this week.',
+            'यो हप्ता सबैलाई भेट्न उत्सुक छु।',
+          ),
+          'isDeleted': false,
+          'readByUserIds': const ['user-hari', meUserId],
+          'deliveredToUserIds': const ['user-hari', meUserId],
+          'createdAt': _pastInstant(const Duration(hours: 2)),
+        },
+      ];
+    }
+    return [
+      {
+        'id': 'm-g-1',
+        'senderUserId': 'user-hari',
+        'sequence': 1,
+        'content': _pick(
+          'Who can bring people from Pokhara?',
+          'पोखराबाट आउनेहरूलाई कसले ल्याउन सक्नुहुन्छ?',
+        ),
+        'isDeleted': false,
+        'readByUserIds': const ['user-hari', 'user-krishna', meUserId],
+        'deliveredToUserIds': const ['user-hari', 'user-krishna', meUserId],
+        'createdAt': _pastInstant(const Duration(hours: 1, minutes: 30)),
+      },
+      {
+        'id': 'm-g-2',
+        'senderUserId': 'user-krishna',
+        'sequence': 2,
+        'content': _pick(
+          'I have three free seats. Leaving Friday morning.',
+          'मसँग तीन सिट खाली छन्। शुक्रबार बिहान निस्कँदैछु।',
+        ),
+        'isDeleted': false,
+        'readByUserIds': const ['user-krishna', meUserId],
+        'deliveredToUserIds': const ['user-krishna', meUserId],
+        'createdAt': _pastInstant(const Duration(hours: 1, minutes: 20)),
+      },
+      {
+        'id': 'm-g-3',
+        'senderUserId': meUserId,
+        'sequence': 3,
+        'content': _pick(
+          'Nisha and I will come with you!',
+          'निशा र म तपाईंसँगै आउनेछौँ!',
+        ),
+        'isDeleted': false,
+        'readByUserIds': const [meUserId, 'user-krishna', 'user-sita'],
+        'deliveredToUserIds': const [meUserId, 'user-krishna', 'user-sita'],
+        'createdAt': _pastInstant(const Duration(hours: 1, minutes: 10)),
+      },
+      {
+        'id': 'm-g-4',
+        'senderUserId': 'user-sita',
+        'sequence': 4,
+        'content': '',
+        'isDeleted': false,
+        'readByUserIds': const ['user-sita', meUserId],
+        'deliveredToUserIds': const ['user-sita', meUserId],
+        'createdAt': _pastInstant(const Duration(minutes: 40)),
+        'eventCard': {
+          'eventId': gatheringEventId,
+          'available': true,
+          'title': _pick('Family gathering', 'पारिवारिक भेटघाट'),
+          'startsAt': _utcInstant(9, hour: 10, minute: 0),
+          'solarDate': _bsIso(_adDay(9)),
+          'isAllDay': false,
+          'location': _pick('Bhaktapur', 'भक्तपुर'),
+          'myRsvp': 'GOING',
+          'eventType': 'GENERAL_EVENT',
+          'lifecycleState': 'ACTIVE',
+        },
+      },
+      {
+        'id': 'm-g-5',
+        'senderUserId': meUserId,
+        'sequence': 5,
+        'content': _pick(
+          'Yes, I will bring oranges and tea.',
+          'हुन्छ, म सुन्तला र चिया लिएर आउनेछु।',
+        ),
+        'isDeleted': false,
+        'readByUserIds': const [meUserId],
+        'deliveredToUserIds': const [meUserId, 'user-sita'],
+        'createdAt': _pastInstant(const Duration(minutes: 18)),
+      },
+    ];
+  }
+
+  List<Map<String, dynamic>> get notifications => [
+        {
+          'id': 'notif-1',
+          'subject': _pick('Family gathering', 'पारिवारिक भेटघाट'),
+          'messageEn': 'Sita shared the event details in the group chat.',
+          'messageNe': 'सीताले समूह कुराकानीमा कार्यक्रमको विवरण साझा गर्नुभयो।',
+          'destination': '/chat',
+          'readAt': null,
+          'createdAt': _pastInstant(const Duration(minutes: 40)),
+        },
+        {
+          'id': 'notif-2',
+          'subject': _pick('New community post', 'नयाँ समुदाय पोस्ट'),
+          'messageEn': 'Krishna posted a new family update.',
+          'messageNe': 'कृष्णले नयाँ पारिवारिक समाचार राख्नुभयो।',
+          'destination': '/community',
+          'readAt': null,
+          'createdAt': _pastInstant(const Duration(hours: 2)),
+        },
+        {
+          'id': 'notif-3',
+          'subject': _pick('Family announcement', 'पारिवारिक सूचना'),
+          'messageEn': 'Share scanned photos before the Bhaktapur gathering.',
+          'messageNe': 'भक्तपुरको भेटघाटअघि पुराना तस्बिर साझा गर्नुहोला।',
+          'destination': '/broadcasts',
+          'broadcastId': 'bc-1',
+          'readAt': _pastInstant(const Duration(hours: 4)),
+          'createdAt': _pastInstant(const Duration(hours: 6)),
+        },
+        {
+          'id': 'notif-4',
+          'subject': _pick('Family connections', 'पारिवारिक सम्बन्ध'),
+          'messageEn': 'Your family link request is waiting for confirmation.',
+          'messageNe': 'तपाईंको पारिवारिक सम्बन्ध अनुरोध पुष्टिको पर्खाइमा छ।',
+          'destination': '/link-requests',
+          'readAt': _pastInstant(const Duration(days: 1)),
+          'createdAt': _pastInstant(const Duration(days: 2)),
+        },
+      ];
+
+  List<Map<String, dynamic>> get invites => [
+        {
+          'id': 'inv-1',
+          'destinationHint': 'r***@example.com',
+          'status': 'issued',
+          'expiresAt': _utcInstant(14, hour: 12, minute: 0),
+        },
+        {
+          'id': 'inv-2',
+          'destinationHint': 'a***@example.com',
+          'status': 'used',
+          'expiresAt': _utcInstant(-5, hour: 12, minute: 0),
+        },
+        {
+          'id': 'inv-3',
+          'destinationHint': 'k***@example.com',
+          'status': 'revoked',
+          'expiresAt': _utcInstant(3, hour: 12, minute: 0),
+        },
+      ];
+
+  Map<String, dynamic> get linkRequests => {
+        'incoming': [
+          {
+            'id': 'lr-in-1',
+            'parentPersonId': mePersonId,
+            'childPersonId': 'p-nisha',
+            'childName': null,
+            'viewerSide': 'parent',
+            'parentRole': 'BIOLOGICAL',
+            'status': 'proposed',
+            'parentAcceptedAt': null,
+            'childAcceptedAt': _pastInstant(const Duration(hours: 5)),
+          },
+        ],
+        'outgoing': [
+          {
+            'id': 'lr-out-1',
+            'parentPersonId': 'p-hari',
+            'childPersonId': mePersonId,
+            'childName': null,
+            'viewerSide': 'child',
+            'parentRole': 'BIOLOGICAL',
+            'status': 'half_accepted',
+            'parentAcceptedAt': null,
+            'childAcceptedAt': _pastInstant(const Duration(days: 1)),
+          },
+          {
+            'id': 'lr-out-2',
+            'parentPersonId': mePersonId,
+            'childPersonId': 'p-rohan',
+            'childName': null,
+            'viewerSide': 'parent',
+            'parentRole': 'BIOLOGICAL',
+            'status': 'committed',
+            'parentAcceptedAt': _pastInstant(const Duration(days: 10)),
+            'childAcceptedAt': _pastInstant(const Duration(days: 9)),
+          },
+        ],
+      };
+
+  Map<String, dynamic> calendarPeriod(Uri uri) {
+    final source = uri.queryParameters['source'] ?? 'BS';
+    final view = uri.queryParameters['view'] ?? 'DAY';
+    final requestedDate = uri.queryParameters['date'] ?? '';
+    final todayAd = _ymd(_adDay(0));
+    final todayBs = _bsIso(_adDay(0)) ?? '';
+
+    final datedEvents = <(int, Map<String, dynamic>)>[
+      (0, _todayAgendaEvent),
+      (2, _lunchEvent),
+      (9, gatheringEvent),
+      (23, _pujaEvent),
+      (29, _schoolEvent),
+    ];
+
+    if (view == 'DAY') {
+      final matches = <Map<String, dynamic>>[];
+      for (final (offset, event) in datedEvents) {
+        final ad = _adDay(offset);
+        final bsMatch = _bsIso(ad) == requestedDate;
+        final adMatch = _ymd(ad) == requestedDate;
+        if ((source == 'BS' && bsMatch) || (source == 'AD' && adMatch)) {
+          matches.add({...event, 'displayDate': requestedDate});
+        }
+      }
+      if (matches.isEmpty &&
+          (requestedDate == todayBs || requestedDate == todayAd)) {
+        matches.add({..._todayAgendaEvent, 'displayDate': requestedDate});
+      }
+      return {
+        'items': matches,
+        'nextBefore': null,
+        'days': const <Map<String, dynamic>>[],
+        'undatedCount': 0,
+        'period': {
+          'label': _pick('Family calendar', 'पारिवारिक पात्रो'),
+          'source': source,
+          'view': view,
+          'date': requestedDate,
+        },
+      };
+    }
+
+    final days = <Map<String, dynamic>>[];
+    for (final (offset, _) in datedEvents) {
+      final ad = _adDay(offset);
+      final dateStr = source == 'BS' ? _bsIso(ad) : _ymd(ad);
+      if (dateStr != null) {
+        days.add({
+          'date': dateStr,
+          'day': source == 'BS' ? (BsDay.fromAd(ad)?.day ?? ad.day) : ad.day,
+          'count': 1,
+        });
+      }
+    }
+    return {
+      'items': const <Map<String, dynamic>>[],
+      'nextBefore': null,
+      'days': days,
+      'undatedCount': 0,
+      'period': {
+        'label': _pick('Family calendar', 'पारिवारिक पात्रो'),
+        'source': source,
+        'view': view,
+        'date': requestedDate,
+      },
+    };
+  }
+}
+
+/// Fictional [GenealogyApiService] backed by [MockClient] and an in-memory chat socket.
+class GalleryApi extends GenealogyApiService {
+  GalleryApi({
+    required this.fixture,
+    bool signedIn = true,
+  }) : super(
+          sessionStore: GallerySessionStore(),
+          chatOutboxStore: GalleryChatOutboxStore(),
+          client: MockClient((request) => _route(fixture, request)),
+        ) {
+    if (signedIn) {
+      setAuthToken(galleryToken(GalleryFixture.meUserId));
+    }
+  }
+
+  final GalleryFixture fixture;
+
+  @override
+  Future<Capabilities> capabilities() async => Capabilities.none;
+
+  @override
+  Future<ChatConnection> openChatConnection() async =>
+      GalleryChatConnection(fixture.messagesFor);
+
+  static Future<http.Response> _route(
+    GalleryFixture fixture,
+    http.Request request,
+  ) async {
+    final method = request.method;
+    final path = request.url.path;
+
+    if (path == '/auth/email/request' || path == '/auth/otp/request') {
+      return _json({
+        'otpSessionId': 'gallery-otp-session',
+        'cooldownSeconds': 60,
+        'expiresInSeconds': 300,
+      });
+    }
+    if (path == '/capabilities') {
+      return _json({'communityReels': false, 'chatCalls': false});
+    }
+    if (path == '/profile/me') {
+      return _json(fixture.myProfile);
+    }
+    if (path == '/profile/privacy' || path == '/profile/profile') {
+      return _json(fixture.myProfile);
+    }
+    if (path == '/genealogy/search') {
+      final query = (request.url.queryParameters['query'] ?? '').toLowerCase();
+      final items = fixture.peopleSummaries.values.where((p) {
+        if (query.isEmpty) {
+          return true;
+        }
+        final combined =
+            '${p['primaryNameEnglish']} ${p['primaryNameNepali']}'.toLowerCase();
+        return combined.contains(query);
+      }).toList();
+      return _json({
+        'items': items,
+        'total': items.length,
+        'page': 1,
+        'limit': 20,
+      });
+    }
+    if (path == '/genealogy/branches') {
+      return _json([
+        {
+          'id': 'br-bhaktapur',
+          'nameNepali': 'भक्तपुर शाखा',
+          'nameEnglish': 'Bhaktapur branch',
+        },
+      ]);
+    }
+    if (path == '/genealogy/link-requests') {
+      return _json(fixture.linkRequests);
+    }
+    if (path.startsWith('/genealogy/link-requests/') && method == 'POST') {
+      return _json({'success': true});
+    }
+    if (path.startsWith('/genealogy/people/')) {
+      final segments = request.url.pathSegments;
+      final personId = segments[2];
+      if (path.endsWith('/tree')) {
+        return _json(fixture.treeFor(personId));
+      }
+      return _json(fixture.personDetail(personId));
+    }
+    if (path == '/claims/mine') {
+      return _json({'items': const <Map<String, dynamic>>[], 'nextCursor': null});
+    }
+    if (path == '/life/birthdays/upcoming') {
+      return _json(fixture.birthdaysResponse);
+    }
+    if (path == '/calendar/events') {
+      return _json(fixture.calendarEvents);
+    }
+    if (path == '/calendar/period') {
+      return _json(fixture.calendarPeriod(request.url));
+    }
+    if (path == '/calendar/browse') {
+      return _json({'items': fixture.allEvents, 'nextBefore': null});
+    }
+    if (path == '/calendar/recurrences') {
+      return _json(const <Map<String, dynamic>>[]);
+    }
+    if (path.startsWith('/calendar/events/')) {
+      final eventId = request.url.pathSegments[2];
+      if (path.endsWith('/history')) {
+        return _json([
+          {
+            'version': 1,
+            'action': 'CALENDAR_EVENT_CREATED',
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+          },
+        ]);
+      }
+      if (path.endsWith('/rsvp') && method == 'POST') {
+        return _json({'success': true, 'myRsvp': 'GOING'});
+      }
+      final event = fixture.allEvents.firstWhere(
+        (e) => e['id'] == eventId,
+        orElse: () => fixture.gatheringEvent,
+      );
+      return _json(event);
+    }
+    if (path == '/notifications/broadcasts') {
+      return _json(fixture.broadcasts);
+    }
+    if (path == '/notifications') {
+      return _json({'items': fixture.notifications, 'nextCursor': null});
+    }
+    if (path.startsWith('/notifications/') && method == 'POST') {
+      return _json({'success': true});
+    }
+    if (path == '/community/posts') {
+      return _json(fixture.communityPosts);
+    }
+    if (path == '/chat/conversations') {
+      return _json(fixture.conversations);
+    }
+    if (path.startsWith('/chat/conversations/') && path.endsWith('/messages')) {
+      final id = request.url.pathSegments[2];
+      return _json(fixture.messagesFor(id));
+    }
+    if (path == '/auth/access-invites/mine') {
+      return _json({'items': fixture.invites, 'nextCursor': null});
+    }
+    if (path == '/cultural/content/published') {
+      return _json(const <Map<String, dynamic>>[]);
+    }
+    return _json({'message': 'Unmocked gallery route: $method $path'}, 404);
+  }
+}
