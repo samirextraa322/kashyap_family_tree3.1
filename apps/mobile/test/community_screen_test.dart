@@ -422,8 +422,9 @@ void main() {
       home: CommunityScreen(apiService: service, reelsOnly: true),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Processing'), findsOneWidget);
-    expect(find.textContaining('Processing failed'), findsOneWidget);
+    expect(find.text('भिडियो तयार हुँदैछ (Processing)'), findsOneWidget);
+    expect(find.text('भिडियो प्रशोधन असफल भयो (Processing failed)'),
+        findsOneWidget);
     expect(find.text('Play reel · 24 s'), findsOneWidget);
   });
 

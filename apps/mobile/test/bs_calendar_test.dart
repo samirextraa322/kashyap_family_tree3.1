@@ -65,11 +65,16 @@ void main() {
       }
     });
 
-    test('current dataset is unverified with an unknown source (CAL-02)', () {
+    test('only the undecided years stay provisional (CAL-02, D-04)', () {
+      const provisional = {2062, 2084, 2085, 2086, 2087, 2088, 2089, 2090};
+      const disputed = {2062, 2087};
       for (final year in bsMonths.keys) {
-        expect(bsYearConfidence[year], 'unverified',
+        expect(bsYearConfidence[year],
+            provisional.contains(year) ? 'provisional' : 'verified',
             reason: 'BS $year confidence');
-        expect(bsYearSource[year], 'unknown', reason: 'BS $year source');
+        expect(bsYearSource[year],
+            disputed.contains(year) ? 'disputed' : 'crosschecked',
+            reason: 'BS $year source');
       }
     });
   });

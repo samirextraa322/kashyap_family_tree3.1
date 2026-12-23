@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -15,7 +14,6 @@ void main() {
   const oemChannel = MethodChannel('kashyap/oem_battery');
 
   tearDown(() {
-    debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(oemChannel, null);
   });
@@ -88,7 +86,6 @@ void main() {
   testWidgets(
       'checklist renders only detected Xiaomi/Redmi steps and bilingual Nepali copy',
       (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(oemChannel, (call) async {
       if (call.method == 'getDeviceBrand') {
@@ -109,12 +106,11 @@ void main() {
     expect(find.byKey(const ValueKey('oem-open-battery')), findsOneWidget);
     expect(find.byKey(const ValueKey('oem-open-autostart')), findsOneWidget);
     expect(find.textContaining('शाओमी / रेडमी'), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
       'Samsung hides autostart link and unknown manufacturer uses generic fallback',
       (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(oemChannel, (call) async {
       if (call.method == 'getDeviceBrand') {
@@ -141,19 +137,19 @@ void main() {
     });
 
     await tester.pumpWidget(localizedApp(
-      OemBatteryChecklistScreen(service: OemBatteryService()),
+      OemBatteryChecklistScreen(
+          key: const ValueKey('second-device'), service: OemBatteryService()),
     ));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('oem-vendor-generic')), findsOneWidget);
     expect(find.byKey(const ValueKey('oem-open-battery')), findsOneWidget);
     expect(find.byKey(const ValueKey('oem-open-autostart')), findsNothing);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
       'deep links fall back to app settings and then to a neutral message',
       (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     final calls = <String>[];
     var appSettingsResult = true;
     var throwOnPrimary = true;
@@ -205,12 +201,11 @@ void main() {
       find.textContaining('Could not open this setting automatically'),
       findsOneWidget,
     );
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
       'Android shows checklist once after first successful push grant and keeps settings link',
       (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(oemChannel, (call) async {
       if (call.method == 'getDeviceBrand') {
@@ -269,11 +264,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('oem-battery-checklist-tile')));
     await tester.pumpAndSettle();
     expect(find.byType(OemBatteryChecklistScreen), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('iOS never shows checklist entry or opens it after push grant',
       (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     var shown = false;
     final service = OemBatteryService(
       hasShown: () async => shown,
@@ -298,5 +292,5 @@ void main() {
 
     expect(find.byType(OemBatteryChecklistScreen), findsNothing);
     expect(shown, isFalse);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }
