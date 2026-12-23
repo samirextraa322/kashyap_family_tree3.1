@@ -21,7 +21,7 @@ async function loginAdmin(page: Page, phone = '9800000001') {
   await page.locator('input[placeholder="6-digit code"]').fill(otp);
   await page.getByRole('button', { name: /Verify and sign in/ }).click();
   await expect(page).toHaveURL(/\/(people|dashboard)?$/);
-  await expect(page.getByRole('button', { name: /Logout/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 }
 
 async function browserToken(page: Page) {
@@ -82,7 +82,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       const reviewer = await tier1Context.newPage();
       await loginAdmin(reviewer, '9800000002');
       await reviewer.goto(`${ADMIN_BASE}/claims`);
-      await reviewer.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
+      await reviewer.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
       const download = reviewer.waitForEvent('download');
       await reviewer.getByRole('button', { name: /Download evidence/ }).click();
       expect((await download).suggestedFilename()).toContain(image.assetId);
@@ -90,16 +90,16 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       const tier1Response = reviewer.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier1-review`) && r.request().method() === 'POST');
       await reviewer.getByRole('button', { name: /Vouch/ }).click();
       expect((await tier1Response).ok()).toBeTruthy();
-      await expect(reviewer.getByText('Tier 1 review recorded: VOUCHED')).toBeVisible();
+      await expect(reviewer.getByText('First review recorded: Vouched')).toBeVisible();
       const tier1 = await checkedJson(await api.get(`${API_BASE}/claims/${claim.id}`, { headers: auth(member.accessToken) }));
       expect(tier1.status).toBe('PENDING_TIER2');
       await page.goto('/claims');
-      await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Review/ }).click();
+      await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
       await page.locator('textarea').fill('Independent final approval of fictional acceptance record.');
       const tier2Response = page.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier2-review`) && r.request().method() === 'POST');
-      await page.getByRole('button', { name: /Approve & Link/ }).click();
+      await page.getByRole('button', { name: /Approve and link/ }).click();
       expect((await tier2Response).ok()).toBeTruthy();
-      await expect(page.getByText('Tier 2 adjudication recorded: APPROVED')).toBeVisible();
+      await expect(page.getByText('Final approval decision recorded: Approved')).toBeVisible();
       const finalClaim = await checkedJson(await api.get(`${API_BASE}/claims/${claim.id}`, { headers: auth(member.accessToken) }));
       expect(finalClaim.status).toBe('APPROVED');
       expect(finalClaim.tier1ReviewedBy).not.toBe(finalClaim.tier2ReviewedBy);
@@ -135,9 +135,9 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       }));
       expect(request.status).toBe('PENDING');
       await page.goto('/change-requests');
-      await page.getByRole('row').filter({ hasText: person.primaryNameEnglish }).getByRole('button', { name: /Visual Diff/ }).click();
-      await expect(page.getByText(JSON.stringify(occupation), { exact: true })).toBeVisible();
-      await expect(page.getByText(JSON.stringify('Original fictional occupation'), { exact: true })).toBeVisible();
+      await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
+      await expect(page.getByText(occupation, { exact: true })).toBeVisible();
+      await expect(page.getByText('Original fictional occupation', { exact: true })).toBeVisible();
       const evidenceDownload = page.waitForEvent('download');
       await page.getByRole('button', { name: /Download evidence/ }).click();
       expect((await evidenceDownload).suggestedFilename()).toBe(`request-evidence-${evidence.mediaAssetId}.png`);
@@ -150,7 +150,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       await page.evaluate(async()=>{localStorage.setItem('kashyap_token_refreshed_at','0');await (window as any).__kashyap_refreshSession();});await staleList;
       const delayed=page.waitForResponse(r=>new URL(r.url()).pathname==='/change-requests'&&r.status()===401);
       const approval = page.waitForResponse(r => r.url().endsWith(`/change-requests/${request.id}/review`) && r.request().method() === 'POST');
-      await page.getByRole('button', { name: /Approve & Merge/ }).click();
+      await page.getByRole('button', { name: /Approve and apply/ }).click();
       expect((await approval).ok()).toBeTruthy();
       await expect(page.getByText('Change request approved successfully')).toBeVisible();
       release();await (await delayed).finished();await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -169,7 +169,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
     try {
       const title = `Fictional gathering ${randomUUID()}`;
       await page.goto('/calendar');
-      await page.getByRole('button', { name: /Create Event/ }).click();
+      await page.getByRole('button', { name: /Create event/i }).click();
       await page.locator('input[placeholder*="e.g. Kul Puja BS 2083"]').fill(title);
       await page.locator('input[placeholder*="2083-08-15"]').fill('2083-08-15');
       const creation = page.waitForResponse(r => r.url().endsWith('/calendar/events') && r.request().method() === 'POST');
@@ -183,12 +183,12 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       await attendee.goto(`${ADMIN_BASE}/calendar`);
       const card = attendee.getByRole('article', { name: title });
       const response = attendee.waitForResponse(r => r.url().endsWith(`/calendar/events/${created.id}/rsvp`) && r.request().method() === 'POST');
-      await card.getByRole('button', { name: /\(Going\)/ }).click();
+      await card.getByRole('button', { name: 'Going', exact: true }).click();
       expect((await response).ok()).toBeTruthy();
-      await expect(card.getByRole('button', { name: /\(Going\)/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(card.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const previousToken = await browserToken(attendee);
       await attendee.reload();
-      await expect(attendee.getByRole('article', { name: title }).getByRole('button', { name: /\(Going\)/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(attendee.getByRole('article', { name: title }).getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
       // Rendering restored rows can precede bootstrap refresh completion. Join the
       // application's refresh promise rather than racing a cached access token.
       const token = await attendee.evaluate(async () => (window as any).__kashyap_refreshSession());
@@ -207,7 +207,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
     const input = page.locator('#profile-address');
     await expect(input).toBeVisible();
     await input.fill(address);
-    await page.getByRole('button', { name: /Save Profile/ }).click();
+    await page.getByRole('button', { name: 'Save profile', exact: true }).click();
     await expect(page.getByText('Profile details saved successfully.')).toBeVisible();
     await page.reload();
     await expect(input).toHaveValue(address);
@@ -221,14 +221,16 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
     const title = `Fictional official notice ${randomUUID()}`;
     const body = `Fictional community gathering ${randomUUID()}`;
     await page.goto('/broadcasts');
-    await expect(page.getByRole('heading', { name: /Official notices/ })).toBeVisible();
-    await page.getByRole('combobox', { name: 'Audience' }).selectOption('ALL');
-    await page.getByRole('textbox', { name: 'Title' }).fill(title);
-    await page.getByRole('textbox', { name: 'Notice' }).fill(body);
-    await page.getByRole('button', { name: 'Preview recipients' }).click();
-    await expect(page.getByText(/currently eligible recipients/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Notices', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Send a notice', exact: true }).click();
+    const compose = page.getByRole('dialog', { name: 'Send a notice', exact: true });
+    await compose.getByRole('combobox', { name: 'Audience' }).selectOption('ALL');
+    await compose.getByRole('textbox', { name: 'Title' }).fill(title);
+    await compose.getByRole('textbox', { name: 'Notice' }).fill(body);
+    await compose.getByRole('button', { name: 'Preview recipients' }).click();
+    await expect(compose.getByText(/currently eligible recipients/)).toBeVisible();
     const response = page.waitForResponse(r => r.url().endsWith('/notifications/broadcasts') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Send notice' }).click();
+    await compose.getByRole('button', { name: 'Send notice' }).click();
     const created = await checkedJson(await response);
     expect(created.recipientCount).toBeGreaterThan(0);
     await expect(page.getByText(/Delivery is queued/)).toBeVisible();
@@ -250,21 +252,23 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       const title = `Fictional selected notice ${randomUUID()}`;
       const body = `Fictional selected content ${randomUUID()}`;
       await page.goto('/broadcasts');
-      await page.getByRole('combobox', { name: 'Audience' }).selectOption('DEFINED');
-      await page.getByRole('combobox', { name: 'Branch' }).selectOption('');
-      await page.getByRole('textbox', { name: 'Phone ending' }).fill('0002');
-      await page.getByRole('button', { name: 'Find members' }).click();
-      const matches = page.getByRole('list', { name: 'Matching members' });
+      await page.getByRole('button', { name: 'Send a notice', exact: true }).click();
+      const compose = page.getByRole('dialog', { name: 'Send a notice', exact: true });
+      await compose.getByRole('combobox', { name: 'Audience' }).selectOption('DEFINED');
+      await compose.getByRole('combobox', { name: 'Branch' }).selectOption('');
+      await compose.getByRole('textbox', { name: 'Phone ending' }).fill('0002');
+      await compose.getByRole('button', { name: 'Find members' }).click();
+      const matches = compose.getByRole('list', { name: 'Matching members' });
       const chosen = matches.getByRole('button').filter({ hasText: member.id.slice(0,8) });
       await expect(chosen).toBeVisible();
       await chosen.click();
-      await expect(page.getByRole('list', { name: 'Selected members' }).getByRole('listitem')).toHaveCount(1);
-      await page.getByRole('textbox', { name: 'Title' }).fill(title);
-      await page.getByRole('textbox', { name: 'Notice' }).fill(body);
-      await page.getByRole('button', { name: 'Preview recipients' }).click();
-      await expect(page.getByText('1 currently eligible recipients')).toBeVisible();
+      await expect(compose.getByRole('list', { name: 'Selected members' }).getByRole('listitem')).toHaveCount(1);
+      await compose.getByRole('textbox', { name: 'Title' }).fill(title);
+      await compose.getByRole('textbox', { name: 'Notice' }).fill(body);
+      await compose.getByRole('button', { name: 'Preview recipients' }).click();
+      await expect(compose.getByText('1 currently eligible recipients')).toBeVisible();
       const response = page.waitForResponse(r => r.url().endsWith('/notifications/broadcasts') && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'Send notice' }).click();
+      await compose.getByRole('button', { name: 'Send notice' }).click();
       const created = await checkedJson(await response);
       expect(created.recipientCount).toBe(1);
       const detail = await checkedJson(await recipient.request.get(`${API_BASE}/notifications/broadcasts/${created.id}`, { headers: auth(token) }));

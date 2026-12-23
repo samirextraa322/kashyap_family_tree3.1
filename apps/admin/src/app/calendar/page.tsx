@@ -6,21 +6,32 @@ import { RecurringReminders } from './recurring-reminders';
 import { CalendarBrowse } from './browse';
 import { nepalWallTimeToUtc, formatNepalInstant, calendarManagement } from '@kashyap/localization';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Plus, RefreshCw, X } from 'lucide-react';
+import { Calendar, LayoutGrid, List, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatBsDate, formatBsMonth, formatEnumLabel } from '../../lib/format';
+import { formatBsDate, formatBsMonth, formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
   Button,
   Card,
   CardContent,
+  Dialog,
   EmptyState,
+  ErrorState,
   Field,
   Input,
+  PageContainer,
   PageHeader,
   Select,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableWrapper,
   Textarea,
 } from '../../components/ui';
 import {
@@ -53,6 +64,9 @@ export default function CalendarAdminPage() {
   const authorityKey = user?.roles?.slice().sort().join(',');
   const [events, setEvents] = useState<CalendarEventDetailDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEventDetailDto | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
   const pendingCreateRef = useRef<PendingCreate | null>(null);
@@ -139,6 +153,7 @@ export default function CalendarAdminPage() {
     setCandidates([]);
     setPreviewKey(null);
     setEvents([]);
+    setSelectedEvent(null);
     setEditing(null);
     setEditTitle('');
     setEditStart('');
@@ -146,6 +161,7 @@ export default function CalendarAdminPage() {
     setCancelReason('');
     setHistory([]);
     setMessage(null);
+    setLoadError(null);
     setActionLoading(false);
     setRsvpPending(null);
     if (sessionLoading) return;
@@ -179,21 +195,25 @@ export default function CalendarAdminPage() {
     ApiClient.listBranches()
       .then(setBranches)
       .catch(() => setBranches([]));
-  }, [accessToken, user?.id, authorityKey]);
+  }, [accessToken, user?.id, authorityKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadEvents() {
     if (!accessToken) return;
     const sequence = ++eventListSequence.current;
     const mayUnblock = !manageBusyRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await ApiClient.listCalendarEvents(accessToken);
       if (requestScopeRef.current !== requestScope || eventListSequence.current !== sequence) return;
       setEvents(data);
+      setSelectedEvent((current) =>
+        current ? data.find((item) => item.id === current.id) || null : null,
+      );
       if (mayUnblock) setBlockedEdits(new Set());
     } catch (err: unknown) {
       if (requestScopeRef.current !== requestScope || eventListSequence.current !== sequence) return;
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Unable to load events' });
+      setLoadError(err instanceof Error ? err.message : 'Unable to load events');
     } finally {
       if (requestScopeRef.current === requestScope && eventListSequence.current === sequence) {
         setLoading(false);
@@ -442,6 +462,32 @@ export default function CalendarAdminPage() {
     }
   }
 
+  async function openEdit(ev: CalendarEventDetailDto) {
+    setEditing(ev);
+    setEditDescription(ev.description ?? '');
+    setEditLocation(ev.location ?? '');
+    setEditTitle(ev.title);
+    setEditStart(
+      ev.startsAt ? formatNepalInstant(ev.startsAt).slice(0, 16).replace(' ', 'T') : '',
+    );
+    setEditTimeChanged(false);
+    setCancelReason('');
+    setHistory([]);
+    try {
+      if (accessToken) {
+        const revisions = await ApiClient.calendarRequest(accessToken, `events/${ev.id}/history`);
+        if (requestScopeRef.current === requestScope) setHistory(revisions);
+      }
+    } catch (error: unknown) {
+      if (requestScopeRef.current === requestScope) {
+        setMessage({
+          type: 'error',
+          text: error instanceof Error ? error.message : 'Unable to load history',
+        });
+      }
+    }
+  }
+
   async function manage(cancel = false) {
     if (
       requestScopeRef.current !== requestScope ||
@@ -515,14 +561,46 @@ export default function CalendarAdminPage() {
     }
   }
 
+  const isCreateDirty = Boolean(
+    formData.title.trim() || formData.description.trim() || formData.solarDate.trim() || startsAt,
+  );
+
   return (
-    <div className="space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Community"
-        title="Kinship Observances Calendar"
+        title="Calendar"
         description="Bikram Sambat (BS 2000–2090) and Tithi observances, gatherings, and reminders."
         actions={
           <>
+            <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-white">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'cards'}
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 border-r border-slate-200 px-3 py-1.5 text-xs font-medium sm:min-h-[34px] ${
+                  viewMode === 'cards'
+                    ? 'bg-maroon-50 text-maroon-800'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 text-xs font-medium sm:min-h-[34px] ${
+                  viewMode === 'list'
+                    ? 'bg-maroon-50 text-maroon-800'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>List</span>
+              </button>
+            </div>
             <Button
               variant="outline"
               size="sm"
@@ -539,7 +617,7 @@ export default function CalendarAdminPage() {
               onClick={() => setShowCreateModal(true)}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Create Event
+              Create event
             </Button>
           </>
         }
@@ -549,6 +627,13 @@ export default function CalendarAdminPage() {
 
       {message && (
         <Alert variant={message.type === 'success' ? 'success' : 'error'}>{message.text}</Alert>
+      )}
+      {loadError && (
+        <ErrorState
+          title="Could not load events"
+          message={loadError}
+          onRetry={() => void loadEvents()}
+        />
       )}
 
       {accessToken && <CalendarPeriod token={accessToken} />}
@@ -568,16 +653,77 @@ export default function CalendarAdminPage() {
       </p>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-slate-500">Loading events...</div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" aria-label="Loading events">
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-48 w-full rounded-xl" />
+        </div>
       ) : events.length === 0 ? (
         <EmptyState
+          icon={Calendar}
           title="No events found"
-          description="Use Create Event above to schedule a new calendar event."
+          description="Schedule a gathering or observance using Create event above."
         />
+      ) : viewMode === 'list' ? (
+        <TableWrapper>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>Event</TableHeaderCell>
+                <TableHeaderCell>Type</TableHeaderCell>
+                <TableHeaderCell>AD / Nepal time</TableHeaderCell>
+                <TableHeaderCell>BS date / Tithi</TableHeaderCell>
+                <TableHeaderCell>Audience</TableHeaderCell>
+                <TableHeaderCell className="text-right">Details</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {events.map((ev) => (
+                <TableRow key={ev.id}>
+                  <TableCell>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEvent(ev)}
+                      className="text-left font-semibold text-maroon-800 hover:underline"
+                    >
+                      {ev.title}
+                    </button>
+                    {ev.lifecycleState === 'CANCELLED' && (
+                      <Badge variant="danger" className="ml-2">
+                        {label('cancelled')}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="saffron">{formatEnumLabel(ev.eventType)}</Badge>
+                  </TableCell>
+                  <TableCell className="text-xs text-slate-700">
+                    {ev.startsAt ? formatNepalInstant(ev.startsAt) : 'Not set'}
+                  </TableCell>
+                  <TableCell className="text-xs text-slate-700">
+                    {ev.solarDate
+                      ? `BS ${ev.solarDate}`
+                      : ev.tithiYearBs
+                      ? `${formatBsDate(ev.tithiYearBs, ev.tithiMonthBs)} (${formatEnumLabel(ev.tithiPaksha)} ${ev.tithiNumber})`
+                      : 'Not set'}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="neutral">{formatEnumLabel(ev.audienceScope)}</Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => setSelectedEvent(ev)}>
+                      Open
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableWrapper>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {events.map((ev) => (
-            <Card key={ev.id} className="hover:border-maroon-300 transition-colors">
+            <Card key={ev.id} className="transition-colors hover:border-maroon-300">
               <CardContent>
                 <article aria-label={ev.title} className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -586,7 +732,13 @@ export default function CalendarAdminPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">{ev.title}</h3>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEvent(ev)}
+                      className="text-left text-base font-bold text-slate-900 hover:text-maroon-800 hover:underline"
+                    >
+                      {ev.title}
+                    </button>
                     {ev.description && (
                       <p className="mt-1 line-clamp-2 text-xs text-slate-600">{ev.description}</p>
                     )}
@@ -595,20 +747,20 @@ export default function CalendarAdminPage() {
                   <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
                     {ev.startsAt && (
                       <div>
-                        <span className="text-slate-500">{label('time')}: </span>
+                        <span className="text-slate-500">AD (Nepal time): </span>
                         <span>{formatNepalInstant(ev.startsAt)}</span>
                       </div>
                     )}
                     {ev.solarDate ? (
                       <div>
-                        <span className="text-slate-500">Date (BS): </span>
+                        <span className="text-slate-500">BS date: </span>
                         <span className="font-semibold text-slate-800">{ev.solarDate}</span>
                       </div>
                     ) : (
                       <div>
                         <span className="text-slate-500">Date type: </span>
                         <span className="font-semibold text-maroon-700">
-                          {ev.startsAt ? label('ad') : 'Tithi Only'}
+                          {ev.startsAt ? label('ad') : 'Tithi only'}
                         </span>
                       </div>
                     )}
@@ -644,60 +796,36 @@ export default function CalendarAdminPage() {
                     </p>
                   )}
 
-                  {ev.canManage && ev.lifecycleState !== 'CANCELLED' && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={actionLoading || blockedEdits.has(ev.id)}
-                      onClick={async () => {
-                        setEditing(ev);
-                        setEditDescription(ev.description ?? '');
-                        setEditLocation(ev.location ?? '');
-                        setEditTitle(ev.title);
-                        setEditStart(
-                          ev.startsAt
-                            ? formatNepalInstant(ev.startsAt).slice(0, 16).replace(' ', 'T')
-                            : '',
-                        );
-                        setEditTimeChanged(false);
-                        setCancelReason('');
-                        setHistory([]);
-                        try {
-                          if (accessToken) {
-                            const revisions = await ApiClient.calendarRequest(
-                              accessToken,
-                              `events/${ev.id}/history`,
-                            );
-                            if (requestScopeRef.current === requestScope) setHistory(revisions);
-                          }
-                        } catch (error: unknown) {
-                          if (requestScopeRef.current === requestScope) {
-                            setMessage({
-                              type: 'error',
-                              text:
-                                error instanceof Error ? error.message : 'Unable to load history',
-                            });
-                          }
-                        }
-                      }}
-                    >
-                      {label('edit')}
-                    </Button>
-                  )}
-
-                  <div className="flex flex-wrap gap-2" aria-label="Attendance response">
-                    {(['GOING', 'MAYBE', 'DECLINED'] as const).map((response) => (
-                      <Button
-                        key={response}
-                        size="sm"
-                        variant={ev.myRsvp === response ? 'primary' : 'secondary'}
-                        aria-pressed={ev.myRsvp === response}
-                        disabled={rsvpPending !== null || ev.lifecycleState === 'CANCELLED'}
-                        onClick={() => void handleRsvp(ev.id, response)}
-                      >
-                        {response === 'GOING' ? 'Going' : response === 'MAYBE' ? 'Maybe' : 'Decline'}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5" aria-label="Attendance response">
+                      {(['GOING', 'MAYBE', 'DECLINED'] as const).map((response) => (
+                        <Button
+                          key={response}
+                          size="sm"
+                          variant={ev.myRsvp === response ? 'primary' : 'secondary'}
+                          aria-pressed={ev.myRsvp === response}
+                          disabled={rsvpPending !== null || ev.lifecycleState === 'CANCELLED'}
+                          onClick={() => void handleRsvp(ev.id, response)}
+                        >
+                          {response === 'GOING' ? 'Going' : response === 'MAYBE' ? 'Maybe' : 'Decline'}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setSelectedEvent(ev)}>
+                        Details
                       </Button>
-                    ))}
+                      {ev.canManage && ev.lifecycleState !== 'CANCELLED' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={actionLoading || blockedEdits.has(ev.id)}
+                          onClick={() => void openEdit(ev)}
+                        >
+                          {label('edit')}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </article>
               </CardContent>
@@ -706,15 +834,122 @@ export default function CalendarAdminPage() {
         </div>
       )}
 
-      {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={label('edit')}
-            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
-          >
-            <h2 className="text-lg font-semibold text-slate-900">{label('edit')}</h2>
+      {/* Event Details Side Panel */}
+      <Dialog
+        open={Boolean(selectedEvent)}
+        onClose={() => setSelectedEvent(null)}
+        title={selectedEvent?.title || 'Event details'}
+        description={selectedEvent ? formatEnumLabel(selectedEvent.eventType) : undefined}
+        variant="drawer"
+        size="md"
+      >
+        {selectedEvent && (
+          <div className="space-y-5 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="saffron">{formatEnumLabel(selectedEvent.eventType)}</Badge>
+              <Badge variant="neutral">{formatEnumLabel(selectedEvent.audienceScope)}</Badge>
+              {selectedEvent.lifecycleState === 'CANCELLED' && (
+                <Badge variant="danger">{label('cancelled')}</Badge>
+              )}
+            </div>
+
+            {selectedEvent.description && (
+              <p className="whitespace-pre-wrap text-slate-800">{selectedEvent.description}</p>
+            )}
+
+            <dl className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-medium text-slate-500">AD date and time (Nepal time)</dt>
+                <dd className="mt-0.5 text-slate-900">
+                  {selectedEvent.startsAt ? formatNepalInstant(selectedEvent.startsAt) : 'Not recorded'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">BS solar date</dt>
+                <dd className="mt-0.5 text-slate-900">
+                  {selectedEvent.solarDate ? `BS ${selectedEvent.solarDate}` : 'Not recorded'}
+                </dd>
+              </div>
+              {selectedEvent.tithiYearBs && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-medium text-slate-500">Tithi observance</dt>
+                  <dd className="mt-0.5 text-slate-900">
+                    {formatBsDate(selectedEvent.tithiYearBs, selectedEvent.tithiMonthBs)} (
+                    {formatEnumLabel(selectedEvent.tithiPaksha)} {selectedEvent.tithiNumber})
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-xs font-medium text-slate-500">Audience scope</dt>
+                <dd className="mt-0.5 text-slate-900">
+                  {formatEnumLabel(selectedEvent.audienceScope)}
+                </dd>
+              </div>
+              {selectedEvent.location && (
+                <div>
+                  <dt className="text-xs font-medium text-slate-500">Location</dt>
+                  <dd className="mt-0.5 text-slate-900">{selectedEvent.location}</dd>
+                </div>
+              )}
+            </dl>
+
+            {selectedEvent.rsvpCounts && (
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {label('attendance')}
+                </p>
+                <p className="mt-1 text-slate-800">
+                  {selectedEvent.rsvpCounts.going} Going · {selectedEvent.rsvpCounts.maybe} Maybe ·{' '}
+                  {selectedEvent.rsvpCounts.declined} Declined
+                  {selectedEvent.rsvpCounts.awaiting !== undefined &&
+                    ` · ${selectedEvent.rsvpCounts.awaiting} awaiting reply`}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+              {(['GOING', 'MAYBE', 'DECLINED'] as const).map((response) => (
+                <Button
+                  key={response}
+                  size="sm"
+                  variant={selectedEvent.myRsvp === response ? 'primary' : 'secondary'}
+                  aria-pressed={selectedEvent.myRsvp === response}
+                  disabled={rsvpPending !== null || selectedEvent.lifecycleState === 'CANCELLED'}
+                  onClick={() => void handleRsvp(selectedEvent.id, response)}
+                >
+                  {response === 'GOING' ? 'Going' : response === 'MAYBE' ? 'Maybe' : 'Decline'}
+                </Button>
+              ))}
+              {selectedEvent.canManage && selectedEvent.lifecycleState !== 'CANCELLED' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={actionLoading || blockedEdits.has(selectedEvent.id)}
+                  onClick={() => {
+                    const ev = selectedEvent;
+                    setSelectedEvent(null);
+                    void openEdit(ev);
+                  }}
+                >
+                  {label('edit')}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Edit Event Dialog */}
+      <Dialog
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={label('edit')}
+        variant="drawer"
+        size="md"
+        isDirty={Boolean(cancelReason.trim() || editTimeChanged)}
+      >
+        {editing && (
+          <div className="space-y-4">
             <Field label="Title" htmlFor="edit-event-title">
               <Input
                 id="edit-event-title"
@@ -826,346 +1061,334 @@ export default function CalendarAdminPage() {
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Dialog>
 
-      {/* Create Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleCreate}
-            aria-label="Create event"
-            role="dialog"
-            aria-modal="true"
-            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
-          >
-            <fieldset disabled={actionLoading || !!pendingCreate} className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-lg font-bold text-slate-900">New calendar event</h3>
-                <button
-                  type="button"
-                  aria-label="Close"
-                  onClick={() => setShowCreateModal(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
+      {/* Create Event Side Panel */}
+      <Dialog
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="New calendar event"
+        description="Choose AD or BS dates and preview the eligible audience before saving."
+        variant="drawer"
+        size="lg"
+        isDirty={isCreateDirty}
+      >
+        <form onSubmit={handleCreate} aria-label="Create event" className="space-y-4">
+          <fieldset disabled={actionLoading || !!pendingCreate} className="space-y-4">
+            <Field label="Title" htmlFor="create-event-title" required>
+              <Input
+                id="create-event-title"
+                required
+                value={formData.title}
+                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                placeholder="e.g. Kul Puja BS 2083"
+              />
+            </Field>
 
-              <Field label="Title" htmlFor="create-event-title" required>
-                <Input
-                  id="create-event-title"
-                  required
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Kul Puja BS 2083"
-                />
-              </Field>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Event Type" htmlFor="create-event-type" required>
-                  <Select
-                    id="create-event-type"
-                    aria-label="Event type"
-                    value={formData.eventType}
-                    onChange={(e) => setFormData({ ...formData, eventType: e.target.value })}
-                  >
-                    <option value="KUL_PUJA">Kul Puja</option>
-                    <option value="SHRADDHA">Shraddha</option>
-                    <option value="GENERAL_EVENT">Gathering</option>
-                  </Select>
-                </Field>
-
-                <Field label="Audience Scope" htmlFor="create-event-scope" required>
-                  <Select
-                    id="create-event-scope"
-                    value={formData.audienceScope}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        audienceScope: e.target.value as EventAudienceScope,
-                      })
-                    }
-                  >
-                    <option value={EventAudienceScope.COMMUNITY}>Community</option>
-                    <option value={EventAudienceScope.BRANCH}>Branch</option>
-                    <option value={EventAudienceScope.FAMILY}>Family</option>
-                    <option value={EventAudienceScope.PUBLIC}>Public</option>
-                    <option value={EventAudienceScope.PRIVATE}>Private</option>
-                  </Select>
-                </Field>
-              </div>
-
-              {formData.audienceScope === EventAudienceScope.BRANCH && (
-                <Field label="Branch" htmlFor="create-event-branch" required>
-                  <Select
-                    id="create-event-branch"
-                    required
-                    value={formData.branchId}
-                    onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                  >
-                    <option value="">Select branch</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.nameEnglish || b.nameNepali}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              )}
-
-              <Field label={label('dateMode')} htmlFor="create-event-datemode">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Event type" htmlFor="create-event-type" required>
                 <Select
-                  id="create-event-datemode"
-                  aria-label={label('dateMode')}
-                  value={dateMode}
-                  onChange={(e) => setDateMode(e.target.value as 'BS' | 'AD')}
+                  id="create-event-type"
+                  aria-label="Event type"
+                  value={formData.eventType}
+                  onChange={(e) => setFormData({ ...formData, eventType: e.target.value })}
                 >
-                  <option value="BS">{label('bs')}</option>
-                  <option value="AD">{label('ad')}</option>
+                  <option value="KUL_PUJA">Kul Puja</option>
+                  <option value="SHRADDHA">Shraddha</option>
+                  <option value="GENERAL_EVENT">Gathering</option>
                 </Select>
               </Field>
 
-              {dateMode === 'AD' && (
-                <div className="space-y-2">
-                  <Field
-                    label={`${label('time')} · Nepal UTC+05:45`}
-                    htmlFor="create-event-starts-at"
-                    required
-                  >
-                    <Input
-                      id="create-event-starts-at"
-                      aria-label={`${label('time')} · Nepal UTC+05:45`}
-                      type="datetime-local"
-                      required
-                      value={startsAt}
-                      onChange={(e) => setStartsAt(e.target.value)}
-                    />
-                  </Field>
-                  <label className="flex items-center gap-2 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={reminder}
-                      onChange={(e) => setReminder(e.target.checked)}
-                    />
-                    <span>{label('oneHour')}</span>
-                  </label>
-                  <p className="text-xs text-slate-500">{label('schedulingNote')}</p>
-                </div>
-              )}
-
-              <div hidden={dateMode !== 'BS'}>
-                <Field
-                  label="Solar Date (BS, optional for Tithi events)"
-                  htmlFor="create-event-solar-bs"
+              <Field label="Audience scope" htmlFor="create-event-scope" required>
+                <Select
+                  id="create-event-scope"
+                  value={formData.audienceScope}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      audienceScope: e.target.value as EventAudienceScope,
+                    })
+                  }
                 >
-                  <Input
-                    id="create-event-solar-bs"
-                    value={formData.solarDate}
-                    onChange={(e) => setFormData({ ...formData, solarDate: e.target.value })}
-                    placeholder="2083-08-15 (leave blank for Tithi only)"
-                  />
-                </Field>
-              </div>
+                  <option value={EventAudienceScope.COMMUNITY}>Community</option>
+                  <option value={EventAudienceScope.BRANCH}>Branch</option>
+                  <option value={EventAudienceScope.FAMILY}>Family</option>
+                  <option value={EventAudienceScope.PUBLIC}>Public</option>
+                  <option value={EventAudienceScope.PRIVATE}>Private</option>
+                </Select>
+              </Field>
+            </div>
 
-              <div
-                style={{ display: dateMode === 'BS' ? 'grid' : 'none' }}
-                className="grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs sm:grid-cols-4"
-              >
-                <Field label="Year (BS)" htmlFor="tithi-year-bs">
-                  <Input
-                    id="tithi-year-bs"
-                    type="number"
-                    min={2000}
-                    max={2090}
-                    value={formData.tithiYearBs}
-                    onChange={(e) =>
-                      setFormData({ ...formData, tithiYearBs: Number(e.target.value) })
-                    }
-                    className="p-2 text-xs"
-                  />
-                </Field>
-                <Field label="Month (1–12)" htmlFor="tithi-month-bs">
-                  <Select
-                    id="tithi-month-bs"
-                    value={formData.tithiMonthBs}
-                    onChange={(e) =>
-                      setFormData({ ...formData, tithiMonthBs: Number(e.target.value) })
-                    }
-                    className="p-2 text-xs"
-                  >
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <option key={i + 1} value={i + 1}>
-                        {i + 1} · {formatBsMonth(i + 1)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Paksha" htmlFor="tithi-paksha">
-                  <Select
-                    id="tithi-paksha"
-                    value={formData.tithiPaksha}
-                    onChange={(e) => setFormData({ ...formData, tithiPaksha: e.target.value })}
-                    className="p-2 text-xs"
-                  >
-                    <option value="SHUKLA">Shukla</option>
-                    <option value="KRISHNA">Krishna</option>
-                  </Select>
-                </Field>
-                <Field label="Tithi (1–15)" htmlFor="tithi-number">
-                  <Input
-                    id="tithi-number"
-                    type="number"
-                    min={1}
-                    max={15}
-                    value={formData.tithiNumber}
-                    onChange={(e) =>
-                      setFormData({ ...formData, tithiNumber: Number(e.target.value) })
-                    }
-                    className="p-2 text-xs"
-                  />
-                </Field>
-              </div>
-
-              {accessToken && (
-                <GenealogyAudience
-                  token={accessToken}
-                  branches={branches}
-                  onChange={(value, enabled) => {
-                    setSelection(value);
-                    setDerivedEnabled(enabled);
-                    setDerivedPreview(null);
-                  }}
-                />
-              )}
-
-              {!derivedEnabled && (
-                <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
-                  <legend className="px-1 text-sm font-medium text-slate-800">
-                    {label('invitees')}
-                  </legend>
-                  <Field label={label('search')} htmlFor="calendar-invitee-search">
-                    <Input
-                      id="calendar-invitee-search"
-                      aria-label={label('search')}
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </Field>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={actionLoading || search.trim().length < 2}
-                    onClick={() => void searchMembers()}
-                  >
-                    {label('search')}
-                  </Button>
-                  <div className="space-y-1">
-                    {candidates.map((member) => (
-                      <label key={member.userId} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={invitees.includes(member.userId)}
-                          onChange={(e) => {
-                            setInvitees((ids) =>
-                              e.target.checked
-                                ? [...ids, member.userId]
-                                : ids.filter((id) => id !== member.userId),
-                            );
-                            setPreviewKey(null);
-                          }}
-                        />
-                        <span>{member.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                  <p role="status" className="text-xs text-slate-600">
-                    {label('count')}: {invitees.length}
-                  </p>
-                </fieldset>
-              )}
-
-              {derivedPreview && (
-                <section
-                  aria-label="Genealogy recipient preview"
-                  className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+            {formData.audienceScope === EventAudienceScope.BRANCH && (
+              <Field label="Branch" htmlFor="create-event-branch" required>
+                <Select
+                  id="create-event-branch"
+                  required
+                  value={formData.branchId}
+                  onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
                 >
-                  <p role="status" className="font-medium">
-                    Recipient accounts: {derivedPreview.recipientCount}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Expires: {new Date(derivedPreview.expiresAt).toLocaleString()}
-                  </p>
-                  <Button size="sm" variant="outline" onClick={() => setDerivedPreview(null)}>
-                    Preview again
-                  </Button>
-                  {derivedPreview.recipients.map((r) => (
-                    <p key={r.userId} className="text-xs text-slate-700">
-                      {r.name}
-                    </p>
+                  <option value="">Select branch</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nameEnglish || b.nameNepali}
+                    </option>
                   ))}
-                </section>
-              )}
-            </fieldset>
-
-            {pendingCreate && (
-              <Alert variant="warning">
-                Recover the pending creation before starting another event.
-              </Alert>
+                </Select>
+              </Field>
             )}
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
-              {pendingCreate && (
+            <Field label={label('dateMode')} htmlFor="create-event-datemode">
+              <Select
+                id="create-event-datemode"
+                aria-label={label('dateMode')}
+                value={dateMode}
+                onChange={(e) => setDateMode(e.target.value as 'BS' | 'AD')}
+              >
+                <option value="BS">{label('bs')}</option>
+                <option value="AD">{label('ad')}</option>
+              </Select>
+            </Field>
+
+            {dateMode === 'AD' && (
+              <div className="space-y-2">
+                <Field
+                  label={`${label('time')} · Nepal UTC+05:45`}
+                  htmlFor="create-event-starts-at"
+                  required
+                >
+                  <Input
+                    id="create-event-starts-at"
+                    aria-label={`${label('time')} · Nepal UTC+05:45`}
+                    type="datetime-local"
+                    required
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                  />
+                </Field>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={reminder}
+                    onChange={(e) => setReminder(e.target.checked)}
+                  />
+                  <span>{label('oneHour')}</span>
+                </label>
+                <p className="text-xs text-slate-500">{label('schedulingNote')}</p>
+              </div>
+            )}
+
+            <div hidden={dateMode !== 'BS'}>
+              <Field
+                label="Solar date (BS, optional for Tithi events)"
+                htmlFor="create-event-solar-bs"
+              >
+                <Input
+                  id="create-event-solar-bs"
+                  value={formData.solarDate}
+                  onChange={(e) => setFormData({ ...formData, solarDate: e.target.value })}
+                  placeholder="2083-08-15 (leave blank for Tithi only)"
+                />
+              </Field>
+            </div>
+
+            <div
+              style={{ display: dateMode === 'BS' ? 'grid' : 'none' }}
+              className="grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs sm:grid-cols-4"
+            >
+              <Field label="Year (BS)" htmlFor="tithi-year-bs">
+                <Input
+                  id="tithi-year-bs"
+                  type="number"
+                  min={2000}
+                  max={2090}
+                  value={formData.tithiYearBs}
+                  onChange={(e) =>
+                    setFormData({ ...formData, tithiYearBs: Number(e.target.value) })
+                  }
+                  className="p-2 text-xs"
+                />
+              </Field>
+              <Field label="Month (1–12)" htmlFor="tithi-month-bs">
+                <Select
+                  id="tithi-month-bs"
+                  value={formData.tithiMonthBs}
+                  onChange={(e) =>
+                    setFormData({ ...formData, tithiMonthBs: Number(e.target.value) })
+                  }
+                  className="p-2 text-xs"
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      {i + 1} · {formatBsMonth(i + 1)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Paksha" htmlFor="tithi-paksha">
+                <Select
+                  id="tithi-paksha"
+                  value={formData.tithiPaksha}
+                  onChange={(e) => setFormData({ ...formData, tithiPaksha: e.target.value })}
+                  className="p-2 text-xs"
+                >
+                  <option value="SHUKLA">Shukla</option>
+                  <option value="KRISHNA">Krishna</option>
+                </Select>
+              </Field>
+              <Field label="Tithi (1–15)" htmlFor="tithi-number">
+                <Input
+                  id="tithi-number"
+                  type="number"
+                  min={1}
+                  max={15}
+                  value={formData.tithiNumber}
+                  onChange={(e) =>
+                    setFormData({ ...formData, tithiNumber: Number(e.target.value) })
+                  }
+                  className="p-2 text-xs"
+                />
+              </Field>
+            </div>
+
+            {accessToken && (
+              <GenealogyAudience
+                token={accessToken}
+                branches={branches}
+                onChange={(value, enabled) => {
+                  setSelection(value);
+                  setDerivedEnabled(enabled);
+                  setDerivedPreview(null);
+                }}
+              />
+            )}
+
+            {!derivedEnabled && (
+              <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <legend className="px-1 text-sm font-medium text-slate-800">
+                  {label('invitees')}
+                </legend>
+                <Field label={label('search')} htmlFor="calendar-invitee-search">
+                  <Input
+                    id="calendar-invitee-search"
+                    aria-label={label('search')}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </Field>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={actionLoading}
-                  onClick={() => void resolvePendingCreate()}
+                  disabled={actionLoading || search.trim().length < 2}
+                  onClick={() => void searchMembers()}
                 >
-                  Recover or close pending creation
+                  {label('search')}
                 </Button>
-              )}
+                <div className="space-y-1">
+                  {candidates.map((member) => (
+                    <label key={member.userId} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={invitees.includes(member.userId)}
+                        onChange={(e) => {
+                          setInvitees((ids) =>
+                            e.target.checked
+                              ? [...ids, member.userId]
+                              : ids.filter((id) => id !== member.userId),
+                          );
+                          setPreviewKey(null);
+                        }}
+                      />
+                      <span>{member.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <p role="status" className="text-xs text-slate-600">
+                  {label('count')}: {invitees.length}
+                </p>
+              </fieldset>
+            )}
+
+            {derivedPreview && (
+              <section
+                aria-label="Genealogy recipient preview"
+                className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+              >
+                <p role="status" className="font-medium">
+                  Recipient accounts: {derivedPreview.recipientCount}
+                </p>
+                <p className="text-xs text-slate-600">
+                  Expires: {formatDateTimeNepal(derivedPreview.expiresAt)}
+                </p>
+                <Button size="sm" variant="outline" onClick={() => setDerivedPreview(null)}>
+                  Preview again
+                </Button>
+                {derivedPreview.recipients.map((r) => (
+                  <p key={r.userId} className="text-xs text-slate-700">
+                    {r.name}
+                  </p>
+                ))}
+              </section>
+            )}
+          </fieldset>
+
+          {pendingCreate && (
+            <Alert variant="warning" role="status">
+              Recover the pending creation before starting another event.
+            </Alert>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+            {pendingCreate && (
               <Button
                 size="sm"
-                variant="ghost"
-                onClick={() => setShowCreateModal(false)}
+                variant="outline"
                 disabled={actionLoading}
+                onClick={() => void resolvePendingCreate()}
               >
-                Cancel
+                Recover or close pending creation
               </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                type="submit"
-                disabled={
-                  actionLoading ||
-                  !!(pendingCreate && !pendingCreate.payload) ||
-                  (!pendingCreate &&
-                    derivedEnabled &&
-                    (!selection || derivedPreview?.recipientCount === 0))
-                }
-              >
-                {pendingCreate
-                  ? 'Retry creation'
-                  : derivedEnabled
-                  ? derivedPreview
-                    ? label('confirm')
-                    : label('preview')
-                  : invitees.length
-                  ? previewKey ===
-                    JSON.stringify({
-                      ids: invitees,
-                      scope: formData.audienceScope,
-                      branch: formData.branchId,
-                    })
-                    ? label('confirm')
-                    : label('preview')
-                  : 'Save'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowCreateModal(false)}
+              disabled={actionLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
+              disabled={
+                actionLoading ||
+                !!(pendingCreate && !pendingCreate.payload) ||
+                (!pendingCreate &&
+                  derivedEnabled &&
+                  (!selection || derivedPreview?.recipientCount === 0))
+              }
+            >
+              {pendingCreate
+                ? 'Retry creation'
+                : derivedEnabled
+                ? derivedPreview
+                  ? label('confirm')
+                  : label('preview')
+                : invitees.length
+                ? previewKey ===
+                  JSON.stringify({
+                    ids: invitees,
+                    scope: formData.audienceScope,
+                    branch: formData.branchId,
+                  })
+                  ? label('confirm')
+                  : label('preview')
+                : 'Save'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </PageContainer>
   );
 }

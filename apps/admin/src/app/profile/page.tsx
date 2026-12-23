@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { User } from 'lucide-react';
 import { ProfilePhoto } from '../../components/ProfilePhoto';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { formatEnumLabel, isUuid } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -15,8 +16,11 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  ErrorState,
   Field,
+  IdWithCopy,
   Input,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
@@ -28,6 +32,7 @@ export default function ProfileAdminPage() {
   const { user, accessToken, isLoading } = useAuth();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -55,11 +60,12 @@ export default function ProfileAdminPage() {
   useEffect(() => {
     if (isLoading) return;
     void loadProfile();
-  }, [accessToken, isLoading]);
+  }, [accessToken, isLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadProfile() {
     if (isLoading || !accessToken) return;
     setLoading(true);
+    setLoadError('');
     try {
       const data = await ApiClient.getProfile(accessToken);
       setProfile(data);
@@ -75,10 +81,7 @@ export default function ProfileAdminPage() {
       if (data.privacySettings) setPrivacy(data.privacySettings);
       if (data.preferences) setPreferences(data.preferences);
     } catch (err: unknown) {
-      setMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to load profile',
-      });
+      setLoadError(err instanceof Error ? err.message : 'Unable to load profile');
     } finally {
       setLoading(false);
     }
@@ -155,52 +158,84 @@ export default function ProfileAdminPage() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl space-y-4">
+      <PageContainer width="reading" aria-label="Loading profile">
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-28 w-full rounded-xl" />
         <Skeleton className="h-64 w-full rounded-xl" />
-      </div>
+      </PageContainer>
     );
   }
 
   const verifiedMember = Boolean(profile?.personId && profile?.roles?.includes('VERIFIED_MEMBER'));
 
+  const displayName =
+    profile?.person?.primaryNameNepali ||
+    profile?.person?.primaryNameEnglish ||
+    (profile?.email && !isUuid(profile.email) ? profile.email : '') ||
+    (profile?.phoneNumber || user?.phoneNumber || '') ||
+    'Administrator account';
+
+  const roleSummary = user?.roles?.length
+    ? user.roles.map((r) => formatEnumLabel(String(r))).join(', ')
+    : 'Member';
+
   return (
-    <div className="max-w-4xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Account"
-        title="Profile & Privacy Settings"
+        title="Profile and privacy settings"
         description="Manage personal details, visibility scope, and notification channels."
       />
 
+      {loadError && (
+        <ErrorState
+          title="Could not load profile"
+          message={loadError}
+          onRetry={() => void loadProfile()}
+        />
+      )}
       {message && (
         <Alert variant={message.type === 'success' ? 'success' : 'error'}>{message.text}</Alert>
       )}
 
       {/* Identity Card */}
       <Card>
-        <CardContent className="flex flex-wrap items-center gap-5">
+        <CardContent className="flex flex-wrap items-start gap-4">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-maroon-200 bg-maroon-50 text-maroon-700">
             <User className="h-7 w-7" aria-hidden="true" />
           </div>
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-1.5">
             <h2
               lang={profile?.person?.primaryNameNepali ? 'ne' : undefined}
               className="text-lg font-bold text-slate-900"
             >
-              {profile?.person?.primaryNameNepali || user?.id || 'Account'}
+              {displayName}
             </h2>
-            <p className="text-xs text-slate-600">
-              <span className="font-mono">{profile?.phoneNumber || user?.phoneNumber}</span> · Role:{' '}
-              {user?.roles?.length
-                ? user.roles.map((r) => formatEnumLabel(String(r))).join(', ')
-                : 'Admin'}
+            {profile?.person?.primaryNameNepali && profile?.person?.primaryNameEnglish && (
+              <p className="text-sm text-slate-600">{profile.person.primaryNameEnglish}</p>
+            )}
+            <p className="text-xs font-medium text-slate-700">
+              {roleSummary}
+              {(profile?.phoneNumber || user?.phoneNumber) && (
+                <>
+                  {' '}
+                  · <span className="font-mono text-slate-600">{profile?.phoneNumber || user?.phoneNumber}</span>
+                </>
+              )}
             </p>
-            <Badge variant={verifiedMember ? 'success' : 'warning'}>
-              {verifiedMember
-                ? 'Verified lineage member'
-                : 'Phone verified; lineage claim required'}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <Badge variant={verifiedMember ? 'success' : 'warning'}>
+                {verifiedMember
+                  ? 'Verified family member'
+                  : 'Phone verified — submit a claim to link your family profile'}
+              </Badge>
+              {!verifiedMember && (
+                <Link href="/claims" className="text-xs font-medium text-maroon-700 hover:underline">
+                  View claims
+                </Link>
+              )}
+            </div>
+            <IdWithCopy id={user?.id} label="Account ID" className="pt-1" />
           </div>
         </CardContent>
       </Card>
@@ -212,14 +247,14 @@ export default function ProfileAdminPage() {
       {/* Personal Details */}
       <Card>
         <CardHeader>
-          <CardTitle>Personal Details</CardTitle>
+          <CardTitle>Personal details</CardTitle>
           <CardDescription>
             Update your occupation, education, biography, and current address.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Field label="Current Address" htmlFor="profile-address">
+            <Field label="Current address" htmlFor="profile-address">
               <Input
                 id="profile-address"
                 value={profileForm.currentAddress || ''}
@@ -261,7 +296,7 @@ export default function ProfileAdminPage() {
 
           <div className="flex justify-end">
             <Button variant="primary" size="sm" onClick={() => void saveProfile()} disabled={saving}>
-              Save Profile
+              Save profile
             </Button>
           </div>
         </CardContent>
@@ -270,14 +305,14 @@ export default function ProfileAdminPage() {
       {/* Privacy Controls */}
       <Card>
         <CardHeader>
-          <CardTitle>Granular Privacy Scope</CardTitle>
+          <CardTitle>Privacy scope</CardTitle>
           <CardDescription>
             Choose who can view your profile details, phone number, and address.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Field label="Profile Visibility" htmlFor="privacy-profile">
+            <Field label="Profile visibility" htmlFor="privacy-profile">
               <Select
                 id="privacy-profile"
                 value={privacy.profileVisibility}
@@ -292,7 +327,7 @@ export default function ProfileAdminPage() {
               </Select>
             </Field>
 
-            <Field label="Contact Phone" htmlFor="privacy-contact">
+            <Field label="Contact phone" htmlFor="privacy-contact">
               <Select
                 id="privacy-contact"
                 value={privacy.contactVisibility}
@@ -307,7 +342,7 @@ export default function ProfileAdminPage() {
               </Select>
             </Field>
 
-            <Field label="Address Visibility" htmlFor="privacy-address">
+            <Field label="Address visibility" htmlFor="privacy-address">
               <Select
                 id="privacy-address"
                 value={privacy.addressVisibility}
@@ -325,7 +360,7 @@ export default function ProfileAdminPage() {
 
           <div className="flex justify-end">
             <Button variant="primary" size="sm" onClick={() => void savePrivacy()} disabled={saving}>
-              Save Privacy
+              Save privacy
             </Button>
           </div>
         </CardContent>
@@ -334,7 +369,7 @@ export default function ProfileAdminPage() {
       {/* Notification Preferences */}
       <Card>
         <CardHeader>
-          <CardTitle>Notification Channels</CardTitle>
+          <CardTitle>Notification channels</CardTitle>
           <CardDescription>Choose which channels deliver alerts to your account.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -347,7 +382,7 @@ export default function ProfileAdminPage() {
                 className="mt-0.5"
               />
               <div>
-                <div className="font-semibold text-slate-900">Push Notifications</div>
+                <div className="font-semibold text-slate-900">Push notifications</div>
                 <div className="text-slate-600">Receive immediate alerts in the app.</div>
               </div>
             </label>
@@ -360,7 +395,7 @@ export default function ProfileAdminPage() {
                 className="mt-0.5"
               />
               <div>
-                <div className="font-semibold text-slate-900">SMS Notifications</div>
+                <div className="font-semibold text-slate-900">SMS notifications</div>
                 <div className="text-slate-600">Receive important claim and family alerts by SMS.</div>
               </div>
             </label>
@@ -375,7 +410,7 @@ export default function ProfileAdminPage() {
                 className="mt-0.5"
               />
               <div>
-                <div className="font-semibold text-slate-900">Jutho Alerts</div>
+                <div className="font-semibold text-slate-900">Jutho alerts</div>
                 <div className="text-slate-600">
                   Receive observance notices based on approved rules.
                 </div>
@@ -392,7 +427,7 @@ export default function ProfileAdminPage() {
                 className="mt-0.5"
               />
               <div>
-                <div className="font-semibold text-slate-900">Calendar Events</div>
+                <div className="font-semibold text-slate-900">Calendar events</div>
                 <div className="text-slate-600">Receive invitations for family gatherings.</div>
               </div>
             </label>
@@ -405,11 +440,11 @@ export default function ProfileAdminPage() {
               onClick={() => void savePreferences()}
               disabled={saving}
             >
-              Save Preferences
+              Save preferences
             </Button>
           </div>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

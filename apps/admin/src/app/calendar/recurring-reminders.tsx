@@ -345,7 +345,7 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
 
           {message && <Alert variant="error">{message}</Alert>}
           {preview && (
-            <Alert variant="info">
+            <Alert variant="info" role="status">
               {preview.year}: {preview.startsAt ?? 'No occurrence this year'} ·{' '}
               {preview.deliveryEnabled ? 'Approved and current' : 'Delivery blocked'} ·{' '}
               {preview.ruleVersion}

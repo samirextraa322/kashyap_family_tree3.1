@@ -21,7 +21,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('text=Executive Dashboard')).toBeVisible();
+    await expect(page.locator('text=Executive dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
 
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
@@ -70,11 +70,11 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to People Management
     await page.click('a[href="/people"]');
     await expect(page).toHaveURL(/\/people/);
-    await expect(page.locator('h1:has-text("People Directory")')).toBeVisible();
+    await expect(page.locator('h1:has-text("People directory")')).toBeVisible();
 
-    // 3. Open Add Person Modal
-    await page.click('button:has-text("Add Person")');
-    await expect(page.locator('h3:has-text("Register New Person")')).toBeVisible();
+    // 3. Open Add person panel
+    await page.click('button:has-text("Add person")');
+    await expect(page.getByRole('dialog', { name: 'Register new person' })).toBeVisible();
 
     // 4. Fill form with matching name to deterministically trigger duplicate warning
     await page.fill('#add-first-ne', anchorNameNe);
@@ -82,7 +82,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await page.fill('#add-justification', 'पुष्टि गरिएको नयाँ व्यक्ति - शाखा दर्ता');
 
     // Wait for live duplicate evaluation and assert warning box unconditionally appears
-    const warningBox = page.locator('text=Potential Duplicates Detected');
+    const warningBox = page.locator('text=Potential duplicates detected');
     await expect(warningBox).toBeVisible({ timeout: 10000 });
 
     // Assert override checkbox is rendered
@@ -94,10 +94,10 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     expect(await overrideCheckbox.isChecked()).toBe(true);
 
     // 5. Submit form
-    await page.click('button:has-text("Save Person")');
+    await page.click('button:has-text("Save person")');
 
-    // 6. Assert modal closes
-    await expect(page.locator('h3:has-text("Register New Person")')).not.toBeVisible({ timeout: 10000 });
+    // 6. Assert panel closes
+    await expect(page.getByRole('dialog', { name: 'Register new person' })).not.toBeVisible({ timeout: 10000 });
 
     // 7. Verify persisted record via API
     const verifyRes = await page.request.get(`${API_BASE}/genealogy/search?query=${encodeURIComponent(anchorNameNe)}`, {
@@ -178,14 +178,14 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to Tree
     await page.click('a[href="/tree"]');
     await expect(page).toHaveURL(/\/tree/);
-    await expect(page.locator('h1:has-text("Interactive Tree Canvas")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Interactive tree canvas")')).toBeVisible();
 
     // 3. Search for Father and select as focus root
     const searchInput = page.locator('input[placeholder*="Search focus person"]');
     await searchInput.fill(fName);
     await page.waitForTimeout(500);
 
-    const fOption = page.locator(`.divide-y > div:has-text("${fName}")`).first();
+    const fOption = page.locator(`[data-testid="tree-search-results"] button:has-text("${fName}")`).first();
     await expect(fOption).toBeVisible({ timeout: 10000 });
     await fOption.click();
     await page.waitForTimeout(600);
@@ -199,8 +199,8 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await expect(page.locator('text=Summary')).toBeVisible({ timeout: 10000 });
     await expect(page.locator(`h3:has-text("${gfName}")`)).toBeVisible();
 
-    // 6. Click "Center Here" to recenter tree on Grandfather
-    await page.click('button:has-text("Center Here")');
+    // 6. Click "Center here" to recenter tree on Grandfather
+    await page.click('button:has-text("Center here")');
     await page.waitForTimeout(600);
 
     // Assert tree is now centered on Grandfather and Father is in descendants
@@ -253,33 +253,30 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     // 2. Navigate to Duplicates
     await page.click('a[href="/duplicates"]');
     await expect(page).toHaveURL(/\/duplicates/);
-    await expect(page.locator('h1:has-text("Duplicate Resolution & Merge")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Duplicate resolution and merge")')).toBeVisible();
 
-    // 3. Search/find the specific candidate row corresponding to seeded person IDs
+    // 3. Select candidate pair in the queue
     const statusSelect = page.locator('select').first();
     await statusSelect.selectOption('DETECTED');
     await page.waitForTimeout(500);
 
-    const candidateRow = page.locator(`tr:has-text("${candidateName}")`).first();
-    await expect(candidateRow).toBeVisible({ timeout: 10000 });
+    const candidateItem = page.locator(`button:has-text("${candidateName}")`).first();
+    await expect(candidateItem).toBeVisible({ timeout: 10000 });
+    await candidateItem.click();
 
-    // 4. Assert comparison matrix modal opens when clicking Compare on this specific row
-    const compareBtn = candidateRow.locator('button:has-text("Compare & Merge")');
-    await compareBtn.click();
-
-    // Assert side-by-side comparison modal is open
-    await expect(page.locator('text=Duplicate Comparison & Governed Merge')).toBeVisible({ timeout: 10000 });
+    // 4. Assert side-by-side comparison workspace is visible
+    await expect(page.getByRole('heading', { name: 'Side-by-side comparison' })).toBeVisible({ timeout: 10000 });
 
     // 5. Fill justification reason and perform governed merge
     const justificationInput = page.locator('#merge-justification');
     await justificationInput.fill('प्रमाणित एउटै व्यक्ति - ऐतिहासिक अभिलेख एकीकरण स्वचालन परीक्षण');
 
-    const mergeBtn = page.locator('button:has-text("Execute Merge")');
+    const mergeBtn = page.locator('button:has-text("Merge records")');
     await expect(mergeBtn).toBeVisible();
     await mergeBtn.click();
 
-    // 6. Assert modal closes after merge
-    await expect(page.locator('text=Duplicate Comparison & Governed Merge')).not.toBeVisible({ timeout: 10000 });
+    // 6. Assert merge confirmation notice appears
+    await expect(page.getByText('Records merged successfully.')).toBeVisible({ timeout: 10000 });
 
     // 7. Verify canonical redirection / merge pointer via API
     const [lookup1, lookup2] = await Promise.all([

@@ -1,15 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { HardDrive } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
-import { formatEnumLabel } from '../../lib/format';
+import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
   Button,
   Card,
   CardContent,
+  EmptyState,
+  ErrorState,
   Field,
+  PageContainer,
   PageHeader,
   Skeleton,
   Table,
@@ -168,18 +172,22 @@ export default function MediaOperations() {
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-32 w-full" />
-      </div>
+      <PageContainer aria-label="Loading media operations">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!user || !accessToken) {
-    return <Alert variant="info">Sign in to continue.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="info">Sign in to continue.</Alert>
+      </PageContainer>
+    );
   }
 
   return (
-    <section className="space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Operations"
         title="Media operations"
@@ -202,28 +210,43 @@ export default function MediaOperations() {
         copies verified bytes to private storage and retains local source files.
       </Alert>
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Media operation failed"
+          message={error}
+          onRetry={() => void operate(() => request())}
+        />
+      )}
       {notice && <Alert variant="success">{notice}</Alert>}
 
-      <ul className="space-y-2">
-        {runs.map((run) => (
-          <li key={run.id}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void operate(() => request(`/${run.id}`), run.id)}
-              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
-            >
-              <span className="font-medium text-slate-900">
-                {run.status} · {run.phase} · {new Date(run.created_at).toLocaleString()}
-              </span>
-              <Badge variant={run.status === 'COMPLETE' ? 'success' : 'neutral'}>
-                {formatEnumLabel(run.status)}
-              </Badge>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {runs.length === 0 && !busy && !error ? (
+        <EmptyState
+          icon={HardDrive}
+          title="No storage inventories yet"
+          description="Start an inventory to check private storage health and surface items needing review."
+        />
+      ) : (
+        <ul className="space-y-2">
+          {runs.map((run) => (
+            <li key={run.id}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void operate(() => request(`/${run.id}`), run.id)}
+                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
+              >
+                <span className="font-medium text-slate-900">
+                  {formatEnumLabel(run.status)} · {formatEnumLabel(run.phase)} ·{' '}
+                  {formatDateTimeNepal(run.created_at)}
+                </span>
+                <Badge variant={run.status === 'COMPLETE' ? 'success' : 'neutral'}>
+                  {formatEnumLabel(run.status)}
+                </Badge>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {report && (
         <div className="space-y-4">
@@ -467,6 +490,6 @@ export default function MediaOperations() {
           )}
         </div>
       )}
-    </section>
+    </PageContainer>
   );
 }

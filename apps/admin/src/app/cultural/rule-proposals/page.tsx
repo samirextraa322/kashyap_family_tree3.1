@@ -2,19 +2,23 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BookOpen, Plus, RefreshCw } from 'lucide-react';
 import { RuleType } from '@kashyap/contracts';
 import { useAuth } from '../../../context/auth-context';
 import { ApiClient } from '../../../lib/api-client';
-import { formatEnumLabel } from '../../../lib/format';
+import { formatDateTimeNepal, formatEnumLabel } from '../../../lib/format';
 import {
   Alert,
   Badge,
   Button,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
+  Dialog,
+  EmptyState,
+  ErrorState,
   Field,
+  IdWithCopy,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
@@ -135,6 +139,7 @@ export default function RuleProposalsPage() {
   const [catalog, setCatalog] = useState<ProposalPage>({ items: [], nextBefore: null });
   const [selected, setSelected] = useState<Proposal | null>(null);
   const [history, setHistory] = useState<DecisionEvent[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(empty);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,6 +159,7 @@ export default function RuleProposalsPage() {
     setCatalog({ items: [], nextBefore: null });
     setSelected(null);
     setHistory([]);
+    setCreateOpen(false);
     setForm(empty);
     setNotes('');
     setBusy(false);
@@ -231,7 +237,7 @@ export default function RuleProposalsPage() {
 
   useEffect(() => {
     if (authenticated) void read();
-  }, [scope]);
+  }, [scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function mutate(kind: 'PROPOSE' | 'ENDORSE' | 'DECLINE' | 'APPROVE' | 'REJECT') {
     if (
@@ -339,7 +345,10 @@ export default function RuleProposalsPage() {
       setSelected(fresh);
       setHistory(events);
       setNotes('');
-      if (kind === 'PROPOSE') setForm(empty);
+      if (kind === 'PROPOSE') {
+        setForm(empty);
+        setCreateOpen(false);
+      }
       setMessage('Proposal record reloaded. Rules have not been activated.');
     } catch {
       if (valid(stamp, work)) {
@@ -362,20 +371,22 @@ export default function RuleProposalsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-4xl space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+      <PageContainer aria-label="Loading rule proposals">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-40 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!authenticated) {
     return (
-      <Alert variant="info">
-        <Link href="/login" className="font-medium underline">
-          Sign in
-        </Link>{' '}
-        to view cultural rule proposals.
-      </Alert>
+      <PageContainer width="reading">
+        <Alert variant="info">
+          <Link href="/login" className="font-medium underline">
+            Sign in
+          </Link>{' '}
+          to view cultural rule proposals.
+        </Alert>
+      </PageContainer>
     );
   }
 
@@ -411,19 +422,33 @@ export default function RuleProposalsPage() {
     </Field>
   );
 
+  const isCreateDirty = Boolean(
+    form.pathCode.trim() || form.nepaliTerm.trim() || form.englishTerm.trim() || form.rationale.trim(),
+  );
+
   return (
-    <section className="max-w-4xl space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Culture"
         title="Cultural rule proposals"
         description="Private proposal and decision records only. Approval does not activate rules or change approval gates."
         actions={
-          <Link
-            href="/cultural"
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Back to culture and history
-          </Link>
+          <>
+            <Link
+              href="/cultural"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[34px] sm:text-xs"
+            >
+              Back to culture
+            </Link>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void read()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reload
+            </Button>
+            <Button size="sm" variant="primary" disabled={!ready} onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New proposal
+            </Button>
+          </>
         }
       />
 
@@ -432,209 +457,253 @@ export default function RuleProposalsPage() {
         fresh authenticator-verified session. Super Admin alone grants no cultural authority.{' '}
         <Link href="/mfa" className="font-medium underline">
           Authenticator verification
-        </Link>{' '}
-        · The server checks current authority on every request.
+        </Link>
+        .
       </Alert>
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Could not confirm proposal action"
+          message={error}
+          onRetry={() => void read()}
+        />
+      )}
       {message && <Alert variant="success">{message}</Alert>}
-      {busy && <Alert variant="info">Loading...</Alert>}
 
-      <div>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void read()}>
-          Reload current proposals
-        </Button>
-      </div>
+      {busy && loadedScope !== scope ? (
+        <div className="space-y-3" aria-label="Loading proposals">
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      ) : loadedScope === scope && catalog.items.length === 0 ? (
+        <EmptyState
+          icon={BookOpen}
+          title="No accessible proposals"
+          description="Proposed cultural rules and decision records available to your account will appear here."
+        />
+      ) : (
+        <div className="space-y-3">
+          {loadedScope === scope &&
+            catalog.items.map((proposal) => (
+              <Card key={proposal.id}>
+                <CardContent>
+                  <article className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-semibold text-slate-900">
+                          <span lang="ne">{proposal.nepaliTerm}</span> · {proposal.englishTerm}
+                        </h2>
+                        <Badge variant={proposal.status === 'APPROVED' ? 'success' : 'neutral'}>
+                          {formatEnumLabel(proposal.status)}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {formatEnumLabel(proposal.ruleType)} · {proposal.pathCode} ·{' '}
+                        {formatDateTimeNepal(proposal.createdAt)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void read(proposal.id)}
+                      className="shrink-0"
+                    >
+                      Details and history
+                    </Button>
+                  </article>
+                </CardContent>
+              </Card>
+            ))}
+          {loadedScope === scope && catalog.nextBefore && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void read(undefined, catalog.nextBefore!)}
+            >
+              Older proposals
+            </Button>
+          )}
+        </div>
+      )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>New proposal</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form aria-label="New rule proposal" onSubmit={propose} className="space-y-4">
-            <p className="text-xs text-slate-600">Proposer: current signed-in account.</p>
-            <Field label="Rule type" htmlFor="proposal-rule-type">
-              <Select
-                id="proposal-rule-type"
-                disabled={!ready}
-                value={form.ruleType}
-                onChange={(event) => {
-                  if (
-                    current() &&
-                    Object.values(RuleType).includes(event.target.value as RuleType)
-                  ) {
-                    setForm({ ...form, ruleType: event.target.value as RuleType });
-                  }
-                }}
-              >
-                {Object.values(RuleType).map((type) => (
-                  <option key={type} value={type}>
-                    {formatEnumLabel(type)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {field('pathCode', 'Path code', 200)}
-            {field('nepaliTerm', 'Nepali term', 500, true, true)}
-            {field('englishTerm', 'English term', 500)}
-            {field('descriptionNepali', 'Nepali description', 4000, false, true)}
-            {field('rationale', 'Rationale and source', 4000)}
-            <Button variant="primary" type="submit" disabled={!ready}>
+      {/* New Proposal Side Panel */}
+      <Dialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New rule proposal"
+        description="Proposed by your current signed-in account. Approval does not activate rules."
+        variant="drawer"
+        size="lg"
+        isDirty={isCreateDirty}
+      >
+        <form aria-label="New rule proposal" onSubmit={propose} className="space-y-4">
+          <Field label="Rule type" htmlFor="proposal-rule-type">
+            <Select
+              id="proposal-rule-type"
+              disabled={!ready}
+              value={form.ruleType}
+              onChange={(event) => {
+                if (
+                  current() &&
+                  Object.values(RuleType).includes(event.target.value as RuleType)
+                ) {
+                  setForm({ ...form, ruleType: event.target.value as RuleType });
+                }
+              }}
+            >
+              {Object.values(RuleType).map((type) => (
+                <option key={type} value={type}>
+                  {formatEnumLabel(type)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {field('pathCode', 'Path code', 200)}
+          {field('nepaliTerm', 'Nepali term', 500, true, true)}
+          {field('englishTerm', 'English term', 500)}
+          {field('descriptionNepali', 'Nepali description', 4000, false, true)}
+          {field('rationale', 'Rationale and source', 4000)}
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" disabled={!ready}>
               Record proposal
             </Button>
-          </form>
-        </CardContent>
-      </Card>
+          </div>
+        </form>
+      </Dialog>
 
-      <section aria-label="Private proposals" className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Accessible proposals</h2>
-        {loadedScope === scope && catalog.items.length === 0 && (
-          <p className="text-sm text-slate-600">No accessible proposals.</p>
-        )}
-        {loadedScope === scope &&
-          catalog.items.map((proposal) => (
-            <Card key={proposal.id}>
-              <CardContent className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold text-slate-900">
-                    <span lang="ne">{proposal.nepaliTerm}</span> · {proposal.englishTerm}
-                  </h3>
-                  <Badge variant={proposal.status === 'APPROVED' ? 'success' : 'neutral'}>
-                    {formatEnumLabel(proposal.status)}
-                  </Badge>
-                </div>
-                <p className="text-xs text-slate-600">
-                  {formatEnumLabel(proposal.ruleType)} · {proposal.pathCode}
-                </p>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => void read(proposal.id)}>
-                  Details and decision history
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        {loadedScope === scope && catalog.nextBefore && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void read(undefined, catalog.nextBefore!)}
-          >
-            Older proposals
-          </Button>
-        )}
-      </section>
-
-      {detail && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Proposal details</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <section aria-label="Selected rule proposal" className="space-y-3 text-sm">
-              <p className="font-mono text-xs text-slate-600">
-                {detail.id} · {formatEnumLabel(detail.status)} · {formatEnumLabel(detail.ruleType)} ·{' '}
-                {detail.pathCode}
+      {/* Proposal Details Side Panel */}
+      <Dialog
+        open={Boolean(detail)}
+        onClose={() => setSelected(null)}
+        title={detail ? `${detail.nepaliTerm} · ${detail.englishTerm}` : 'Proposal details'}
+        description={detail ? `${formatEnumLabel(detail.ruleType)} · ${detail.pathCode}` : undefined}
+        variant="drawer"
+        size="lg"
+        isDirty={Boolean(notes.trim())}
+      >
+        {detail && (
+          <section aria-label="Selected rule proposal" className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={detail.status === 'APPROVED' ? 'success' : 'neutral'}>
+                {formatEnumLabel(detail.status)}
+              </Badge>
+              <IdWithCopy id={detail.id} label="Proposal ID" />
+            </div>
+            {detail.descriptionNepali && (
+              <p lang="ne" className="whitespace-pre-wrap break-words text-slate-800">
+                {detail.descriptionNepali}
               </p>
-              <p className="font-semibold text-slate-900">
-                <span lang="ne">{detail.nepaliTerm}</span> · {detail.englishTerm}
+            )}
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs font-medium text-slate-500">Rationale and source</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-slate-800">
+                {detail.rationale}
               </p>
-              {detail.descriptionNepali && (
-                <p lang="ne" className="whitespace-pre-wrap break-words text-slate-800">
-                  {detail.descriptionNepali}
-                </p>
-              )}
-              <p className="whitespace-pre-wrap break-words text-slate-700">{detail.rationale}</p>
-              <p className="text-xs text-slate-500">
-                Proposer: {detail.proposedByUserId} · {detail.createdAt}
-              </p>
+            </div>
+            <div className="flex flex-col gap-1 text-xs text-slate-500">
+              <span>Submitted {formatDateTimeNepal(detail.createdAt)}</span>
+              <IdWithCopy id={detail.proposedByUserId} label="Proposer" />
               {detail.reviewerUserId && (
-                <p className="whitespace-pre-wrap break-words text-xs text-slate-600">
-                  Reviewer: {detail.reviewerUserId} · {detail.reviewedAt} · {detail.reviewerNotes}
-                </p>
+                <IdWithCopy id={detail.reviewerUserId} label="Reviewer" />
               )}
               {detail.seniorAuthorityUserId && (
-                <p className="whitespace-pre-wrap break-words text-xs text-slate-600">
-                  Final decision actor: {detail.seniorAuthorityUserId} · {detail.approvedAt} ·{' '}
-                  {detail.authorityComments}
+                <IdWithCopy id={detail.seniorAuthorityUserId} label="Final authority" />
+              )}
+            </div>
+            {detail.reviewerNotes && (
+              <p className="whitespace-pre-wrap break-words text-xs text-slate-600">
+                Review note ({formatDateTimeNepal(detail.reviewedAt)}): {detail.reviewerNotes}
+              </p>
+            )}
+            {detail.authorityComments && (
+              <p className="whitespace-pre-wrap break-words text-xs text-slate-600">
+                Final decision ({formatDateTimeNepal(detail.approvedAt)}):{' '}
+                {detail.authorityComments}
+              </p>
+            )}
+
+            <section
+              aria-label="Proposal decision history"
+              className="space-y-2 border-t border-slate-200 pt-4"
+            >
+              <h3 className="text-sm font-semibold text-slate-900">Decision history</h3>
+              {history.map((event) => (
+                <p key={event.sequence} className="whitespace-pre-wrap break-words text-xs text-slate-700">
+                  #{event.sequence} · {formatEnumLabel(event.action)} ·{' '}
+                  {event.fromStatus ? formatEnumLabel(event.fromStatus) : 'New'} →{' '}
+                  {formatEnumLabel(event.toStatus)} · {formatDateTimeNepal(event.createdAt)} ·{' '}
+                  {event.reason}
                 </p>
-              )}
-              <section
-                aria-label="Proposal decision history"
-                className="space-y-1 border-t border-slate-100 pt-3"
-              >
-                <h3 className="font-semibold text-slate-900">Decision history</h3>
-                {history.map((event) => (
-                  <p key={event.sequence} className="whitespace-pre-wrap break-words text-xs text-slate-700">
-                    #{event.sequence} · {formatEnumLabel(event.action)} ·{' '}
-                    {event.fromStatus ? formatEnumLabel(event.fromStatus) : '—'} →{' '}
-                    {formatEnumLabel(event.toStatus)} · {event.actorId} · {event.createdAt} ·{' '}
-                    {event.reason}
-                  </p>
-                ))}
-              </section>
-              {(canRequestReview || canRequestDecision) && (
-                <div className="space-y-3 border-t border-slate-100 pt-3">
-                  <p className="text-xs text-slate-600">
-                    These requests succeed only after server checks of assigned duty and session.
-                  </p>
-                  <Field label="Decision notes" htmlFor="proposal-decision-notes">
-                    <Textarea
-                      id="proposal-decision-notes"
-                      maxLength={4000}
-                      value={notes}
-                      onChange={(event) => {
-                        if (current()) setNotes(event.target.value);
-                      }}
-                    />
-                  </Field>
-                  <div className="flex flex-wrap gap-2">
-                    {canRequestReview && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={!notes.trim() || busy}
-                          onClick={() => void mutate('ENDORSE')}
-                        >
-                          Request review endorsement
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          disabled={!notes.trim() || busy}
-                          onClick={() => void mutate('DECLINE')}
-                        >
-                          Request review rejection
-                        </Button>
-                      </>
-                    )}
-                    {canRequestDecision && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={!notes.trim() || busy}
-                          onClick={() => void mutate('APPROVE')}
-                        >
-                          Request final approval
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          disabled={!notes.trim() || busy}
-                          onClick={() => void mutate('REJECT')}
-                        >
-                          Request final rejection
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
+              ))}
             </section>
-          </CardContent>
-        </Card>
-      )}
-    </section>
+
+            {(canRequestReview || canRequestDecision) && (
+              <div className="space-y-3 border-t border-slate-200 pt-4">
+                <p className="text-xs text-slate-600">
+                  These requests succeed only after server checks of assigned duty and session.
+                </p>
+                <Field label="Decision notes" htmlFor="proposal-decision-notes">
+                  <Textarea
+                    id="proposal-decision-notes"
+                    maxLength={4000}
+                    value={notes}
+                    onChange={(event) => {
+                      if (current()) setNotes(event.target.value);
+                    }}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  {canRequestReview && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={!notes.trim() || busy}
+                        onClick={() => void mutate('ENDORSE')}
+                      >
+                        Request review endorsement
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={!notes.trim() || busy}
+                        onClick={() => void mutate('DECLINE')}
+                      >
+                        Request review rejection
+                      </Button>
+                    </>
+                  )}
+                  {canRequestDecision && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={!notes.trim() || busy}
+                        onClick={() => void mutate('APPROVE')}
+                      >
+                        Request final approval
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={!notes.trim() || busy}
+                        onClick={() => void mutate('REJECT')}
+                      >
+                        Request final rejection
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+      </Dialog>
+    </PageContainer>
   );
 }

@@ -46,7 +46,7 @@ test('Keyboard inspection and microsecond pagination show bounded provider evide
   await expect(panel(page).getByRole('link', { name: 'Verify authenticator', exact: true })).toHaveAttribute('href', '/mfa');
   await inspect(page).focus(); await page.keyboard.press('Enter');
   const outcomes = panel(page).getByRole('region', { name: 'Dispatch outcomes', exact: true });
-  await expect(outcomes).toContainText('Effective outcome): ACCEPTED');
+  await expect(outcomes).toContainText('Effective outcome: Accepted');
   await expect(outcomes).toContainText('Provider claim expired');
   await expect(outcomes).toContainText('Not recorded');
   await expect(panel(page)).toContainText('Provider acceptance does not confirm device delivery.');

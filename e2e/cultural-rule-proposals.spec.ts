@@ -12,7 +12,7 @@ const event = { sequence: '1', action: 'PROPOSED', actorId: proposer, fromStatus
   toStatus: 'PROPOSED', reason: 'Private fictional history evidence', createdAt: '2030-01-01T00:00:00Z' };
 
 async function inspect(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: /Details and decision history/ }).click();
+  await page.getByRole('button', { name: /Details and history/ }).click();
   await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toBeVisible();
 }
 
@@ -20,8 +20,9 @@ test('authenticated proposer records a bounded private proposal and reloads its 
   await login(page);
   const user = await page.evaluate(() => JSON.parse(localStorage.getItem('kashyap_admin_user')!));
   await page.goto('/cultural');
-  await page.getByRole('link', { name: /Cultural rule proposals and decisions/ }).click();
+  await page.getByRole('link', { name: 'Rule proposals' }).click();
   await expect(page).toHaveURL(/\/cultural\/rule-proposals$/);
+  await page.getByRole('button', { name: 'New proposal' }).click();
   const form = page.getByRole('form', { name: 'New rule proposal' });
   const term = `Fictional proposal ${randomUUID()}`;
   await form.getByLabel('Path code', { exact: true }).fill('F.B');
@@ -36,13 +37,13 @@ test('authenticated proposer records a bounded private proposal and reloads its 
     englishTerm: term, proposedByUserId: user.id, rationale: 'Fictional source for private workflow acceptance only.' });
   const result = await recorded.json();
   const detail = page.getByRole('region', { name: 'Selected rule proposal' });
-  await expect(detail).toContainText('PROPOSED');
-  await expect(detail.getByRole('region', { name: 'Proposal decision history' })).toContainText('PROPOSED');
+  await expect(detail).toContainText('Proposed');
+  await expect(detail.getByRole('region', { name: 'Proposal decision history' })).toContainText('Proposed');
   await expect(detail.getByRole('button', { name: /Request review endorsement|Request final approval/ })).toHaveCount(0);
   await expect(page.getByText(/Rules have not been activated/)).toBeVisible();
   await page.reload();
   const card = page.getByRole('article').filter({ hasText: term });
-  await card.getByRole('button', { name: /Details and decision history/ }).click();
+  await card.getByRole('button', { name: /Details and history/ }).click();
   await expect(detail).toContainText(result.id);
   await expect(detail).toContainText(user.id);
   const persisted = await page.request.get(`${API}${routePath}/${result.id}`, { headers: await headers(page) });
@@ -69,24 +70,24 @@ test('review and final decision requests use the signed-in actor and exact separ
   await page.goto(routePath); await inspect(page);
   await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional independent review');
   await page.getByRole('button', { name: /Request review endorsement/ }).click();
-  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('REVIEWED');
+  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('Reviewed');
   expect(posts[0]).toEqual({ path: `${routePath}/review`, body: { ruleId: id, reviewerUserId: user.id,
     reviewerNotes: 'Explicit fictional independent review', isEndorsed: true } });
   // The same reviewer cannot be offered a final decision, even in a mocked response.
   await expect(page.getByRole('button', { name: /Request final approval/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer, reviewerNotes: 'Different independent reviewer' };
-  await page.getByRole('button', { name: /Reload current proposals/ }).click(); await inspect(page);
+  await page.getByRole('button', { name: /Reload/ }).click(); await inspect(page);
   await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional final rejection');
   await page.getByRole('button', { name: /Request final rejection/ }).click();
-  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('REJECTED');
+  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('Rejected');
   expect(posts[1]).toEqual({ path: `${routePath}/decide`, body: { ruleId: id, seniorAuthorityUserId: user.id,
     authorityComments: 'Explicit fictional final rejection', decision: 'REJECTED' } });
   await expect(page.getByRole('button', { name: /Request review|Request final/ })).toHaveCount(0);
   state = { ...fixture, status: 'REVIEWED', reviewerUserId: reviewer };
-  await page.getByRole('button', { name: /Reload current proposals/ }).click(); await inspect(page);
+  await page.getByRole('button', { name: /Reload/ }).click(); await inspect(page);
   await page.getByLabel('Decision notes', { exact: true }).fill('Explicit fictional proposal-only approval');
   await page.getByRole('button', { name: /Request final approval/ }).click();
-  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('APPROVED');
+  await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toContainText('Approved');
   expect(posts[2]).toEqual({ path: `${routePath}/decide`, body: { ruleId: id, seniorAuthorityUserId: user.id,
     authorityComments: 'Explicit fictional proposal-only approval', decision: 'APPROVED' } });
   await expect(page.getByRole('button', { name: /Request review|Request final/ })).toHaveCount(0);
@@ -111,12 +112,12 @@ test('server authority denial removes private decisions and requires reload with
   await expect(page.getByText('Private authority and authenticator diagnostics', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toHaveCount(0);
   await expect(page.getByText(fixture.rationale, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('form', { name: 'New rule proposal' }).getByRole('button')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New proposal', exact: true })).toBeDisabled();
   await expect(page.getByRole('link', { name: /Authenticator verification/ })).toHaveAttribute('href', '/mfa');
   expect(posts).toBe(1);
-  await page.getByRole('button', { name: /Reload current proposals/ }).click();
-  await expect(page.getByText('No accessible proposals.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('form', { name: 'New rule proposal' }).getByRole('button')).toBeEnabled();
+  await page.getByRole('button', { name: /Reload/ }).click();
+  await expect(page.getByText('No accessible proposals', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New proposal', exact: true })).toBeEnabled();
 });
 
 test('late private detail and history cannot repopulate a replaced authentication scope', async ({ page }) => {
@@ -133,11 +134,11 @@ test('late private detail and history cannot repopulate a replaced authenticatio
     await route.fulfill({ json: path.endsWith('/history') ? [event] : fixture });
   });
   await page.goto(routePath);
-  await page.getByRole('button', { name: /Details and decision history/ }).click();
+  await page.getByRole('button', { name: /Details and history/ }).click();
   await arrived;
   try {
     await page.evaluate(async () => { localStorage.setItem('kashyap_token_refreshed_at', '0'); await (window as any).__kashyap_refreshSession(); });
-    await expect(page.getByText('No accessible proposals.', { exact: true })).toBeVisible();
+    await expect(page.getByText('No accessible proposals', { exact: true })).toBeVisible();
     const complete = page.waitForResponse(r => new URL(r.url()).pathname === `${routePath}/${id}/history`);
     release(); await (await complete).finished();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -188,11 +189,11 @@ for (const invalid of ['wrong-detail-id', 'oversized-history', 'malformed-status
     await page.goto(routePath);
     await expect(page.getByRole('article')).toHaveCount(1);
     invalidate = true;
-    await page.getByRole('button', { name: /Details and decision history/ }).click();
+    await page.getByRole('button', { name: /Details and history/ }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Action unconfirmed' })).toContainText('Action unconfirmed');
     await expect(page.getByRole('article')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Selected rule proposal' })).toHaveCount(0);
-    await expect(page.getByRole('form', { name: 'New rule proposal' }).getByRole('button')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'New proposal', exact: true })).toBeDisabled();
   });
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,6 +8,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  ChevronDown,
   Copy,
   FileCheck2,
   GitBranch,
@@ -31,30 +32,44 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/format';
 import { AdminHeader } from './AdminHeader';
+import {
+  DashboardCountsProvider,
+  useDashboardCounts,
+  type DashboardPendingCounts,
+} from './DashboardCountsContext';
 
-interface NavItem {
+export interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  countKey?: keyof DashboardPendingCounts;
 }
 
-interface NavGroup {
+export interface NavGroup {
+  id: string;
   label: string;
   items: NavItem[];
 }
 
-const NAV_GROUPS: NavGroup[] = [
+export const NAV_GROUPS: NavGroup[] = [
   {
+    id: 'overview',
     label: 'Overview',
     items: [{ label: 'Dashboard', href: '/', icon: LayoutDashboard }],
   },
   {
+    id: 'family-records',
     label: 'Family records',
     items: [
       { label: 'People', href: '/people', icon: Users },
       { label: 'Tree', href: '/tree', icon: Network },
-      { label: 'Claims', href: '/claims', icon: UserCheck },
-      { label: 'Change requests', href: '/change-requests', icon: FileCheck2 },
+      { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'pendingClaims' },
+      {
+        label: 'Change requests',
+        href: '/change-requests',
+        icon: FileCheck2,
+        countKey: 'pendingChanges',
+      },
       { label: 'Duplicates', href: '/duplicates', icon: Copy },
       { label: 'Branches', href: '/branches', icon: GitBranch },
       { label: 'Imports', href: '/imports', icon: Upload },
@@ -62,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'community',
     label: 'Community',
     items: [
       { label: 'Community', href: '/community', icon: Home },
@@ -69,11 +85,12 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Notices', href: '/broadcasts', icon: Megaphone },
       { label: 'Calendar', href: '/calendar', icon: Calendar },
       { label: 'Culture', href: '/cultural', icon: BookOpen },
-      { label: 'Household map', href: '/map', icon: MapPin },
+      { label: 'Household map', href: '/map', icon: MapPin, countKey: 'pendingLocations' },
       { label: 'Following', href: '/follows', icon: HeartHandshake },
     ],
   },
   {
+    id: 'operations',
     label: 'Operations',
     items: [
       { label: 'Audit history', href: '/audit', icon: Activity },
@@ -83,6 +100,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'account',
     label: 'Account',
     items: [
       { label: 'Profile', href: '/profile', icon: UserCircle },
@@ -93,21 +111,70 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+const COLLAPSED_GROUPS_KEY = 'kashyap_admin_nav_collapsed_groups';
+
+function readCollapsedGroups(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCollapsedGroups(value: Record<string, boolean>) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(value));
+  } catch {
+    // Ignore storage errors (private browsing, quota, disabled storage).
+  }
+}
+
 function isLinkActive(pathname: string, href: string): boolean {
   const baseHref = href.split('?')[0];
   if (baseHref === '/') return pathname === '/';
   return pathname === baseHref || pathname.startsWith(`${baseHref}/`);
 }
 
+function findActiveGroupId(pathname: string): string | null {
+  for (const group of NAV_GROUPS) {
+    if (group.items.some((item) => isLinkActive(pathname, item.href))) {
+      return group.id;
+    }
+  }
+  return null;
+}
+
 function SidebarContent({
   pathname,
+  collapsedGroups,
+  onToggleGroup,
   onNavigate,
   closeButton,
 }: {
   pathname: string;
+  collapsedGroups: Record<string, boolean>;
+  onToggleGroup: (groupId: string) => void;
   onNavigate?: () => void;
   closeButton?: React.ReactNode;
 }) {
+  const { counts } = useDashboardCounts();
+  const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
+
+  useEffect(() => {
+    const el = activeLinkRef.current;
+    if (!el) return;
+    try {
+      el.scrollIntoView({ block: 'nearest' });
+    } catch {
+      // Older environments may not support options object.
+    }
+  }, [pathname, collapsedGroups]);
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-maroon-800 px-4 py-4">
@@ -127,46 +194,105 @@ function SidebarContent({
 
       <nav
         aria-label="Administration navigation"
-        className="flex-1 overflow-y-auto px-3 py-4 space-y-5"
+        className="flex-1 space-y-4 overflow-y-auto px-3 py-4"
       >
-        {NAV_GROUPS.map((group) => (
-          <div key={group.label}>
-            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-maroon-200/80">
-              {group.label}
-            </p>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = isLinkActive(pathname, item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-300',
-                        active
-                          ? 'bg-maroon-700 text-white shadow-sm ring-1 ring-inset ring-gold-500/40'
-                          : 'text-maroon-100 hover:bg-maroon-800/80 hover:text-white',
-                      )}
-                    >
-                      <Icon
-                        className={cn(
-                          'h-4 w-4 shrink-0',
-                          active ? 'text-gold-300' : 'text-maroon-200',
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        {NAV_GROUPS.map((group) => {
+          const isOverview = group.id === 'overview';
+          const isCollapsed = !isOverview && Boolean(collapsedGroups[group.id]);
+          const groupPendingTotal = group.items.reduce((sum, item) => {
+            if (!item.countKey) return sum;
+            return sum + (counts[item.countKey] ?? 0);
+          }, 0);
+
+          return (
+            <div key={group.id}>
+              {isOverview ? (
+                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-maroon-200/80">
+                  {group.label}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleGroup(group.id)}
+                  aria-expanded={!isCollapsed}
+                  aria-controls={`nav-group-${group.id}`}
+                  className="mb-1 flex min-h-[36px] w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-maroon-200/90 transition-colors hover:bg-maroon-800/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{group.label}</span>
+                    {isCollapsed && groupPendingTotal > 0 && (
+                      <span
+                        aria-label={`${groupPendingTotal} pending`}
+                        className="rounded-full bg-gold-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-slate-950"
+                      >
+                        {groupPendingTotal}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none',
+                      isCollapsed && '-rotate-90',
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+
+              {!isCollapsed && (
+                <ul id={`nav-group-${group.id}`} className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = isLinkActive(pathname, item.href);
+                    const pendingCount = item.countKey ? counts[item.countKey] : undefined;
+
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          ref={active ? activeLinkRef : undefined}
+                          href={item.href}
+                          onClick={onNavigate}
+                          aria-current={active ? 'page' : undefined}
+                          className={cn(
+                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none lg:min-h-[38px]',
+                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-300',
+                            active
+                              ? 'bg-maroon-700 text-white shadow-sm ring-1 ring-inset ring-gold-500/40'
+                              : 'text-maroon-100 hover:bg-maroon-800/80 hover:text-white',
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-3">
+                            <Icon
+                              className={cn(
+                                'h-4 w-4 shrink-0',
+                                active ? 'text-gold-300' : 'text-maroon-200',
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {typeof pendingCount === 'number' && pendingCount > 0 && (
+                            <span
+                              aria-label={`${pendingCount} pending`}
+                              className={cn(
+                                'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none',
+                                active
+                                  ? 'bg-gold-300 text-slate-950'
+                                  : 'bg-gold-500/20 text-gold-100 ring-1 ring-inset ring-gold-300/40',
+                              )}
+                            >
+                              {pendingCount}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })}
       </nav>
 
       <div className="shrink-0 border-t border-maroon-800 px-4 py-3 text-xs text-maroon-200/80">
@@ -177,19 +303,47 @@ function SidebarContent({
   );
 }
 
-export function AdminShell({ children }: { children: React.ReactNode }) {
+function AdminShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousPathname = useRef(pathname);
 
   useEffect(() => {
+    const stored = readCollapsedGroups();
+    const activeGroup = findActiveGroupId(pathname);
+    if (activeGroup && stored[activeGroup]) {
+      setCollapsedGroups({ ...stored, [activeGroup]: false });
+    } else {
+      setCollapsedGroups(stored);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     if (previousPathname.current !== pathname) {
       previousPathname.current = pathname;
       setDrawerOpen(false);
+      const activeGroup = findActiveGroupId(pathname);
+      if (activeGroup) {
+        setCollapsedGroups((prev) => {
+          if (!prev[activeGroup]) return prev;
+          const next = { ...prev, [activeGroup]: false };
+          writeCollapsedGroups(next);
+          return next;
+        });
+      }
     }
   }, [pathname]);
+
+  const toggleGroup = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupId]: !prev[groupId] };
+      writeCollapsedGroups(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -228,8 +382,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen w-full min-w-0 bg-slate-50">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col bg-maroon-900 text-white">
-        <SidebarContent pathname={pathname} />
+      <aside className="hidden bg-maroon-900 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col">
+        <SidebarContent
+          pathname={pathname}
+          collapsedGroups={collapsedGroups}
+          onToggleGroup={toggleGroup}
+        />
       </aside>
 
       {/* Mobile navigation drawer */}
@@ -249,6 +407,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-maroon-900 text-white shadow-xl">
             <SidebarContent
               pathname={pathname}
+              collapsedGroups={collapsedGroups}
+              onToggleGroup={toggleGroup}
               onNavigate={() => setDrawerOpen(false)}
               closeButton={
                 <button
@@ -256,7 +416,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={closeDrawer}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-maroon-100 hover:bg-maroon-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-maroon-100 hover:bg-maroon-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
@@ -266,7 +426,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Main content area */}
+      {/* Main content area — consistently left-aligned across every route */}
       <div className="flex min-w-0 flex-1 flex-col">
         <AdminHeader
           onOpenMenu={() => setDrawerOpen(true)}
@@ -278,9 +438,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 focus:outline-none"
         >
-          <div className="mx-auto w-full max-w-7xl min-w-0">{children}</div>
+          <div className="w-full max-w-7xl min-w-0">{children}</div>
         </main>
       </div>
     </div>
+  );
+}
+
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  return (
+    <DashboardCountsProvider>
+      <AdminShellInner>{children}</AdminShellInner>
+    </DashboardCountsProvider>
   );
 }

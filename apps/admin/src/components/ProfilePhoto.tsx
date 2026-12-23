@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'lucide-react';
 import { ApiClient } from '../lib/api-client';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Field, Input } from './ui';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Field, FilePicker, Input } from './ui';
 
 type Crop = { left: number; top: number; width: number; height: number };
 const full: Crop = { left: 0, top: 0, width: 10000, height: 10000 };
@@ -241,17 +241,19 @@ export function ProfilePhoto({
           )}
           {error && <Alert variant="error">{error}</Alert>}
 
-          <Field label="Choose photo" htmlFor="profile-photo-input">
-            <input
-              id="profile-photo-input"
-              aria-label="Choose profile photo"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={busy}
-              onChange={(e) => void choose(e.target.files?.[0])}
-              className="block text-sm"
-            />
-          </Field>
+          <FilePicker
+            id="profile-photo-input"
+            ariaLabel="Choose profile photo"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            label="Choose photo"
+            helperText="JPEG, PNG, or WebP up to 10 MB"
+            onChange={(e) => void choose(e.target.files?.[0])}
+            onClear={() => {
+              setSelected(null);
+              selection.current++;
+            }}
+          />
 
           {selected && (
             <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">

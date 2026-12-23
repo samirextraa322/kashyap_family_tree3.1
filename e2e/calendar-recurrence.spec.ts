@@ -10,7 +10,7 @@ test('owner proposes explicit Gregorian recurrence, previews leap policy and wit
  await expect(panel.getByLabel(/Source event/)).toHaveValue(source.id);
  await panel.getByLabel(/Leap-day policy/).selectOption('MARCH_01');const reference=`Fictional browser evidence ${Date.now()}`;
  await panel.getByLabel(/Date evidence reference/).fill(reference);await panel.getByLabel(/I consent to private annual reminders/).check();await panel.getByRole('button',{name:/Propose for approval/}).click();
- let row=panel.getByRole('listitem').filter({hasText:reference});await expect(row).toContainText('PENDING');await row.getByRole('button',{name:/Preview next year/}).click();await expect(panel.getByRole('status')).toContainText('Delivery blocked');
- await page.reload();row=page.getByRole('region',{name:'Annual recurring reminders'}).getByRole('listitem').filter({hasText:reference});await expect(row).toContainText('MARCH_01');
- await panel.getByLabel(/Review or withdrawal reason/).fill('Fictional browser consent withdrawal');await row.getByRole('button',{name:/Withdraw/}).click();await expect(row).toContainText('WITHDRAWN');await expect(row.getByRole('button',{name:/Withdraw/})).toHaveCount(0);
+ let row=panel.getByRole('listitem').filter({hasText:reference});await expect(row).toContainText('Pending');await row.getByRole('button',{name:/Preview next year/}).click();await expect(panel.getByRole('status')).toContainText('Delivery blocked');
+ await page.reload();row=page.getByRole('region',{name:'Annual recurring reminders'}).getByRole('listitem').filter({hasText:reference});await expect(row).toContainText('March 01');
+ await panel.getByLabel(/Review or withdrawal reason/).fill('Fictional browser consent withdrawal');await row.getByRole('button',{name:/Withdraw/}).click();await expect(row).toContainText('Withdrawn');await expect(row.getByRole('button',{name:/Withdraw/})).toHaveCount(0);
 });

@@ -11,7 +11,7 @@ test('policy acknowledgement requires explicit selection and safely retries the 
   }else{await route.fulfill({json:{available:true,documents:[{...policy,acceptedAt:accepted?'2030-01-01':null}],history:[]}});}
  });
  await page.goto('/policies');const article=page.getByRole('article',{name:'PRIVACY 1',exact:true});const confirm=article.getByRole('button',{name:/Confirm acknowledgement/});
- await expect(confirm).toBeDisabled();await article.getByRole('checkbox').check();await confirm.click();await expect(page.getByRole('status')).toContainText('Unconfirmed');
+ await expect(confirm).toBeDisabled();await article.getByRole('checkbox').check();await confirm.click();await expect(page.getByRole('main').getByRole('alert')).toContainText('Unconfirmed');
  await expect(page.getByText('Private raw diagnostic',{exact:true})).toHaveCount(0);await expect(article.getByRole('checkbox')).toBeChecked();await confirm.click();
  await expect(article).toContainText('Acknowledged');expect(bodies).toHaveLength(2);expect(bodies[0]).toEqual({documentId:policy.id,contentHash:policy.contentHash,accepted:true});expect(bodies[1]).toEqual(bodies[0]);
 });

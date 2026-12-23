@@ -6,7 +6,7 @@ test('Central audit integrity is available in the console and denied to branch r
  await expect(page.getByRole('heading',{name:'Audit history',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Verify audit integrity',exact:true}).click();
  await expect(page.getByRole('status')).toContainText(/verified/i);
- await expect(page.getByRole('status')).not.toContainText('BROKEN');
+ await expect(page.getByRole('status')).not.toContainText(/broken/i);
  const response=await page.request.get(`${API}/audit/integrity`,{headers:await headers(page)});
  expect(response.ok(),await response.text()).toBeTruthy();
  const result=await response.json();expect(result.status).toBe('VERIFIED');expect(result.verifiedRecords).toBeGreaterThan(0);
@@ -22,7 +22,7 @@ test('Central audit integrity is available in the console and denied to branch r
 test('Central administrators can inspect redacted delivery backlog; branch reviewers and anonymous callers are denied',async({page,browser})=>{
  await login(page);await page.goto('/audit');
  await expect(page.getByRole('heading',{name:'Audit delivery',exact:true})).toBeVisible();
- await expect(page.getByText('This API process',{exact:false})).toContainText('TEST_DISABLED');
+ await expect(page.getByText(/^This API process:/)).toContainText('TEST_DISABLED');
  const response=await page.request.get(`${API}/audit/delivery`,{headers:await headers(page)});
  expect(response.ok(),await response.text()).toBeTruthy();expect(response.headers()['cache-control']).toBe('no-store');
  const data=await response.json();expect(data.backlog.pending).toBeGreaterThan(0);expect(data.worker.scope).toBe('THIS_API_PROCESS');
@@ -33,7 +33,7 @@ test('Central administrators can inspect redacted delivery backlog; branch revie
  for(const key of ['heldDispatches','expiredClaims','unknownDevices','rejectedDevices'])expect(data.backlog.pushProvider[key]).toBeGreaterThanOrEqual(0);
  for(const key of ['entity_id','actor_id','ip_address','user_agent','new_value','last_error'])expect(JSON.stringify(data)).not.toContain(key);
  await page.getByRole('button',{name:'Refresh delivery status',exact:true}).click();
- await expect(page.getByText('This API process',{exact:false})).toContainText('TEST_DISABLED');
+ await expect(page.getByText(/^This API process:/)).toContainText('TEST_DISABLED');
  const anonymous=await browser.newContext();
  try{expect((await anonymous.request.get(`${API}/audit/delivery`)).status()).toBe(401);}finally{await anonymous.close();}
  const context=await browser.newContext({extraHTTPHeaders:{Origin:`http://127.0.0.1:${process.env.ADMIN_PORT||'3002'}`}});
@@ -42,7 +42,7 @@ test('Central administrators can inspect redacted delivery backlog; branch revie
 
 test('Delivery refresh clears old status and presents an unavailable response without stale counts',async({page})=>{
  await login(page);await page.goto('/audit');
- await expect(page.getByText('This API process',{exact:false})).toContainText('TEST_DISABLED');
+ await expect(page.getByText(/^This API process:/)).toContainText('TEST_DISABLED');
  await page.route(`${API}/audit/delivery`,route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Private fictional upstream detail'})}));
  await page.getByRole('button',{name:'Refresh delivery status',exact:true}).click();
  await expect(page.getByRole('region',{name:'Audit delivery',exact:true}).getByRole('alert')).toContainText('Audit delivery status is unavailable');

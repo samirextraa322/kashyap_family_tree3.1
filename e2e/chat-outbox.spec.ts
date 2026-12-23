@@ -9,7 +9,7 @@ async function room(page:Page){
  const branch=(await branches.json()).find((b:any)=>b.code==='KASKI');
  const response=await page.request.post(`${API}/chat/conversations`,{headers:await headers(page),data:{type:'FAMILY_BRANCH',branchId:branch.id,title:`Outbox ${randomUUID()}`}});
  expect(response.ok(),await response.text()).toBeTruthy();const group=await response.json();
- await page.getByRole('button',{name:'Refresh conversations',exact:true}).click();
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByRole('button',{name:new RegExp(group.title)}).click();await expect(page.getByRole('status')).toHaveText('Live');return group;
 }
 async function compose(page:Page,content:string){await page.getByLabel('Your message',{exact:true}).fill(content);await page.getByRole('button',{name:'Send',exact:true}).click();}
@@ -50,7 +50,7 @@ test('Logout purges encrypted pending messages in every tab',async({page})=>{
  const staleSession=await second.evaluate(()=>({accessToken:localStorage.getItem('kashyap_admin_access_token'),user:JSON.parse(localStorage.getItem('kashyap_admin_user')!)}));
  let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
  await page.route('**/auth/logout',async route=>{await held;await route.continue();});
- try{await page.getByRole('button',{name:/Logout/}).click();await expect(second).toHaveURL(/\/login/);await second.reload();await expect(second.locator('input[type=tel]')).toBeVisible();await page.evaluate(payload=>{const c=new BroadcastChannel('kashyap_auth_channel');c.postMessage({type:'TOKEN_REFRESHED',...payload});c.close();},staleSession);await second.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));await expect(second.locator('input[type=tel]')).toBeVisible();expect(await second.evaluate(()=>localStorage.getItem('kashyap_admin_access_token'))).toBeNull();}finally{release();}
+ try{await page.getByRole('button',{name:'Account menu'}).click();await page.getByRole('menuitem',{name:'Log out'}).click();await expect(second).toHaveURL(/\/login/);await second.reload();await expect(second.locator('input[type=tel]')).toBeVisible();await page.evaluate(payload=>{const c=new BroadcastChannel('kashyap_auth_channel');c.postMessage({type:'TOKEN_REFRESHED',...payload});c.close();},staleSession);await second.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));await expect(second.locator('input[type=tel]')).toBeVisible();expect(await second.evaluate(()=>localStorage.getItem('kashyap_admin_access_token'))).toBeNull();}finally{release();}
  await expect(page).toHaveURL(/\/login/);await expect(second).toHaveURL(/\/login/);
  expect(await envelope(page)).toBeNull();expect(await page.evaluate(()=>localStorage.getItem('kashyap_admin_access_token'))).toBeNull();await second.close();
 });
@@ -59,7 +59,7 @@ test('Storage failure retains the composer and sends no network message',async({
  await page.addInitScript(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args:Parameters<typeof original>){if(this.transaction.db.name==='kashyap_chat_outbox_v1')throw new DOMException('Test full disk','QuotaExceededError');return original.apply(this,args);};});
  await room(page);let attempts=0;page.on('request',request=>{if(request.method()==='POST'&&/\/chat\/conversations\/[^/]+\/messages$/.test(request.url()))attempts++;});
  const content=`Unpersisted fictional intent ${randomUUID()}`;await compose(page,content);
- await expect(page.getByRole('alert')).toBeVisible();await expect(page.getByRole('textbox',{name:'Your message',exact:true})).toHaveValue(content);expect(attempts).toBe(0);
+ await expect(page.getByRole('main').getByRole('alert')).toBeVisible();await expect(page.getByRole('textbox',{name:'Your message',exact:true})).toHaveValue(content);expect(attempts).toBe(0);
 });
 
 

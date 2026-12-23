@@ -2,9 +2,10 @@
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Search } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { formatEnumLabel, formatGeneration } from '../../lib/format';
 import {
   Alert,
   Button,
@@ -12,8 +13,11 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  EmptyState,
   Field,
+  IdWithCopy,
   Input,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
@@ -67,23 +71,29 @@ export default function ExactLookupPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-3xl space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-36 w-full" />
-      </div>
+      <PageContainer width="reading" aria-label="Loading lookup">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
     return (
-      <Alert variant="info">
-        <Link href="/login?next=/lookup" className="font-medium underline">
-          Sign in to use administrative lookup.
-        </Link>
-      </Alert>
+      <PageContainer width="reading">
+        <Alert variant="info">
+          <Link href="/login?next=/lookup" className="font-medium underline">
+            Sign in to use administrative lookup.
+          </Link>
+        </Alert>
+      </PageContainer>
     );
   }
   if (!permitted) {
-    return <Alert variant="warning">Administrative authority required.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="warning">Administrative authority required.</Alert>
+      </PageContainer>
+    );
   }
 
   const rows = record
@@ -106,7 +116,13 @@ export default function ExactLookupPage() {
           ['Name in Nepali', record.result.primaryNameNepali, true],
           ['Name in English', record.result.primaryNameEnglish, false],
           ['Branch', record.result.branchName, false],
-          ['Generation', record.result.generation, false],
+          [
+            'Generation',
+            typeof record.result.generation === 'number'
+              ? formatGeneration(record.result.generation)
+              : 'Unavailable',
+            false,
+          ],
           ['Living status', formatEnumLabel(String(record.result.livingStatus || '')), false],
         ]
       : [
@@ -123,11 +139,11 @@ export default function ExactLookupPage() {
     : [];
 
   return (
-    <section className="max-w-3xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Family records"
-        title="Exact ID lookup"
-        description="Find records within your current authority by exact UUID."
+        title="ID lookup"
+        description="Use this when you already have an exact record ID from a support message, audit entry, or review queue. For searching by name, use People instead."
       />
 
       <Card>
@@ -150,11 +166,17 @@ export default function ExactLookupPage() {
                 <option value="CHANGE_REQUEST">Change request</option>
               </Select>
             </Field>
-            <Field label="Record ID" htmlFor="lookup-id" required>
+            <Field
+              label="Record ID"
+              htmlFor="lookup-id"
+              hint="Paste the full 36-character ID (UUID). Only records within your authority are returned."
+              required
+            >
               <Input
                 id="lookup-id"
                 required
                 disabled={busy}
+                placeholder="00000000-0000-4000-8000-000000000000"
                 value={id}
                 onChange={(e) => {
                   setId(e.target.value);
@@ -166,7 +188,8 @@ export default function ExactLookupPage() {
               />
             </Field>
             <Button variant="primary" type="submit" disabled={busy}>
-              {busy ? 'Searching...' : 'Find exact ID'}
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span>{busy ? 'Searching...' : 'Find exact ID'}</span>
             </Button>
           </form>
         </CardContent>
@@ -174,32 +197,42 @@ export default function ExactLookupPage() {
 
       {error && <Alert variant="error">{error}</Alert>}
 
+      {!record && !error && !busy && (
+        <EmptyState
+          icon={Search}
+          title="Enter a record ID to inspect"
+          description="Matching details within your permissions will appear here with direct links to review queues or person profiles."
+        />
+      )}
+
       {record && (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {formatEnumLabel(record.type)} · <span className="font-mono text-sm">{record.id}</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <section aria-label="Exact lookup result" className="space-y-4">
+        <section aria-label="Exact lookup result">
+          <Card>
+            <CardHeader className="space-y-1">
+              <CardTitle>{formatEnumLabel(record.type)}</CardTitle>
+              <IdWithCopy
+                id={record.id}
+                label={record.type === 'USER' ? 'Account ID' : 'ID'}
+              />
+            </CardHeader>
+            <CardContent className="space-y-4">
               {record.type === 'PERSON' && (
                 <Link
                   href={`/people/${encodeURIComponent(String(record.result.id || record.id))}`}
                   className="inline-block text-sm font-medium text-maroon-700 underline"
                 >
-                  Open person
+                  Open person profile
                 </Link>
               )}
-              <dl className="space-y-3 text-sm">
+              <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                 {rows.map(([label, value, isNepali]) => (
                   <div key={String(label)}>
-                    <dt className="font-semibold text-slate-700">{String(label)}</dt>
+                    <dt className="text-xs font-medium text-slate-500">{String(label)}</dt>
                     <dd
                       lang={isNepali ? 'ne' : undefined}
-                      className="whitespace-pre-wrap break-words text-slate-900"
+                      className="mt-0.5 whitespace-pre-wrap break-words font-medium text-slate-900"
                     >
-                      {String(value ?? '—')}
+                      {String(value ?? 'Unavailable')}
                     </dd>
                   </div>
                 ))}
@@ -217,10 +250,10 @@ export default function ExactLookupPage() {
                   Open change reviews
                 </Link>
               )}
-            </section>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </section>
       )}
-    </section>
+    </PageContainer>
   );
 }

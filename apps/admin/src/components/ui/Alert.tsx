@@ -37,7 +37,8 @@ export function Alert({
   ...props
 }: AlertProps) {
   const { container, icon: Icon } = styles[variant];
-  const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
+  const resolvedRole =
+    role ?? (variant === 'error' ? 'alert' : variant === 'success' ? 'status' : undefined);
   return (
     <div
       role={resolvedRole}

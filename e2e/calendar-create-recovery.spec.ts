@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {login,API} from './helpers/auth';
 
 const pendingKey='kashyap_calendar_pending_create';
-const open=async(page:any)=>{await page.getByRole('button',{name:/Create Event/}).click();return page.getByRole('dialog',{name:'Create event',exact:true});};
+const open=async(page:any)=>{await page.getByRole('button',{name:/Create event/i}).click();return page.getByRole('dialog',{name:'New calendar event',exact:true});};
 
 test('admin retries one immutable payload/key through token rotation without storing private content',async({page})=>{
  await login(page);await page.goto('/calendar');

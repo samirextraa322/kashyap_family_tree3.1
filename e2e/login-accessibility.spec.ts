@@ -1,6 +1,6 @@
 import { test, expect, request as requestFactory } from '@playwright/test';
 import { Role } from '@kashyap/contracts';
-import { API, login, headers } from './helpers/auth';
+import { API, login, logoutFromMenu, headers } from './helpers/auth';
 
 test('A keyboard user can skip the administration navigation to the main landmark', async ({ page }) => {
   await page.goto('/login');
@@ -57,14 +57,14 @@ test('A current central administrator can sign in normally, restore the session 
       headers: administratorHeaders, data: { userId: account.user.id, role: Role.CENTRAL_ADMIN },
     });
     expect(granted.ok(), await granted.text()).toBeTruthy();
-    await page.getByRole('button', { name: /Logout/ }).click();
+    await logoutFromMenu(page);
     await expect(page).toHaveURL(/\/login/);
     await login(page, phone);
     await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Executive Dashboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Executive dashboard', exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Executive Dashboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Executive dashboard', exact: true })).toBeVisible();
     const delivery = await page.request.get(`${API}/audit/delivery`, { headers: await headers(page) });
     expect(delivery.ok(), await delivery.text()).toBeTruthy();
     expect(delivery.headers()['cache-control']).toBe('no-store');

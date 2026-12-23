@@ -20,6 +20,7 @@ test('reviewer issues a one-time code and can revoke it after reopening the Pers
   expect(created.ok()).toBeTruthy();
   const { id: personId } = await created.json();
   await page.goto(`/people/${personId}`);
+  await page.getByRole('tab', { name: 'Invitation' }).click();
   await page.getByRole('button', { name: 'Create invitation' }).click();
   await page.getByLabel('Recipient email').fill('invitation-fixture@example.test');
   await page.getByLabel('Reason', { exact: true }).fill('Fictional account linking check');
@@ -29,6 +30,7 @@ test('reviewer issues a one-time code and can revoke it after reopening the Pers
   await expect(page.getByLabel('Invitation code')).toHaveCount(0);
 
   await page.reload();
+  await page.getByRole('tab', { name: 'Invitation' }).click();
   await page.getByRole('button', { name: 'Pending invitations' }).click();
   await page.getByRole('button', { name: /Manage invitation/ }).click();
   await expect(page.getByLabel('Invitation code')).toHaveCount(0);
