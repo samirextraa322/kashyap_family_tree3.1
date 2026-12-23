@@ -64,6 +64,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   final _reason=TextEditingController();
+  final _scroll=ScrollController();
   final _evidence=<Map<String,dynamic>>[];
   bool _expired=false,_loading=false,_saving=false,_uploading=false,_confirm=false,_notice=false,_closeConfirmed=false;
   String? _errorKey,_cursor,_resultNoticeKey;
@@ -121,7 +122,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
       if(!_current)return;
       confirmed=true;_reason.clear();_evidence.clear();_confirm=_notice=false;
     }catch(_){if(_current)setState(()=>_errorKey='unavailable');}
-    finally{if(_current){setState(()=>_saving=false);if(confirmed)await _load();}}
+    finally{if(_current){setState(()=>_saving=false);_showOutcome();if(confirmed)await _load();}}
   }
   Future<void> _resolve()async{
     if(!_current||_saving||_loading||_uploading||!_closeConfirmed||!_api.hasPendingDispute)return;
@@ -131,10 +132,12 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
       confirmed=true;_reason.clear();_evidence.clear();_confirm=_notice=_closeConfirmed=false;
       _resultNoticeKey=result['outcome']=='ABANDONED'?'abandoned':'recovered';
     }catch(_){if(_current)setState(()=>_errorKey='unavailable');}
-    finally{if(_current){setState(()=>_saving=false);if(confirmed)await _load();}}
+    finally{if(_current){setState(()=>_saving=false);_showOutcome();if(confirmed)await _load();}}
   }
+  // The error, notice and recovery buttons are at the top; the send button is further down.
+  void _showOutcome()=>WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&_scroll.hasClients)_scroll.jumpTo(0);});
   @override
-  void dispose(){_api.sessionChanges.removeListener(_changed);_reason.dispose();_evidence.clear();super.dispose();}
+  void dispose(){_api.sessionChanges.removeListener(_changed);_reason.dispose();_scroll.dispose();_evidence.clear();super.dispose();}
   @override
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
@@ -151,7 +154,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
             ? copy(ne: 'दर्ता भएको विवाद पुनः प्राप्त भयो।', en: 'Recorded dispute recovered.')
             : null;
     return Scaffold(appBar:AppBar(title:Text(labels['title']!)),
-    body:!_current?Center(child:Text(cLabels['session']!)):ListView(padding:const EdgeInsets.all(16),children:[
+    body:!_current?Center(child:Text(cLabels['session']!)):ListView(controller:_scroll,padding:const EdgeInsets.all(16),children:[
       if(_loading||_saving||_uploading)const Center(child:CircularProgressIndicator()),
       if(errorMessage!=null)Semantics(liveRegion:true,child:Text(errorMessage)),
       if(noticeMessage!=null)Semantics(liveRegion:true,child:Text(noticeMessage)),

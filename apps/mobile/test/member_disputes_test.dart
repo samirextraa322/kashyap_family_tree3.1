@@ -51,6 +51,25 @@ void main(){
   expect(find.text(disputeStatuses()['OPEN']!),findsOneWidget);
  });
 
+ testWidgets('a failed submission brings the message and recovery buttons into view',(tester)async{
+  await tester.binding.setSurfaceSize(const Size(360,480));addTearDown(()=>tester.binding.setSurfaceSize(null));
+  final api=GenealogyApiService(client:MockClient((r)async{
+   if(r.method=='GET')return jsonResponse({'items':[for(var i=0;i<8;i++){'id':dispute,'targetPersonId':person,
+    'reason':'Earlier synthetic dispute $i','status':'DISMISSED','resolutionNotes':'Fictional note $i'}],'nextCursor':null});
+   return http.Response('{}',409);
+  }))..setAuthToken(token('owner'));addTearDown(api.dispose);
+  await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api,personId:person)));await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional closed claim');
+  await tester.ensureVisible(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
+  final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
+  await tester.ensureVisible(submit);await tester.pumpAndSettle();
+  await tester.tap(submit);await tester.pumpAndSettle();
+  expect(api.hasPendingDispute,isTrue);
+  expect(find.text(disputeLabels()['unavailable']!).hitTestable(),findsOneWidget);
+  expect(find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!).hitTestable(),findsOneWidget);
+ });
+
  test('authoritative closure reuses immutable body and survives uncertain durable cleanup',()async{
   final store=FailingDisputeStore();final sent=<Map<String,dynamic>>[];var failCleanup=true;
   final api=GenealogyApiService(sessionStore:store,chatOutboxStore:MemoryChatOutboxStore(),client:MockClient((r)async{
