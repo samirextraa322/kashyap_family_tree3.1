@@ -466,7 +466,7 @@ class _MemorialFormState extends State<MemorialForm> {
             ),
             onPressed: () => Navigator.of(context).maybePop(false),
           ),
-          title: Text(copy(ne: 'स्मृति प्रस्ताव', en: 'Propose a memorial')),
+          title: Text(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
         ),
         body: Center(
           child: Padding(
@@ -499,7 +499,7 @@ class _MemorialFormState extends State<MemorialForm> {
           ),
           onPressed: _submitting ? null : _goBack,
         ),
-        title: Text(copy(ne: 'स्मृति प्रस्ताव', en: 'Propose a memorial')),
+        title: Text(copy(ne: 'स्मृति पृष्ठ थप्नुहोस्', en: 'Add a memorial page')),
       ),
       body: SafeArea(
         child: SingleChildScrollView(

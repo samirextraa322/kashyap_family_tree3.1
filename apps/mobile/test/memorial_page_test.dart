@@ -192,7 +192,7 @@ void main() {
 
         expect(find.byKey(const Key('memorial-empty-message')), findsOneWidget);
         expect(find.byKey(const Key('memorial-propose-button')), findsOneWidget);
-        expect(find.text('Propose a memorial'), findsOneWidget);
+        expect(find.text('Add a memorial page'), findsOneWidget);
       },
     );
 

@@ -5,14 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/widgets/family_choice.dart';
 import 'native_session_test.dart' show jsonResponse;
 
 Future<void> choose(WidgetTester tester, String key, String label) async {
-  final dropdown = find.byKey(ValueKey(key));
-  await tester.ensureVisible(dropdown);
-  await tester.tap(dropdown);
+  final question = find.byKey(ValueKey(key));
+  final answer = find.descendant(of: question, matching: find.text(label));
+  await tester.ensureVisible(answer);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
+  await tester.tap(answer);
   await tester.pumpAndSettle();
 }
 
@@ -23,7 +24,7 @@ Future<void> spouseForm(WidgetTester tester, GenealogyApiService api) async {
           personName: 'Synthetic target',
           apiService: api)));
   await tester.pumpAndSettle();
-  await choose(tester, 'proposal-request-type', 'Add Spouse');
+  await choose(tester, 'proposal-request-type', 'Add spouse');
 }
 
 Future<void> submit(WidgetTester tester) async {
@@ -43,8 +44,8 @@ Future<void> nameAndReason(WidgetTester tester) async {
 void main() {
   for (final state in {
     'LIVING': 'Living',
-    'DECEASED': 'Deceased',
-    'UNKNOWN': 'Unknown'
+    'DECEASED': 'Passed away',
+    'UNKNOWN': 'Not sure'
   }.entries) {
     testWidgets(
         'new spouse proposal sends explicitly selected ${state.key} facts only',
@@ -61,15 +62,15 @@ void main() {
       await spouseForm(tester, api);
       expect(
           tester
-              .widget<DropdownButtonFormField<String>>(
+              .widget<FamilyChoice<String>>(
                   find.byKey(const ValueKey('spouse-gender')))
-              .initialValue,
+              .value,
           isNull);
       expect(
           tester
-              .widget<DropdownButtonFormField<String>>(
+              .widget<FamilyChoice<String>>(
                   find.byKey(const ValueKey('spouse-living-status')))
-              .initialValue,
+              .value,
           isNull);
       await nameAndReason(tester);
       await tester.enterText(find.byKey(const ValueKey('spouse-english-name')),
@@ -91,7 +92,7 @@ void main() {
     });
   }
   testWidgets(
-      'spouse name, gender, living status and reason are each required before a request',
+      'spouse name, gender and living status are required, the note is optional',
       (tester) async {
     var writes = 0;
     final api = GenealogyApiService(client: MockClient((r) async {
@@ -116,7 +117,8 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey('new-proposal-reason')), ' ');
     await submit(tester);
-    expect(writes, 0);
+    expect(writes, 1);
+    expect(find.text('Sent'), findsOneWidget);
   });
   testWidgets(
       'switching other request drafts into spouse does not leak fields or inferred identity',
@@ -138,14 +140,14 @@ void main() {
     await tester.enterText(
         find.byType(TextField).at(1), 'Do not copy occupation');
     await choose(
-        tester, 'proposal-request-type', 'Record Death');
+        tester, 'proposal-request-type', 'Record a passing');
     await tester.enterText(
         find.byKey(const ValueKey('death-date-bs')), '2083-01-02');
     await tester.enterText(find.byKey(const ValueKey('death-year-bs')), '2083');
-    await choose(tester, 'proposal-request-type', 'Add Child');
+    await choose(tester, 'proposal-request-type', 'Add child');
     await tester.enterText(find.byKey(const ValueKey('child-nepali-name')),
         'Do not copy child name');
-    await choose(tester, 'proposal-request-type', 'Add Spouse');
+    await choose(tester, 'proposal-request-type', 'Add spouse');
     expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('spouse-nepali-name')))
@@ -154,13 +156,13 @@ void main() {
         isEmpty);
     expect(
         tester
-            .widget<DropdownButtonFormField<String>>(
+            .widget<FamilyChoice<String>>(
                 find.byKey(const ValueKey('spouse-gender')))
-            .initialValue,
+            .value,
         isNull);
     await nameAndReason(tester);
     await choose(tester, 'spouse-gender', 'Other');
-    await choose(tester, 'spouse-living-status', 'Deceased');
+    await choose(tester, 'spouse-living-status', 'Passed away');
     await submit(tester);
     expect(sent!['proposedChanges'], {
       'primaryNameNepali': 'परीक्षण जीवनसाथी',
@@ -183,7 +185,7 @@ void main() {
     await choose(tester, 'spouse-gender', 'Other');
     await choose(tester, 'spouse-living-status', 'Living');
     final callback = tester
-        .widget<ElevatedButton>(
+        .widget<FilledButton>(
             find.byKey(const ValueKey('new-proposal-submit')))
         .onPressed!;
     api.setAuthToken('replacement-session');
@@ -211,7 +213,7 @@ void main() {
     await choose(tester, 'spouse-gender', 'Female');
     await choose(tester, 'spouse-living-status', 'Living');
     final callback = tester
-        .widget<ElevatedButton>(
+        .widget<FilledButton>(
             find.byKey(const ValueKey('new-proposal-submit')))
         .onPressed!;
     callback();
@@ -220,7 +222,7 @@ void main() {
     expect(writes, 1);
     expect(
         tester
-            .widget<ElevatedButton>(
+            .widget<FilledButton>(
                 find.byKey(const ValueKey('new-proposal-submit')))
             .onPressed,
         isNull);

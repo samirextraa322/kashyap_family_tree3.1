@@ -813,8 +813,8 @@ void main() {
       );
       expect(enText, contains('Sita Sharma'));
       expect(enText, contains('Family connections'));
-      expect(enText, contains('Add my parent'));
-      expect(enText, contains('Add my child'));
+      expect(enText, contains('My parent'));
+      expect(enText, contains('My child'));
       expect(enText, contains('https://example.org/app'));
       expect(enText, isNot(contains('@')));
       expect(enText, isNot(contains('token')));

@@ -5,6 +5,8 @@ import '../models/person.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
+import 'change_request_screen.dart';
 import 'link_requests_screen.dart';
 
 /// Proposes a parent-child relationship. Pops with the resulting status, or
@@ -196,20 +198,22 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
             child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
-              Text(copy(
-                  ne: 'अर्को व्यक्तिले पुष्टि गर्नुपर्छ। जीवनसाथी, दिवंगत आफन्त वा खाता नभएका व्यक्तिका लागि संशोधन अनुरोध नै प्रयोग गर्नुहोस्।',
-                  en: 'The other person must confirm. For spouses, deceased relatives or people without an account, use a change request.')),
-              const SizedBox(height: 16),
+              Text(
+                  copy(
+                      ne: 'एपमा भएका आफन्तलाई खोज्नुहोस्। उहाँले पुष्टि गरेपछि सम्बन्ध जोडिन्छ।',
+                      en: 'Find a relative who uses the app. You are connected once they confirm.'),
+                  style: Theme.of(context).textTheme.bodyLarge),
+              const SizedBox(height: 20),
               Wrap(spacing: 8, children: [
                 choice(
                     'link-relation-parent',
-                    copy(ne: 'मेरो अभिभावक थप्ने', en: 'Add my parent'),
+                    copy(ne: 'मेरो अभिभावक', en: 'My parent'),
                     _relation == 'PARENT_OF_ME',
                     () => _relation = 'PARENT_OF_ME'),
                 if (widget.ownPersonId != null)
                   choice(
                       'link-relation-child',
-                      copy(ne: 'मेरो सन्तान थप्ने', en: 'Add my child'),
+                      copy(ne: 'मेरो सन्तान', en: 'My child'),
                       _relation == 'CHILD_OF_ME',
                       () => _relation = 'CHILD_OF_ME'),
               ]),
@@ -242,6 +246,13 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                   key: Key('link-person-${person.id}'),
                   contentPadding: EdgeInsets.zero,
                   selected: selected?.id == person.id,
+                  leading: PersonAvatar(
+                      api: widget.api,
+                      personId: person.id,
+                      photoVersion: person.photoVersion,
+                      name: _name(person),
+                      size: 44,
+                      deceased: person.livingStatus == LivingStatus.deceased),
                   title: Text(_name(person)),
                   subtitle: person.generation == null
                       ? null
@@ -298,6 +309,31 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       : copy(
                           ne: 'पुष्टि गरी पठाउनुहोस्',
                           en: 'Confirm and send'))),
+              if (widget.ownPersonId case final own?) ...[
+                const SizedBox(height: 28),
+                HeritageHeading(copy(
+                    ne: 'उहाँ एपमा हुनुहुन्न?', en: 'Are they not on the app?')),
+                Text(copy(
+                    ne: 'जीवनसाथी, दिवंगत आफन्त वा खाता नभएका व्यक्तिलाई यहाँबाट थप्नुहोस्।',
+                    en: 'Add a spouse, someone who has passed away or a person without an account here.')),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                    key: const Key('link-add-other'),
+                    onPressed: _busy
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                                builder: (_) => ChangeRequestScreen(
+                                    personId: own,
+                                    personName: '',
+                                    initialType: _relation == 'CHILD_OF_ME'
+                                        ? 'ADD_CHILD'
+                                        : 'ADD_PARENT',
+                                    apiService: widget.api))),
+                    child: Text(copy(
+                        ne: 'विवरण लेखेर थप्नुहोस्', en: 'Write their details'))),
+              ],
             ])));
   }
 }

@@ -321,23 +321,38 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             maxLines: 4,
                             onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
-                              labelText: copy(
-                                ne: 'तपाईंको टिप्पणी',
-                                en: 'Your comment',
-                              ),
+                              filled: true,
+                              fillColor: AppTheme.stone,
+                              counterText: '',
+                              hintText: copy(
+                                  ne: 'टिप्पणी लेख्नुहोस्',
+                                  en: 'Write a comment'),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 20, vertical: 13),
+                              border: _composerBorder,
+                              enabledBorder: _composerBorder,
+                              focusedBorder: _composerBorder.copyWith(
+                                  borderSide: const BorderSide(
+                                      color: AppTheme.sindoor, width: 1.5)),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        FilledButton(
+                        const SizedBox(width: 10),
+                        IconButton(
+                          tooltip: copy(ne: 'पठाउनुहोस्', en: 'Send comment'),
                           onPressed: _busy ||
                                   _loading ||
                                   _text.text.trim().isEmpty
                               ? null
                               : _send,
-                          child: Text(
-                            copy(ne: 'पठाउनुहोस्', en: 'Send comment'),
+                          style: IconButton.styleFrom(
+                            backgroundColor: AppTheme.sindoor,
+                            disabledBackgroundColor: AppTheme.stone,
+                            foregroundColor: Colors.white,
+                            disabledForegroundColor: AppTheme.textMuted,
+                            minimumSize: const Size(50, 50),
                           ),
+                          icon: const Icon(Icons.send_rounded, size: 22),
                         ),
                       ],
                     ),
@@ -350,6 +365,9 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       ),
     );
   }
+  static final _composerBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none);
+
   Widget _buildCommentRow(BuildContext context, Map comment) {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;

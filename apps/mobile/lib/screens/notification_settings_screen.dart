@@ -202,13 +202,13 @@ class _NotificationSettingsScreenState
                 color: AppTheme.textDark,
               ),
               title: Text(copy(
-                ne: 'पृष्ठभूमि सूचना जाँचसूची',
-                en: 'Background notification checklist',
+                ne: 'सूचना ढिलो आउँछ?',
+                en: 'Notifications arriving late?',
               )),
               subtitle: Text(
                 copy(
-                  ne: 'रिमाइन्डर समयमै आउन ब्याट्री सेटिङ जाँच गर्नुहोस्',
-                  en: 'Keep reminders reliable on this device',
+                  ne: 'यो फोनको ब्याट्री सेटिङ मिलाउनुहोस्',
+                  en: 'Check the battery settings of this phone',
                 ),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -218,7 +218,7 @@ class _NotificationSettingsScreenState
             ),
           const Divider(color: AppTheme.outline),
           Text(
-            copy(ne: 'सूचना प्राथमिकताहरू', en: 'Preferences'),
+            copy(ne: 'केको सूचना पाउने?', en: 'What to notify me about'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           if (_failed) ...[
@@ -243,8 +243,8 @@ class _NotificationSettingsScreenState
           ],
           if (preferences != null)
             for (final item in <(String, String)>[
-              ('inAppEnabled', copy(ne: 'इन एप सूचना', en: 'In app')),
-              ('workflowEnabled', copy(ne: 'दाबी र संशोधन', en: 'Workflows')),
+              ('inAppEnabled', copy(ne: 'एपभित्रका सूचना', en: 'Inside the app')),
+              ('workflowEnabled', copy(ne: 'अनुरोध र स्वीकृति', en: 'Requests and approvals')),
               ('chatEnabled', copy(ne: 'सन्देश', en: 'Messages')),
               ('familyEventsEnabled', copy(ne: 'कार्यक्रम', en: 'Events')),
             ])

@@ -47,9 +47,9 @@ void main() {
       ),
     );
 
-    expect(find.text('Target person: रामचन्द्र अधिकारी'), findsOneWidget);
-    expect(find.text('Edit Details'), findsOneWidget);
-    expect(find.text('Submit Proposal'), findsOneWidget);
+    expect(find.text('For रामचन्द्र अधिकारी'), findsOneWidget);
+    expect(find.text('Fix details'), findsOneWidget);
+    expect(find.text('Send for review'), findsOneWidget);
   });
 
   testWidgets('ProfilePrivacyScreen renders privacy dropdowns and inputs', (WidgetTester tester) async {

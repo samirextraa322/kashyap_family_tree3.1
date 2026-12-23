@@ -46,10 +46,10 @@ String buildInviteShareText({
           '२. आफ्नो इमेलबाट साइन इन गर्नुहोस्।',
           '३. पारिवारिक सम्बन्ध खोल्नुहोस्।',
           if (hasName) ...[
-            '४. "मेरो अभिभावक थप्ने" वा "मेरो सन्तान थप्ने" छान्नुहोस् र $cleanName छान्नुहोस्।',
+            '४. "मेरो अभिभावक" वा "मेरो सन्तान" छान्नुहोस् र $cleanName छान्नुहोस्।',
             '५. $cleanName ले तपाईंको सम्बन्ध पुष्टि गर्नुहुनेछ।',
           ] else ...[
-            '४. "मेरो अभिभावक थप्ने" वा "मेरो सन्तान थप्ने" छान्नुहोस् र परिवारका सदस्य छान्नुहोस्।',
+            '४. "मेरो अभिभावक" वा "मेरो सन्तान" छान्नुहोस् र परिवारका सदस्य छान्नुहोस्।',
             '५. उहाँले तपाईंको सम्बन्ध पुष्टि गर्नुहुनेछ।',
           ],
           if (link != null) ...['', 'डाउनलोड: $link'],
@@ -62,10 +62,10 @@ String buildInviteShareText({
           '2. Sign in with your email.',
           '3. Open Family connections.',
           if (hasName) ...[
-            '4. Choose "Add my parent" or "Add my child", and pick $cleanName.',
+            '4. Choose "My parent" or "My child", and pick $cleanName.',
             '5. They will confirm your connection.',
           ] else ...[
-            '4. Choose "Add my parent" or "Add my child", and pick your family member.',
+            '4. Choose "My parent" or "My child", and pick your family member.',
             '5. They will confirm your connection.',
           ],
           if (link != null) ...['', 'Download: $link'],

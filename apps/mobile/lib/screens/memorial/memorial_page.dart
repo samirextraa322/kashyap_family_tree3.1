@@ -629,8 +629,8 @@ class _MemorialEmptyView extends StatelessWidget {
                           onPressed: onPropose,
                           child: Text(
                             copy(
-                              ne: 'स्मृति प्रस्ताव गर्नुहोस्',
-                              en: 'Propose a memorial',
+                              ne: 'स्मृति पृष्ठ थप्नुहोस्',
+                              en: 'Add a memorial page',
                             ),
                             textAlign: TextAlign.center,
                           ),

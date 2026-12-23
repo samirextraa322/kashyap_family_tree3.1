@@ -9,10 +9,10 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 import 'parent_proposal_creation_test.dart' show choose, submit;
 
-const parentLabel = 'Add Biological Parent';
-const spouseLabel = 'Add Spouse';
-const existingLabel = 'Existing person';
-const newLabel = 'New person';
+const parentLabel = 'Add parent';
+const spouseLabel = 'Add spouse';
+const existingLabel = 'Yes, find them';
+const newLabel = 'No, add them';
 
 Map<String, dynamic> person(String id, String name) => {
       'id': id,
@@ -255,7 +255,7 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey('new-proposal-reason')), 'Synthetic reason');
     final callback = tester
-        .widget<ElevatedButton>(
+        .widget<FilledButton>(
             find.byKey(const ValueKey('new-proposal-submit')))
         .onPressed!;
     await search(tester, 'parent', 'Late');
@@ -283,7 +283,7 @@ void main() {
     await search(tester, 'parent', 'Name');
     await select(tester, 'parent', 'selected');
     await tester.enterText(find.byKey(const ValueKey('new-proposal-reason')), 'Synthetic reason');
-    final callback = tester.widget<ElevatedButton>(find.byKey(const ValueKey('new-proposal-submit'))).onPressed!;
+    final callback = tester.widget<FilledButton>(find.byKey(const ValueKey('new-proposal-submit'))).onPressed!;
     await submit(tester);
     expect(writes, 1);
     callback();

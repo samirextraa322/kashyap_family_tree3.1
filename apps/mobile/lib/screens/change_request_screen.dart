@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_error.dart';
+import '../services/friendly_time.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../models/person.dart';
+import '../widgets/family_choice.dart';
 import '../widgets/family_date_picker.dart';
 import 'my_change_requests_screen.dart';
 
@@ -24,7 +26,11 @@ class ChangeRequestScreen extends StatefulWidget {
     required this.personId,
     required this.personName,
     required this.apiService,
+    this.initialType = 'EDIT_PERSON',
   });
+
+  /// What the member came to do, such as `ADD_CHILD`.
+  final String initialType;
 
   @override
   State<ChangeRequestScreen> createState() => _ChangeRequestScreenState();
@@ -54,18 +60,19 @@ class _RelativeSelectionDraft {
 }
 
 class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
-  String _changeType = 'EDIT_PERSON';
+  late String _changeType = widget.initialType;
   late final int _session;
   late final GenealogyApiService _api;
   late final String _targetPersonId;
   static const _picker = MethodChannel('kashyap/chat_attachments');
   Map<String, String> _evidenceTypes(BuildContext context) => {
-    'family_photo': context.launchText(ne: 'पारिवारिक फोटो', en: 'Family photo'),
-    'event_invitation':
-        context.launchText(ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
-    'clan_record':
-        context.launchText(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
-  };
+        'family_photo':
+            context.launchText(ne: 'पारिवारिक फोटो', en: 'Family photo'),
+        'event_invitation': context.launchText(
+            ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
+        'clan_record':
+            context.launchText(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
+      };
   final _evidence = <String, String>{};
   String _evidenceType = 'family_photo';
   String? _evidenceErrorKey;
@@ -90,8 +97,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _spouseEnglishName = TextEditingController(),
       _parentNepaliName = TextEditingController(),
       _parentEnglishName = TextEditingController();
-  String _gender = 'OTHER';
-  String? _spouseGender,
+  String? _childGender,
+      _spouseGender,
       _spouseLivingStatus,
       _parentGender,
       _parentLivingStatus;
@@ -147,6 +154,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         }
         _parentSelection.clear();
         _spouseSelection.clear();
+        _childGender = null;
         _spouseGender = null;
         _spouseLivingStatus = null;
         _parentGender = null;
@@ -161,7 +169,6 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   final _reasonController = TextEditingController();
   bool _submitting = false;
   String? _message;
-  String? _messageKey;
   bool _isSuccess = false;
 
   @override
@@ -227,12 +234,14 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     if (!_current || _submitting || _isSuccess || _uploadingEvidence) {
       return;
     }
-    if (_reasonController.text.trim().isEmpty) {
+    // Only a passing must say how it is known; adding family needs no essay.
+    final reason = _reasonController.text.trim();
+    if (reason.isEmpty && _changeType == 'RECORD_DEATH') {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text(context.launchText(
-          ne: 'संशोधनको कारण खुलाउन अनिवार्य छ।',
-          en: 'A reason is required for this change request.',
+          ne: 'यो कसरी थाहा भयो, छोटकरीमा लेख्नुहोस्।',
+          en: 'Please write how you know this.',
         ))),
       );
       return;
@@ -241,18 +250,17 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     setState(() {
       _submitting = true;
       _message = null;
-      _messageKey = null;
     });
 
     final copy = context.launchText;
     try {
       Map<String, dynamic> proposedChanges;
       if (_changeType == 'ADD_CHILD') {
-        if (_nepaliName.text.trim().isEmpty) {
+        if (_nepaliName.text.trim().isEmpty || _childGender == null) {
           throw FormatException(
             copy(
-              ne: 'बच्चाको नेपाली नाम आवश्यक छ',
-              en: 'Child name required',
+              ne: 'सन्तानको नाम लेखेर लिङ्ग छान्नुहोस्।',
+              en: 'Write the child’s name and choose a gender.',
             ),
           );
         }
@@ -260,7 +268,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           'primaryNameNepali': _nepaliName.text.trim(),
           if (_englishName.text.trim().isNotEmpty)
             'primaryNameEnglish': _englishName.text.trim(),
-          'gender': _gender,
+          'gender': _childGender,
           'livingStatus': 'LIVING',
         };
       } else if ((_changeType == 'ADD_SPOUSE' || _addingParent) &&
@@ -290,12 +298,12 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           throw FormatException(
             _addingParent
                 ? copy(
-                    ne: 'अभिभावकको नाम, लिङ्ग र जीवित अवस्था छान्नुहोस्',
-                    en: 'Enter parent name and explicitly choose gender and living status',
+                    ne: 'नाम लेखेर लिङ्ग र जीवित छन् कि छैनन् छान्नुहोस्।',
+                    en: 'Write the name, then choose gender and whether they are living.',
                   )
                 : copy(
-                    ne: 'जीवनसाथीको नाम, लिङ्ग र जीवित अवस्था छान्नुहोस्',
-                    en: 'Enter spouse name and explicitly choose gender and living status',
+                    ne: 'नाम लेखेर लिङ्ग र जीवित छन् कि छैनन् छान्नुहोस्।',
+                    en: 'Write the name, then choose gender and whether they are living.',
                   ),
           );
         }
@@ -314,8 +322,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             year.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(year)) {
           throw FormatException(
             copy(
-              ne: 'BS मिति YYYY-MM-DD वा चार अङ्कको वर्ष दिनुहोस्',
-              en: 'Enter a stored BS date/year; no conversion',
+              ne: 'पात्रोबाट मिति छान्नुहोस् वा चार अङ्कको वर्ष मात्र लेख्नुहोस्।',
+              en: 'Pick the date from the calendar, or write only the four-digit year.',
             ),
           );
         }
@@ -324,6 +332,13 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           if (year.isNotEmpty) 'deathYearBs': int.parse(year),
         };
       } else {
+        if (_birthPlaceController.text.trim().isEmpty &&
+            _occupationController.text.trim().isEmpty) {
+          throw FormatException(copy(
+            ne: 'सच्याउनुपर्ने विवरण लेख्नुहोस्।',
+            en: 'Write what should be changed.',
+          ));
+        }
         proposedChanges = {
           if (_birthPlaceController.text.trim().isNotEmpty)
             'birthPlace': _birthPlaceController.text.trim(),
@@ -336,7 +351,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         targetPersonId: widget.personId,
         type: _changeType,
         proposedChanges: proposedChanges,
-        reason: _reasonController.text.trim(),
+        reason: reason.isEmpty
+            ? copy(ne: 'टिप्पणी दिइएको छैन।', en: 'No note was given.')
+            : reason,
         evidenceAssetIds: _evidence.keys.toList(),
       );
 
@@ -348,7 +365,6 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       setState(() {
         _isSuccess = true;
         _message = null;
-        _messageKey = 'submitted';
       });
     } catch (e) {
       if (!mounted ||
@@ -358,8 +374,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       }
       setState(() {
         _isSuccess = false;
-        _messageKey = null;
-        _message = friendlyError(e, nepali: context.usesNepali);
+        // Our own checks already speak plainly.
+        _message = e is FormatException
+            ? e.message
+            : friendlyError(e, nepali: context.usesNepali);
       });
     } finally {
       if (mounted) {
@@ -423,67 +441,67 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     final labels = claimLabels(nepali: context.usesNepali);
     final evidenceTypes = _evidenceTypes(context);
     return [
-    const SizedBox(height: 16),
-    Text(labels['notice']!),
-    CheckboxListTile(
-      key: const ValueKey('proposal-evidence-notice'),
-      value: _evidenceNotice,
-      onChanged: _canEditEvidence
-          ? (value) {
-              if (!_canEditEvidence) return;
-              setState(() {
-                _evidenceNotice = value ?? false;
-                if (!_evidenceNotice) _evidence.clear();
-              });
-            }
-          : null,
-      title: Text(labels['noticeCheck']!),
-    ),
-    DropdownButtonFormField<String>(
-      isExpanded: true,
-      initialValue: _evidenceType,
-      decoration: InputDecoration(labelText: labels['evidenceCategory']),
-      items: [
-        for (final entry in evidenceTypes.entries)
-          DropdownMenuItem(
-            value: entry.key,
-            child: Text(entry.value, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: _canEditEvidence
-          ? (value) {
-              if (_canEditEvidence && value != null) {
-                setState(() => _evidenceType = value);
+      const SizedBox(height: 16),
+      Text(labels['notice']!),
+      CheckboxListTile(
+        key: const ValueKey('proposal-evidence-notice'),
+        value: _evidenceNotice,
+        onChanged: _canEditEvidence
+            ? (value) {
+                if (!_canEditEvidence) return;
+                setState(() {
+                  _evidenceNotice = value ?? false;
+                  if (!_evidenceNotice) _evidence.clear();
+                });
               }
-            }
-          : null,
-    ),
-    OutlinedButton(
-      key: const ValueKey('proposal-evidence-upload'),
-      onPressed: _canEditEvidence && _evidenceNotice && _evidence.length < 5
-          ? _chooseEvidence
-          : null,
-      child: Text(labels['upload']!),
-    ),
-    if (_uploadingEvidence) const LinearProgressIndicator(),
-    if (_evidenceErrorKey != null)
-      Semantics(liveRegion: true, child: Text(labels[_evidenceErrorKey]!)),
-    for (final entry in _evidence.entries)
-      ListTile(
-        title: Text(evidenceTypes[entry.value]!),
-        trailing: IconButton(
-          tooltip: labels['remove'],
-          icon: const Icon(Icons.remove_circle_outline),
-          onPressed: _canEditEvidence
-              ? () {
-                  if (_canEditEvidence) {
-                    setState(() => _evidence.remove(entry.key));
-                  }
-                }
-              : null,
-        ),
+            : null,
+        title: Text(labels['noticeCheck']!),
       ),
-  ];
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        initialValue: _evidenceType,
+        decoration: InputDecoration(labelText: labels['evidenceCategory']),
+        items: [
+          for (final entry in evidenceTypes.entries)
+            DropdownMenuItem(
+              value: entry.key,
+              child: Text(entry.value, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: _canEditEvidence
+            ? (value) {
+                if (_canEditEvidence && value != null) {
+                  setState(() => _evidenceType = value);
+                }
+              }
+            : null,
+      ),
+      OutlinedButton(
+        key: const ValueKey('proposal-evidence-upload'),
+        onPressed: _canEditEvidence && _evidenceNotice && _evidence.length < 5
+            ? _chooseEvidence
+            : null,
+        child: Text(labels['upload']!),
+      ),
+      if (_uploadingEvidence) const LinearProgressIndicator(),
+      if (_evidenceErrorKey != null)
+        Semantics(liveRegion: true, child: Text(labels[_evidenceErrorKey]!)),
+      for (final entry in _evidence.entries)
+        ListTile(
+          title: Text(evidenceTypes[entry.value]!),
+          trailing: IconButton(
+            tooltip: labels['remove'],
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: _canEditEvidence
+                ? () {
+                    if (_canEditEvidence) {
+                      setState(() => _evidence.remove(entry.key));
+                    }
+                  }
+                : null,
+          ),
+        ),
+    ];
   }
 
   bool _canUseSelection(_RelativeSelectionDraft draft, int revision) =>
@@ -555,7 +573,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (person.secondaryName(context.usesNepali) case final other?) other,
         if (person.branchName?.isNotEmpty == true) person.branchName!,
         if (person.generation != null)
-          '${context.launchText(ne: 'पुस्ता', en: 'Generation')}: ${person.generation}',
+          context.launchText(
+              ne: 'पुस्ता ${localDigits('${person.generation}', nepali: true)}',
+              en: 'Generation ${person.generation}'),
       ].join(' · ');
 
   List<Widget> _existingRelativeFields(BuildContext context) {
@@ -565,17 +585,6 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     final revision = draft.revision;
     final enabled = !_submitting && !_isSuccess;
     return [
-      Text(
-        _addingParent
-            ? copy(
-                ne: 'पहिलेको व्यक्तिलाई जैविक अभिभावकको रूपमा प्रस्ताव गर्नुहोस्। सम्बन्ध स्वीकृतिपछि मात्र कायम हुन्छ।',
-                en: 'Propose an existing person as a biological parent; added only after approval.',
-              )
-            : copy(
-                ne: 'पहिलेको व्यक्तिलाई जीवनसाथीको रूपमा प्रस्ताव गर्नुहोस्। सम्बन्ध स्वीकृतिपछि मात्र कायम हुन्छ।',
-                en: 'Propose an existing person as a spouse; added only after approval.',
-              ),
-      ),
       TextField(
         key: ValueKey('$_relativeKey-person-query'),
         controller: draft.query,
@@ -653,437 +662,361 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     ];
   }
 
+  Map<String, String> _genders(BuildContext context, {bool unknown = true}) => {
+        'MALE': context.launchText(ne: 'पुरुष', en: 'Male'),
+        'FEMALE': context.launchText(ne: 'महिला', en: 'Female'),
+        'OTHER': context.launchText(ne: 'अन्य', en: 'Other'),
+        if (unknown) 'UNKNOWN': context.launchText(ne: 'अज्ञात', en: 'Unknown'),
+      };
+
+  void _addAnother() => setState(() {
+        for (final controller in [
+          _nepaliName,
+          _englishName,
+          _deathDate,
+          _deathYear,
+          _spouseNepaliName,
+          _spouseEnglishName,
+          _parentNepaliName,
+          _parentEnglishName,
+          _birthPlaceController,
+          _occupationController,
+          _reasonController,
+        ]) {
+          controller.clear();
+        }
+        _parentSelection.clear();
+        _spouseSelection.clear();
+        _childGender = null;
+        _parentGender = null;
+        _parentLivingStatus = null;
+        _spouseGender = null;
+        _spouseLivingStatus = null;
+        _evidence.clear();
+        _isSuccess = false;
+      });
+
+  Widget _sent(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+      children: [
+        const Icon(Icons.check_circle_outline,
+            size: 64, color: AppTheme.livingGreen),
+        const SizedBox(height: 16),
+        Semantics(
+          liveRegion: true,
+          child: Text(copy(ne: 'पठाइयो', en: 'Sent'),
+              textAlign: TextAlign.center, style: theme.headlineSmall),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          copy(
+            ne: 'परिवारका समीक्षकले हेरेपछि यो वंशवृक्षमा देखिनेछ।',
+            en: 'It will show in the tree after a family reviewer checks it.',
+          ),
+          textAlign: TextAlign.center,
+          style: theme.bodyLarge,
+        ),
+        const SizedBox(height: 28),
+        FilledButton(
+          key: const ValueKey('proposal-add-another'),
+          onPressed: _addAnother,
+          child: Text(copy(ne: 'अर्को थप्नुहोस्', en: 'Add another')),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          key: const ValueKey('proposal-done'),
+          onPressed: () => Navigator.maybePop(context),
+          child: Text(copy(ne: 'सकियो', en: 'Done')),
+        ),
+        TextButton(
+          onPressed: _openRequests,
+          child: Text(
+              copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests')),
+        ),
+      ],
+    );
+  }
+
+  void _openRequests() => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => MyChangeRequestsScreen(api: widget.apiService)),
+      );
+
+  Widget _field(String? key, TextEditingController controller, String label,
+          {Widget? suffix, TextInputType? keyboard, String? hint}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextField(
+          key: key == null ? null : ValueKey(key),
+          controller: controller,
+          enabled: !_submitting,
+          keyboardType: keyboard,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+              labelText: label, hintText: hint, suffixIcon: suffix),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    final bannerMessage = _messageKey == 'submitted'
-        ? copy(
-            ne: 'वंशवृक्ष संशोधन अनुरोध सफलतापूर्वक दर्ता भयो। शाखा प्रशासकले परीक्षण गर्नेछन्।',
-            en: 'Change request submitted successfully. A branch administrator will review it.',
-          )
-        : _message;
+    final enabled = !_submitting;
+    final theme = Theme.of(context).textTheme;
+    final message = _message;
+    final nepaliNameLabel = copy(ne: 'नेपालीमा नाम', en: 'Name in Nepali');
+    final englishNameLabel =
+        copy(ne: 'अंग्रेजीमा नाम (ऐच्छिक)', en: 'Name in English (optional)');
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'वंशवृक्ष संशोधन अनुरोध', en: 'Change Request')),
+        title: Text(copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')),
+        actions: [
+          if (!_expired)
+            IconButton(
+              tooltip: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
+              onPressed: _openRequests,
+              icon: const Icon(Icons.history),
+            ),
+        ],
       ),
       body: _expired
-          ? Center(
-              child: Text(copy(ne: 'सत्र बदलियो', en: 'Session changed')))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${copy(ne: 'लक्ष्य व्यक्ति', en: 'Target person')}: ${widget.personName}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (bannerMessage != null) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color:
-                            _isSuccess ? AppTheme.stone : AppTheme.softPeach,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.fromBorderSide(
-                          BorderSide(
-                            color: _isSuccess
-                                ? AppTheme.dhakaGreen
-                                : AppTheme.sindoor,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        bannerMessage,
-                        style: TextStyle(
-                          color: _isSuccess
-                              ? AppTheme.textDark
-                              : AppTheme.sindoor,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            MyChangeRequestsScreen(api: widget.apiService),
-                      ),
-                    ),
-                    child: Text(copy(
-                        ne: 'मेरा संशोधनहरू', en: 'My change requests')),
-                  ),
-                  Text(
-                    '${copy(ne: 'अनुरोध प्रकार', en: 'Request Type')}:',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    key: const ValueKey('proposal-request-type'),
-                    initialValue: _changeType,
-                    items: [
-                      DropdownMenuItem(
-                        value: 'EDIT_PERSON',
-                        child: Text(
-                          copy(ne: 'विवरण संशोधन', en: 'Edit Details'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'RECORD_DEATH',
-                        child: Text(
-                          copy(ne: 'मृत्यु दर्ता', en: 'Record Death'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'ADD_CHILD',
-                        child: Text(
-                          copy(ne: 'सन्तान थप', en: 'Add Child'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'ADD_PARENT',
-                        child: Text(
-                          copy(
-                              ne: 'जैविक अभिभावक थप',
-                              en: 'Add Biological Parent'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'ADD_SPOUSE',
-                        child: Text(
-                          copy(ne: 'जीवनसाथी थप', en: 'Add Spouse'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    onChanged: _submitting || _isSuccess
-                        ? null
-                        : (val) => setState(() {
-                              _parentSelection.invalidateSearch();
-                              _spouseSelection.invalidateSearch();
-                              _changeType = val ?? 'EDIT_PERSON';
-                            }),
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_changeType == 'EDIT_PERSON') ...[
-                    TextField(
-                      controller: _birthPlaceController,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: copy(ne: 'जन्मस्थान', en: 'Birth Place'),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _occupationController,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: copy(ne: 'पेशा', en: 'Occupation'),
-                      ),
-                    ),
-                  ],
-                  if (_changeType == 'ADD_CHILD') ...[
-                    TextField(
-                      key: const ValueKey('child-nepali-name'),
-                      controller: _nepaliName,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: copy(
-                            ne: 'बच्चाको नेपाली नाम', en: 'Child Nepali name'),
-                      ),
-                    ),
-                    TextField(
-                      controller: _englishName,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: copy(
-                            ne: 'अंग्रेजी नाम (ऐच्छिक)',
-                            en: 'English name (optional)'),
-                      ),
-                    ),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _gender,
-                      items: [
-                        DropdownMenuItem(
-                          value: 'MALE',
-                          child: Text(copy(ne: 'पुरुष', en: 'Male')),
-                        ),
-                        DropdownMenuItem(
-                          value: 'FEMALE',
-                          child: Text(copy(ne: 'महिला', en: 'Female')),
-                        ),
-                        DropdownMenuItem(
-                          value: 'OTHER',
-                          child: Text(copy(ne: 'अन्य', en: 'Other')),
-                        ),
-                      ],
-                      onChanged: _submitting
-                          ? null
-                          : (value) => setState(() => _gender = value!),
-                      decoration: InputDecoration(
-                        labelText: copy(ne: 'लिङ्ग', en: 'Gender'),
-                      ),
-                    ),
-                  ],
-                  if (_changeType == 'ADD_SPOUSE' || _addingParent) ...[
-                    DropdownButtonFormField<bool>(
-                      key: ValueKey('$_relativeKey-person-mode'),
-                      initialValue: _relativeSelection.existing,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: copy(
-                            ne: 'व्यक्ति छान्ने तरिका', en: 'Person selection'),
-                      ),
-                      items: [
-                        DropdownMenuItem(
-                          value: false,
-                          child: Text(copy(ne: 'नयाँ व्यक्ति', en: 'New person')),
-                        ),
-                        DropdownMenuItem(
-                          value: true,
-                          child: Text(
-                              copy(ne: 'पहिलेको व्यक्ति', en: 'Existing person')),
-                        ),
-                      ],
-                      onChanged: _submitting || _isSuccess
-                          ? null
-                          : (value) {
-                              setState(() {
-                                _relativeSelection.invalidateSearch();
-                                _relativeSelection.existing = value ?? false;
-                              });
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    if (_relativeSelection.existing)
-                      ..._existingRelativeFields(context),
-                    if (!_relativeSelection.existing) ...[
+          ? Center(child: Text(copy(ne: 'सत्र बदलियो', en: 'Session changed')))
+          : _isSuccess
+              ? _sent(context)
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Text(
-                        _addingParent
-                            ? copy(
-                                ne: 'नयाँ व्यक्तिलाई जैविक अभिभावकको रूपमा प्रस्ताव गर्नुहोस्; सम्बन्ध स्वीकृतिपछि मात्र कायम हुन्छ।',
-                                en: 'Propose a new person as a biological parent; the relationship is added only after approval.',
-                              )
+                        // No name means the member is adding to their own line.
+                        widget.personName.isEmpty
+                            ? copy(ne: 'तपाईंको परिवार', en: 'Your family')
                             : copy(
-                                ne: 'नयाँ व्यक्ति प्रस्ताव गर्नुहोस्; सम्बन्ध स्वीकृतिपछि मात्र कायम हुन्छ।',
-                                en: 'Propose a new person; the relationship is added only after approval.',
-                              ),
+                                ne: '${widget.personName}का लागि',
+                                en: 'For ${widget.personName}'),
+                        style: theme.headlineSmall,
                       ),
-                      TextField(
-                        key: ValueKey('$_relativeKey-nepali-name'),
-                        controller: _relativeNepaliName,
-                        enabled: !_submitting && !_isSuccess,
-                        decoration: InputDecoration(
-                          labelText: _addingParent
-                              ? copy(
-                                  ne: 'अभिभावकको नेपाली नाम',
-                                  en: 'Parent Nepali name')
-                              : copy(
-                                  ne: 'जीवनसाथीको नेपाली नाम',
-                                  en: 'Spouse Nepali name'),
-                        ),
+                      const SizedBox(height: 14),
+                      FamilyChoice<String>(
+                        key: const ValueKey('proposal-request-type'),
+                        label: copy(
+                            ne: 'के गर्न चाहनुहुन्छ?',
+                            en: 'What would you like to do?'),
+                        options: {
+                          'ADD_CHILD':
+                              copy(ne: 'सन्तान थप्ने', en: 'Add child'),
+                          'ADD_PARENT':
+                              copy(ne: 'अभिभावक थप्ने', en: 'Add parent'),
+                          'ADD_SPOUSE':
+                              copy(ne: 'जीवनसाथी थप्ने', en: 'Add spouse'),
+                          'EDIT_PERSON':
+                              copy(ne: 'विवरण सच्याउने', en: 'Fix details'),
+                          'RECORD_DEATH':
+                              copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
+                        },
+                        value: _changeType,
+                        onChanged: enabled
+                            ? (value) => setState(() {
+                                  _parentSelection.invalidateSearch();
+                                  _spouseSelection.invalidateSearch();
+                                  _changeType = value;
+                                  _message = null;
+                                })
+                            : null,
                       ),
-                      TextField(
-                        key: ValueKey('$_relativeKey-english-name'),
-                        controller: _relativeEnglishName,
-                        enabled: !_submitting && !_isSuccess,
-                        decoration: InputDecoration(
-                          labelText: _addingParent
-                              ? copy(
-                                  ne: 'अभिभावकको अंग्रेजी नाम (ऐच्छिक)',
-                                  en: 'Parent English name (optional)')
-                              : copy(
-                                  ne: 'जीवनसाथीको अंग्रेजी नाम (ऐच्छिक)',
-                                  en: 'Spouse English name (optional)'),
-                        ),
-                      ),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('$_relativeKey-gender'),
-                        isExpanded: true,
-                        initialValue: _relativeGender,
-                        items: [
-                          DropdownMenuItem(
-                            value: 'MALE',
-                            child: Text(copy(ne: 'पुरुष', en: 'Male')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'FEMALE',
-                            child: Text(copy(ne: 'महिला', en: 'Female')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'OTHER',
-                            child: Text(copy(ne: 'अन्य', en: 'Other')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'UNKNOWN',
-                            child: Text(copy(ne: 'अज्ञात', en: 'Unknown')),
-                          ),
-                        ],
-                        onChanged: _submitting || _isSuccess
-                            ? null
-                            : (value) => setState(() {
-                                  if (_addingParent) {
-                                    _parentGender = value;
-                                  } else {
-                                    _spouseGender = value;
-                                  }
-                                }),
-                        decoration: InputDecoration(
-                          labelText:
-                              copy(ne: 'लिङ्ग छान्नुहोस्', en: 'Choose gender'),
-                        ),
-                      ),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('$_relativeKey-living-status'),
-                        isExpanded: true,
-                        initialValue: _relativeLivingStatus,
-                        items: [
-                          DropdownMenuItem(
-                            value: 'LIVING',
-                            child: Text(copy(ne: 'जीवित', en: 'Living')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'DECEASED',
-                            child: Text(copy(ne: 'मृतक', en: 'Deceased')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'UNKNOWN',
-                            child: Text(copy(ne: 'अज्ञात', en: 'Unknown')),
-                          ),
-                        ],
-                        onChanged: _submitting || _isSuccess
-                            ? null
-                            : (value) => setState(() {
-                                  if (_addingParent) {
-                                    _parentLivingStatus = value;
-                                  } else {
-                                    _spouseLivingStatus = value;
-                                  }
-                                }),
-                        decoration: InputDecoration(
-                          labelText: copy(
-                              ne: 'जीवित अवस्था छान्नुहोस्',
-                              en: 'Choose living status'),
-                        ),
-                      ),
-                    ],
-                  ],
-                  if (_changeType == 'RECORD_DEATH') ...[
-                    Text(
-                      copy(
-                        ne: 'मिति अज्ञात भए खाली राख्नुहोस्। तिथि वा AD रूपान्तरण हुँदैन।',
-                        en: 'Leave unknown dates blank; no Tithi/AD conversion.',
-                      ),
-                    ),
-                    TextField(
-                      key: const ValueKey('death-date-bs'),
-                      controller: _deathDate,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: copy(
-                            ne: 'मृत्यु मिति वि.सं. · YYYY-MM-DD',
-                            en: 'Death date BS (YYYY-MM-DD)'),
-                        suffixIcon: IconButton(
-                          key: const ValueKey('death-date-bs-pick'),
-                          tooltip: copy(
-                              ne: 'पात्रोबाट छान्नुहोस्',
-                              en: 'Pick from calendar'),
-                          icon: const Icon(Icons.calendar_today_outlined),
-                          onPressed: !_submitting && !_isSuccess
-                              ? _pickDeathDateBs
+                      if (_changeType == 'EDIT_PERSON') ...[
+                        _field(null, _birthPlaceController,
+                            copy(ne: 'जन्मस्थान', en: 'Birthplace')),
+                        _field(null, _occupationController,
+                            copy(ne: 'पेशा', en: 'Occupation')),
+                      ],
+                      if (_changeType == 'ADD_CHILD') ...[
+                        _field(
+                            'child-nepali-name', _nepaliName, nepaliNameLabel),
+                        _field(null, _englishName, englishNameLabel),
+                        FamilyChoice<String>(
+                          key: const ValueKey('child-gender'),
+                          label: copy(ne: 'लिङ्ग', en: 'Gender'),
+                          options: _genders(context, unknown: false),
+                          value: _childGender,
+                          onChanged: enabled
+                              ? (value) => setState(() => _childGender = value)
                               : null,
                         ),
+                      ],
+                      if (_changeType == 'ADD_SPOUSE' || _addingParent)
+                        ..._relativeFields(context, enabled, nepaliNameLabel,
+                            englishNameLabel),
+                      if (_changeType == 'RECORD_DEATH') ...[
+                        _field(
+                          'death-date-bs',
+                          _deathDate,
+                          copy(
+                              ne: 'मृत्यु मिति (वि.सं.)',
+                              en: 'Date of passing (BS)'),
+                          hint: 'YYYY-MM-DD',
+                          suffix: IconButton(
+                            key: const ValueKey('death-date-bs-pick'),
+                            tooltip: copy(
+                                ne: 'पात्रोबाट छान्नुहोस्',
+                                en: 'Pick from calendar'),
+                            icon: const Icon(Icons.calendar_today_outlined),
+                            onPressed: enabled ? _pickDeathDateBs : null,
+                          ),
+                        ),
+                        _field(
+                            'death-year-bs',
+                            _deathYear,
+                            copy(
+                                ne: 'वर्ष मात्र थाहा भए (वि.सं.)',
+                                en: 'Only the year, if that is all you know (BS)'),
+                            keyboard: TextInputType.number),
+                      ],
+                      if (!kIsWeb &&
+                          (defaultTargetPlatform == TargetPlatform.android ||
+                              defaultTargetPlatform == TargetPlatform.iOS))
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          shape: const Border(),
+                          title: Text(
+                            '${copy(ne: 'प्रमाण भए थप्नुहोस्', en: 'Proof, if you have any')} · '
+                            '${localDigits('${_evidence.length}/5', nepali: context.usesNepali)}',
+                          ),
+                          children: _evidenceFields(context),
+                        ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const ValueKey('new-proposal-reason'),
+                        controller: _reasonController,
+                        enabled: enabled,
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          labelText: _changeType == 'RECORD_DEATH'
+                              ? copy(
+                                  ne: 'यो कसरी थाहा भयो?',
+                                  en: 'How do you know this?')
+                              : copy(
+                                  ne: 'समीक्षकलाई टिप्पणी (ऐच्छिक)',
+                                  en: 'Note for the reviewer (optional)'),
+                        ),
                       ),
-                    ),
-                    TextField(
-                      key: const ValueKey('death-year-bs'),
-                      controller: _deathYear,
-                      enabled: !_submitting,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: copy(
-                            ne: 'मृत्यु वर्ष वि.सं. (ऐच्छिक)',
-                            en: 'Death year BS (optional)'),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Text(
-                    '${copy(ne: 'संशोधनको कारण', en: 'Mandatory Reason')}:',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    key: const ValueKey('new-proposal-reason'),
-                    controller: _reasonController,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      hintText: copy(
-                        ne: 'संशोधन प्रस्ताव गर्नुको यथेष्ट प्रमाण तथा कारण उल्लेख गर्नुहोस्...',
-                        en: 'Explain the reason and supporting evidence for this change...',
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                        minWidth: double.infinity, minHeight: 48),
-                    child: ElevatedButton(
-                      key: const ValueKey('new-proposal-submit'),
-                      onPressed: _submitting || _isSuccess || _uploadingEvidence
-                          ? null
-                          : _submitChangeRequest,
-                      child: _submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : Text(
-                              copy(
-                                  ne: 'प्रस्ताव पेश गर्नुहोस्',
-                                  en: 'Submit Proposal'),
+                      if (message != null) ...[
+                        const SizedBox(height: 14),
+                        Semantics(
+                          liveRegion: true,
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softPeach,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                    ),
-                  ),
-                  if (!kIsWeb &&
-                      (defaultTargetPlatform == TargetPlatform.android ||
-                          defaultTargetPlatform == TargetPlatform.iOS))
-                    ExpansionTile(
-                      title: Text(
-                        '${copy(ne: 'निजी प्रमाण', en: 'Private evidence')} · ${_evidence.length}/5',
+                            child: Text(message,
+                                style: theme.bodyMedium
+                                    ?.copyWith(color: AppTheme.sindoor)),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        key: const ValueKey('new-proposal-submit'),
+                        onPressed: _submitting || _uploadingEvidence
+                            ? null
+                            : _submitChangeRequest,
+                        child: _submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    color: Colors.white, strokeWidth: 2),
+                              )
+                            : Text(copy(
+                                ne: 'समीक्षाका लागि पठाउनुहोस्',
+                                en: 'Send for review')),
                       ),
-                      children: _evidenceFields(context),
-                    ),
-                ],
-              ),
-            ),
+                    ],
+                  ),
+                ),
     );
+  }
+
+  List<Widget> _relativeFields(BuildContext context, bool enabled,
+      String nepaliNameLabel, String englishNameLabel) {
+    final copy = context.launchText;
+    return [
+      if (_addingParent)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(
+            copy(
+                ne: 'यहाँ जन्म दिने अभिभावक थपिन्छ। दत्तक अभिभावक “पारिवारिक सम्बन्ध” बाट थप्नुहोस्।',
+                en: 'This adds a birth parent. Add an adoptive parent from “Family connections”.'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      FamilyChoice<bool>(
+        key: ValueKey('$_relativeKey-person-mode'),
+        label: copy(
+            ne: 'उहाँ वंशवृक्षमा हुनुहुन्छ?',
+            en: 'Are they already in the tree?'),
+        options: {
+          false: copy(ne: 'छैन, नयाँ थप्ने', en: 'No, add them'),
+          true: copy(ne: 'छ, खोज्ने', en: 'Yes, find them'),
+        },
+        value: _relativeSelection.existing,
+        onChanged: enabled
+            ? (value) => setState(() {
+                  _relativeSelection.invalidateSearch();
+                  _relativeSelection.existing = value;
+                })
+            : null,
+      ),
+      if (_relativeSelection.existing)
+        ..._existingRelativeFields(context)
+      else ...[
+        _field(
+            '$_relativeKey-nepali-name', _relativeNepaliName, nepaliNameLabel),
+        _field('$_relativeKey-english-name', _relativeEnglishName,
+            englishNameLabel),
+        FamilyChoice<String>(
+          key: ValueKey('$_relativeKey-gender'),
+          label: copy(ne: 'लिङ्ग', en: 'Gender'),
+          options: _genders(context),
+          value: _relativeGender,
+          onChanged: enabled
+              ? (value) => setState(() {
+                    if (_addingParent) {
+                      _parentGender = value;
+                    } else {
+                      _spouseGender = value;
+                    }
+                  })
+              : null,
+        ),
+        FamilyChoice<String>(
+          key: ValueKey('$_relativeKey-living-status'),
+          label: copy(ne: 'उहाँ जीवित हुनुहुन्छ?', en: 'Are they living?'),
+          options: {
+            'LIVING': copy(ne: 'जीवित', en: 'Living'),
+            'DECEASED': copy(ne: 'दिवंगत', en: 'Passed away'),
+            'UNKNOWN': copy(ne: 'थाहा छैन', en: 'Not sure'),
+          },
+          value: _relativeLivingStatus,
+          onChanged: enabled
+              ? (value) => setState(() {
+                    if (_addingParent) {
+                      _parentLivingStatus = value;
+                    } else {
+                      _spouseLivingStatus = value;
+                    }
+                  })
+              : null,
+        ),
+      ],
+    ];
   }
 }

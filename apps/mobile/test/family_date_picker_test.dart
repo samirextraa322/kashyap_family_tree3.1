@@ -580,7 +580,7 @@ void main() {
       tester,
       find.byKey(const ValueKey('proposal-request-type')),
     );
-    await _tapVisible(tester, find.text('Record Death').last);
+    await _tapVisible(tester, find.text('Record a passing').last);
 
     await _tapVisible(
       tester,

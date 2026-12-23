@@ -1198,7 +1198,10 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path == '/notifications/preferences') {
       return _json(const {
-        'preferences': {'events': true, 'birthdays': true, 'chat': true},
+        'inAppEnabled': true,
+        'workflowEnabled': true,
+        'chatEnabled': true,
+        'familyEventsEnabled': true,
       });
     }
     if (path.endsWith('/comments/browse')) {

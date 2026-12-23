@@ -73,15 +73,15 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    await tapVisible(find.text('Private evidence · 0/5'));
+    await tapVisible(find.text('Proof, if you have any · 0/5'));
     final upload = find.byKey(const ValueKey('proposal-evidence-upload'));
     expect(tester.widget<OutlinedButton>(upload).onPressed, isNull);
     await tapVisible(find.byKey(const ValueKey('proposal-evidence-notice')));
     await tapVisible(upload);
     expect(find.textContaining('Evidence upload unconfirmed'), findsOneWidget);
-    expect(find.text('Private evidence · 0/5'), findsOneWidget);
+    expect(find.text('Proof, if you have any · 0/5'), findsOneWidget);
     await tapVisible(upload);
-    expect(find.text('Private evidence · 1/5'), findsOneWidget);
+    expect(find.text('Proof, if you have any · 1/5'), findsOneWidget);
     await tapVisible(find.byKey(const ValueKey('new-proposal-submit')));
     expect(uploads, 2);
     expect(proposal?['evidenceAssetIds'], [assetId]);
@@ -107,17 +107,19 @@ void main() {
               personId: 'person',
               personName: 'Synthetic person',
               apiService: api)));
-      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
-      await tester.pumpAndSettle();
       await tester.tap(find
           .text(type == 'ADD_CHILD'
-              ? 'Add Child'
-              : 'Record Death')
+              ? 'Add child'
+              : 'Record a passing')
           .last);
       await tester.pumpAndSettle();
       if (type == 'ADD_CHILD') {
         await tester.enterText(
             find.byKey(const ValueKey('child-nepali-name')), 'परीक्षण बच्चा');
+        final female = find.text('Female');
+        await tester.ensureVisible(female);
+        await tester.tap(female);
+        await tester.pumpAndSettle();
       } else {
         await tester.enterText(
             find.byKey(const ValueKey('death-date-bs')), '2083-07-20');
@@ -126,7 +128,7 @@ void main() {
       }
       await tester.enterText(find.byType(TextField).last,
           'Synthetic owner proposal for independent review');
-      final save = find.text('Submit Proposal');
+      final save = find.text('Send for review');
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);
@@ -138,10 +140,55 @@ void main() {
           type == 'ADD_CHILD'
               ? {
                   'primaryNameNepali': 'परीक्षण बच्चा',
-                  'gender': 'OTHER',
+                  'gender': 'FEMALE',
                   'livingStatus': 'LIVING'
                 }
               : {'deathDateBs': '2083-07-20', 'deathYearBs': 2083});
     });
   }
+
+  testWidgets('recording a passing asks how it is known; adding another starts clean',
+      (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    final api = GenealogyApiService(client: MockClient((r) async {
+      sent.add(jsonDecode(r.body) as Map<String, dynamic>);
+      return jsonResponse({'id': 'request'}, 201);
+    }))
+      ..setAuthToken('mock');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: ChangeRequestScreen(
+            personId: 'person',
+            personName: 'Synthetic person',
+            initialType: 'RECORD_DEATH',
+            apiService: api)));
+    Future<void> send() async {
+      final button = find.byKey(const ValueKey('new-proposal-submit'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byKey(const ValueKey('death-year-bs')), '2070');
+    await send();
+    expect(sent, isEmpty);
+    expect(find.text('Please write how you know this.'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('new-proposal-reason')), 'Family record');
+    ScaffoldMessenger.of(tester.element(find.byType(ChangeRequestScreen)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    await send();
+    expect(sent.single['proposedChanges'], {'deathYearBs': 2070});
+    expect(find.text('Sent'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('proposal-add-another')));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('death-year-bs')))
+            .controller!
+            .text,
+        isEmpty);
+  });
 }

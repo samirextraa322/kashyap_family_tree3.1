@@ -155,13 +155,13 @@ void main() {
     await tester.tap(find.text('Reply')); await tester.pumpAndSettle();
     expect(find.text('Replying to: Fictional parent'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'Fictional child'); await tester.pump();
-    await tester.tap(find.text('Send comment')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send comment')); await tester.pumpAndSettle();
     expect(submitted,{'content':'Fictional child','parentCommentId':'parent-id'});
     expect(find.text('Reply to: Fictional parent'),findsOneWidget);
     await tester.tap(find.text('Reply').first); await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel reply')); await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Top-level comment'); await tester.pump();
-    await tester.tap(find.text('Send comment')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send comment')); await tester.pumpAndSettle();
     expect(submitted,{'content':'Top-level comment'});
   });
   testWidgets('Comment pages append older records and reset to latest with parent context', (tester) async {
