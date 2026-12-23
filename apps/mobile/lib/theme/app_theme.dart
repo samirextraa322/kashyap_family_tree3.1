@@ -8,7 +8,7 @@ class AppTheme {
   static const warmCream = Color(0xFFFFFBEF);
   static const cardBg = Colors.white;
   static const textDark = Color(0xFF29231E);
-  static const textMuted = Color(0xFF786E63);
+  static const textMuted = Color(0xFF665C52); // 6.31:1 on #FFFBEF, 6.53:1 on #FFFFFF, 6.06:1 on #F6F6FB
   static const livingGreen = Color(0xFF3D7359);
   static const deceasedSlate = Color(0xFF697282);
   static const outline = Color(0xFFE8DFD1);
@@ -51,10 +51,10 @@ class AppTheme {
         headlineSmall: editorial.copyWith(fontSize: 22),
         titleLarge: editorial.copyWith(fontSize: 21),
         titleMedium: editorial.copyWith(fontSize: 18),
-        bodyLarge: text.bodyLarge?.copyWith(fontSize: 15, height: 1.6),
-        bodyMedium: text.bodyMedium?.copyWith(fontSize: 14, height: 1.55),
+        bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, height: 1.6),
+        bodyMedium: text.bodyMedium?.copyWith(fontSize: 16, height: 1.55),
         bodySmall: text.bodySmall
-            ?.copyWith(fontSize: 12, color: textMuted, height: 1.5),
+            ?.copyWith(fontSize: 14, color: textMuted, height: 1.5),
       ),
       appBarTheme: AppBarTheme(
           backgroundColor: warmCream,
@@ -85,7 +85,7 @@ class AppTheme {
                   fontFamily: 'Inter',
           fontFamilyFallback: ['NotoSansDevanagari'],
                   fontWeight: FontWeight.w600,
-                  fontSize: 14))),
+                  fontSize: 16))),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: saffron,
@@ -111,8 +111,8 @@ class AppTheme {
           filled: true,
           fillColor: fieldBg,
           contentPadding: const EdgeInsets.all(16),
-          labelStyle: const TextStyle(color: textMuted, fontSize: 13),
-          hintStyle: const TextStyle(color: textMuted, fontSize: 13),
+          labelStyle: const TextStyle(color: textMuted, fontSize: 14),
+          hintStyle: const TextStyle(color: textMuted, fontSize: 14),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
           enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
@@ -141,7 +141,7 @@ class AppTheme {
           labelTextStyle: WidgetStateProperty.all(const TextStyle(
               fontFamily: 'Inter',
           fontFamilyFallback: ['NotoSansDevanagari'],
-              fontSize: 11,
+              fontSize: 12,
               color: heritageBrown,
               fontWeight: FontWeight.w500))),
       progressIndicatorTheme: const ProgressIndicatorThemeData(color: saffron),

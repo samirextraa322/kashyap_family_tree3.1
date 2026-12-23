@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_layout.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 
@@ -178,38 +179,35 @@ class _PaperLines extends CustomPainter {
   bool shouldRepaint(_PaperLines oldDelegate) => false;
 }
 
+/// The bottom bar, built from [visibleAppTabs] in `config/app_layout.dart`.
 class HeritageNavigation extends StatelessWidget {
-  final int selected;
-  final ValueChanged<int> onSelect;
+  final AppTab selected;
+  final ValueChanged<AppTab> onSelect;
+  final List<AppTabConfig>? tabs;
   const HeritageNavigation(
-      {super.key, required this.selected, required this.onSelect});
+      {super.key, required this.selected, required this.onSelect, this.tabs});
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-      decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppTheme.outline))),
-      child: NavigationBar(
-          selectedIndex: selected,
-          onDestinationSelected: onSelect,
-          labelBehavior: MediaQuery.textScalerOf(context).scale(11) > 17
-              ? NavigationDestinationLabelBehavior.onlyShowSelected
-              : NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: context.launchText(ne: 'गृह', en: 'Home')),
-            NavigationDestination(
-                icon: const Icon(Icons.account_tree_outlined),
-                label: context.launchText(ne: 'वंशवृक्ष', en: 'Tree')),
-            NavigationDestination(
-                icon: const Icon(Icons.chat_bubble_outline),
-                selectedIcon: const Icon(Icons.chat_bubble),
-                label: context.launchText(ne: 'सन्देश', en: 'Messages')),
-            NavigationDestination(
-                icon: const Icon(Icons.groups_outlined),
-                label: context.launchText(ne: 'समुदाय', en: 'Community')),
-            NavigationDestination(
-                icon: const Icon(Icons.person_outline),
-                label: context.launchText(ne: 'प्रोफाइल', en: 'Profile')),
-          ]));
+  Widget build(BuildContext context) {
+    final shown = tabs ?? visibleAppTabs;
+    // NavigationBar needs two destinations; hiding all but one hides the bar.
+    if (shown.length < 2) return const SizedBox.shrink();
+    final position = shown.indexWhere((entry) => entry.tab == selected);
+    return Container(
+        decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppTheme.outline))),
+        child: NavigationBar(
+            selectedIndex: position < 0 ? 0 : position,
+            onDestinationSelected: (index) => onSelect(shown[index].tab),
+            labelBehavior: MediaQuery.textScalerOf(context).scale(12) > 17
+                ? NavigationDestinationLabelBehavior.onlyShowSelected
+                : NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: [
+              for (final entry in shown)
+                NavigationDestination(
+                    icon: Icon(entry.icon),
+                    selectedIcon: Icon(entry.selectedIcon),
+                    label: context.launchText(
+                        ne: entry.labelNe, en: entry.labelEn)),
+            ]));
+  }
 }

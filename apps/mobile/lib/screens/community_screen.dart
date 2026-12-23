@@ -19,12 +19,14 @@ class CommunityScreen extends StatefulWidget {
     this.reelsOnly = false,
     this.onFindFamily,
     this.onSignIn,
+    this.messagesAction,
   });
 
   final GenealogyApiService apiService;
   final bool reelsOnly;
   final VoidCallback? onFindFamily;
   final VoidCallback? onSignIn;
+  final Widget? messagesAction;
 
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
@@ -490,6 +492,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             onPressed: _busy || _loading ? null : _load,
             icon: const Icon(Icons.refresh),
           ),
+          if (widget.messagesAction != null) widget.messagesAction!,
         ],
       ),
       floatingActionButton: !_canCompose || _loading

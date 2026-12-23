@@ -8,8 +8,19 @@ import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
-  const NepaliCalendarScreen({super.key, required this.api});
+  const NepaliCalendarScreen({
+    super.key,
+    required this.api,
+    this.showBackButton = true,
+    this.messagesAction,
+    this.header,
+  });
   final GenealogyApiService api;
+  final bool showBackButton;
+  final Widget? messagesAction;
+
+  /// Shown above the month, inside the same scroll view.
+  final Widget? header;
 
   @override
   State<NepaliCalendarScreen> createState() => _NepaliCalendarScreenState();
@@ -149,6 +160,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final today = BsDay.today();
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: widget.showBackButton,
         title: Text(
             context.launchText(ne: 'पारिवारिक पात्रो', en: 'Family calendar')),
         actions: [
@@ -156,11 +168,13 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             onPressed: today == null ? null : () => _select(today),
             child: Text(context.launchText(ne: 'आज', en: 'Today')),
           ),
+          if (widget.messagesAction != null) widget.messagesAction!,
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
+          if (widget.header != null) widget.header!,
           _month(context, today),
           const SizedBox(height: 16),
           _agenda(context),

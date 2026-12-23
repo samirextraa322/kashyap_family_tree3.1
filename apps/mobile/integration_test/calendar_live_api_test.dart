@@ -74,7 +74,16 @@ void main() {
       await press(tester, find.byKey(const Key('sign-in-submit')));
       await completeFirstProfile(tester, service, 'Fictional Calendar organizer');
       await until(tester, find.byType(HeritageNavigation));
-      await press(tester, find.byTooltip('Calendar'));
+      await press(
+          tester,
+          find.descendant(
+              of: find.byType(HeritageNavigation),
+              matching: find.text('Events')));
+      await press(
+          tester,
+          find.descendant(
+              of: find.byKey(const ValueKey('events-view-switch')),
+              matching: find.text('Calendar')));
       final month = find.byType(NepaliCalendarScreen);
       await until(tester, month);
       await snapshot('nepali-calendar-home');
