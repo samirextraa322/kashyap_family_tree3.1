@@ -133,7 +133,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final usesNepali = context.usesNepali;
     final copy = context.launchText;
     final errorMessage = _errorKey == 'sessionChanged'
         ? copy(ne: 'सत्र बदलियो। रुख फेरि खोल्नुहोस्', en: 'Session changed; reopen the tree')
