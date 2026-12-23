@@ -12,6 +12,8 @@ import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
+import 'change_request_screen.dart';
+import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 
@@ -224,6 +226,35 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   _openPerson(node);
                 },
               ),
+              if (widget.apiService.authToken != null) ...[
+                if (node.livingStatus == LivingStatus.deceased)
+                  ListTile(
+                    key: ValueKey('tree-memorial-${node.id}'),
+                    leading: const Icon(Icons.local_florist_outlined),
+                    title: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial page')),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _open(MemorialPage(
+                          api: widget.apiService,
+                          personId: node.id,
+                          name: displayName));
+                    },
+                  ),
+                ListTile(
+                  key: ValueKey('tree-suggest-${node.id}'),
+                  leading: const AppIcon(AppGlyph.plus),
+                  title: Text(copy(
+                      ne: 'नातेदार थप्नुहोस् वा सच्याउनुहोस्',
+                      en: 'Add a relative or fix details')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _open(ChangeRequestScreen(
+                        personId: node.id,
+                        personName: displayName,
+                        apiService: widget.apiService));
+                  },
+                ),
+              ],
               if (!focus)
                 ListTile(
                   key: ValueKey('tree-focus-${node.id}'),
@@ -553,6 +584,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   static const _readableScale = .82;
+
+  void _open(Widget screen) {
+    if (!mounted || _expired) return;
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+  }
 
   GlobalKey _personKey(String path) =>
       _personKeys.putIfAbsent(path, GlobalKey.new);

@@ -12,6 +12,8 @@ import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
+import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
@@ -453,6 +455,40 @@ void main() {
               personId: GalleryFixture.bishnuPersonId,
               apiService: api,
               viewerPersonId: GalleryFixture.mePersonId,
+            ),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '23-memorial-page',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            MemorialPage(
+              api: api,
+              personId: GalleryFixture.bishnuPersonId,
+              name: _tabLabel(code, 'Bishnu Adhikari', 'विष्णु अधिकारी'),
+            ),
+            locale: locale,
+          ),
+        );
+      },
+    );
+
+    _registerShot(
+      name: '24-memorial-form',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            MemorialForm(
+              api: api,
+              personId: GalleryFixture.bishnuPersonId,
+              personName: _tabLabel(code, 'Bishnu Adhikari', 'विष्णु अधिकारी'),
             ),
             locale: locale,
           ),

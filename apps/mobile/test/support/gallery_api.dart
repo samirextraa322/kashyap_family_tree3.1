@@ -1108,6 +1108,24 @@ class GalleryApi extends GenealogyApiService {
       if (path.endsWith('/tree')) {
         return _json(fixture.treeFor(personId));
       }
+      if (path.endsWith('/memorial')) {
+        return _json({
+          'personId': personId,
+          'livingStatus': 'DECEASED',
+          'deathDateAd': null,
+          'deathDateBs': '2072-04-12',
+          'biography': fixture.nepali
+              ? 'उहाँले गाउँमा पहिलो पुस्तकालय खोल्नुभयो र हरेक शनिबार परिवारलाई सँगै खाना खान बोलाउनुहुन्थ्यो।'
+              : 'He opened the first library in the village and called the whole family for lunch every Saturday.',
+          'deathTithi': {
+            'text': fixture.nepali ? 'साउन शुक्ल द्वादशी' : 'Shrawan Shukla Dwadashi',
+            'source': 'FAMILY_KNOWLEDGE',
+            'verified': true,
+            'verifiedAt': '2026-10-01T00:00:00Z',
+          },
+          'createdAt': '2026-10-01T00:00:00Z',
+        });
+      }
       return _json(fixture.personDetail(personId));
     }
     if (path == '/claims/mine') {
