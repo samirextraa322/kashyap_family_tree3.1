@@ -175,7 +175,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (access == SocialAccess.signedOut || access == SocialAccess.unknown) {
         await _load();
       } else {
-        setState(() => _error = friendlyError(error, nepali: context.usesNepali));
+        setState(
+            () => _error = friendlyError(error, nepali: context.usesNepali));
       }
     } finally {
       if (_current) setState(() => _busy = false);
@@ -276,7 +277,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => CommunityImageEditor(api: widget.apiService, post: post),
+        builder: (_) =>
+            CommunityImageEditor(api: widget.apiService, post: post),
       ),
     );
     if (mounted) {
@@ -518,36 +520,37 @@ class _CommunityScreenState extends State<CommunityScreen> {
             child: Tooltip(
               message: compose,
               child: Material(
-              color: AppTheme.stone,
-              borderRadius: BorderRadius.circular(24),
-              child: InkWell(
+                color: AppTheme.stone,
                 borderRadius: BorderRadius.circular(24),
-                onTap: _busy ? null : (_reels ? _composeReel : _compose),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        _reels
-                            ? copy(
-                                ne: 'परिवारसँग भिडियो साझा गर्नुहोस्',
-                                en: 'Share a video with family',
-                              )
-                            : copy(
-                                ne: 'परिवारसँग केही साझा गर्नुहोस्',
-                                en: 'Share something with family',
-                              ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: AppTheme.textMuted),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: _busy ? null : (_reels ? _composeReel : _compose),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _reels
+                              ? copy(
+                                  ne: 'परिवारसँग भिडियो साझा गर्नुहोस्',
+                                  en: 'Share a video with family',
+                                )
+                              : copy(
+                                  ne: 'परिवारसँग केही साझा गर्नुहोस्',
+                                  en: 'Share something with family',
+                                ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: AppTheme.textMuted),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),
@@ -598,8 +601,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                         children: [
                           if (showMembership)
                             Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                               child: SocialMembershipCard(
                                 api: widget.apiService,
                                 access: _access,
@@ -611,8 +613,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             ),
                           if (_error != null)
                             Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                               child: HeritageEmpty(
                                 icon: Icons.info_outline,
                                 message: _error!,
@@ -664,23 +665,21 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           if (!widget.reelsOnly &&
                               (admitted || (_reels && !showMembership)))
                             Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                               child: Wrap(
                                 spacing: 8,
                                 runSpacing: 6,
                                 children: [
                                   ChoiceChip(
-                                    label: Text(
-                                        copy(ne: 'समाचार', en: 'Feed')),
+                                    label: Text(copy(ne: 'समाचार', en: 'Feed')),
                                     selected: !_queue && !_reels,
                                     onSelected:
                                         _busy ? null : (_) => _selectFeed(),
                                   ),
                                   if (_reelsEnabled)
                                     ChoiceChip(
-                                      label: Text(
-                                          copy(ne: 'भिडियो', en: 'Reels')),
+                                      label:
+                                          Text(copy(ne: 'भिडियो', en: 'Reels')),
                                       selected: _reels,
                                       onSelected: _busy
                                           ? null

@@ -40,7 +40,7 @@ void main() {
   await tester.pumpWidget(MaterialApp(home:CalendarRecurrenceScreen(api:api)));await tester.pumpAndSettle();
   await tap(tester,'More proposals');expect(queries.last,{'queue':'false','after':'cursor-exact'});expect(find.text('Second evidence'),findsOneWidget);
   await tester.scrollUntilVisible(find.byType(SwitchListTile),-200,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));await tester.tap(find.byType(SwitchListTile));await tester.pumpAndSettle();
-  expect(find.text('Fictional date evidence'),findsNothing);expect(find.text('Second evidence'),findsNothing);expect(find.textContaining('Current reviewer authority required'),findsOneWidget);
+  expect(find.text('Fictional date evidence'),findsNothing);expect(find.text('Second evidence'),findsNothing);expect(find.text('You do not have permission to do this.'),findsOneWidget);
   await tester.pumpWidget(const SizedBox());
  });
  testWidgets('late response after account switch cannot display previous private evidence', (tester) async {

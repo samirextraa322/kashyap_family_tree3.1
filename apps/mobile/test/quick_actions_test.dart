@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -51,12 +52,7 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('calendar-datetime')));
     await _tap(tester, find.byKey(const ValueKey('family-date-choose')));
     await _tap(tester, find.text('OK').last);
-    await _tap(
-        tester,
-        find
-            .descendant(
-                of: find.byType(Dialog), matching: find.byType(FilledButton))
-            .last);
+    await _tap(tester, find.text(calendarLabels()['save']!));
     final posts = calls.where((call) => call.method == 'POST').toList();
     expect(posts, hasLength(1));
     expect((jsonDecode(posts.single.body) as Map)['title'], 'Fictional picnic');

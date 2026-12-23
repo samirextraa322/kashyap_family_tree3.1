@@ -29,7 +29,7 @@ void main() {
     final api = CulturalApi();
     await tester.pumpWidget(MaterialApp(home: CulturalContentScreen(apiService: api)));await tester.pumpAndSettle();
     api.fail = true;await tester.tap(find.byTooltip('Refresh cultural content'));await tester.pumpAndSettle();
-    expect(find.text('Fictional history'),findsNothing);expect(find.text('Cultural service temporarily unavailable'),findsOneWidget);
+    expect(find.text('Fictional history'),findsNothing);expect(find.text('That did not work. Please try again.'),findsOneWidget);
     api.fail = false;await tester.tap(find.byTooltip('Refresh cultural content'));await tester.pumpAndSettle();expect(find.text('Fictional history'),findsOneWidget);
   });
 }
