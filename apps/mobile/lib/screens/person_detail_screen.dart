@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -33,14 +34,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         _expired = true;
         _person = null;
         _isLoading = false;
-        _error =
-            'सत्र बदलियो; विवरण फेरि खोल्नुहोस्। (Session changed; reopen Person details.)';
+        _errorKey = 'sessionChanged';
       });
     }
   }
 
   bool _isLoading = true;
-  String? _error;
+  String? _errorKey;
 
   @override
   void initState() {
@@ -66,7 +66,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         return;
       }
       setState(() {
-        _error = 'विवरण उपलब्ध छैन। (Person details unavailable.)';
+        _errorKey = 'unavailable';
         _isLoading = false;
       });
     }
@@ -90,32 +90,41 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
     if (_isLoading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('विवरण लोड हुँदैछ...')),
+        appBar: AppBar(title: Text(copy(ne: 'विवरण लोड हुँदैछ...', en: 'Loading details...'))),
         body: const Center(
             child: CircularProgressIndicator(color: AppTheme.saffron)),
       );
     }
 
-    if (_error != null || _person == null) {
+    if (_errorKey != null || _person == null) {
+      final errorMessage = _errorKey == 'sessionChanged'
+          ? copy(ne: 'सत्र बदलियो; विवरण फेरि खोल्नुहोस्।', en: 'Session changed; reopen Person details.')
+          : _errorKey == 'unavailable'
+              ? copy(ne: 'विवरण उपलब्ध छैन।', en: 'Person details unavailable.')
+              : copy(ne: 'विवरण फेला परेन', en: 'Details not found');
       return Scaffold(
-        appBar: AppBar(title: const Text('त्रुटि')),
-        body: Center(child: Text(_error ?? 'विवरण फेला परेन')),
+        appBar: AppBar(title: Text(copy(ne: 'त्रुटि', en: 'Error'))),
+        body: Center(child: Text(errorMessage)),
       );
     }
 
     final p = _person!;
+    final displayName = p.displayName(usesNepali);
+    final secondaryName = p.secondaryName(usesNepali);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(p.primaryNameNepali,
+        title: Text(displayName,
             style: const TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           if (p.isClaimed && widget.apiService.authToken != null)
             IconButton(
                 icon: const Icon(Icons.flag_outlined),
-                tooltip: 'दाबी विवाद (Dispute claim)',
+                tooltip: copy(ne: 'दाबी विवाद', en: 'Dispute claim'),
                 onPressed: () {
                   if (_current) {
                     Navigator.push(
@@ -127,7 +136,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 }),
           IconButton(
             icon: const Icon(Icons.account_tree),
-            tooltip: 'रुख हेर्नुहोस्',
+            tooltip: copy(ne: 'रुख हेर्नुहोस्', en: 'View tree'),
             onPressed: () {
               if (!_current) return;
               Navigator.push(
@@ -158,30 +167,31 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                     Center(
                         child: Column(children: [
                       HeritageAvatar(
-                          name: p.primaryNameNepali,
+                          name: displayName,
                           size: 96,
                           deceased: p.livingStatus == LivingStatus.deceased),
                       const SizedBox(height: 16),
-                      Text(p.primaryNameNepali,
+                      Text(displayName,
                           textAlign: TextAlign.center,
                           style: AppTheme.editorial.copyWith(fontSize: 28)),
-                      if (p.primaryNameEnglish?.isNotEmpty == true)
-                        Text(p.primaryNameEnglish!,
+                      if (secondaryName != null)
+                        Text(secondaryName,
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: AppTheme.textMuted)),
                       const SizedBox(height: 8),
                       Chip(
                           label: Text(p.livingStatus == LivingStatus.living
-                              ? 'जीवित · Living'
-                              : 'स्मृतिमा · In loving memory')),
+                              ? copy(ne: 'जीवित', en: 'Living')
+                              : copy(ne: 'स्मृतिमा', en: 'In loving memory'))),
                     ])),
                     const Divider(height: 24),
-                    _infoRow('शाखा (Branch)', p.branchName ?? '—'),
-                    _infoRow('पुस्ता (Generation)',
-                        p.generation != null ? 'G${p.generation}' : 'अज्ञात'),
+                    _infoRow(copy(ne: 'शाखा', en: 'Branch'), p.branchName ?? '—'),
+                    _infoRow(copy(ne: 'पुस्ता', en: 'Generation'),
+                        p.generation != null ? 'G${p.generation}' : copy(ne: 'अज्ञात', en: 'Unknown')),
                     _infoRow(
-                        'जन्म मिति / वर्ष',
+                        copy(ne: 'जन्म मिति / वर्ष', en: 'Birth date / year'),
                         _formatPersonDate(
+                          context,
                           dateBs: p.birthDateBs,
                           yearBs: p.birthYearBs,
                           bsOnly: p.birthDateBsOnly,
@@ -189,19 +199,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                         )),
                     if (p.livingStatus == LivingStatus.deceased)
                       _infoRow(
-                          'स्वर्गारोहण मिति / वर्ष',
+                          copy(ne: 'स्वर्गारोहण मिति / वर्ष', en: 'Death date / year'),
                           _formatPersonDate(
+                            context,
                             dateBs: p.deathDateBs,
                             yearBs: p.deathYearBs,
                             bsOnly: p.deathDateBsOnly,
                             label: p.deathDateLabel,
                           )),
-                    _infoRow('जन्मस्थान (Birth Place)', p.birthPlace ?? '—'),
-                    _infoRow('मूलघर (Mool Ghar)', p.moolGhar ?? '—'),
-                    _infoRow('गोत्र (Gotra)', p.gotra ?? '—'),
+                    _infoRow(copy(ne: 'जन्मस्थान', en: 'Birth Place'), p.birthPlace ?? '—'),
+                    _infoRow(copy(ne: 'मूलघर', en: 'Mool Ghar'), p.moolGhar ?? '—'),
+                    _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra ?? '—'),
                     if (p.currentAddress != null &&
                         p.currentAddress!.isNotEmpty)
-                      _infoRow('हालको ठेगाना', p.currentAddress!),
+                      _infoRow(copy(ne: 'हालको ठेगाना', en: 'Current address'), p.currentAddress!),
                   ],
                 ),
               ),
@@ -209,23 +220,23 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             const SizedBox(height: 16),
 
             // Parents Section
-            const Text('अभिभावकहरू (Parents)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(copy(ne: 'अभिभावकहरू', en: 'Parents'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
             if (p.parents.isEmpty)
-              const Text('कुनै अभिभावक जोडिएको छैन',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12))
+              Text(copy(ne: 'कुनै अभिभावक जोडिएको छैन', en: 'No parents linked'),
+                  style: const TextStyle(color: AppTheme.textMuted, fontSize: 12))
             else
               ...p.parents.map((parent) => Card(
                     child: ListTile(
                       title: Text(
-                          parent.fullNameNepali.isNotEmpty
-                              ? parent.fullNameNepali
-                              : 'अज्ञात अभिभावक',
+                          parent.person?.displayName(usesNepali).isNotEmpty == true
+                              ? parent.person!.displayName(usesNepali)
+                              : copy(ne: 'अज्ञात अभिभावक', en: 'Unknown parent'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(parent.gender == Gender.male
-                          ? 'पिता (Father)'
-                          : 'आमा (Mother)'),
+                          ? copy(ne: 'पिता', en: 'Father')
+                          : copy(ne: 'आमा', en: 'Mother')),
                       trailing: const Icon(Icons.chevron_right, size: 16),
                       onTap: () {
                         Navigator.push(
@@ -242,23 +253,23 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             const SizedBox(height: 16),
 
             // Spouses Section
-            const Text('दम्पती (Spouses)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(copy(ne: 'दम्पती', en: 'Spouses'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
             if (p.spouses.isEmpty)
-              const Text('कुनै दम्पती जोडिएको छैन',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12))
+              Text(copy(ne: 'कुनै दम्पती जोडिएको छैन', en: 'No spouses linked'),
+                  style: const TextStyle(color: AppTheme.textMuted, fontSize: 12))
             else
               ...p.spouses.map((spouse) => Card(
                     child: ListTile(
                       title: Text(
-                          spouse.fullNameNepali.isNotEmpty
-                              ? spouse.fullNameNepali
-                              : 'अज्ञात दम्पती',
+                          spouse.person?.displayName(usesNepali).isNotEmpty == true
+                              ? spouse.person!.displayName(usesNepali)
+                              : copy(ne: 'अज्ञात दम्पती', en: 'Unknown spouse'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(spouse.marriageDateBs != null
-                          ? 'विवाह: ${spouse.marriageDateBs}'
-                          : 'दम्पती'),
+                          ? '${copy(ne: 'विवाह', en: 'Married')}: ${spouse.marriageDateBs}'
+                          : copy(ne: 'दम्पती', en: 'Spouse')),
                       trailing: const Icon(Icons.chevron_right, size: 16),
                       onTap: () {
                         Navigator.push(
@@ -275,24 +286,24 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             const SizedBox(height: 16),
 
             // Children Section
-            Text('सन्तानहरू (Children) (${p.children.length})',
+            Text('${copy(ne: 'सन्तानहरू', en: 'Children')} (${p.children.length})',
                 style:
                     const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
             if (p.children.isEmpty)
-              const Text('कुनै सन्तान जोडिएको छैन',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12))
+              Text(copy(ne: 'कुनै सन्तान जोडिएको छैन', en: 'No children linked'),
+                  style: const TextStyle(color: AppTheme.textMuted, fontSize: 12))
             else
               ...p.children.map((child) => Card(
                     child: ListTile(
                       title: Text(
-                          child.fullNameNepali.isNotEmpty
-                              ? child.fullNameNepali
-                              : 'अज्ञात सन्तान',
+                          child.person?.displayName(usesNepali).isNotEmpty == true
+                              ? child.person!.displayName(usesNepali)
+                              : copy(ne: 'अज्ञात सन्तान', en: 'Unknown child'),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(child.gender == Gender.male
-                          ? 'छोरा (Son)'
-                          : 'छोरी (Daughter)'),
+                          ? copy(ne: 'छोरा', en: 'Son')
+                          : copy(ne: 'छोरी', en: 'Daughter')),
                       trailing: const Icon(Icons.chevron_right, size: 16),
                       onTap: () {
                         Navigator.push(
@@ -312,21 +323,27 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     );
   }
 
-  String _formatPersonDate({
+  String _formatPersonDate(
+    BuildContext context, {
     required String? dateBs,
     required int? yearBs,
     required bool bsOnly,
     required String? label,
   }) {
+    final copy = context.launchText;
     if (bsOnly) {
       final trimmed = label?.trim();
       if (trimmed != null && trimmed.isNotEmpty) return trimmed;
-      if (dateBs != null && dateBs.isNotEmpty) return '$dateBs BS (BS only)';
-      if (yearBs != null) return '$yearBs BS (BS only)';
+      if (dateBs != null && dateBs.isNotEmpty) {
+        return copy(ne: '$dateBs वि.सं. (वि.सं. मात्र)', en: '$dateBs BS (BS only)');
+      }
+      if (yearBs != null) {
+        return copy(ne: '$yearBs वि.सं. (वि.सं. मात्र)', en: '$yearBs BS (BS only)');
+      }
       return '—';
     }
     if (dateBs != null && dateBs.isNotEmpty) return dateBs;
-    if (yearBs != null) return '$yearBs BS';
+    if (yearBs != null) return copy(ne: '$yearBs वि.सं.', en: '$yearBs BS');
     return '—';
   }
 

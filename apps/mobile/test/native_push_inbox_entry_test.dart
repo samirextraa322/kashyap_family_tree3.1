@@ -69,8 +69,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NotificationInboxScreen), findsNothing);
     expect(requests, isEmpty);
-    expect(find.text('नयाँ सूचना उपलब्ध छ (New notification available)'), findsOneWidget);
-    await tester.tap(find.text('खोल्नुहोस् (Open)'));
+    expect(find.text('New notification available'), findsOneWidget);
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(find.byType(NotificationInboxScreen), findsOneWidget);
     expect(requests.where((r) => r.contains(':/notifications:')).length, 1);
@@ -82,7 +82,7 @@ void main() {
     events.arrivals.add(null);
     await tester.pumpAndSettle();
     api.setAuthToken('second');
-    await tester.tap(find.text('खोल्नुहोस् (Open)'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(find.byType(NotificationInboxScreen), findsNothing);
     expect(requests, isEmpty);

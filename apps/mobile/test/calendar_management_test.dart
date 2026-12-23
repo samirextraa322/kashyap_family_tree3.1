@@ -32,11 +32,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fictional gathering'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('रद्द गर्नुहोस् (Cancel event)'));
+    await tester.tap(find.text('Cancel event'));
     // The detail shows an active operation while its dialog is open.
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Fictional cancellation');
-    await tester.tap(find.widgetWithText(TextButton, calendarLabels['save']!));
+    await tester.tap(find.widgetWithText(TextButton, calendarLabels()['save']!));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
     expect(find.text('v3 · CALENDAR_EVENT_CANCELLED'), findsOneWidget);
@@ -56,15 +56,15 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(calendarLabels['cancel']!));
+    await tester.tap(find.text(calendarLabels()['cancel']!));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Fictional cancellation');
-    await tester.tap(find.text(calendarLabels['save']!));
+    await tester.tap(find.text(calendarLabels()['save']!));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
-    expect(find.text(calendarLabels['cancelled']!), findsOneWidget);
+    expect(find.text(calendarLabels()['cancelled']!), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey('rsvp-event-1-GOING'))).onSelected, isNull);
-    expect(find.text(calendarLabels['edit']!), findsNothing);
+    expect(find.text(calendarLabels()['edit']!), findsNothing);
   });
 
   testWidgets('ordinary invitee has RSVP controls but no organizer controls', (tester) async {
@@ -75,8 +75,8 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: service)));
     await tester.pumpAndSettle();
-    expect(find.text(calendarLabels['edit']!), findsNothing);
-    expect(find.text(calendarLabels['cancel']!), findsNothing);
+    expect(find.text(calendarLabels()['edit']!), findsNothing);
+    expect(find.text(calendarLabels()['cancel']!), findsNothing);
     expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey('rsvp-event-2-GOING'))).onSelected, isNotNull);
   });
   testWidgets('calendar browser carries exact older-page cursor and resets on source filters', (tester) async {
@@ -123,7 +123,12 @@ void main() {
     final today = nepal.toIso8601String().substring(0, 10);
     expect(queries.single, {'source':'AD','view':'MONTH','date':today});
     await tester.ensureVisible(find.byKey(ValueKey('calendar-day-$today')));
-    expect(find.text('Today'), findsOneWidget);
+    // The "Today" button shares the label, so look for the marker in today's cell.
+    expect(
+        find.descendant(
+            of: find.byKey(ValueKey('calendar-day-$today')),
+            matching: find.text('Today')),
+        findsOneWidget);
   });
 
   testWidgets('month cells open the source day and agenda retains exact composite cursor', (tester) async {
@@ -138,7 +143,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('calendar-day-2026-10-06')));await tester.pumpAndSettle();await tester.tap(find.byKey(const ValueKey('calendar-day-2026-10-06')));await tester.pumpAndSettle();
     expect(queries.last,{'source':'AD','view':'DAY','date':'2026-10-06'});
     await tester.ensureVisible(find.byType(DropdownButtonFormField<String>).at(1));await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));await tester.pumpAndSettle();
-    await tester.tap(find.text('कार्यसूची (Agenda for month)').last);await tester.pumpAndSettle();
+    await tester.tap(find.text('Agenda for month').last);await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Show calendar period'));await tester.tap(find.text('Show calendar period'));await tester.pumpAndSettle();
     expect(queries.last['view'],'AGENDA');
     await tester.scrollUntilVisible(find.text('More period events'),250,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));await tester.tap(find.text('More period events'));await tester.pumpAndSettle();
@@ -157,7 +162,7 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CalendarBrowseScreen(api:service)));
     await tester.pumpAndSettle();
-    expect(find.text('2027-01-01 00:10 · नेपाल समय (Nepal UTC+05:45)'), findsOneWidget);
+    expect(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), findsOneWidget);
     expect(find.text('15 Bhadra 2083 BS'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
     expect(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), findsOneWidget);
@@ -181,10 +186,10 @@ void main() {
     await tester.ensureVisible(find.text('Show calendar period'));
     await tester.tap(find.text('Show calendar period'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('2027-01-01 00:10 · नेपाल समय (Nepal UTC+05:45)'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
+    await tester.scrollUntilVisible(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
     expect(find.byWidgetPredicate((w) => w is Text && w.data == '2027-01-01'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '2027-01-01');
-    expect(find.text('2027-01-01 00:10 · नेपाल समय (Nepal UTC+05:45)'), findsOneWidget);
+    expect(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), findsOneWidget);
     expect(queries.single, {'source':'AD','view':'MONTH','date':'2027-01-01'});
   });
 

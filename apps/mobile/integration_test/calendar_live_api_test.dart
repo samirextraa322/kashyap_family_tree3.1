@@ -77,8 +77,8 @@ void main() {
           scrollable:
               find.descendant(of: month, matching: find.byType(Scrollable)));
       await press(tester, manageEvents);
-      await until(tester, find.byTooltip(calendarLabels['create']!));
-      await press(tester, find.byTooltip(calendarLabels['create']!));
+      await until(tester, find.byTooltip(calendarLabels()['create']!));
+      await press(tester, find.byTooltip(calendarLabels()['create']!));
       const original = 'Synthetic native calendar integration';
       await tester.enterText(
           find.byKey(const ValueKey('calendar-title')), original);
@@ -88,11 +88,11 @@ void main() {
           'Synthetic test venue');
       await press(tester, find.byKey(const ValueKey('calendar-private-event')));
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels['time']!));
+          tester, find.widgetWithText(TextButton, calendarLabels()['time']!));
       await press(tester, find.text('OK').last);
       await press(tester, find.text('OK').last);
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels['save']!));
+          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
       await until(tester, find.text(original));
       final events =
           await api('/calendar/events', token: service.authToken) as List;
@@ -160,11 +160,11 @@ void main() {
           (await api('/calendar/events/$id',
               token: service.authToken))['myRsvp'],
           'GOING');
-      await press(tester, find.text('सम्पादन (Edit event)'));
+      await press(tester, find.text('Edit event'));
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Updated synthetic calendar integration');
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels['save']!));
+          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
       await until(tester, find.text('Updated synthetic calendar integration'));
       await until(tester, find.text('v2 · CALENDAR_EVENT_UPDATED'));
       final other = await reviewerLogin('+9779847100072');
@@ -187,11 +187,11 @@ void main() {
               token: service.authToken))['version'],
           2);
       await snapshot('nepali-calendar');
-      await press(tester, find.text('रद्द गर्नुहोस् (Cancel event)'));
+      await press(tester, find.text('Cancel event'));
       await tester.enterText(find.byKey(const ValueKey('calendar-title')),
           'Synthetic test cancellation');
       await press(
-          tester, find.widgetWithText(TextButton, calendarLabels['save']!));
+          tester, find.widgetWithText(TextButton, calendarLabels()['save']!));
       await until(tester, find.byType(CalendarEventDetailScreen),
           ready: () => find
               .byKey(const ValueKey('calendar-create-form'))

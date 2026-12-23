@@ -365,7 +365,7 @@ class GenealogyApiService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return json.decode(response.body);
     } else {
-      throw Exception('OTP अनुरोध असफल भयो (${response.statusCode})');
+      throw Exception('OTP request failed (${response.statusCode})');
     }
   }
 
@@ -373,7 +373,7 @@ class GenealogyApiService {
     final response = await _send('POST', Uri.parse('$baseUrl/auth/email/${link ? 'link/request' : 'request'}'),
       body: json.encode({'email': email}), authenticated: link);
     if (response.statusCode != 200) {
-      throw Exception('इमेल कोड अनुरोध असफल भयो (Email code request failed)');
+      throw Exception('Email code request failed');
     }
     return json.decode(response.body) as Map<String, dynamic>;
   }
@@ -398,7 +398,7 @@ class GenealogyApiService {
       await _acceptSession(data as Map<String, dynamic>, replacement: true);
       return _authToken!;
     } else {
-      throw Exception('OTP प्रमाणीकरण असफल भयो (${response.statusCode})');
+      throw Exception('OTP verification failed (${response.statusCode})');
     }
   }
 
@@ -856,7 +856,7 @@ class GenealogyApiService {
           .toList();
       return items;
     } else {
-      throw Exception('खोज गर्न असफल भयो (${response.statusCode})');
+      throw Exception('Search failed (${response.statusCode})');
     }
   }
 
@@ -869,7 +869,7 @@ class GenealogyApiService {
       final data = json.decode(response.body);
       return PersonDetail.fromJson(data);
     } else {
-      throw Exception('विवरण लोड गर्न सकिएन');
+      throw Exception('Could not load details');
     }
   }
 
@@ -883,7 +883,7 @@ class GenealogyApiService {
       final data = json.decode(response.body);
       return TreeNode.fromJson(data);
     } else {
-      throw Exception('रुख लोड गर्न सकिएन');
+      throw Exception('Could not load tree');
     }
   }
   // Milestone 4: Profile Claims
@@ -905,7 +905,7 @@ class GenealogyApiService {
       return json.decode(response.body);
     } else {
       final err = json.decode(response.body);
-      throw Exception(err['message'] ?? 'दाबी दर्ता गर्न असफल भयो');
+      throw Exception(err['message'] ?? 'Claim submission failed');
     }
   }
 
@@ -930,7 +930,7 @@ class GenealogyApiService {
       return json.decode(response.body);
     } else {
       final err = json.decode(response.body);
-      throw Exception(err['message'] ?? 'संशोधन अनुरोध दर्ता गर्न असफल भयो');
+      throw Exception(err['message'] ?? 'Change request submission failed');
     }
   }
 
@@ -945,7 +945,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body) as List<dynamic>;
     } else {
-      throw Exception('पात्रो कार्यक्रम लोड गर्न सकिएन');
+      throw Exception('Could not load calendar events');
     }
   }
 
@@ -1028,7 +1028,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body);
     } else {
-      throw Exception('गोपनीयता सेटिङ अद्यावधिक गर्न सकिएन');
+      throw Exception('Could not update privacy settings');
     }
   }
 
@@ -1051,7 +1051,7 @@ class GenealogyApiService {
     if (response.statusCode == 200) {
       return json.decode(response.body);
     } else {
-      throw Exception('प्रोफाइल विवरण अद्यावधिक गर्न सकिएन');
+      throw Exception('Could not update profile details');
     }
   }
 }

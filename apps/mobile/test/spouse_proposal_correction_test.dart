@@ -61,7 +61,7 @@ void main() {
           find.byKey(const ValueKey('proposal-spouse-english')), 'Corrected');
       await tester.tap(find.byKey(const ValueKey('proposal-spouse-gender')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('अन्य (Other)').last);
+      await tester.tap(find.text('Other').last);
       await tester.pumpAndSettle();
       await submit(tester);
       expect(sent!['proposedChanges'], {
@@ -165,7 +165,7 @@ void main() {
     expect(writes, 0);
     await tester.tap(find.byKey(const ValueKey('proposal-spouse-gender')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('अन्य (Other)').last);
+    await tester.tap(find.text('Other').last);
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('proposal-spouse-nepali')), ' ');

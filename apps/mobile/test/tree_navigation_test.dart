@@ -41,7 +41,7 @@ Widget screen(TreeApi api, {String root = 'root', double scale = 1}) => Material
 ));
 
 Future<void> listView(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('सूची दृश्य (List view)'));
+  await tester.tap(find.byTooltip('List view'));
   await tester.pumpAndSettle();
 }
 
@@ -74,7 +74,7 @@ void main() {
     expect(api.details, ['sibling']);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('अघिल्लो केन्द्र (Previous focus)'));
+    await tester.tap(find.byTooltip('Previous focus'));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'root');
     await tester.pumpWidget(const SizedBox());
@@ -123,10 +123,10 @@ void main() {
     expect(find.textContaining('private source detail'), findsNothing);
     expect(api.calls.last.id, 'grandchild');
     failing = false;
-    await tester.tap(find.text('फेरि प्रयास (Retry)'));
+    await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('fresh-child'), findsOneWidget);
-    await tester.tap(find.byTooltip('अघिल्लो केन्द्र (Previous focus)'));
+    await tester.tap(find.byTooltip('Previous focus'));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'root');
     await tester.pumpWidget(const SizedBox());

@@ -24,7 +24,7 @@ Future<void> parentForm(WidgetTester tester, GenealogyApiService api) async {
           apiService: api)));
   await tester.pumpAndSettle();
   await choose(tester, 'proposal-request-type',
-      'जैविक अभिभावक थप (Add Biological Parent)');
+      'Add Biological Parent');
 }
 
 Future<void> submit(WidgetTester tester) async {
@@ -43,9 +43,9 @@ Future<void> nameAndReason(WidgetTester tester) async {
 
 void main() {
   for (final state in {
-    'LIVING': 'जीवित (Living)',
-    'DECEASED': 'मृतक (Deceased)',
-    'UNKNOWN': 'अज्ञात (Unknown)'
+    'LIVING': 'Living',
+    'DECEASED': 'Deceased',
+    'UNKNOWN': 'Unknown'
   }.entries) {
     testWidgets(
         'new parent proposal sends explicitly selected ${state.key} facts only',
@@ -75,7 +75,7 @@ void main() {
       await nameAndReason(tester);
       await tester.enterText(find.byKey(const ValueKey('parent-english-name')),
           '  Synthetic parent  ');
-      await choose(tester, 'parent-gender', 'अज्ञात (Unknown)');
+      await choose(tester, 'parent-gender', 'Unknown');
       await choose(tester, 'parent-living-status', state.value);
       await submit(tester);
       expect(sent, {
@@ -110,10 +110,10 @@ void main() {
         find.byKey(const ValueKey('parent-nepali-name')), 'Synthetic name');
     await submit(tester);
     expect(writes, 0);
-    await choose(tester, 'parent-gender', 'अन्य (Other)');
+    await choose(tester, 'parent-gender', 'Other');
     await submit(tester);
     expect(writes, 0);
-    await choose(tester, 'parent-living-status', 'जीवित (Living)');
+    await choose(tester, 'parent-living-status', 'Living');
     await tester.enterText(
         find.byKey(const ValueKey('new-proposal-reason')), ' ');
     await submit(tester);
@@ -139,20 +139,20 @@ void main() {
     await tester.enterText(
         find.byType(TextField).at(1), 'Do not copy occupation');
     await choose(
-        tester, 'proposal-request-type', 'मृत्यु दर्ता (Record Death)');
+        tester, 'proposal-request-type', 'Record Death');
     await tester.enterText(
         find.byKey(const ValueKey('death-date-bs')), '2083-01-02');
     await tester.enterText(find.byKey(const ValueKey('death-year-bs')), '2083');
-    await choose(tester, 'proposal-request-type', 'सन्तान थप (Add Child)');
+    await choose(tester, 'proposal-request-type', 'Add Child');
     await tester.enterText(find.byKey(const ValueKey('child-nepali-name')),
         'Do not copy child name');
-    await choose(tester, 'proposal-request-type', 'जीवनसाथी थप (Add Spouse)');
+    await choose(tester, 'proposal-request-type', 'Add Spouse');
     await tester.enterText(find.byKey(const ValueKey('spouse-nepali-name')),
         'Do not copy spouse name');
-    await choose(tester, 'spouse-gender', 'महिला (Female)');
-    await choose(tester, 'spouse-living-status', 'जीवित (Living)');
+    await choose(tester, 'spouse-gender', 'Female');
+    await choose(tester, 'spouse-living-status', 'Living');
     await choose(tester, 'proposal-request-type',
-        'जैविक अभिभावक थप (Add Biological Parent)');
+        'Add Biological Parent');
     expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('parent-nepali-name')))
@@ -166,8 +166,8 @@ void main() {
             .initialValue,
         isNull);
     await nameAndReason(tester);
-    await choose(tester, 'parent-gender', 'अन्य (Other)');
-    await choose(tester, 'parent-living-status', 'मृतक (Deceased)');
+    await choose(tester, 'parent-gender', 'Other');
+    await choose(tester, 'parent-living-status', 'Deceased');
     await submit(tester);
     expect(sent!['proposedChanges'], {
       'primaryNameNepali': 'परीक्षण अभिभावक',
@@ -187,8 +187,8 @@ void main() {
     addTearDown(api.dispose);
     await parentForm(tester, api);
     await nameAndReason(tester);
-    await choose(tester, 'parent-gender', 'अन्य (Other)');
-    await choose(tester, 'parent-living-status', 'जीवित (Living)');
+    await choose(tester, 'parent-gender', 'Other');
+    await choose(tester, 'parent-living-status', 'Living');
     final callback = tester
         .widget<ElevatedButton>(
             find.byKey(const ValueKey('new-proposal-submit')))
@@ -199,7 +199,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes, 0);
     expect(find.byKey(const ValueKey('parent-nepali-name')), findsNothing);
-    expect(find.text('सत्र बदलियो (Session changed)'), findsOneWidget);
+    expect(find.text('Session changed'), findsOneWidget);
   });
   testWidgets(
       'duplicate retained submission sends once while parent request is pending',
@@ -215,8 +215,8 @@ void main() {
     addTearDown(api.dispose);
     await parentForm(tester, api);
     await nameAndReason(tester);
-    await choose(tester, 'parent-gender', 'महिला (Female)');
-    await choose(tester, 'parent-living-status', 'जीवित (Living)');
+    await choose(tester, 'parent-gender', 'Female');
+    await choose(tester, 'parent-living-status', 'Living');
     final callback = tester
         .widget<ElevatedButton>(
             find.byKey(const ValueKey('new-proposal-submit')))

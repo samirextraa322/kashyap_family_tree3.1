@@ -37,7 +37,7 @@ void main() {
       onCancel: (_) async { cancelled = true; },
     )));
     await tester.pumpAndSettle();
-    final cancel = find.text('रद्द गर्नुहोस् (Cancel event)');
+    final cancel = find.text('Cancel event');
     await tester.ensureVisible(cancel);
     await tester.tap(cancel);
     await tester.pumpAndSettle();
@@ -119,8 +119,8 @@ void main() {
             onEdit: (_) async {},
             onCancel: (_) async {})));
     await tester.pumpAndSettle();
-    expect(find.text('कार्यक्रम इतिहास · Event history'), findsNothing);
-    expect(find.text('सम्पादन (Edit event)'), findsNothing);
+    expect(find.text('Event history'), findsNothing);
+    expect(find.text('Edit event'), findsNothing);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
   });
   testWidgets(

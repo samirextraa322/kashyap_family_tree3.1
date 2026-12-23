@@ -122,8 +122,10 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_current) {
-      return const Scaffold(
-          body: Center(child: Text('सत्र बदलियो (Session changed)')));
+      return Scaffold(
+          body: Center(
+              child: Text(context.launchText(
+                  ne: 'सत्र बदलियो', en: 'Session changed'))));
     }
     final copy = context.launchText;
     return Scaffold(

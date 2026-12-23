@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
 class HouseholdMapScreen extends StatefulWidget {
@@ -33,17 +34,21 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
     catch(e){if(mounted){setState(()=>_error=e.toString());}}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('परिवारको स्थान (Localities)'),actions:[IconButton(tooltip:'Refresh map',onPressed:_load,icon:const Icon(Icons.refresh))]),
+  Widget build(BuildContext context){
+    final copy = context.launchText;
+    return Scaffold(appBar:AppBar(title:Text(copy(ne:'परिवारको स्थान',en:'Localities')),actions:[IconButton(tooltip:copy(ne:'नक्सा पुनः लोड गर्नुहोस्',en:'Refresh map'),onPressed:_load,icon:const Icon(Icons.refresh))]),
     body:_loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(16),children:[
-      const Text('स्थान अनुमानित छ; घरको ठेगाना होइन। Generalized localities only. Device location permission is not required.'),
+      Text(copy(ne:'स्थान अनुमानित छ; घरको ठेगाना होइन। उपकरण स्थान अनुमति आवश्यक छैन।',en:'Generalized localities only. Device location permission is not required.')),
       if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
-      TextField(controller:_district,decoration:const InputDecoration(labelText:'District filter'),onSubmitted:(_)=>_load()),TextButton(onPressed:_load,child:const Text('Filter localities')),
+      TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला छान्नुहोस्',en:'District filter')),onSubmitted:(_)=>_load()),
+      TextButton(onPressed:_load,child:Text(copy(ne:'स्थान छान्नुहोस्',en:'Filter localities'))),
       if(_points.isNotEmpty)SizedBox(height:260,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points),child:const SizedBox.expand()))),
-      if(_points.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('कुनै साझा स्थान छैन (No locations shared with you)')),
-      ..._points.map((p)=>ListTile(leading:const Icon(Icons.location_on),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??'Approximate locality'}'))),
-      if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:const Text('आफ्नो स्थान (Your household locality)')),
-      if(_mine!=null)...[Text('Review status: ${_mine!['status']}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:const Text('Withdraw map consent'))],
+      if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'कुनै साझा स्थान छैन',en:'No locations shared with you'))),
+      ..._points.map((p)=>ListTile(leading:const Icon(Icons.location_on),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate locality')}'))),
+      if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),
+      if(_mine!=null)...[Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_mine!['status']}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'नक्सा सहमति फिर्ता लिनुहोस्',en:'Withdraw map consent')))],
     ])));
+  }
 }
 class _LocalityPainter extends CustomPainter {
   final List points;
@@ -83,14 +88,17 @@ class _HouseholdEditorState extends State<_HouseholdEditor>{
     finally{if(mounted){setState(()=>_busy=false);}}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Your household locality')),body:Form(key:_form,child:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext context){
+    final copy = context.launchText;
+    return Scaffold(appBar:AppBar(title:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),body:Form(key:_form,child:ListView(padding:const EdgeInsets.all(16),children:[
     if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
-    const Text('A linked adult profile and independent review are required. Coordinates are rounded to 0.1° before saving.'),
-    ...['title','district','municipality'].map((k)=>TextFormField(controller:_fields[k],decoration:InputDecoration(labelText:k=='title'?'Household title':k=='district'?'District':'Municipality'),maxLength:k=='title'?150:100,validator:(v)=>v==null||v.trim().isEmpty?'Required':null)),
-    ...['latitude','longitude'].map((k)=>TextFormField(controller:_fields[k],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:'Locality $k'),validator:(v){if(!_consent){return null;}final n=double.tryParse(v??'');return n==null||!n.isFinite||n.abs()>(k=='latitude'?90:180)?'Enter a valid coordinate':null;})),
-    DropdownButtonFormField<String>(initialValue:_visibility,decoration:const InputDecoration(labelText:'Location audience'),items:['PRIVATE','IMMEDIATE_FAMILY','BRANCH','VERIFIED_COMMUNITY','PUBLIC_AGGREGATE'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>_visibility=v!)),
-    CheckboxListTile(value:_consent,onChanged:(v)=>setState(()=>_consent=v!),title:const Text('I consent to showing my generalized locality to the selected audience.')),
-    CheckboxListTile(value:_protected,onChanged:(v)=>setState(()=>_protected=v!),title:const Text('Keep this location protected and hidden.')),
-    FilledButton(onPressed:_busy?null:_save,child:const Text('Save household locality')),
+    Text(copy(ne:'जोडिएको वयस्क प्रोफाइल र स्वतन्त्र समीक्षा आवश्यक छ। सुरक्षित गर्नुअघि अक्षांश र देशान्तर ०.१° मा गोल गरिन्छ।',en:'A linked adult profile and independent review are required. Coordinates are rounded to 0.1° before saving.')),
+    ...['title','district','municipality'].map((k)=>TextFormField(controller:_fields[k],decoration:InputDecoration(labelText:k=='title'?copy(ne:'घरपरिवार शीर्षक',en:'Household title'):k=='district'?copy(ne:'जिल्ला',en:'District'):copy(ne:'नगरपालिका / गाउँपालिका',en:'Municipality')),maxLength:k=='title'?150:100,validator:(v)=>v==null||v.trim().isEmpty?copy(ne:'आवश्यक छ',en:'Required'):null)),
+    ...['latitude','longitude'].map((k)=>TextFormField(controller:_fields[k],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:k=='latitude'?copy(ne:'स्थान अक्षांश',en:'Locality latitude'):copy(ne:'स्थान देशान्तर',en:'Locality longitude')),validator:(v){if(!_consent){return null;}final n=double.tryParse(v??'');return n==null||!n.isFinite||n.abs()>(k=='latitude'?90:180)?copy(ne:'मान्य मान प्रविष्ट गर्नुहोस्',en:'Enter a valid coordinate'):null;})),
+    DropdownButtonFormField<String>(initialValue:_visibility,decoration:InputDecoration(labelText:copy(ne:'स्थान दर्शक समूह',en:'Location audience')),items:['PRIVATE','IMMEDIATE_FAMILY','BRANCH','VERIFIED_COMMUNITY','PUBLIC_AGGREGATE'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>_visibility=v!)),
+    CheckboxListTile(value:_consent,onChanged:(v)=>setState(()=>_consent=v!),title:Text(copy(ne:'म छानिएको समूहलाई आफ्नो अनुमानित स्थान देखाउन सहमत छु।',en:'I consent to showing my generalized locality to the selected audience.'))),
+    CheckboxListTile(value:_protected,onChanged:(v)=>setState(()=>_protected=v!),title:Text(copy(ne:'यो स्थान सुरक्षित र लुकाएर राख्नुहोस्।',en:'Keep this location protected and hidden.'))),
+    FilledButton(onPressed:_busy?null:_save,child:Text(copy(ne:'स्थान सुरक्षित गर्नुहोस्',en:'Save household locality'))),
   ])));
+  }
 }

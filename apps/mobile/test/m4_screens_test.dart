@@ -23,17 +23,17 @@ void main() {
     );
 
     expect(find.text('रामचन्द्र अधिकारी'), findsOneWidget);
-    expect(find.text('सत्यताको घोषणा (Statement of Truth)'), findsOneWidget);
+    expect(find.text('Statement of Truth'), findsOneWidget);
     expect(find.text('Possible match'), findsOneWidget);
     expect(find.text('Back to search'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('दाबी पेश गर्नुहोस् (Submit Claim)'), 200,
+      find.text('Submit Claim'), 200,
       scrollable: find.descendant(
         of: find.byType(ListView),
         matching: find.byType(Scrollable),
       ).first,
     );
-    expect(find.text('दाबी पेश गर्नुहोस् (Submit Claim)'), findsOneWidget);
+    expect(find.text('Submit Claim'), findsOneWidget);
   });
 
   testWidgets('ChangeRequestScreen renders change request controls', (WidgetTester tester) async {
@@ -47,9 +47,9 @@ void main() {
       ),
     );
 
-    expect(find.text('लक्ष्य व्यक्ति: रामचन्द्र अधिकारी'), findsOneWidget);
-    expect(find.text('विवरण संशोधन (Edit Details)'), findsOneWidget);
-    expect(find.text('प्रस्ताव पेश गर्नुहोस् (Submit Proposal)'), findsOneWidget);
+    expect(find.text('Target person: रामचन्द्र अधिकारी'), findsOneWidget);
+    expect(find.text('Edit Details'), findsOneWidget);
+    expect(find.text('Submit Proposal'), findsOneWidget);
   });
 
   testWidgets('ProfilePrivacyScreen renders privacy dropdowns and inputs', (WidgetTester tester) async {

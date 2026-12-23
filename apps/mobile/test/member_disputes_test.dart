@@ -30,10 +30,10 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api,personId:person)));await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Original synthetic reason');
   await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pump();
-  final submit=find.widgetWithText(ElevatedButton,disputeLabels['submit']!);
+  final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
   await tester.ensureVisible(submit);await tester.tap(submit);await tester.pump();await tester.pump();
   final confirmation=find.byKey(const ValueKey('dispute-close-confirm'));
-  final recovery=find.widgetWithText(OutlinedButton,disputeLabels['resolve']!);
+  final recovery=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
   expect(api.hasPendingDispute,isTrue);
   expect(tester.widget<CheckboxListTile>(confirmation).onChanged,isNull);
   expect(tester.widget<OutlinedButton>(recovery).onPressed,isNull);
@@ -48,7 +48,7 @@ void main(){
   await tester.ensureVisible(recovery);await tester.tap(recovery);await tester.pumpAndSettle();
   expect(resolutions,1);expect(api.hasPendingDispute,isFalse);
   expect(find.textContaining('Recorded dispute recovered'),findsOneWidget);
-  expect(find.text(disputeStatuses['OPEN']!),findsOneWidget);
+  expect(find.text(disputeStatuses()['OPEN']!),findsOneWidget);
  });
 
  test('authoritative closure reuses immutable body and survives uncertain durable cleanup',()async{
@@ -85,7 +85,7 @@ void main(){
   }))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await expectLater(api.submitMemberDispute({'targetPersonId':person,'reason':'Original reason'}),throwsException);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api)));await tester.pumpAndSettle();
-  final button=find.widgetWithText(OutlinedButton,disputeLabels['resolve']!);
+  final button=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
   expect(tester.widget<OutlinedButton>(button).onPressed,isNull);
   await tester.tap(find.byKey(const ValueKey('dispute-close-confirm')));await tester.pumpAndSettle();
   await tester.tap(button);await tester.pumpAndSettle();expect(api.hasPendingDispute,isFalse);
@@ -98,7 +98,7 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:PersonDetailScreen(personId:person,apiService:api)));await tester.pump();
   api.setAuthToken(token('replacement'));
   response.complete(jsonResponse({'id':person,'primaryNameNepali':'PRIVATE OLD PERSON','primaryNameEnglish':'PRIVATE OLD PERSON','isClaimed':true}));await tester.pumpAndSettle();
-  expect(find.text('PRIVATE OLD PERSON'),findsNothing);expect(find.byTooltip('दाबी विवाद (Dispute claim)'),findsNothing);
+  expect(find.text('PRIVATE OLD PERSON'),findsNothing);expect(find.byTooltip('Dispute claim'),findsNothing);
  });
  testWidgets('Person entry clears displayed private data when the session changes',(tester)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'id':person,'primaryNameNepali':'PRIVATE OLD PERSON','primaryNameEnglish':'PRIVATE OLD PERSON','isClaimed':true})))..setAuthToken(token('owner'));addTearDown(api.dispose);
@@ -146,13 +146,13 @@ void main(){
  testWidgets('owned terminal feedback renders without private backend diagnostics and clears on replacement',(tester)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'items':[{'id':dispute,'status':'RESOLVED','reason':'Owned fictional dispute','resolutionNotes':'Fictional independent decision'}],'nextCursor':null})))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api)));await tester.pumpAndSettle();
-  expect(find.text('Fictional independent decision'),findsOneWidget);expect(find.text(disputeStatuses['RESOLVED']!),findsOneWidget);
+  expect(find.text('Fictional independent decision'),findsOneWidget);expect(find.text(disputeStatuses()['RESOLVED']!),findsOneWidget);
   api.setAuthToken(token('replacement'));await tester.pumpAndSettle();expect(find.text('Owned fictional dispute'),findsNothing);expect(find.byType(OutlinedButton),findsNothing);
  });
  testWidgets('failed history refresh clears old private case and hides raw diagnostic',(tester)async{
   var reads=0;final api=GenealogyApiService(client:MockClient((_)async=>++reads==1?jsonResponse({'items':[{'id':dispute,'status':'OPEN','reason':'Old private case'}],'nextCursor':null}):http.Response('{"message":"Private SQL diagnostic"}',403)))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api)));await tester.pumpAndSettle();
-  await tester.tap(find.text(disputeLabels['refresh']!));await tester.pumpAndSettle();
+  await tester.tap(find.text(disputeLabels()['refresh']!));await tester.pumpAndSettle();
   expect(find.text('Old private case'),findsNothing);expect(find.textContaining('Private SQL'),findsNothing);
  });
 }

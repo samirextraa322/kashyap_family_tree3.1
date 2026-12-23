@@ -137,6 +137,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final selectPersonFirst = copy(
+      ne: 'कृपया पहिले व्यक्ति चयन गर्नुहोस्',
+      en: 'Please select a person first',
+    );
     return Scaffold(
       appBar: _tab == 0 || (_tab == 1 && _treeId == null)
           ? AppBar(
@@ -144,7 +150,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
               title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Nepali Bansawali',
+                    Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.editorial
@@ -153,7 +159,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
               actions: [
                 if (_tab == 0)
                   IconButton(
-                    tooltip: context.launchText(ne: 'पात्रो', en: 'Calendar'),
+                    tooltip: copy(ne: 'पात्रो', en: 'Calendar'),
                     icon: const Icon(Icons.calendar_month_outlined),
                     onPressed: () => Navigator.push(
                         context,
@@ -163,8 +169,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   ),
                 if (widget.apiService.authToken != null)
                   IconButton(
-                      tooltip: context.launchText(
-                          ne: 'सूचनाहरू', en: 'Notifications'),
+                      tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
                       icon: const Icon(Icons.notifications_none),
                       onPressed: () => Navigator.push(
                           context,
@@ -175,7 +180,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                                   onDisablePush: widget.onDisablePush)))),
                 if (widget.apiService.authToken != null)
                   IconButton(
-                      tooltip: 'Security verification',
+                      tooltip: copy(
+                          ne: 'सुरक्षा प्रमाणीकरण',
+                          en: 'Security verification'),
                       icon: const Icon(Icons.security_outlined),
                       onPressed: () {
                         Navigator.of(context).push(MaterialPageRoute(
@@ -185,33 +192,37 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                                 manageCredentials: true,
                                 child: () => Scaffold(
                                     appBar: AppBar(
-                                        title: const Text(
-                                            'Security verification')),
-                                    body: const Padding(
-                                        padding: EdgeInsets.all(20),
-                                        child: Text(
-                                            'Security verification is complete or is not required for your current account.'))))));
+                                        title: Text(copy(
+                                            ne: 'सुरक्षा प्रमाणीकरण',
+                                            en: 'Security verification'))),
+                                    body: Padding(
+                                        padding: const EdgeInsets.all(20),
+                                        child: Text(copy(
+                                            ne: 'सुरक्षा प्रमाणीकरण पूरा भयो वा तपाईंको खाताका लागि आवश्यक छैन।',
+                                            en: 'Security verification is complete or is not required for your current account.')))))));
                       }),
                 if (widget.apiService.authToken == null &&
                     widget.onSignIn != null)
                   IconButton(
-                      tooltip: 'Sign in',
+                      tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
                       onPressed: widget.onSignIn,
                       icon: const Icon(Icons.login)),
                 if (widget.apiService.authToken != null &&
                     widget.onSignOut != null)
                   IconButton(
-                      tooltip: 'Sign out',
+                      tooltip: copy(ne: 'साइन आउट', en: 'Sign out'),
                       icon: const Icon(Icons.logout),
                       onPressed: () async {
+                        final logoutError = copy(
+                          ne: 'स्थानीय सत्र हटाइयो; सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
+                          en: 'Local session cleared; server logout could not be confirmed.',
+                        );
                         try {
                           await widget.onSignOut!();
                         } catch (_) {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text(
-                                        'Local session cleared; server logout could not be confirmed.')));
+                                SnackBar(content: Text(logoutError)));
                           }
                         }
                       }),
@@ -243,36 +254,36 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            const DrawerHeader(
-              decoration: BoxDecoration(color: AppTheme.warmCream),
+            DrawerHeader(
+              decoration: const BoxDecoration(color: AppTheme.warmCream),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'नेपाली वंशावली',
-                    style: TextStyle(
+                    copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                    style: const TextStyle(
                         color: AppTheme.heritageBrown,
                         fontSize: 18,
                         fontFamily: 'PlayfairDisplay',
                         fontWeight: FontWeight.bold),
                   ),
-                  SizedBox(height: 4),
-                  Text('नेभिगेसन मेनु (Navigation Menu)',
-                      style:
-                          TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Text(copy(ne: 'नेभिगेसन मेनु', en: 'Navigation Menu'),
+                      style: const TextStyle(
+                          color: AppTheme.textMuted, fontSize: 12)),
                 ],
               ),
             ),
             ListTile(
               leading: const Icon(Icons.search, color: AppTheme.saffron),
-              title: const Text('व्यक्ति खोजी (Person Search)'),
+              title: Text(copy(ne: 'व्यक्ति खोजी', en: 'Person Search')),
               onTap: () => Navigator.pop(context),
             ),
             if (_canFindFamily)
               ListTile(
                 leading: const Icon(Icons.link),
-                title: Text(context.launchText(
+                title: Text(copy(
                     ne: 'परिवार खोज्नुहोस्', en: 'Find my family')),
                 onTap: () {
                   Navigator.pop(context);
@@ -282,20 +293,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.onLanguageSelected != null)
               ListTile(
                 leading: const Icon(Icons.language),
-                title: Text(context.launchText(ne: 'भाषा', en: 'Language')),
+                title: Text(copy(ne: 'भाषा', en: 'Language')),
                 trailing: LanguageMenu(onSelected: widget.onLanguageSelected!),
               ),
             ListTile(
               leading:
                   const Icon(Icons.account_tree, color: AppTheme.heritageBrown),
-              title: const Text('वंशावली रुख (Family Tree)'),
+              title: Text(copy(ne: 'वंशावली रुख', en: 'Family Tree')),
               onTap: () {
                 final targetId = _selectedPerson?.id;
                 if (targetId == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'कृपया पहिले व्यक्ति चयन गर्नुहोस् (Please select a person first)')),
+                    SnackBar(content: Text(selectPersonFirst)),
                   );
                   return;
                 }
@@ -312,7 +321,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.authToken != null)
               ListTile(
                   leading: const Icon(Icons.assignment_ind),
-                  title: Text(myClaimLabels['title']!),
+                  title: Text(myClaimLabels(nepali: usesNepali)['title']!),
                   onTap: () {
                     if (widget.apiService.authToken == null) return;
                     Navigator.pop(context);
@@ -324,14 +333,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   }),
             ListTile(
               leading: const Icon(Icons.verified_user, color: Colors.blue),
-              title: const Text('दाबी प्रमाणीकरण (Profile Claims)'),
+              title: Text(copy(ne: 'दाबी प्रमाणीकरण', en: 'Profile Claims')),
               onTap: () {
                 final targetPerson = _selectedPerson;
                 if (targetPerson == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'कृपया पहिले व्यक्ति चयन गर्नुहोस् (Please select a person first)')),
+                    SnackBar(content: Text(selectPersonFirst)),
                   );
                   return;
                 }
@@ -341,7 +348,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   MaterialPageRoute(
                     builder: (_) => ClaimProfileScreen(
                       personId: targetPerson.id,
-                      personName: targetPerson.primaryNameNepali,
+                      personName: targetPerson.displayName(context.usesNepali),
                       apiService: widget.apiService,
                     ),
                   ),
@@ -350,14 +357,12 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.edit_document, color: Colors.amber),
-              title: const Text('संशोधन अनुरोध (Change Requests)'),
+              title: Text(copy(ne: 'संशोधन अनुरोध', en: 'Change Requests')),
               onTap: () {
                 final targetPerson = _selectedPerson;
                 if (targetPerson == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'कृपया पहिले व्यक्ति चयन गर्नुहोस् (Please select a person first)')),
+                    SnackBar(content: Text(selectPersonFirst)),
                   );
                   return;
                 }
@@ -367,7 +372,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   MaterialPageRoute(
                     builder: (_) => ChangeRequestScreen(
                       personId: targetPerson.id,
-                      personName: targetPerson.primaryNameNepali,
+                      personName: targetPerson.displayName(context.usesNepali),
                       apiService: widget.apiService,
                     ),
                   ),
@@ -376,7 +381,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.forum),
-              title: const Text('समुदाय (Community)'),
+              title: Text(copy(ne: 'समुदाय', en: 'Community')),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -389,7 +394,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.authToken != null)
               ListTile(
                   leading: const Icon(Icons.menu_book),
-                  title: const Text('संस्कृति (Culture)'),
+                  title: Text(copy(ne: 'संस्कृति', en: 'Culture')),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -400,7 +405,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   }),
             ListTile(
                 leading: const Icon(Icons.map),
-                title: const Text('परिवारको स्थान (Localities)'),
+                title: Text(copy(ne: 'परिवारको स्थान', en: 'Localities')),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(
@@ -412,7 +417,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.chatAccountId != null)
               ListTile(
                   leading: const Icon(Icons.email),
-                  title: const Text('इमेल जोड्नुहोस् (Link email)'),
+                  title: Text(copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email')),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -428,7 +433,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                   }),
             ListTile(
                 leading: const Icon(Icons.chat),
-                title: const Text('सन्देश (Messages)'),
+                title: Text(copy(ne: 'सन्देश', en: 'Messages')),
                 onTap: () {
                   Navigator.pop(context);
                   _openMessages();
@@ -436,7 +441,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.authToken != null)
               ListTile(
                   leading: const Icon(Icons.notifications),
-                  title: const Text('सूचनाहरू (Notifications)'),
+                  title: Text(copy(ne: 'सूचनाहरू', en: 'Notifications')),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -450,7 +455,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.authToken != null)
               ListTile(
                   leading: const Icon(Icons.person_add_alt_1),
-                  title: const Text('अनुसरण (Following)'),
+                  title: Text(copy(ne: 'अनुसरण', en: 'Following')),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -462,7 +467,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             if (widget.apiService.authToken != null)
               ListTile(
                   leading: const Icon(Icons.campaign),
-                  title: const Text('प्रशासनिक सूचनाहरू (Official notices)'),
+                  title: Text(copy(
+                      ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -474,7 +480,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             ListTile(
               leading:
                   const Icon(Icons.calendar_month, color: Colors.deepOrange),
-              title: const Text('पात्रो तथा कार्यक्रम (Calendar)'),
+              title: Text(copy(ne: 'पात्रो तथा कार्यक्रम', en: 'Calendar')),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -488,7 +494,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.security, color: Colors.purple),
-              title: const Text('प्रोफाइल तथा गोपनीयता (Profile Privacy)'),
+              title: Text(copy(
+                  ne: 'प्रोफाइल तथा गोपनीयता', en: 'Profile Privacy')),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -552,7 +559,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => ClaimProfileScreen(
         personId: person.id,
-        personName: person.primaryNameNepali,
+        personName: person.displayName(context.usesNepali),
         apiService: widget.apiService,
       ),
     ));
@@ -605,7 +612,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
       return MemberAccountScreen(
           api: widget.apiService,
           onSignIn: widget.onSignIn,
-          onSignOut: widget.onSignOut);
+          onSignOut: widget.onSignOut,
+          onLanguageSelected: widget.onLanguageSelected);
     }
     if (_tab == 1 && _treeId != null) {
       return ReadOnlyTreeScreen(
@@ -642,9 +650,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
             const SizedBox(height: 8),
           ],
           if (_tab == 1 && !_canFindFamily)
-            const HeritageHeading('Explore your family tree',
-                subtitle:
-                    'रुख सुरु गर्न व्यक्ति छान्नुहोस्। (Choose a person to start.)',
+            HeritageHeading(
+                context.launchText(
+                    ne: 'आफ्नो वंशावली रुख हेर्नुहोस्',
+                    en: 'Explore your family tree'),
+                subtitle: context.launchText(
+                    ne: 'रुख सुरु गर्न व्यक्ति छान्नुहोस्।',
+                    en: 'Choose a person to start.'),
                 icon: Icons.account_tree_outlined),
           TextField(
               key: const Key('family-search-query'),
@@ -723,16 +735,16 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
                             }
                           },
                           leading: HeritageAvatar(
-                              name: person.primaryNameNepali,
+                              name: person.displayName(context.usesNepali),
                               deceased:
                                   person.livingStatus == LivingStatus.deceased),
-                          title: Text(person.primaryNameNepali,
+                          title: Text(person.displayName(context.usesNepali),
                               style: Theme.of(context).textTheme.titleMedium),
                           subtitle: Text(
                               [
-                                if (person.primaryNameEnglish?.isNotEmpty ==
-                                    true)
-                                  person.primaryNameEnglish!,
+                                if (person.secondaryName(context.usesNepali)
+                                    case final other?)
+                                  other,
                                 if (person.branchName?.isNotEmpty == true)
                                   person.branchName!,
                                 if (person.generation case final generation?)

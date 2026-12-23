@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 
 const _correctableTypes = {
@@ -56,9 +57,42 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   String? _childGender;
   List<Map<String, dynamic>> _items = [];
   Map<String, dynamic>? _selected;
-  String? _id, _error;
+  String? _id, _errorKey;
   bool _busy = false, _expired = false;
   int _epoch = 0;
+
+  String? _errorMessage(BuildContext context) {
+    final copy = context.launchText;
+    return switch (_errorKey) {
+      'sessionChanged' => copy(ne: 'सत्र बदलियो', en: 'Session changed'),
+      'unavailable' => copy(
+          ne: 'अनुरोध उपलब्ध छैन वा अनुमति छैन।',
+          en: 'Request unavailable or access denied.',
+        ),
+      'reasonRequired' => copy(ne: 'कारण आवश्यक छ', en: 'Reason is required'),
+      'parentRequired' => copy(
+          ne: 'अभिभावकको नाम र लिङ्ग आवश्यक छ',
+          en: 'Parent name and gender required',
+        ),
+      'spouseRequired' => copy(
+          ne: 'जीवनसाथीको नाम र लिङ्ग आवश्यक छ',
+          en: 'Spouse name and gender required',
+        ),
+      'childRequired' => copy(
+          ne: 'बच्चाको नाम र लिङ्ग आवश्यक छ',
+          en: 'Child name and gender required',
+        ),
+      'deathDateInvalid' => copy(
+          ne: 'BS मिति YYYY-MM-DD वा चार अङ्कको वर्ष दिनुहोस्',
+          en: 'Enter a stored BS date/year; no conversion',
+        ),
+      'resubmitFailed' => copy(
+          ne: 'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्।',
+          en: 'Resubmission unconfirmed. Reload current status.',
+        ),
+      _ => null,
+    };
+  }
   bool get _current =>
       mounted &&
       !_expired &&
@@ -95,7 +129,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         _epoch++;
         _clear();
         _busy = false;
-        _error = 'सत्र बदलियो (Session changed)';
+        _errorKey = 'sessionChanged';
       });
     }
   }
@@ -118,7 +152,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     final epoch = ++_epoch;
     setState(() {
       _busy = true;
-      _error = null;
+      _errorKey = null;
       _clear();
     });
     try {
@@ -177,8 +211,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       }
     } catch (_) {
       if (_current && epoch == _epoch) {
-        setState(() => _error =
-            'अनुरोध उपलब्ध छैन वा अनुमति छैन। (Request unavailable or access denied.)');
+        setState(() => _errorKey = 'unavailable');
       }
     } finally {
       if (_current && epoch == _epoch) setState(() => _busy = false);
@@ -197,7 +230,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       return;
     }
     if (_reason.text.trim().isEmpty) {
-      setState(() => _error = 'कारण आवश्यक छ (Reason is required)');
+      setState(() => _errorKey = 'reasonRequired');
       return;
     }
     final proposed = Map<String, dynamic>.from(row['proposedChanges'] as Map);
@@ -205,11 +238,11 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       // Existing-person links retain their immutable target; do not turn them into new people.
       if (!_existingRelative(proposed, row['type'])) {
         if (_childNepali.text.trim().isEmpty || _childGender == null) {
-          setState(() => _error = _parentProposal(row['type'])
-              ? 'अभिभावकको नाम र लिङ्ग आवश्यक छ (Parent name and gender required)'
+          setState(() => _errorKey = _parentProposal(row['type'])
+              ? 'parentRequired'
               : _spouseProposal(row['type'])
-                  ? 'जीवनसाथीको नाम र लिङ्ग आवश्यक छ (Spouse name and gender required)'
-                  : 'बच्चाको नाम र लिङ्ग आवश्यक छ (Child name and gender required)');
+                  ? 'spouseRequired'
+                  : 'childRequired');
           return;
         }
         proposed['primaryNameNepali'] = _childNepali.text.trim();
@@ -225,8 +258,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               !RegExp(r'^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[0-2])$')
                   .hasMatch(date)) ||
           (year.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(year))) {
-        setState(() => _error =
-            'BS मिति YYYY-MM-DD वा चार अङ्कको वर्ष दिनुहोस् (Enter a stored BS date/year; no conversion)');
+        setState(() => _errorKey = 'deathDateInvalid');
         return;
       }
       proposed.remove('deathDateBs');
@@ -254,8 +286,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       confirmed = true;
     } catch (_) {
       if (_current) {
-        setState(() => _error =
-            'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्। (Resubmission unconfirmed. Reload current status.)');
+        setState(() => _errorKey = 'resubmitFailed');
       }
     } finally {
       if (_current) {
@@ -270,6 +301,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final errorMessage = _errorMessage(context);
     final row = _selected;
     final editable = row != null &&
         _correctableTypes.contains(row['type']) &&
@@ -277,11 +310,11 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     return Scaffold(
         appBar: AppBar(
-            title: const Text('मेरा संशोधनहरू (My change requests)'),
+            title: Text(copy(ne: 'मेरा संशोधनहरू', en: 'My change requests')),
             actions: [
               if (_id != null)
                 IconButton(
-                    tooltip: 'All my requests',
+                    tooltip: copy(ne: 'सबै मेरा अनुरोधहरू', en: 'All my requests'),
                     onPressed: _busy || !_current
                         ? null
                         : () {
@@ -290,15 +323,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                           },
                     icon: const Icon(Icons.list)),
               IconButton(
-                  tooltip: 'Reload requests',
+                  tooltip: copy(ne: 'अनुरोध पुनः लोड गर्नुहोस्', en: 'Reload requests'),
                   onPressed: _busy || !_current ? null : _load,
                   icon: const Icon(Icons.refresh))
             ]),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           if (_busy) const LinearProgressIndicator(),
-          if (_error != null) Text(_error!),
+          if (errorMessage != null) Text(errorMessage),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
-            const Text('कुनै आफ्नै अनुरोध छैन (No own requests found)'),
+            Text(copy(ne: 'कुनै आफ्नै अनुरोध छैन', en: 'No own requests found')),
           for (final item in _items)
             Card(
                 child: ListTile(
@@ -315,14 +348,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)
               Text(row['reviewNotes'] as String),
-            Text('अनुरोध संस्करण (Request version): ${row['version']}'),
+            Text('${copy(ne: 'अनुरोध संस्करण', en: 'Request version')}: ${row['version']}'),
             if (editable) ...[
               if (_namedRelativeProposal(row['type'])) ...[
                 if (!_existingRelative(
                     row['proposedChanges'] as Map, row['type'])) ...[
                   if (_parentProposal(row['type']))
-                    const Text(
-                        'जैविक अभिभावकको प्रस्ताव (Biological-parent proposal)'),
+                    Text(copy(
+                        ne: 'जैविक अभिभावकको प्रस्ताव',
+                        en: 'Biological-parent proposal')),
                   TextField(
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-nepali'),
@@ -330,10 +364,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                       enabled: !_busy,
                       decoration: InputDecoration(
                           labelText: _parentProposal(row['type'])
-                              ? 'अभिभावकको नेपाली नाम (Parent name in Nepali)'
+                              ? copy(ne: 'अभिभावकको नेपाली नाम', en: 'Parent name in Nepali')
                               : _spouseProposal(row['type'])
-                                  ? 'जीवनसाथीको नेपाली नाम (Spouse name in Nepali)'
-                                  : 'बच्चाको नेपाली नाम (Child name in Nepali)')),
+                                  ? copy(ne: 'जीवनसाथीको नेपाली नाम', en: 'Spouse name in Nepali')
+                                  : copy(ne: 'बच्चाको नेपाली नाम', en: 'Child name in Nepali'))),
                   TextField(
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-english'),
@@ -341,64 +375,74 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                       enabled: !_busy,
                       decoration: InputDecoration(
                           labelText: _parentProposal(row['type'])
-                              ? 'अभिभावकको अंग्रेजी नाम (Parent name in English)'
+                              ? copy(ne: 'अभिभावकको अंग्रेजी नाम', en: 'Parent name in English')
                               : _spouseProposal(row['type'])
-                                  ? 'जीवनसाथीको अंग्रेजी नाम (Spouse name in English)'
-                                  : 'बच्चाको अंग्रेजी नाम (Child name in English)')),
+                                  ? copy(ne: 'जीवनसाथीको अंग्रेजी नाम', en: 'Spouse name in English')
+                                  : copy(ne: 'बच्चाको अंग्रेजी नाम', en: 'Child name in English'))),
                   DropdownButtonFormField<String>(
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-gender'),
                       initialValue: _childGender,
                       decoration:
-                          const InputDecoration(labelText: 'लिङ्ग (Gender)'),
+                          InputDecoration(labelText: copy(ne: 'लिङ्ग', en: 'Gender')),
                       items: [
-                        const DropdownMenuItem(
-                            value: 'MALE', child: Text('पुरुष (Male)')),
-                        const DropdownMenuItem(
-                            value: 'FEMALE', child: Text('महिला (Female)')),
-                        const DropdownMenuItem(
-                            value: 'OTHER', child: Text('अन्य (Other)')),
+                        DropdownMenuItem(
+                            value: 'MALE', child: Text(copy(ne: 'पुरुष', en: 'Male'))),
+                        DropdownMenuItem(
+                            value: 'FEMALE', child: Text(copy(ne: 'महिला', en: 'Female'))),
+                        DropdownMenuItem(
+                            value: 'OTHER', child: Text(copy(ne: 'अन्य', en: 'Other'))),
                         if (_spouseProposal(row['type']) ||
                             _parentProposal(row['type']))
-                          const DropdownMenuItem(
-                              value: 'UNKNOWN', child: Text('अज्ञात (Unknown)'))
+                          DropdownMenuItem(
+                              value: 'UNKNOWN', child: Text(copy(ne: 'अज्ञात', en: 'Unknown')))
                       ],
                       onChanged: _busy
                           ? null
                           : (value) => setState(() => _childGender = value)),
                 ] else
                   Text(_parentProposal(row['type'])
-                      ? 'विद्यमान जैविक अभिभावकको सम्बन्ध लक्ष्य सुरक्षित छ। (Existing biological-parent link target is preserved.)'
+                      ? copy(
+                          ne: 'विद्यमान जैविक अभिभावकको सम्बन्ध लक्ष्य सुरक्षित छ।',
+                          en: 'Existing biological-parent link target is preserved.',
+                        )
                       : _spouseProposal(row['type'])
-                          ? 'विद्यमान जीवनसाथीको सम्बन्ध लक्ष्य सुरक्षित छ। (Existing spouse link target is preserved.)'
-                          : 'विद्यमान बच्चाको सम्बन्ध लक्ष्य सुरक्षित छ। (Existing child link target is preserved.)'),
+                          ? copy(
+                              ne: 'विद्यमान जीवनसाथीको सम्बन्ध लक्ष्य सुरक्षित छ।',
+                              en: 'Existing spouse link target is preserved.',
+                            )
+                          : copy(
+                              ne: 'विद्यमान बच्चाको सम्बन्ध लक्ष्य सुरक्षित छ।',
+                              en: 'Existing child link target is preserved.',
+                            )),
               ] else if (row['type'] == 'RECORD_DEATH') ...[
                 TextField(
                     key: const ValueKey('proposal-death-date'),
                     controller: _deathDate,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                        labelText:
-                            'मृत्यु मिति BS (Death date BS: YYYY-MM-DD)')),
+                    decoration: InputDecoration(
+                        labelText: copy(
+                            ne: 'मृत्यु मिति वि.सं. · YYYY-MM-DD',
+                            en: 'Death date BS: YYYY-MM-DD'))),
                 TextField(
                     key: const ValueKey('proposal-death-year'),
                     controller: _deathYear,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                        labelText: 'मृत्यु वर्ष BS (Death year BS)')),
+                    decoration: InputDecoration(
+                        labelText: copy(ne: 'मृत्यु वर्ष वि.सं.', en: 'Death year BS'))),
               ] else ...[
                 TextField(
                     key: const ValueKey('proposal-birth'),
                     controller: _birth,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                        labelText: 'जन्मस्थान (Birth place)')),
+                    decoration: InputDecoration(
+                        labelText: copy(ne: 'जन्मस्थान', en: 'Birth place'))),
                 TextField(
                     key: const ValueKey('proposal-occupation'),
                     controller: _occupation,
                     enabled: !_busy,
                     decoration:
-                        const InputDecoration(labelText: 'पेशा (Occupation)')),
+                        InputDecoration(labelText: copy(ne: 'पेशा', en: 'Occupation'))),
               ],
               TextField(
                   key: const ValueKey('proposal-reason'),
@@ -406,21 +450,23 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   enabled: !_busy,
                   maxLines: 3,
                   decoration:
-                      const InputDecoration(labelText: 'कारण (Reason)')),
+                      InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason'))),
               FilledButton(
                   key: const ValueKey('proposal-resubmit'),
                   onPressed: _busy ? null : _resubmit,
-                  child: const Text('पुनः पेश गर्नुहोस् (Resubmit)')),
+                  child: Text(copy(ne: 'पुनः पेश गर्नुहोस्', en: 'Resubmit'))),
             ] else
               Text(row['reason']?.toString() ?? ''),
             if (_parentProposal(row['type']) && !_supportedParentShape(row))
-              const Text(
-                  'यो सम्बन्ध प्रस्तावको प्रकार यहाँ संशोधन गर्न मिल्दैन। प्रशासनसँग समन्वय गर्नुहोस्। (This legacy relationship shape requires administrative coordination; biological-parent correction is unavailable.)'),
+              Text(copy(
+                  ne: 'यो सम्बन्ध प्रस्तावको प्रकार यहाँ संशोधन गर्न मिल्दैन। प्रशासनसँग समन्वय गर्नुहोस्।',
+                  en: 'This legacy relationship shape requires administrative coordination; biological-parent correction is unavailable.')),
             if (!_correctableTypes.contains(row['type']) &&
                 {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}
                     .contains(row['status']))
-              const Text(
-                  'यो प्रस्ताव प्रकारको संशोधन प्रशासनिक पोर्टलमा समन्वय गर्नुहोस्। (Coordinate correction of this proposal type through the administration portal.)'),
+              Text(copy(
+                  ne: 'यो प्रस्ताव प्रकारको संशोधन प्रशासनिक पोर्टलमा समन्वय गर्नुहोस्।',
+                  en: 'Coordinate correction of this proposal type through the administration portal.')),
           ],
         ]));
   }
