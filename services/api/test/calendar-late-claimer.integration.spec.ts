@@ -401,7 +401,10 @@ describe('E4-6 Late claimers inherit their Person snapshot slot (G-11, AC-G11-LA
       [created.id],
     );
 
-    await delivery.emitDueEventDayReminders();
+    // The 08:00 NPT reminder is not due yet when this runs between midnight and 08:00, so use 09:00 then.
+    const nepalDate = new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
+    const nineNpt = new Date(`${nepalDate}T09:00:00+05:45`);
+    await delivery.emitDueEventDayReminders(Date.now() < nineNpt.getTime() ? nineNpt : undefined);
 
     const sitaDayNotice = (
       await db.query(

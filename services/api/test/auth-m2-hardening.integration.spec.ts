@@ -303,7 +303,10 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
         const rolledBack = (await dbService.query('SELECT * FROM account_authenticators WHERE user_id=$1', [user.userId])).rows[0];
         expect(rolledBack.secret_ciphertext).toBe(before.secret_ciphertext); expect(rolledBack.generation).toBe(before.generation);
         const contenders = await Promise.all([call(user.accessToken, '/auth/mfa/replace/confirm', { code: newCode }), call(user.accessToken, '/auth/mfa/replace/confirm', { code: newCode })]);
-        expect(contenders.map(response => response.status).sort()).toEqual([201, 409]);
+        // Exactly one wins. The loser is refused either by the replaced-setup check (409) or, if the winner
+        // commits first, by the session check in front of it (403).
+        const outcomes = contenders.map(response => response.status).sort();
+        expect(outcomes[0]).toBe(201); expect([403, 409]).toContain(outcomes[1]);
         const replaced = contenders.find(response => response.status === 201)!;
         const codes = (await replaced.json() as any).recoveryCodes; expect(codes).toHaveLength(10);
         expect((await sessionRepo.findById(other.sessionId))!.revoked_at).not.toBeNull();
