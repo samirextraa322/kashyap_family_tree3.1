@@ -33,6 +33,10 @@ export interface ChatMessageRecord {
   id: string;
   conversationId: string;
   senderUserId: string;
+  /** Null when the member's name may not be shown or the account is gone. */
+  senderName: string | null;
+  senderNameNepali: string | null;
+  senderNameEnglish: string | null;
   sequence: number;
   content: string;
   isDeleted: boolean;

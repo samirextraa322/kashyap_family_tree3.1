@@ -186,9 +186,14 @@ describe('ChatService event card send and per-viewer read rules (unit)', () => {
       .mockResolvedValueOnce({ rows: [] }) // R1-11: bring a deleted conversation back for everyone
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ user_id: randomUUID() }] });
+    // the sender's own name, looked up in the same transaction
+    query.mockResolvedValueOnce({ rows: [{ id: user.id, name: 'Fictional Sender', name_ne: null, name_en: 'Fictional Sender' }] });
 
     const res = await service.send(convId, user as never, { eventId, clientMessageId });
-    expect(res).toEqual({ id: 'msg-1', sequence: 42, alreadySent: false });
+    expect(res).toEqual({
+      id: 'msg-1', sequence: 42, alreadySent: false,
+      senderName: 'Fictional Sender', senderNameNepali: null, senderNameEnglish: 'Fictional Sender',
+    });
     expect(events.publish).toHaveBeenCalledWith(convId, 'message', 42);
   });
 
@@ -276,14 +281,42 @@ describe('ChatService event card send and per-viewer read rules (unit)', () => {
             myRsvp: 'MAYBE',
           },
         ],
-      });
+      })
+      // one batched sender-name query for the whole page
+      .mockResolvedValueOnce({ rows: [] });
 
     const rows = await service.messages(convId, user as never);
     expect(rows).toHaveLength(4);
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(query.mock.calls[3][1]).toEqual([[user.id], user.id]);
     expect(rows[0].eventCard).toMatchObject({ eventId: visibleEventId, available: true, title: 'Fictional Puja', myRsvp: 'MAYBE' });
     expect('eventCard' in rows[1]).toBe(false);
     expect('_eventId' in rows[1]).toBe(false);
     expect(rows[2].eventCard).toEqual({ eventId: hiddenEventId, available: false });
     expect('eventCard' in rows[3]).toBe(false);
+  });
+
+  it('adds each sender name from one batched lookup and null when it may not be shown', async () => {
+    const { service, query } = makeService();
+    const convId = randomUUID();
+    const shown = randomUUID();
+    const hidden = randomUUID();
+    const row = (id: string, senderUserId: string, sequence: number, isDeleted = false) => ({
+      id, conversationId: convId, senderUserId, sequence, content: isDeleted ? '' : 'Fictional text', isDeleted,
+      createdAt: '2026-05-01T00:00:00.000Z', attachment: null, readByUserIds: [], deliveredToUserIds: [], _eventId: null,
+    });
+    query
+      .mockResolvedValueOnce({ rows: [{ id: convId, conversation_type: 'GROUP', branch_id: null }] })
+      .mockResolvedValueOnce({ rows: [row('m3', shown, 3, true), row('m2', hidden, 2), row('m1', shown, 1)] })
+      .mockResolvedValueOnce({ rows: [{ id: shown, name: 'Fictional Name', name_ne: 'काल्पनिक नाम', name_en: 'Fictional Name' }] });
+
+    const rows = await service.messages(convId, user as never);
+
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[2][1]).toEqual([[shown, hidden], user.id]);
+    expect(rows[0]).toMatchObject({ senderName: 'Fictional Name', senderNameNepali: 'काल्पनिक नाम', senderNameEnglish: 'Fictional Name' });
+    expect(rows[1]).toMatchObject({ senderName: null, senderNameNepali: null, senderNameEnglish: null });
+    // A removed message says who sent it but keeps no content.
+    expect(rows[2]).toMatchObject({ isDeleted: true, content: '', senderName: 'Fictional Name' });
   });
 });
