@@ -350,3 +350,22 @@ test('every route in the sidebar has no sideways scroll at 375px', async ({ page
     expect(overflow, `Horizontal overflow detected on ${route}`).toBe(false);
   }
 });
+
+test('typing in a side panel keeps the cursor in the field', async ({ page }) => {
+  await mockSignedInSession(page);
+  await page.route((url) => url.pathname.startsWith('/admin/branches'), (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], nextAfter: null }) }),
+  );
+  await page.goto('/branches');
+  await page.getByRole('button', { name: /New branch/ }).click();
+  const panel = page.getByRole('dialog', { name: 'New branch' });
+  const code = panel.getByLabel('Branch code', { exact: true });
+  await code.click();
+  await page.keyboard.type('KASKI_TEST', { delay: 40 });
+  await expect(code).toHaveValue('KASKI_TEST');
+  await expect(code).toBeFocused();
+  await panel.getByLabel('Change reason', { exact: true }).click();
+  await page.keyboard.type('Unsaved words', { delay: 40 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Discard unsaved changes?')).toBeVisible();
+});

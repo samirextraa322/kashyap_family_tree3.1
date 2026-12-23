@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertTriangle, History, Mail, Network, Pencil, Trash2, User, Users } from 'lucide-react';
@@ -47,8 +47,12 @@ export default function PersonProfilePage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
-  const { accessToken, user } = useAuth();
+  const { accessToken, user, isLoading: sessionLoading } = useAuth();
   const token = accessToken;
+  // A background session refresh replaces the token. Read the newest one when needed, but do not reload:
+  // that would throw away what the reviewer has open.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
 
   const [person, setPerson] = useState<PersonDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -95,11 +99,11 @@ export default function PersonProfilePage() {
   const [archiving, setArchiving] = useState(false);
 
   const fetchPerson = useCallback(async () => {
-    if (!id) return;
+    if (!id || sessionLoading) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await ApiClient.getPerson(id, token || undefined);
+      const data = await ApiClient.getPerson(id, tokenRef.current || undefined);
       setPerson(data);
 
       const neName = data.names.find((n) => n.language === 'ne');
@@ -123,7 +127,7 @@ export default function PersonProfilePage() {
     } finally {
       setLoading(false);
     }
-  }, [id, token]);
+  }, [id, user?.id, sessionLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void fetchPerson();

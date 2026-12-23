@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
@@ -36,8 +36,12 @@ import {
 } from '@kashyap/contracts';
 
 export default function DuplicatesPage() {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const token = accessToken;
+  // A background session refresh replaces the token. Read the newest one when needed, but do not reload:
+  // that would throw away what the reviewer has open.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
 
   const [candidates, setCandidates] = useState<DuplicateCandidateDto[]>([]);
   const [, setTotal] = useState(0);
@@ -76,7 +80,7 @@ export default function DuplicatesPage() {
           c.personAId,
           c.personBId,
           c.id,
-          token || undefined,
+          tokenRef.current || undefined,
         );
         setComparison(comp);
       } catch (err: unknown) {
@@ -85,11 +89,13 @@ export default function DuplicatesPage() {
         setLoadingCompare(false);
       }
     },
-    [token],
+    [],
   );
 
+  const signedInAs = token ? user?.id : undefined;
   const fetchCandidates = useCallback(async () => {
-    if (!token) return;
+    const token = tokenRef.current;
+    if (!signedInAs || !token) return;
     setLoading(true);
     setError(null);
     try {
@@ -114,7 +120,7 @@ export default function DuplicatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, page, token, selectCandidate]);
+  }, [statusFilter, page, signedInAs, selectCandidate]);
 
   useEffect(() => {
     void fetchCandidates();
