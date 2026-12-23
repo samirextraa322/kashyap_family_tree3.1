@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
@@ -16,6 +17,7 @@ import 'change_request_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
+import 'tree_picture_sheet.dart';
 
 class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
@@ -48,6 +50,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   String _direction = 'All';
   final List<String> _history = [];
   final _graphKey = GlobalKey();
+  final _pictureKey = GlobalKey();
   final _viewportKey = GlobalKey();
   Timer? _sessionWatch;
   final TransformationController _transform = TransformationController();
@@ -457,6 +460,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               key: _graphKey,
               padding: const EdgeInsets.all(48),
               child: RepaintBoundary(
+                key: _pictureKey,
                 child: CustomPaint(
                   key: _linesKey,
                   painter: TreeLinesPainter(links, _linesKey),
@@ -467,6 +471,22 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ),
         ),
         Positioned(right: 12, bottom: 8, child: _zoomButtons(context)),
+        Positioned(
+          left: 12,
+          bottom: 8,
+          child: IconButton(
+            key: const ValueKey('tree-share'),
+            style: IconButton.styleFrom(
+              backgroundColor: AppTheme.stone,
+              foregroundColor: AppTheme.textDark,
+              minimumSize: const Size(48, 48),
+            ),
+            tooltip: context.launchText(
+                ne: 'वंशवृक्ष पठाउनुहोस्', en: 'Share family tree'),
+            onPressed: _sharePicture,
+            icon: const AppIcon(AppGlyph.share, size: 22),
+          ),
+        ),
       ],
     );
   }
@@ -584,6 +604,32 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   static const _readableScale = .82;
+  bool _picturing = false;
+
+  Future<void> _sharePicture() async {
+    final drawn = _pictureKey.currentContext?.findRenderObject();
+    final root = _treeRoot;
+    if (_picturing ||
+        _expired ||
+        root == null ||
+        drawn is! RenderRepaintBoundary) {
+      return;
+    }
+    _picturing = true;
+    try {
+      final size = drawn.size;
+      final image = await drawn.toImage(
+          pixelRatio: math.min(2.0, 2400 / size.longestSide));
+      if (!mounted || _expired) {
+        image.dispose();
+        return;
+      }
+      await showTreePicture(context,
+          tree: image, treeSize: size, name: _nodeName(context, root));
+    } finally {
+      _picturing = false;
+    }
+  }
 
   void _open(Widget screen) {
     if (!mounted || _expired) return;
