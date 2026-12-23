@@ -105,7 +105,6 @@ class AppMenu extends StatelessWidget {
                     style: const TextStyle(
                         color: AppTheme.heritageBrown,
                         fontSize: 18,
-                        fontFamily: 'PlayfairDisplay',
                         fontWeight: FontWeight.bold),
                   ),
                   if (select != null) ...[

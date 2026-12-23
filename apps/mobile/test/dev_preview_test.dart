@@ -6,6 +6,7 @@ import 'package:kashyap_mobile/dev_preview/preview_repository.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 void main() {
   test('preview requires explicit opt-in and debug mode', () {
@@ -164,7 +165,8 @@ void main() {
     expect(find.text('Calendar'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.descendant(
-        of: find.byType(HeritageNavigation), matching: find.byIcon(Icons.event_outlined)));
+        of: find.byType(HeritageNavigation), matching: find.byWidgetPredicate(
+            (widget) => widget is AppIcon && widget.glyph == AppGlyph.event)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();

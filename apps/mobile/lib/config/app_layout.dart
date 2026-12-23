@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Named identifiers for bottom navigation tabs.
 enum AppTab { home, events, tree, community, profile }
@@ -8,16 +8,14 @@ class AppTabConfig {
   final AppTab tab;
   final String labelEn;
   final String labelNe;
-  final IconData icon;
-  final IconData selectedIcon;
+  final AppGlyph glyph;
   final bool visible;
 
   const AppTabConfig({
     required this.tab,
     required this.labelEn,
     required this.labelNe,
-    required this.icon,
-    required this.selectedIcon,
+    required this.glyph,
     this.visible = true,
   });
 }
@@ -28,36 +26,31 @@ const List<AppTabConfig> appTabs = [
     tab: AppTab.home,
     labelEn: 'Home',
     labelNe: 'गृह',
-    icon: Icons.home_outlined,
-    selectedIcon: Icons.home,
+    glyph: AppGlyph.home,
   ),
   AppTabConfig(
     tab: AppTab.events,
     labelEn: 'Events',
     labelNe: 'कार्यक्रम',
-    icon: Icons.event_outlined,
-    selectedIcon: Icons.event,
+    glyph: AppGlyph.event,
   ),
   AppTabConfig(
     tab: AppTab.tree,
     labelEn: 'Tree',
     labelNe: 'वंशवृक्ष',
-    icon: Icons.account_tree_outlined,
-    selectedIcon: Icons.account_tree,
+    glyph: AppGlyph.tree,
   ),
   AppTabConfig(
     tab: AppTab.community,
     labelEn: 'Community',
     labelNe: 'समुदाय',
-    icon: Icons.groups_outlined,
-    selectedIcon: Icons.groups,
+    glyph: AppGlyph.people,
   ),
   AppTabConfig(
     tab: AppTab.profile,
     labelEn: 'Profile',
     labelNe: 'प्रोफाइल',
-    icon: Icons.person_outline,
-    selectedIcon: Icons.person,
+    glyph: AppGlyph.user,
   ),
 ];
 

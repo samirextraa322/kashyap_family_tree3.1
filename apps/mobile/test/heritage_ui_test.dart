@@ -48,9 +48,9 @@ Future<void> loadHeritageFonts() async {
   await (FontLoader('MaterialIcons')
         ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
       .load();
-  for (final family in ['Inter', 'PlayfairDisplay', 'NotoSansDevanagari']) {
+  for (final family in ['Mukta', 'NotoSansDevanagari']) {
     await (FontLoader(family)
-          ..addFont(rootBundle.load('assets/fonts/$family.ttf')))
+          ..addFont(rootBundle.load('assets/fonts/${family == 'Mukta' ? 'Mukta-Regular' : family}.ttf')))
         .load();
   }
 }

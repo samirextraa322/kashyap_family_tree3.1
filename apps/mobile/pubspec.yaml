@@ -33,13 +33,17 @@ flutter:
   assets:
     - assets/heritage/tree.png
     - assets/heritage/temple.jpg
+    - assets/heritage/window.jpg
   fonts:
-    - family: Inter
+    - family: Mukta
       fonts:
-        - asset: assets/fonts/Inter.ttf
-    - family: PlayfairDisplay
-      fonts:
-        - asset: assets/fonts/PlayfairDisplay.ttf
+        - asset: assets/fonts/Mukta-Regular.ttf
+        - asset: assets/fonts/Mukta-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Mukta-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Mukta-Bold.ttf
+          weight: 700
     - family: NotoSansDevanagari
       fonts:
         - asset: assets/fonts/NotoSansDevanagari.ttf

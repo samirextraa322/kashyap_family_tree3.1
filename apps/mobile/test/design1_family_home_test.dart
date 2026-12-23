@@ -22,6 +22,7 @@ import 'package:kashyap_mobile/services/family_dates.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
@@ -639,7 +640,8 @@ void main() {
 
       await tester.tap(find.descendant(
           of: find.byType(HeritageNavigation),
-          matching: find.byIcon(Icons.event_outlined)));
+          matching: find.byWidgetPredicate(
+            (widget) => widget is AppIcon && widget.glyph == AppGlyph.event)));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));

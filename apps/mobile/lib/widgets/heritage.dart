@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../config/app_layout.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 class HeritageHeading extends StatelessWidget {
   final String title;
@@ -45,7 +46,11 @@ class HeritageAvatar extends StatelessWidget {
       required this.name,
       this.size = 52,
       this.deceased = false,
+      this.arch = false,
       this.photo});
+
+  /// An arched frame like a Nepali window, a little taller than it is wide.
+  final bool arch;
 
   /// Soft background and readable ink, as (background, foreground).
   static const palette = <(Color, Color)>[
@@ -113,18 +118,21 @@ class HeritageAvatar extends StatelessWidget {
         excludeSemantics: true,
         child: Container(
             width: size,
-            height: size,
+            height: arch ? size * 1.2 : size,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
                 color: background,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.outline)),
+                borderRadius: arch
+                    ? BorderRadius.vertical(
+                        top: Radius.circular(size / 2),
+                        bottom: Radius.circular(size * .16))
+                    : BorderRadius.circular(size / 2)),
             child: image == null
                 ? fallback
                 : Image(
                     image: image,
                     width: size,
-                    height: size,
+                    height: arch ? size * 1.2 : size,
                     fit: BoxFit.cover,
                     excludeFromSemantics: true,
                     frameBuilder: (_, child, frame, synchronous) =>
@@ -166,7 +174,7 @@ class _PaperLines extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = AppTheme.heritageBrown.withValues(alpha: .035)
+      ..color = AppTheme.gold.withValues(alpha: .07)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     final center = Offset(size.width * .88, size.height * .28);
@@ -204,8 +212,10 @@ class HeritageNavigation extends StatelessWidget {
             destinations: [
               for (final entry in shown)
                 NavigationDestination(
-                    icon: Icon(entry.icon),
-                    selectedIcon: Icon(entry.selectedIcon),
+                    icon: AppIcon(entry.glyph,
+                        size: 25, color: AppTheme.textMuted),
+                    selectedIcon: AppIcon(entry.glyph,
+                        size: 25, color: AppTheme.sindoor),
                     label: context.launchText(
                         ne: entry.labelNe, en: entry.labelEn)),
             ]));

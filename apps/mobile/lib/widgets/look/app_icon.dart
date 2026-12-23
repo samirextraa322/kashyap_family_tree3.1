@@ -1,0 +1,325 @@
+import 'package:flutter/material.dart';
+
+/// The app's own icons: slim rounded lines with a light tint inside.
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more }
+
+/// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
+/// Decorative: put the words beside it, or a tooltip on the button around it.
+class AppIcon extends StatelessWidget {
+  const AppIcon(this.glyph, {super.key, this.size, this.color, this.filled = false});
+
+  final AppGlyph glyph;
+  final double? size;
+  final Color? color;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    final side = size ?? theme.size ?? 24;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: side,
+        child: CustomPaint(
+          painter: _GlyphPainter(
+              glyph, color ?? theme.color ?? const Color(0xFF201A1E), filled),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlyphPainter extends CustomPainter {
+  const _GlyphPainter(this.glyph, this.color, this.filled);
+
+  final AppGlyph glyph;
+  final Color color;
+  final bool filled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final (shape, lines) = _paths[glyph]!;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = glyph == AppGlyph.more ? 2.6 : 1.7
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (shape != null) {
+      canvas.drawPath(shape,
+          Paint()..color = color.withValues(alpha: color.a * (filled ? .9 : .12)));
+      canvas.drawPath(shape, stroke);
+    }
+    if (lines != null) canvas.drawPath(lines, stroke);
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter oldDelegate) =>
+      oldDelegate.glyph != glyph ||
+      oldDelegate.color != color ||
+      oldDelegate.filled != filled;
+}
+
+/// Outline shape (tinted) and extra lines, in a 24 by 24 box.
+final Map<AppGlyph, (Path?, Path?)> _paths = {
+  AppGlyph.home: (
+    Path()
+      ..moveTo(4, 11.2)
+      ..lineTo(12, 4.5)
+      ..lineTo(20, 11.2)
+      ..lineTo(20, 18)
+      ..arcToPoint(const Offset(17.5, 20.5), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..lineTo(6.5, 20.5)
+      ..arcToPoint(const Offset(4, 18), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(9.7, 20.3)
+      ..lineTo(9.7, 15.7)
+      ..arcToPoint(const Offset(14.3, 15.7), radius: const Radius.circular(2.3), largeArc: false, clockwise: true)
+      ..lineTo(14.3, 20.3),
+  ),
+  AppGlyph.event: (
+    Path()
+      ..moveTo(4, 8)
+      ..arcToPoint(const Offset(6.5, 5.5), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..lineTo(17.5, 5.5)
+      ..arcToPoint(const Offset(20, 8), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..lineTo(20, 17.5)
+      ..arcToPoint(const Offset(17.5, 20), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..lineTo(6.5, 20)
+      ..arcToPoint(const Offset(4, 17.5), radius: const Radius.circular(2.5), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(8.3, 3.5)
+      ..lineTo(8.3, 7.5)
+      ..moveTo(15.7, 3.5)
+      ..lineTo(15.7, 7.5)
+      ..moveTo(8.5, 14)
+      ..lineTo(10.9, 16.3)
+      ..lineTo(15.5, 11.7),
+  ),
+  AppGlyph.tree: (
+    Path()
+      ..moveTo(12, 3.5)
+      ..arcToPoint(const Offset(12, 9.5), radius: const Radius.circular(3), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(12, 3.5), radius: const Radius.circular(3), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(5.7, 14.5)
+      ..arcToPoint(const Offset(5.7, 20.5), radius: const Radius.circular(3), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(5.7, 14.5), radius: const Radius.circular(3), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(18.3, 14.5)
+      ..arcToPoint(const Offset(18.3, 20.5), radius: const Radius.circular(3), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(18.3, 14.5), radius: const Radius.circular(3), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(12, 9.5)
+      ..cubicTo(12, 13, 5.7, 11, 5.7, 14.5)
+      ..moveTo(12, 9.5)
+      ..cubicTo(12, 13, 18.3, 11, 18.3, 14.5),
+  ),
+  AppGlyph.people: (
+    Path()
+      ..moveTo(8.5, 5)
+      ..arcToPoint(const Offset(8.5, 11.4), radius: const Radius.circular(3.2), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(8.5, 5), radius: const Radius.circular(3.2), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(2.8, 19)
+      ..cubicTo(2.8, 16, 5.3, 14, 8.5, 14)
+      ..cubicTo(11.7, 14, 14.2, 16, 14.2, 19)
+      ..close(),
+    Path()
+      ..moveTo(15.5, 5.4)
+      ..arcToPoint(const Offset(15.5, 11.1), radius: const Radius.circular(3), largeArc: false, clockwise: true)
+      ..moveTo(17.3, 14.3)
+      ..cubicTo(19.6, 14.9, 21.2, 16.6, 21.2, 19),
+  ),
+  AppGlyph.user: (
+    Path()
+      ..moveTo(12, 4)
+      ..arcToPoint(const Offset(12, 12), radius: const Radius.circular(4), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(12, 4), radius: const Radius.circular(4), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(4.5, 20)
+      ..cubicTo(4.5, 16.4, 7.8, 14.5, 12, 14.5)
+      ..cubicTo(16.2, 14.5, 19.5, 16.4, 19.5, 20)
+      ..close(),
+    null,
+  ),
+  AppGlyph.chat: (
+    Path()
+      ..moveTo(12, 4.5)
+      ..cubicTo(16.7, 4.5, 20.5, 7.6, 20.5, 11.5)
+      ..cubicTo(20.5, 15.4, 16.7, 18.5, 12, 18.5)
+      ..cubicTo(11, 18.5, 10, 18.4, 9.1, 18.1)
+      ..lineTo(5, 20)
+      ..lineTo(5.8, 16.6)
+      ..cubicTo(4.3, 15.3, 3.5, 13.5, 3.5, 11.5)
+      ..cubicTo(3.5, 7.6, 7.3, 4.5, 12, 4.5)
+      ..close(),
+    Path()
+      ..moveTo(8.6, 11.5)
+      ..lineTo(8.61, 11.5)
+      ..moveTo(12, 11.5)
+      ..lineTo(12.01, 11.5)
+      ..moveTo(15.4, 11.5)
+      ..lineTo(15.41, 11.5),
+  ),
+  AppGlyph.bell: (
+    Path()
+      ..moveTo(6, 10.5)
+      ..arcToPoint(const Offset(18, 10.5), radius: const Radius.circular(6), largeArc: false, clockwise: true)
+      ..cubicTo(18, 14.5, 19.8, 15.5, 19.8, 17)
+      ..lineTo(4.2, 17)
+      ..cubicTo(4.2, 15.5, 6, 14.5, 6, 10.5)
+      ..close(),
+    Path()
+      ..moveTo(10, 20.2)
+      ..cubicTo(11.2, 21, 12.8, 21, 14, 20.2),
+  ),
+  AppGlyph.pin: (
+    Path()
+      ..moveTo(12, 3.5)
+      ..arcToPoint(const Offset(18.5, 10), radius: const Radius.circular(6.5), largeArc: false, clockwise: true)
+      ..cubicTo(18.5, 14.5, 12, 20.5, 12, 20.5)
+      ..cubicTo(12, 20.5, 5.5, 14.5, 5.5, 10)
+      ..arcToPoint(const Offset(12, 3.5), radius: const Radius.circular(6.5), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(12, 8)
+      ..arcToPoint(const Offset(12, 12), radius: const Radius.circular(2), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(12, 8), radius: const Radius.circular(2), largeArc: false, clockwise: true)
+      ..close(),
+  ),
+  AppGlyph.clock: (
+    Path()
+      ..moveTo(12, 4)
+      ..arcToPoint(const Offset(12, 20), radius: const Radius.circular(8), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(12, 4), radius: const Radius.circular(8), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(12, 8)
+      ..lineTo(12, 12.3)
+      ..lineTo(14.8, 14),
+  ),
+  AppGlyph.share: (
+    Path()
+      ..moveTo(6, 9.5)
+      ..arcToPoint(const Offset(6, 14.9), radius: const Radius.circular(2.7), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(6, 9.5), radius: const Radius.circular(2.7), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(17.5, 3.8)
+      ..arcToPoint(const Offset(17.5, 9.2), radius: const Radius.circular(2.7), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(17.5, 3.8), radius: const Radius.circular(2.7), largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(17.5, 14.8)
+      ..arcToPoint(const Offset(17.5, 20.2), radius: const Radius.circular(2.7), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(17.5, 14.8), radius: const Radius.circular(2.7), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(8.5, 11)
+      ..lineTo(15.1, 7.7)
+      ..moveTo(8.5, 13.5)
+      ..lineTo(15.1, 16.7),
+  ),
+  AppGlyph.heart: (
+    Path()
+      ..moveTo(12, 20)
+      ..cubicTo(12, 20, 4, 15.2, 4, 9.5)
+      ..arcToPoint(const Offset(12, 7.3), radius: const Radius.circular(4.3), largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(20, 9.5), radius: const Radius.circular(4.3), largeArc: false, clockwise: true)
+      ..cubicTo(20, 15.2, 12, 20, 12, 20)
+      ..close(),
+    null,
+  ),
+  AppGlyph.bowl: (
+    Path()
+      ..moveTo(3.5, 11.5)
+      ..lineTo(20.5, 11.5)
+      ..cubicTo(20.5, 16.2, 17, 19.5, 12, 19.5)
+      ..cubicTo(7, 19.5, 3.5, 16.2, 3.5, 11.5)
+      ..close(),
+    Path()
+      ..moveTo(8, 8.2)
+      ..cubicTo(7, 7, 9, 6.2, 8, 4.8)
+      ..moveTo(12, 8.2)
+      ..cubicTo(11, 7, 13, 6.2, 12, 4.8)
+      ..moveTo(16, 8.2)
+      ..cubicTo(15, 7, 17, 6.2, 16, 4.8),
+  ),
+  AppGlyph.gather: (
+    Path()
+      ..moveTo(4, 20)
+      ..lineTo(4, 11.5)
+      ..lineTo(12, 5)
+      ..lineTo(20, 11.5)
+      ..lineTo(20, 20)
+      ..close(),
+    Path()
+      ..moveTo(2.5, 20)
+      ..lineTo(21.5, 20)
+      ..moveTo(9, 20)
+      ..lineTo(9, 15.5)
+      ..arcToPoint(const Offset(15, 15.5), radius: const Radius.circular(3), largeArc: false, clockwise: true)
+      ..lineTo(15, 20),
+  ),
+  AppGlyph.search: (
+    Path()
+      ..moveTo(11, 4.5)
+      ..arcToPoint(const Offset(11, 17.5), radius: const Radius.circular(6.5), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(11, 4.5), radius: const Radius.circular(6.5), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(16, 16)
+      ..lineTo(20, 20),
+  ),
+  AppGlyph.target: (
+    Path()
+      ..moveTo(12, 5.5)
+      ..arcToPoint(const Offset(12, 18.5), radius: const Radius.circular(6.5), largeArc: true, clockwise: true)
+      ..arcToPoint(const Offset(12, 5.5), radius: const Radius.circular(6.5), largeArc: false, clockwise: true)
+      ..close(),
+    Path()
+      ..moveTo(12, 2.8)
+      ..lineTo(12, 5.8)
+      ..moveTo(12, 18.2)
+      ..lineTo(12, 21.2)
+      ..moveTo(2.8, 12)
+      ..lineTo(5.8, 12)
+      ..moveTo(18.2, 12)
+      ..lineTo(21.2, 12),
+  ),
+  AppGlyph.plus: (
+    null,
+    Path()
+      ..moveTo(12, 5.5)
+      ..lineTo(12, 18.5)
+      ..moveTo(5.5, 12)
+      ..lineTo(18.5, 12),
+  ),
+  AppGlyph.check: (
+    null,
+    Path()
+      ..moveTo(5.5, 12.5)
+      ..lineTo(9.8, 16.7)
+      ..lineTo(18.5, 7.7),
+  ),
+  AppGlyph.back: (
+    null,
+    Path()
+      ..moveTo(14.5, 5.5)
+      ..lineTo(8, 12)
+      ..lineTo(14.5, 18.5),
+  ),
+  AppGlyph.more: (
+    null,
+    Path()
+      ..moveTo(12, 6)
+      ..lineTo(12.01, 6)
+      ..moveTo(12, 12)
+      ..lineTo(12.01, 12)
+      ..moveTo(12, 18)
+      ..lineTo(12.01, 18),
+  ),
+};
