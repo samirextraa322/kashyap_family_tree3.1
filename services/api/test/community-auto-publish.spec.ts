@@ -15,7 +15,7 @@ function harness(config: AppConfig) {
     if (sql.startsWith('UPDATE community_posts')) return { rows: [{ ...row, status: params[1], version: 2 }] };
     return { rows: [] };
   }) };
-  const db = { query: jest.fn(), transaction: <T>(fn: (c: typeof client) => Promise<T>) => fn(client) };
+  const db = { query: jest.fn().mockResolvedValue({ rows: [] }), transaction: <T>(fn: (c: typeof client) => Promise<T>) => fn(client) };
   const service = new CommunityService(db as never, audit as never, undefined, config);
   return { service, audit, client };
 }

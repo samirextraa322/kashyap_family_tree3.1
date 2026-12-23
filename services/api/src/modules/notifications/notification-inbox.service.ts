@@ -37,6 +37,12 @@ function linkRequestInboxMessage(action: string): string {
   }
 }
 
+/** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
+export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
+  const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
+  return match ? { messageNe: match[1], messageEn: match[2] } : { messageNe: message, messageEn: message };
+}
+
 export type ReceiptAppState='foreground'|'background'|'opened';
 
 @Injectable()
@@ -149,13 +155,22 @@ export class NotificationInboxService {
         SELECT e.id FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
         JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
         WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
-      ) END AS calendar_event_id
+      ) END AS calendar_event_id,
+      CASE WHEN n.category='EVENT' THEN (
+        SELECT e.title FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+        WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
+      ) WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
+        SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
+        JOIN user_accounts u ON u.id=n.recipient_user_id
+        WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()}
+      ) END AS subject
       FROM notification_inbox n JOIN user_accounts u ON u.id=n.recipient_user_id
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND ${this.visible('$5')} AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]);
     const items = rows.rows.slice(0,number).map(r=>({id:r.id,category:r.category,action:r.action,
-      message:r.message,destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
+      message:r.message,...inboxTexts(r.message),...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
       ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
       ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
       // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.

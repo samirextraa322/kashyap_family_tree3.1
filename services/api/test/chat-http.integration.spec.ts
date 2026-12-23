@@ -70,6 +70,13 @@ describe('Chat persistent membership, messages and receipts (real PostgreSQL)',(
  it('creates one direct conversation for the same verified profile pair and enforces blocks',async()=>{
   const ids=await Promise.all(Array.from({length:5},()=>chat.create(author,{type:'DIRECT',personId:reader.personId})));expect(new Set(ids.map(c=>c.id)).size).toBe(1);direct=ids[0].id;
   await chat.send(direct,author,{content:'Private fictional hello',clientMessageId:randomUUID()});
+  const partner=async()=>(await chat.list(author)).find(c=>c.id===direct);
+  expect(ids[0]).toMatchObject({title:'Private conversation',partnerName:'Fictional Participant',partnerNameNepali:null,partnerNameEnglish:'Fictional Participant'});
+  expect(await partner()).toMatchObject({partnerName:'Fictional Participant',partnerNameEnglish:'Fictional Participant'});
+  await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[reader.personId]);
+  expect(await partner()).toMatchObject({partnerName:null,partnerNameNepali:null,partnerNameEnglish:null});
+  await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1",[reader.personId]);
+  expect((await chat.list(author)).find(c=>c.id===group)).not.toHaveProperty('partnerName');
   await request(app.getHttpServer()).get(`/chat/conversations/${direct}/messages`).set('Authorization',auth(outsider)).expect(404);
   await chat.block(direct,reader);
   await expect(chat.send(direct,author,{content:'Blocked message',clientMessageId:randomUUID()})).rejects.toThrow('Direct messaging is blocked');

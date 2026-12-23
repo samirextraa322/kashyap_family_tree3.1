@@ -269,6 +269,7 @@ describe('Reel transcoding, worker durability, and access control (E0-3b)', () =
       process.env.COMMUNITY_REELS_ENABLED = 'true';
       let capturedSql = '';
       const query = jest.fn().mockImplementation(async (sql: string) => {
+        if (sql.includes('person_names')) return { rows: [] }; // author names
         capturedSql = sql;
         return {
           rows: [{

@@ -7,6 +7,7 @@ import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.servic
 import { PoolClient } from 'pg';
 import { GenealogyService } from '../genealogy/genealogy.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
+import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
@@ -16,6 +17,12 @@ import { DerivedEventMemberRow, EventGroupResponse, formatEventGroupTitle, selec
 import { ChatEvents, ChatSignalKind } from './chat-events';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService } from '../analytics';
+
+/** Who a private chat is with; null names when that member's name may not be shown. */
+function partnerFields(names: ReadonlyMap<string, MemberName>, accountId?: string) {
+ const { name, nepali, english } = names.get(accountId ?? '') ?? HIDDEN_NAME;
+ return { partnerName: name, partnerNameNepali: nepali, partnerNameEnglish: english };
+}
 
 @Injectable()
 export class ChatService {
@@ -60,7 +67,12 @@ export class ChatService {
    WHERE p.conversation_deleted_at IS NULL AND (p.id IS NOT NULL AND p.left_at IS NULL AND p.removed_at IS NULL OR c.conversation_type='FAMILY_BRANCH' AND c.branch_id=ANY($2::uuid[]) AND p.removed_at IS NULL)
      AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
   const eligibleDirectIds=new Set(await eligibleDirectConversationIds(this.db,user.id,rows.filter(row=>row.type==='DIRECT').map(row=>row.id)));
-  return rows.filter(row=>row.type!=='DIRECT'||eligibleDirectIds.has(row.id));
+  const visible=rows.filter(row=>row.type!=='DIRECT'||eligibleDirectIds.has(row.id));
+  if(!eligibleDirectIds.size)return visible;
+  const partners=new Map((await this.db.query<{conversation_id:string;user_id:string}>('SELECT conversation_id,user_id FROM chat_participants WHERE conversation_id=ANY($1::uuid[]) AND user_id<>$2',
+   [[...eligibleDirectIds],user.id])).rows.map(row=>[row.conversation_id,row.user_id]));
+  const names=await memberNames(this.db,[...partners.values()],user.id);
+  return visible.map(row=>row.type==='DIRECT'?{...row,...partnerFields(names,partners.get(row.id))}:row);
  }
  async create(user:AuthenticatedUser,body:any) {
   allowedFields(body,['type','personId','branchId','title','description','memberPersonIds']);member(user);
@@ -143,7 +155,8 @@ export class ChatService {
    await this.audit.recordAuditIntent({ action: 'CHAT_CONVERSATION_CREATED', entityType: 'chat_conversation',
      entityId: conversation.id, actorId: userId }, client);
   }
-  return { id: conversation.id, type: 'DIRECT', title: conversation.title, isParticipant: true };
+  const names = await memberNames(this.db, [targetId], userId, client);
+  return { id: conversation.id, type: 'DIRECT', title: conversation.title, isParticipant: true, ...partnerFields(names, targetId) };
  }
 
  /** Creates or returns the single event group conversation (EVT-10, AC-EVT-10-3). */

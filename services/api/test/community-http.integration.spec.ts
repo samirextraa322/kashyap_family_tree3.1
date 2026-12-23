@@ -453,8 +453,8 @@ describe('Community persistent HTTP workflows and isolation',()=>{
   expect((await db.query('SELECT version FROM community_post_revisions WHERE post_id=$1',[created.id])).rows).toHaveLength(1);
  });
  it('defaults locality/contact to private and enforces current consent and protected-profile restrictions',async()=>{
-  const person=(await db.query(`INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,claimed_user_id)
-    VALUES('MALE','LIVING',3,$1,2040,true,$2) RETURNING id`,[branch,author.id])).rows[0];
+  const person=(await db.query(`INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,claimed_user_id,phone_visibility,address_visibility)
+    VALUES('MALE','LIVING',3,$1,2040,true,$2,'VERIFIED_COMMUNITY','VERIFIED_COMMUNITY') RETURNING id`,[branch,author.id])).rows[0];
   await db.query(`UPDATE user_accounts SET person_id=$2,privacy_settings=jsonb_build_object('contactVisibility','VERIFIED_COMMUNITY','addressVisibility','VERIFIED_COMMUNITY') WHERE id=$1`,[author.id,person.id]);
   const created=(await request(app.getHttpServer()).post('/community/posts').set('Authorization',token(author)).send({title:'Sharing fixture',content:'Fictional locality fixture',category:'DISCUSSION',branchId:branch}).expect(201)).body;
   expect(created.sharing).toMatchObject({localityVisibility:'PRIVATE',contactVisibility:'PRIVATE',contactConsent:false});
