@@ -78,6 +78,12 @@ class FeaturePermitTests(unittest.TestCase):
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_readiness_waits_for_a_sleeping_staging_server(self):
+        with patch.object(preview, 'HTTPSConnection', side_effect=OSError('stop')) as connection:
+            with self.assertRaises(OSError):
+                preview.verify_readiness('https://staging.jyphra.com')
+        self.assertGreaterEqual(connection.call_args.kwargs['timeout'], 60)
+
     def test_requires_direct_https_postgres_and_storage_readiness(self):
         good = b'{"status":"ok","database":"up","mediaStorage":"up","databaseType":"real-postgresql"}'
         cases = [(200, good), (302, good), (503, good), (200, b'{}'),
@@ -94,7 +100,7 @@ class ReadinessTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         preview.verify_readiness('https://staging.jyphra.com')
-                connect.assert_called_once_with('staging.jyphra.com', timeout=10)
+                connect.assert_called_once_with('staging.jyphra.com', timeout=preview.READINESS_TIMEOUT_SECONDS)
                 http.request.assert_called_once_with('GET', '/health/ready', headers={'Accept': 'application/json'})
                 http.close.assert_called_once()
 

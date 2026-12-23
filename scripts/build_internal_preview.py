@@ -78,8 +78,12 @@ def android_firebase_defines(env):
             'FIREBASE_MESSAGING_SENDER_ID': sender, 'FIREBASE_PROJECT_ID': values['PROJECT_ID']}
 
 
+# Free-tier staging sleeps when idle; a cold start was measured at 34 s (23 Dec 2026).
+READINESS_TIMEOUT_SECONDS = 90
+
+
 def verify_readiness(endpoint):
-    connection = HTTPSConnection(urlsplit(endpoint).hostname, timeout=10)
+    connection = HTTPSConnection(urlsplit(endpoint).hostname, timeout=READINESS_TIMEOUT_SECONDS)
     expected = {'status': 'ok', 'database': 'up', 'mediaStorage': 'up',
                 'databaseType': 'real-postgresql'}
     try:
