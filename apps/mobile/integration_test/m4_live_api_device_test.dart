@@ -154,12 +154,12 @@ Future<void> press(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> back(WidgetTester tester) async {
-  await press(tester, find.byType(BackButton));
+  await press(tester, find.byTooltip('Back'));
   await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
   // Settings and My requests sit between the menu and their destinations.
   if (find.byType(SettingsScreen).evaluate().isNotEmpty ||
       find.byType(MyRequestsScreen).evaluate().isNotEmpty) {
-    await press(tester, find.byType(BackButton));
+    await press(tester, find.byTooltip('Back'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
   }
 }
@@ -294,7 +294,7 @@ void main() {
     expect(tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen)).personId, childId);
     await back(tester);
     expect(tester.widget<PersonDetailScreen>(find.byType(PersonDetailScreen)).personId, rootId);
-    await press(tester, find.byIcon(Icons.account_tree));
+    await press(tester, find.byKey(const Key('person-action-tree')));
     await until(tester, find.text('$search पितामह Adhikari'));
     expect(find.text('$search जनक Adhikari'), findsWidgets);
     expect(find.text('$search नन्दन Adhikari'), findsWidgets);
@@ -358,8 +358,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Fictional Android birthplace');
     await tester.enterText(find.byType(TextField).at(1), 'Fictional Android occupation');
     await tester.enterText(find.byType(TextField).at(2), 'Independent review required for this fictional correction.');
-    await press(tester, find.text('Submit Proposal'));
-    await until(tester, find.text('Change request submitted successfully. A branch administrator will review it.'));
+    await press(tester, find.byKey(const ValueKey('new-proposal-submit')));
+    await until(tester, find.text('Sent'));
     final requests = await api('/change-requests', token: service.authToken) as List;
     final change = requests.singleWhere((r) => r['targetPersonId'] == rootId);
     expect(change['status'], 'PENDING');
