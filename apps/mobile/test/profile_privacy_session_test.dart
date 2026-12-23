@@ -268,6 +268,7 @@ void main() {
     expect(find.text('Family link incomplete'), findsOneWidget);
     expect(find.text('Accept family invitation'), findsOneWidget);
     expect(find.text('Check family link requests'), findsOneWidget);
+    expect(find.text('Invite family member', skipOffstage: false), findsNothing);
     final privacy = find.text('Profile privacy');
     await tester.scrollUntilVisible(
       privacy,
@@ -280,6 +281,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ProfilePrivacyScreen), findsOneWidget);
     expect(find.byKey(const ValueKey('profileVisibility')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a linked account can open the invite screen entry', (tester) async {
+    final api = SessionProfileApi(() async => privateProfile('A'))
+      ..setAuthToken(accountToken('A'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: MemberAccountScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Invite family member'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Invite family member'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

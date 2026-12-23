@@ -4,6 +4,7 @@ import '../services/genealogy_api_service.dart';
 import '../widgets/heritage.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'profile_privacy_screen.dart';
+import 'access_invite_screen.dart';
 import 'my_claims_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'follow_manager_screen.dart';
@@ -230,6 +231,14 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                     MyChangeRequestsScreen(api: widget.api)))),
                         Card(
                             child: Column(children: [
+                          if (personId != null)
+                            _link(
+                                Icons.person_add_alt,
+                                copy(
+                                    ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
+                                    en: 'Invite family member'),
+                                () => _open(
+                                    AccessInviteScreen(api: widget.api))),
                           if (personId != null)
                             _link(
                                 Icons.assignment_ind_outlined,
