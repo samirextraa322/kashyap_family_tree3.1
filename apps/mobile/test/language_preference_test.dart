@@ -79,7 +79,8 @@ void main() {
     await tester.ensureVisible(neChip);
     await tester.pumpAndSettle();
 
-    expect(find.text('भाषा / Language'), findsOneWidget);
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('भाषा'), findsNothing);
 
     // Both language options always stay in their own language.
     expect(find.descendant(of: neChip, matching: find.text('नेपाली')),
@@ -93,7 +94,8 @@ void main() {
     expect(savedLanguage, 'ne');
     expect(find.text('मेरो प्रोफाइल'), findsOneWidget);
     expect(find.text('My profile'), findsNothing);
-    expect(find.text('भाषा / Language'), findsOneWidget);
+    expect(find.text('भाषा'), findsOneWidget);
+    expect(find.text('Language'), findsNothing);
     expect(find.text('प्रोफाइल'), findsOneWidget);
     expect(find.text('Profile'), findsNothing);
 

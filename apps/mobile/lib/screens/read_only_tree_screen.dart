@@ -194,7 +194,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                           Text(
                             secondaryName,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: 14,
                               color: AppTheme.textMuted,
                             ),
                           ),
@@ -204,7 +204,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                             statusText,
                           ].join(' · '),
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 14,
                             color: AppTheme.textMuted,
                           ),
                         ),
@@ -461,7 +461,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                                             ne: 'तपाईंको परिवार',
                                             en: 'Your family',
                                           ),
-                                          style: const TextStyle(fontSize: 12),
+                                          style: const TextStyle(fontSize: 14),
                                         ),
                                       ],
                                     ),
@@ -481,7 +481,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                           ),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 14,
                             color: AppTheme.textMuted,
                           ),
                         ),
@@ -550,7 +550,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
           _connector(),
           Text(
             copy(ne: 'अभिभावक', en: 'Parents'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 14),
           ),
         ],
         Row(
@@ -565,7 +565,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                   children: [
                     Text(
                       copy(ne: 'दम्पती', en: 'Spouse'),
-                      style: const TextStyle(fontSize: 12),
+                      style: const TextStyle(fontSize: 14),
                     ),
                     _nodeCard(context, spouse),
                   ],
@@ -578,7 +578,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
           _connector(),
           Text(
             copy(ne: 'सन्तान', en: 'Children'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 14),
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -618,7 +618,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
     return [
       Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text(relation, style: const TextStyle(fontSize: 12)),
+        child: Text(relation, style: const TextStyle(fontSize: 14)),
       ),
       _nodeCard(context, node, fullWidth: true),
       if (_direction != 'Descendants')
@@ -729,7 +729,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                             ? TextOverflow.visible
                             : TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           color: AppTheme.textMuted,
                         ),
                       ),
@@ -740,7 +740,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                       child: Text(
                         generationText,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 14),
                       ),
                     ),
                   Padding(
@@ -749,7 +749,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen> {
                       statusText,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 14,
                         color: AppTheme.textMuted,
                       ),
                     ),

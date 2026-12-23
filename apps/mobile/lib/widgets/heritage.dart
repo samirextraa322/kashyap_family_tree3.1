@@ -35,23 +35,101 @@ class HeritageAvatar extends StatelessWidget {
   final String name;
   final double size;
   final bool deceased;
+
+  /// A photo the signed-in account is already allowed to see, loaded by the
+  /// caller through the API. Initials show while it loads or if it fails.
+  final ImageProvider? photo;
   const HeritageAvatar(
-      {super.key, required this.name, this.size = 52, this.deceased = false});
+      {super.key,
+      required this.name,
+      this.size = 52,
+      this.deceased = false,
+      this.photo});
+
+  /// Soft background and readable ink, as (background, foreground).
+  static const palette = <(Color, Color)>[
+    (Color(0xFFF4E8D8), Color(0xFF5A3A22)),
+    (Color(0xFFE3EEDC), Color(0xFF2F4F25)),
+    (Color(0xFFDCEAF2), Color(0xFF1F4661)),
+    (Color(0xFFF3DFE0), Color(0xFF7A2E35)),
+    (Color(0xFFEAE2F3), Color(0xFF4A3570)),
+    (Color(0xFFDDEFEA), Color(0xFF1E5049)),
+    (Color(0xFFF8ECC4), Color(0xFF5F4600)),
+  ];
+  static const deceasedColors = (Color(0xFFE6E5E8), Color(0xFF45454D));
+
+  static final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
+  static final _spaces = RegExp(r'\s+');
+
+  /// The first grapheme of the first and last words, or empty without letters.
+  static String initialsFor(String name) {
+    final firsts = <String>[];
+    for (final word in name.split(_spaces)) {
+      for (final grapheme in word.characters) {
+        if (_letter.hasMatch(grapheme)) {
+          firsts.add(grapheme);
+          break;
+        }
+      }
+    }
+    if (firsts.isEmpty) return '';
+    return (firsts.length == 1 ? firsts.first : '${firsts.first}${firsts.last}')
+        .toUpperCase();
+  }
+
+  /// Not [String.hashCode], which may differ between runs.
+  static (Color, Color) colorsFor(String name, {bool deceased = false}) {
+    if (deceased) return deceasedColors;
+    var hash = 0;
+    for (final rune in name.trim().runes) {
+      hash = (hash * 31 + rune) & 0x3fffffff;
+    }
+    return palette[hash % palette.length];
+  }
+
   @override
-  Widget build(BuildContext context) => Semantics(
-      label: name,
-      child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-              color:
-                  deceased ? const Color(0xFFEEEDEF) : const Color(0xFFF4E8D8),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppTheme.outline)),
-          child: Icon(
-              deceased ? Icons.person_outline : Icons.person_outline_rounded,
-              color: deceased ? AppTheme.deceasedSlate : AppTheme.heritageBrown,
-              size: size * .52)));
+  Widget build(BuildContext context) {
+    final (background, foreground) = colorsFor(name, deceased: deceased);
+    final initials = initialsFor(name);
+    final fallback = Center(
+        child: initials.isEmpty
+            ? Icon(Icons.person_outline, color: foreground, size: size * .52)
+            : Padding(
+                padding: const EdgeInsets.all(4),
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(initials,
+                        // The circle has a fixed size; the name beside it
+                        // follows the reader's text size.
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                            color: foreground,
+                            fontSize: size < 40 ? 14 : size * .36,
+                            fontWeight: FontWeight.w600)))));
+    final image = photo;
+    return Semantics(
+        label: name,
+        excludeSemantics: true,
+        child: Container(
+            width: size,
+            height: size,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.outline)),
+            child: image == null
+                ? fallback
+                : Image(
+                    image: image,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    frameBuilder: (_, child, frame, synchronous) =>
+                        synchronous || frame != null ? child : fallback,
+                    errorBuilder: (_, __, ___) => fallback)));
+  }
 }
 
 class HeritageEmpty extends StatelessWidget {
