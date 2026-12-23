@@ -133,7 +133,7 @@ void main() {
         expect(find.byType(ArchFrame), findsOneWidget);
         expect(find.text(_shortNameEn), findsOneWidget);
         expect(find.text('In memory'), findsOneWidget);
-        expect(find.text('1940-02-12 — 2021-11-04'), findsOneWidget);
+        expect(find.text('1940-02-12 — Thu, 4 Nov 2021'), findsOneWidget);
         expect(find.text(_tithiTextNe), findsOneWidget);
         expect(find.text('Verified'), findsOneWidget);
         expect(find.text("Source: Priest's record"), findsOneWidget);

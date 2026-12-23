@@ -13,6 +13,7 @@ import 'calendar_event_detail_screen.dart';
 import 'calendar_recurrence_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
+import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 
 /// Opens the add-event form from any screen. Returns the new event's id, or
@@ -48,6 +49,12 @@ Route<String> _formRoute(Widget child) => PageRouteBuilder<String>(
     transitionDuration: Duration.zero,
     reverseTransitionDuration: Duration.zero,
     pageBuilder: (_, __, ___) => child);
+
+final _lastEventDay = DateTime.utc(2099, 12, 31);
+
+/// The typed "2027-01-02 10:00" as a wall clock, or null.
+DateTime? _wallText(String text) =>
+    DateTime.tryParse('${text.trim().replaceFirst(' ', 'T')}Z');
 
 class CalendarEventsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -345,21 +352,24 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                               today.day);
                                           final preferred =
                                               widget.preferredAdDate;
-                                          final date = await showDatePicker(
-                                              context: context,
-                                              initialDate: preferred != null &&
-                                                      !preferred.isBefore(
-                                                          earliest) &&
-                                                      !preferred.isAfter(
-                                                          DateTime.utc(2100))
-                                                  ? preferred
-                                                  : earliest.add(
-                                                      const Duration(days: 1)),
-                                              firstDate: DateTime.utc(
-                                                  today.year,
-                                                  today.month,
-                                                  today.day),
-                                              lastDate: DateTime.utc(2100));
+                                          final date =
+                                              (await showFamilyDatePicker(
+                                            context,
+                                            initial: selected ??
+                                                (preferred != null &&
+                                                        !preferred.isBefore(
+                                                            earliest) &&
+                                                        !preferred.isAfter(
+                                                            _lastEventDay)
+                                                    ? preferred
+                                                    : earliest.add(
+                                                        const Duration(
+                                                            days: 1))),
+                                            first: earliest,
+                                            last: _lastEventDay,
+                                            startInBs: usesNepali,
+                                          ))
+                                                  ?.ad;
                                           if (date == null ||
                                               !context.mounted ||
                                               !checkCalendarSession()) {
@@ -367,8 +377,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           }
                                           final time = await showTimePicker(
                                               context: context,
-                                              initialTime: const TimeOfDay(
-                                                  hour: 10, minute: 0));
+                                              initialTime: selected == null
+                                                  ? const TimeOfDay(
+                                                      hour: 10, minute: 0)
+                                                  : TimeOfDay.fromDateTime(
+                                                      selected!));
                                           if (time != null &&
                                               context.mounted &&
                                               checkCalendarSession()) {
@@ -728,8 +741,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                               reminder ? [60] : <int>[],
                                         });
                                         if (!checkCalendarSession()) return;
-                                        _createdId =
-                                            (created as Map)['id'] as String;
+                                        _createdId = created is Map
+                                            ? created['id']?.toString()
+                                            : null;
                                         if (dialogContext.mounted) {
                                           Navigator.pop(dialogContext);
                                         }
@@ -810,7 +824,36 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             const SizedBox(height: 12),
             KeyedSubtree(key: startField, child: TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
               decoration: InputDecoration(labelText: labels['time'], helperText: copy(ne: 'वर्ष-महिना-दिन घण्टा:मिनेट · नेपाल समय', en: 'Year-month-day hour:minute · Nepal time'), helperMaxLines: 3,
-                prefixIcon: const Icon(Icons.calendar_today_outlined)),
+                suffixIcon: IconButton(
+                  key: const ValueKey('calendar-edit-pick'),
+                  tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: busy || needsReload ? null : () async {
+                    final current = _wallText(start.text);
+                    final now = nepalWallClock(DateTime.now());
+                    final picked = await showFamilyDatePicker(
+                      context,
+                      initial: current,
+                      first: DateTime.utc(now.year, now.month, now.day),
+                      last: _lastEventDay,
+                      startInBs: context.usesNepali,
+                    );
+                    if (picked == null || !context.mounted || !checkCalendarSession()) return;
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: current == null
+                          ? const TimeOfDay(hour: 10, minute: 0)
+                          : TimeOfDay.fromDateTime(current),
+                    );
+                    if (time == null || !context.mounted || !checkCalendarSession()) return;
+                    final day = picked.ad;
+                    update(() {
+                      start.text = DateTime.utc(day.year, day.month, day.day, time.hour, time.minute)
+                          .toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+                      timeChanged = true;
+                    });
+                  },
+                )),
               onChanged: (_) { timeChanged = true; })),
           ],
           if(ordinary) ...[

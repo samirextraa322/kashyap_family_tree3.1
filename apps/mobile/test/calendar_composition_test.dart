@@ -52,7 +52,8 @@ Future<void> openMoreOptions(WidgetTester tester) async {
 Future<void> chooseDate(WidgetTester tester) async {
   final field=find.byKey(const ValueKey('calendar-datetime'));
   await tester.ensureVisible(field); await tester.tap(field); await tester.pumpAndSettle();
-  await tester.tap(find.text('OK').last); await tester.pumpAndSettle();
+  final choose=find.byKey(const ValueKey('family-date-choose'));
+  await tester.ensureVisible(choose); await tester.tap(choose); await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last); await tester.pumpAndSettle();
 }
 
@@ -265,6 +266,15 @@ void main(){
   await tester.ensureVisible(field);await tester.enterText(field,'2027-01-01T00:10');
   await tapButton(tester,calendarLabels()['save']!);
   expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':'2026-12-31T18:25:00.000Z'});
+ });
+ testWidgets('rescheduling from the calendar fills the day and time',(tester)async{
+  final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse([ordinaryEvent()])))..setAuthToken('mock-access');addTearDown(api.dispose);
+  await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
+  final pick=find.byKey(const ValueKey('calendar-edit-pick'));await tester.ensureVisible(pick);await tester.tap(pick);await tester.pumpAndSettle();
+  final day=find.byKey(const ValueKey('family-date-day-2027-01-20'));await tester.ensureVisible(day);await tester.tap(day);await tester.pumpAndSettle();
+  final choose=find.byKey(const ValueKey('family-date-choose'));await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
+  await tester.tap(find.text('OK').last);await tester.pumpAndSettle();
+  expect(tester.widget<TextField>(find.byKey(const ValueKey('calendar-edit-start'))).controller!.text,'2027-01-20 10:00');
  });
  testWidgets('invalid reschedule stays in draft without an HTTP mutation',(tester)async{
   var writes=0;
