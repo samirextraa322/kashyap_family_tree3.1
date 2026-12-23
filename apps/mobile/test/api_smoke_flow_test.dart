@@ -183,8 +183,9 @@ void main() {
 
       // Verify ReadOnlyTreeScreen renders ancestor, focus, and child nodes
       expect(find.text('Family Tree'), findsOneWidget);
-      expect(find.text('हरि प्रसाद अधिकारी (परीक्षण)'), findsOneWidget);
-      expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
+      // One language at a time: the English screen shows the English names.
+      expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
+      expect(find.text('Santosh Adhikari (Synthetic Test)'), findsOneWidget);
     });
   });
 }
