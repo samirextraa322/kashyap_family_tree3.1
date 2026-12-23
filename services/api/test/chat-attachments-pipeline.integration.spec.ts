@@ -63,7 +63,7 @@ describe('MSG-03 chat attachments through the upload-intent pipeline (real Postg
  it('rejects bad magic bytes, wrong declared size or type, tampered signature, wrong user and reuse',async()=>{
   const made=(await intent(author,group).expect(201)).body;
   await put(reader,made.upload.url,pngBytes).expect(404);
-  await put(author,made.upload.url.replace(/sig=[a-f0-9]/,'sig=0'),pngBytes).expect(404);
+  await put(author,made.upload.url.replace(/sig=([a-f0-9])/,(_:string,c:string)=>`sig=${c==='0'?'1':'0'}`),pngBytes).expect(404);
   await put(author,made.upload.url,pngBytes,'application/pdf').expect(400);
   const second=(await intent(author,group).expect(201)).body;
   await put(author,second.upload.url,Buffer.concat([pngBytes,Buffer.from('x')])).expect(400);
