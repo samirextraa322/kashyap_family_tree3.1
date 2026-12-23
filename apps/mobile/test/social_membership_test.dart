@@ -137,7 +137,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(fixture['title'] as String), findsOneWidget);
       await capture(tester, '$screenshotName-verified');
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(
+          name == 'Messages'
+              ? find.byType(FloatingActionButton)
+              : find.byTooltip(name == 'Reels' ? 'Upload reel' : 'Create post'),
+          findsOneWidget);
       if (name == 'Messages') {
         await tester.enterText(find.byType(TextField), 'no match');
         await tester.pumpAndSettle();

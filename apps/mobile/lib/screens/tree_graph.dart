@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/heritage.dart';
 
 /// Face sizes: the person in focus, close family, everyone else.
 const focusFace = 120.0;
@@ -98,7 +97,7 @@ class TreePerson extends StatelessWidget {
     super.key,
     required this.name,
     required this.face,
-    required this.deceased,
+    required this.avatar,
     required this.lines,
     required this.semanticsLabel,
     required this.tapKey,
@@ -108,7 +107,10 @@ class TreePerson extends StatelessWidget {
 
   final String name;
   final double face;
-  final bool deceased, focus;
+  final bool focus;
+
+  /// The face itself, a photo or initials.
+  final Widget avatar;
 
   /// Relation and status, already in the chosen language.
   final List<String> lines;
@@ -171,7 +173,7 @@ class TreePerson extends StatelessWidget {
             ),
           ],
         ),
-        child: HeritageAvatar(name: name, size: face - 6, deceased: deceased),
+        child: avatar,
       );
 
   Widget _text(String value, double size, Color color,

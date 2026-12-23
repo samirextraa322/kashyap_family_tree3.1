@@ -179,7 +179,7 @@ void main() {
       expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
 
       // 3. Tap Tree Action -> Navigate to ReadOnlyTreeScreen
-      await tester.tap(find.byIcon(Icons.account_tree));
+      await tester.tap(find.byKey(const Key('person-action-tree')));
       await tester.pumpAndSettle();
 
       // Verify ReadOnlyTreeScreen renders ancestor, focus, and child nodes

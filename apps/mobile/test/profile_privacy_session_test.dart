@@ -268,7 +268,7 @@ void main() {
     expect(find.text('Family link incomplete'), findsOneWidget);
     expect(find.text('Accept family invitation'), findsOneWidget);
     expect(find.text('Check family link requests'), findsOneWidget);
-    expect(find.text('Invite family member', skipOffstage: false), findsNothing);
+    expect(find.text('Invite family', skipOffstage: false), findsNothing);
     final privacy = find.text('Profile privacy');
     await tester.scrollUntilVisible(
       privacy,
@@ -291,11 +291,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: MemberAccountScreen(api: api)));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Invite family member'),
+      find.text('Invite family'),
       150,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Invite family member'), findsOneWidget);
+    expect(find.text('Invite family'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

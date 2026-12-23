@@ -3,6 +3,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
+import '../widgets/person_avatar.dart';
 import 'family_events_screen.dart';
 import 'home_dashboard.dart';
 import 'member_account_screen.dart';
@@ -395,25 +396,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   /// The tree view owns its app bar, so room for the Messages icon is reserved
   /// at its top right and the icon is laid over that space.
-  Widget _treeWithMessages(String rootPersonId) => Builder(builder: (context) {
-        final media = MediaQuery.of(context);
-        return Stack(fit: StackFit.expand, children: [
-          MediaQuery(
-              data: media.copyWith(
-                  padding: media.padding
-                      .copyWith(right: media.padding.right + 48)),
-              child: ReadOnlyTreeScreen(
-                  rootPersonId: rootPersonId, apiService: widget.apiService)),
-          Positioned(
-              top: media.padding.top,
-              right: media.padding.right,
-              width: 48,
-              height: kToolbarHeight,
-              child: Material(
-                  type: MaterialType.transparency,
-                  child: Center(child: _messagesButton()))),
-        ]);
-      });
+  Widget _treeWithMessages(String rootPersonId) => ReadOnlyTreeScreen(
+      rootPersonId: rootPersonId,
+      apiService: widget.apiService,
+      actions: [_messagesButton()]);
 
   void _openPerson(PersonSummary person) {
     setState(() => _selectedPerson = person);
@@ -678,7 +664,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                               _openPerson(person);
                             }
                           },
-                          leading: HeritageAvatar(
+                          leading: PersonAvatar(
+                              api: widget.apiService,
+                              personId: person.id,
+                              photoVersion: person.photoVersion,
                               name: person.displayName(usesNepali),
                               deceased:
                                   person.livingStatus == LivingStatus.deceased),

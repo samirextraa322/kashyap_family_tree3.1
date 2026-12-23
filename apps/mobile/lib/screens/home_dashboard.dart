@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/person_avatar.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'home_cards.dart';
@@ -622,7 +623,10 @@ class _HomeDashboardState extends State<HomeDashboard>
                 tile(
                     onTap: () => widget.onPerson(p),
                     child: Column(children: [
-                      HeritageAvatar(
+                      PersonAvatar(
+                          api: widget.api,
+                          personId: p.id,
+                          photoVersion: p.photoVersion,
                           name: p.displayName(usesNepali),
                           size: 66,
                           deceased: p.livingStatus == LivingStatus.deceased),

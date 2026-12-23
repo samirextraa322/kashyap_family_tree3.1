@@ -508,19 +508,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
     );
   }
 
-  Widget _buildComposerPrompt(BuildContext context) {
+  Widget _buildComposerPrompt(BuildContext context, String compose) {
     final copy = context.launchText;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
       child: Row(
         children: [
-          HeritageAvatar(
-            name: copy(ne: 'तपाईं', en: 'You'),
-            size: 44,
-          ),
-          const SizedBox(width: 12),
           Expanded(
-            child: Material(
+            child: Tooltip(
+              message: compose,
+              child: Material(
               color: AppTheme.stone,
               borderRadius: BorderRadius.circular(24),
               child: InkWell(
@@ -584,16 +581,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
           );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      floatingActionButton: !_canCompose || _loading
-          ? null
-          : FloatingActionButton.extended(
-              tooltip: compose,
-              backgroundColor: AppTheme.sindoor,
-              foregroundColor: Colors.white,
-              onPressed: _busy ? null : (_reels ? _composeReel : _compose),
-              icon: const Icon(Icons.add),
-              label: Text(compose),
-            ),
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -646,7 +633,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               ),
                             ),
                           if (admitted && _canCompose)
-                            _buildComposerPrompt(context),
+                            _buildComposerPrompt(context, compose),
                           if (admitted && noticeText != null)
                             Semantics(
                               liveRegion: true,

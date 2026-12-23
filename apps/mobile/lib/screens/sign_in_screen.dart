@@ -214,6 +214,7 @@ class _SignInScreenState extends State<SignInScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Center(
+                  widthFactor: 1,
                   child: Text(
                     label,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(

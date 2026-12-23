@@ -5,7 +5,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/look/arch_frame.dart';
 import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
@@ -13,6 +13,7 @@ import 'chat_screen.dart';
 import 'kinship_path_sheet.dart';
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
+import 'memorial/memorial_page.dart';
 import 'read_only_tree_screen.dart';
 
 class PersonDetailScreen extends StatefulWidget {
@@ -126,6 +127,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     );
   }
 
+  void _openMemorial(PersonDetail p, String displayName) {
+    if (!_current) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MemorialPage(
+          api: _api,
+          personId: p.id,
+          name: displayName,
+        ),
+      ),
+    );
+  }
+
   void _openInvite() {
     if (!_current) return;
     Navigator.push(
@@ -221,16 +236,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       context,
       dateBs: p.birthDateBs,
       yearBs: p.birthYearBs,
-      bsOnly: p.birthDateBsOnly,
-      label: p.birthDateLabel,
     );
     final deathDateText = isDeceased
         ? _formatPersonDate(
             context,
             dateBs: p.deathDateBs,
             yearBs: p.deathYearBs,
-            bsOnly: p.deathDateBsOnly,
-            label: p.deathDateLabel,
           )
         : null;
 
@@ -247,16 +258,16 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         ),
       if (birthDateText != null)
         _infoRow(
-          copy(ne: 'जन्म मिति / वर्ष', en: 'Birth date / year'),
+          copy(ne: 'जन्म मिति', en: 'Born'),
           birthDateText,
         ),
       if (deathDateText != null)
         _infoRow(
-          copy(ne: 'स्वर्गारोहण मिति / वर्ष', en: 'Death date / year'),
+          copy(ne: 'स्वर्गारोहण मिति', en: 'Died'),
           deathDateText,
         ),
       if (_hasText(p.birthPlace))
-        _infoRow(copy(ne: 'जन्मस्थान', en: 'Birth Place'), p.birthPlace!.trim()),
+        _infoRow(copy(ne: 'जन्मस्थान', en: 'Birthplace'), p.birthPlace!.trim()),
       if (_hasText(p.moolGhar))
         _infoRow(copy(ne: 'मूलघर', en: 'Mool Ghar'), p.moolGhar!.trim()),
       if (_hasText(p.gotra))
@@ -288,11 +299,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 }
               },
             ),
-          IconButton(
-            icon: const Icon(Icons.account_tree),
-            tooltip: copy(ne: 'रुख हेर्नुहोस्', en: 'View tree'),
-            onPressed: () => _openTree(p),
-          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -309,7 +315,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             ],
             _heading(context, copy(ne: 'अभिभावकहरू', en: 'Parents')),
             ..._parents(context, p),
-            _heading(context, copy(ne: 'दम्पती', en: 'Spouses')),
+            _heading(context, copy(ne: 'जीवनसाथी', en: 'Spouses')),
             ..._spouses(context, p),
             _heading(
               context,
@@ -328,7 +334,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     return Column(
       children: [
         ArchFrame(
-          child: HeritageAvatar(
+          child: PersonAvatar(
+            api: _api,
+            personId: p.id,
+            photoVersion: p.photoVersion,
             name: displayName,
             size: 132,
             arch: true,
@@ -341,13 +350,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
-        const SizedBox(height: 8),
-        SoftPill(
-          deceased
-              ? copy(ne: 'स्मृतिमा', en: 'In loving memory')
-              : copy(ne: 'जीवित', en: 'Living'),
-          background: AppTheme.stone,
-        ),
+        if (deceased) ...[
+          const SizedBox(height: 8),
+          SoftPill(copy(ne: 'स्मृतिमा', en: 'In loving memory'),
+              background: AppTheme.stone),
+        ],
       ],
     );
   }
@@ -381,13 +388,23 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           icon: treeIcon,
           label: treeLabel,
         ),
-      ] else
+      ] else ...[
+        if (isDeceased && signedIn) ...[
+          OutlinedButton.icon(
+            key: const Key('person-action-memorial'),
+            onPressed: () => _openMemorial(p, displayName),
+            icon: const Icon(Icons.local_florist_outlined),
+            label: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial page')),
+          ),
+          gap,
+        ],
         FilledButton.icon(
           key: const Key('person-action-tree'),
           onPressed: () => _openTree(p),
           icon: treeIcon,
           label: treeLabel,
         ),
+      ],
       if (!isSelf && signedIn) ...[
         gap,
         OutlinedButton.icon(
@@ -444,6 +461,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             _ => copy(ne: 'अभिभावक', en: 'Parent'),
           },
           deceased: parent.person?.livingStatus == LivingStatus.deceased,
+          photoVersion: parent.person?.photoVersion,
         ),
     ];
   }
@@ -454,7 +472,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       return [
         _none(
           context,
-          copy(ne: 'कुनै दम्पती जोडिएको छैन', en: 'No spouses linked'),
+          copy(ne: 'कुनै जीवनसाथी जोडिएको छैन', en: 'No spouses linked'),
         ),
       ];
     }
@@ -464,11 +482,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           context,
           id: spouse.targetPersonId,
           name: spouse.person?.displayName(context.usesNepali),
-          unknown: copy(ne: 'अज्ञात दम्पती', en: 'Unknown spouse'),
+          unknown: copy(ne: 'अज्ञात जीवनसाथी', en: 'Unknown spouse'),
           subtitle: spouse.marriageDateBs != null
-              ? '${copy(ne: 'विवाह', en: 'Married')}: ${spouse.marriageDateBs}'
-              : copy(ne: 'दम्पती', en: 'Spouse'),
+              ? '${copy(ne: 'विवाह', en: 'Married')}: ${context.bsText(spouse.marriageDateBs!)}'
+              : copy(ne: 'जीवनसाथी', en: 'Spouse'),
           deceased: spouse.person?.livingStatus == LivingStatus.deceased,
+          photoVersion: spouse.person?.photoVersion,
         ),
     ];
   }
@@ -496,6 +515,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             _ => copy(ne: 'सन्तान', en: 'Child'),
           },
           deceased: child.person?.livingStatus == LivingStatus.deceased,
+          photoVersion: child.person?.photoVersion,
         ),
     ];
   }
@@ -507,6 +527,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     required String unknown,
     required String subtitle,
     required bool deceased,
+    String? photoVersion,
   }) {
     final shown = name != null && name.isNotEmpty ? name : unknown;
     return DecoratedBox(
@@ -515,7 +536,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(vertical: 4),
-        leading: HeritageAvatar(name: shown, size: 48, deceased: deceased),
+        leading: PersonAvatar(
+            api: _api,
+            personId: id,
+            photoVersion: photoVersion,
+            name: shown,
+            size: 48,
+            deceased: deceased),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
         trailing: const Icon(Icons.chevron_right, color: AppTheme.textMuted),
@@ -541,29 +568,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     BuildContext context, {
     required String? dateBs,
     required int? yearBs,
-    required bool bsOnly,
-    required String? label,
   }) {
-    final copy = context.launchText;
-    if (bsOnly) {
-      final trimmed = label?.trim();
-      if (trimmed != null && trimmed.isNotEmpty) return trimmed;
-      if (dateBs != null && dateBs.trim().isNotEmpty) {
-        return copy(
-          ne: '${dateBs.trim()} वि.सं. (वि.सं. मात्र)',
-          en: '${dateBs.trim()} BS (BS only)',
-        );
-      }
-      if (yearBs != null) {
-        return copy(
-          ne: '$yearBs वि.सं. (वि.सं. मात्र)',
-          en: '$yearBs BS (BS only)',
-        );
-      }
-      return null;
+    if (dateBs != null && dateBs.trim().isNotEmpty) {
+      return context.bsText(dateBs);
     }
-    if (dateBs != null && dateBs.trim().isNotEmpty) return dateBs.trim();
-    if (yearBs != null) return copy(ne: '$yearBs वि.सं.', en: '$yearBs BS');
+    if (yearBs != null) return context.bsYear(yearBs);
     return null;
   }
 

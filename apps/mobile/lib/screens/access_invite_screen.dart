@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
@@ -397,9 +398,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   String _statusLabel(_Invite invite) {
     final copy = context.launchText;
-    final d = invite.expiresAt.toLocal();
-    final date = '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-        '${d.day.toString().padLeft(2, '0')}';
+    final date = friendlyDate(invite.expiresAt.toLocal(),
+        nepali: context.usesNepali);
     return switch (invite.status) {
       'issued' => copy(ne: 'खुला · $date सम्म', en: 'Open · until $date'),
       'used' => copy(ne: 'प्रयोग भयो', en: 'Used'),

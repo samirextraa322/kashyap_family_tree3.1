@@ -37,7 +37,7 @@ void main() {
     expect(detail.deathDateAd, isNull);
   });
 
-  testWidgets('PersonDetailScreen renders server birthDateLabel and deathDateLabel without computing AD', (tester) async {
+  testWidgets('PersonDetailScreen writes recorded BS dates in words without computing AD', (tester) async {
     final api = GenealogyApiService(
       sessionStore: MemorySessionStore(),
       chatOutboxStore: MemoryChatOutboxStore(),
@@ -67,14 +67,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('1985-05-10 BS (BS only)'), findsOneWidget);
-    expect(find.text('2095-01-15 BS (BS only)'), findsOneWidget);
+    expect(find.text('10 Bhadra 1985 BS'), findsOneWidget);
+    expect(find.text('15 Baisakh 2095 BS'), findsOneWidget);
     expect(find.textContaining('1928'), findsNothing);
     expect(find.textContaining('2038'), findsNothing);
     expect(find.textContaining('AD'), findsNothing);
   });
 
-  testWidgets('PersonDetailScreen falls back to BS-only suffix if label is absent and leaves normal BS dates unchanged', (tester) async {
+  testWidgets('PersonDetailScreen writes every BS date the same way', (tester) async {
     final api = GenealogyApiService(
       sessionStore: MemorySessionStore(),
       chatOutboxStore: MemoryChatOutboxStore(),
@@ -98,8 +98,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('1970-02-04 BS (BS only)'), findsOneWidget);
-    expect(find.text('2050-11-12'), findsOneWidget);
-    expect(find.text('2050-11-12 BS (BS only)'), findsNothing);
+    expect(find.text('4 Jestha 1970 BS'), findsOneWidget);
+    expect(find.text('12 Falgun 2050 BS'), findsOneWidget);
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
@@ -298,8 +299,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         onPressed: () => _open(AccessInviteScreen(api: widget.api)),
         child: Text(
           copy(
-            ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
-            en: 'Invite family member',
+            ne: 'परिवार निम्त्याउनुहोस्',
+            en: 'Invite family',
           ),
           textAlign: TextAlign.center,
         ),
@@ -335,8 +336,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                 onPressed: () => _open(AccessInviteScreen(api: widget.api)),
                 child: Text(
                   copy(
-                    ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
-                    en: 'Invite family member',
+                    ne: 'परिवार निम्त्याउनुहोस्',
+                    en: 'Invite family',
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -493,7 +494,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                 child: Center(
                                   child: SoftPill(
                                     copy(
-                                      ne: 'पुस्ता ${person['generation']}',
+                                      ne: 'पुस्ता ${localDigits('${person['generation']}', nepali: true)}',
                                       en: 'Generation ${person['generation']}',
                                     ),
                                     background: AppTheme.marigoldSoft,

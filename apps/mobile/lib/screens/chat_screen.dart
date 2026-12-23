@@ -12,9 +12,10 @@ import '../models/person.dart';
 import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
 import 'social_membership.dart';
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../localization/member_name.dart';
-import '../services/calendar_time.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../widgets/chat_parts.dart';
 import '../widgets/heritage.dart';
@@ -938,7 +939,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           if(received.isNotEmpty){connection.send({'type':'delivered','messageIds':received.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':received.last['sequence']});}}
         }
       },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error=_accessEnded);}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error=_interrupted;});_retry();}});
-    }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=e.toString());_retry();}}
+    }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));_retry();}}
   }
   Future<void> _loadPending() async {
     try {
@@ -985,7 +986,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     try{final response=await widget.api.downloadChatAttachment(widget.conversation['id'] as String,message['id'] as String,widget.userId);
       if(!mounted||widget.api.chatAccountId!=widget.userId){return;}
       await _files.invokeMethod('save',{'dataBase64':base64Encode(response.bodyBytes),'mimeType':message['attachment']['mimeType'],'fileName':message['attachment']['fileName']});
-    }catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    }catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   Future<void> _report(String messageId) async {
     final copy = context.launchText;
@@ -997,11 +998,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:reason.trim().isEmpty?null:()=>Navigator.pop(ctx,reason.trim()),child:Text(copy(ne:'पठाउनुहोस्',en:'Submit report')))])));
     if(submitted==null||!mounted){return;}
     try{await widget.api.requestJson('$_path/messages/$messageId/report',method:'POST',data:{'reason':submitted});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(submittedMsg)));}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   Future<void> _older()async{
     try{final rows=await widget.api.requestJson('$_path/messages?before=${_messages.first['sequence']}') as List;if(mounted){setState(()=>_messages=[...rows,..._messages]);}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   Future<void> _action(String action)async{
     if(action=='Info'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatGroupManagementScreen(api:widget.api,conversationId:widget.conversation['id'] as String)));if(mounted&&_active&&_messages.isNotEmpty){_connection?.send({'type':'read','sequence':_messages.last['sequence']});}return;}
@@ -1019,17 +1020,17 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
     if(confirmed!=true){return;}
     try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(mounted){Navigator.pop(context);}}
-    catch(e){if(mounted){setState(()=>_error=e.toString());}}
+    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   String _eventCardRsvpLabel(BuildContext context, String rsvp) {
     return switch (rsvp) {
       'GOING' =>
-        context.launchText(ne: 'मेरो उपस्थिति: जानेछु', en: 'My RSVP: Going'),
+        context.launchText(ne: 'तपाईंको जवाफ: जानेछु', en: 'Your reply: Going'),
       'MAYBE' =>
-        context.launchText(ne: 'मेरो उपस्थिति: सम्भवतः', en: 'My RSVP: Maybe'),
+        context.launchText(ne: 'तपाईंको जवाफ: सम्भवतः', en: 'Your reply: Maybe'),
       'DECLINED' =>
-        context.launchText(ne: 'मेरो उपस्थिति: जान्न', en: 'My RSVP: Declined'),
-      _ => '${context.launchText(ne: 'मेरो उपस्थिति', en: 'My RSVP')}: $rsvp',
+        context.launchText(ne: 'तपाईंको जवाफ: जान सक्दिन', en: 'Your reply: Can’t go'),
+      _ => context.launchText(ne: 'जवाफ बाँकी', en: 'Not replied yet'),
     };
   }
 
@@ -1149,14 +1150,17 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 if (solarDate != null) ...[
                   const SizedBox(height: 6),
                   Text(
-                    '${context.launchText(ne: 'वि.सं.', en: 'BS')}: $solarDate',
+                    context.bsText(solarDate),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
                 if (startsAt != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    formatNepalInstant(startsAt, nepali: context.usesNepali),
+                    friendlyEventDateTime(startsAt,
+                        nepali: context.usesNepali,
+                        includeYear: true,
+                        dateOnly: card['isAllDay'] == true),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -1173,7 +1177,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 if (location != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    '${context.launchText(ne: 'स्थान', en: 'Location')}: $location',
+                    '${context.launchText(ne: 'स्थान', en: 'Venue')}: $location',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -1247,7 +1251,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString());
+        setState(() => _error=friendlyError(e, nepali: context.usesNepali));
       }
     }
   }
@@ -1644,7 +1648,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final groupLabels = chatGroupLabels(nepali: usesNepali);
     final memberCount = widget.conversation['memberCount'];
     final subtitleText = memberCount is num
-        ? copy(ne: '${memberCount.toInt()} जना', en: '${memberCount.toInt()} people')
+        ? copy(ne: '${context.bsNumber(memberCount.toInt())} जना', en: '${memberCount.toInt()} people')
         : null;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
     return AppBar(

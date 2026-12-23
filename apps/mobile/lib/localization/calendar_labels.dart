@@ -33,7 +33,7 @@ const _calendarLabelsNe = <String, String>{
   'reason': 'रद्द गर्नुको कारण',
   'cancelled': 'रद्द भएको',
   'attendance': 'उपस्थिति',
-  'dateNote': 'अङ्ग्रेजी (ई.सं.) मिति र नेपाल समय (UTC+05:45)।',
+  'dateNote': 'समय नेपालको हो।',
 };
 
 const _calendarLabelsEn = <String, String>{
@@ -72,7 +72,7 @@ const _calendarLabelsEn = <String, String>{
   'reason': 'Cancellation reason',
   'cancelled': 'Cancelled',
   'attendance': 'Attendance',
-  'dateNote': 'English (AD) date and Nepal time (UTC+05:45).',
+  'dateNote': 'The time is Nepal time.',
 };
 
 Map<String, String> calendarLabels({bool nepali = false}) =>

@@ -99,7 +99,7 @@ void main() {
     expect(TreeLinesPainter.ownWidth, greaterThan(TreeLinesPainter.otherWidth));
   });
 
-  testWidgets('opening zoom ends where Centre puts the tree', (tester) async {
+  testWidgets('opens readable, and Centre shows the whole family', (tester) async {
     await open(tester);
     await tester.pump();
     await tester.pump();
@@ -107,9 +107,12 @@ void main() {
     await tester.pumpAndSettle();
     final end = _view(tester);
     expect(start, isNot(end));
+    // The opening stays close enough to read; Centre shows the whole family.
+    expect(end.getMaxScaleOnAxis(), greaterThanOrEqualTo(.82));
     await tester.tap(find.byTooltip('Center family tree'));
     await tester.pump();
-    expect(_view(tester), end);
+    expect(_view(tester).getMaxScaleOnAxis(),
+        lessThanOrEqualTo(end.getMaxScaleOnAxis()));
   });
 
   testWidgets('reduce motion opens the tree without a zoom', (tester) async {

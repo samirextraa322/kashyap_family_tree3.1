@@ -157,12 +157,10 @@ void main() {
     expect(
         find.text('Anyone who gets this message can read the date and place.'),
         findsOneWidget);
-    await tester.tap(find.text('Don’t share'));
-    await tester.pumpAndSettle();
     expect(calls, isEmpty);
-    await tester.tap(share);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('detail-share-confirm')));
+    final textOnly = find.text('Send as text only');
+    await tester.ensureVisible(textOnly);
+    await tester.tap(textOnly);
     await tester.pumpAndSettle();
     expect(calls.single.method, 'shareText');
     expect(

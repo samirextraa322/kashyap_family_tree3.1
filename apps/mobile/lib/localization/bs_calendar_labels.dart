@@ -52,5 +52,18 @@ extension BsCalendarLabels on BuildContext {
     return usesNepali ? '$month $year वि.सं.' : '$month $year BS';
   }
 
+  /// A recorded BS date in words. Works for old years too, because nothing is
+  /// converted. Text that is not a date is returned as it is.
+  String bsText(String raw) {
+    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(raw.trim());
+    if (match == null) return raw.trim();
+    final month = int.parse(match[2]!);
+    if (month < 1 || month > 12) return raw.trim();
+    return bsDate(BsDay(int.parse(match[1]!), month, int.parse(match[3]!)));
+  }
+
+  String bsYear(int year) =>
+      usesNepali ? '${bsNumber(year)} वि.सं.' : '$year BS';
+
   String bsDate(BsDay date) => '${bsNumber(date.day)} ${bsMonthYear(date)}';
 }

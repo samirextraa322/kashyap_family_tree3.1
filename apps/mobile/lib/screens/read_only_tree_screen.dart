@@ -9,7 +9,7 @@ import '../models/person.dart';
 import '../models/tree_node.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
 import 'person_detail_screen.dart';
@@ -185,7 +185,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             children: [
               Row(
                 children: [
-                  HeritageAvatar(
+                  PersonAvatar(
+                    api: widget.apiService,
+                    personId: node.id,
+                    photoVersion: node.photoVersion,
                     name: displayName,
                     size: 48,
                     deceased: node.livingStatus == LivingStatus.deceased,
@@ -468,14 +471,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ),
         button(
           copy(ne: 'वंशावली रुख केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
-          _fit,
+          () => _fit(whole: true),
           const AppIcon(AppGlyph.target),
         ),
       ],
     );
   }
 
-  void _fit() {
+  /// Opens close enough to read the names, around the person in focus. The
+  /// centre button shows the [whole] family.
+  void _fit({bool whole = false}) {
     if (!mounted) return;
     final open = _openPending;
     _openPending = false;
@@ -495,16 +500,23 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           (viewport.size.width - 32) / graph.size.width,
           (viewport.size.height - 40) / graph.size.height,
         )
-        .clamp(.35, 1.0)
+        .clamp(whole ? .35 : _readableScale, 1.0)
         .toDouble();
+    final face = _personKeys['0']?.currentContext?.findRenderObject();
+    final middle = face is RenderBox
+        ? face.localToGlobal(face.size.center(Offset.zero), ancestor: graph)
+        : graph.size.center(Offset.zero);
+    double place(double view, double full, double focus) => full <= view
+        ? (view - full) / 2
+        : (view / 2 - focus).clamp(view - full, 0).toDouble();
     final target = _matrix(
       Offset(
-        (viewport.size.width - graph.size.width * scale) / 2,
-        (viewport.size.height - graph.size.height * scale) / 2,
+        place(viewport.size.width, graph.size.width * scale, middle.dx * scale),
+        place(
+            viewport.size.height, graph.size.height * scale, middle.dy * scale),
       ),
       scale,
     );
-    final face = _personKeys['0']?.currentContext?.findRenderObject();
     if (!open ||
         face is! RenderBox ||
         MediaQuery.disableAnimationsOf(context)) {
@@ -539,6 +551,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ..multiply(Matrix4.diagonal3Values(factor, factor, factor));
     }
   }
+
+  static const _readableScale = .82;
 
   GlobalKey _personKey(String path) =>
       _personKeys.putIfAbsent(path, GlobalKey.new);
@@ -667,7 +681,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final focus = node.id == _treeRoot?.id;
     final deceased = node.livingStatus == LivingStatus.deceased;
     final relation = spouse
-        ? context.launchText(ne: 'दम्पती', en: 'Spouse')
+        ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
         : _relation(context, level);
     final generation = focus ? _generationText(context, node) : null;
     return KeyedSubtree(
@@ -676,7 +690,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         name: _nodeName(context, node),
         face: size,
         focus: focus,
-        deceased: deceased,
+        avatar: PersonAvatar(
+          api: widget.apiService,
+          personId: node.id,
+          photoVersion: node.photoVersion,
+          name: _nodeName(context, node),
+          size: size - 6,
+          deceased: deceased,
+        ),
         lines: [
           if (relation != null) relation,
           if (deceased) _statusText(context, node),
@@ -745,7 +766,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         (spouse) => _listNodes(
           context,
           spouse,
-          '${copy(ne: 'दम्पती', en: 'Spouse')} · $labelName',
+          '${copy(ne: 'जीवनसाथी', en: 'Spouse')} · $labelName',
         ),
       ),
       if (_direction != 'Ancestors')
@@ -780,7 +801,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  HeritageAvatar(
+                  PersonAvatar(
+                    api: widget.apiService,
+                    personId: node.id,
+                    photoVersion: node.photoVersion,
                     name: displayName,
                     size: 52,
                     deceased: node.livingStatus == LivingStatus.deceased,

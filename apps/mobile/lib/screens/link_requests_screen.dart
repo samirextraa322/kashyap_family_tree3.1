@@ -324,7 +324,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final (background, foreground) = yourTurn
         ? (AppTheme.marigoldSoft, AppTheme.marigoldInk)
         : request.status == 'committed'
-            ? (AppTheme.softPeach, AppTheme.sindoor)
+            ? (AppTheme.livingGreen.withValues(alpha: .12), AppTheme.livingGreen)
             : (AppTheme.stone, AppTheme.textDark);
     return SoftPill(_statusLabel(request),
         background: background, foreground: foreground);

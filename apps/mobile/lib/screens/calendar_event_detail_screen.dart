@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
-import 'access_invite_screen.dart';
 import 'calendar_event_card.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
+import 'event_card_preview_sheet.dart';
 import 'events/calendar_event_history_screen.dart';
 import 'events/event_summary.dart';
-import 'events/event_text.dart';
 
 class CalendarEventDetailScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -243,43 +242,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   Future<void> _share() async {
     final event = _event;
     if (_busy || event == null || !checkCalendarSession()) return;
-    final copy = context.launchText;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: Text(copy(ne: 'कार्यक्रम पठाउने?', en: 'Share this event?')),
-        content: Text(copy(
-            ne: 'यो सन्देश पाउने जोसुकैले मिति र ठाउँ पढ्न सक्छन्।',
-            en: 'Anyone who gets this message can read the date and place.')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(copy(ne: 'नपठाउने', en: 'Don’t share'))),
-          FilledButton(
-              key: const ValueKey('detail-share-confirm'),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Share'))),
-        ],
-      ),
-    );
-    if (confirmed != true ||
-        !mounted ||
-        !checkCalendarSession() ||
-        !identical(event, _event)) {
-      return;
-    }
     setState(() => _errorKey = null);
-    try {
-      await inviteShareChannel.invokeMethod<Object?>('shareText', {
-        'text': buildEventShareText(context, event),
-        'chooserTitle': copy(ne: 'कार्यक्रम पठाउनुहोस्', en: 'Share event'),
-      });
-    } on PlatformException {
-      if (checkCalendarSession()) setState(() => _errorKey = 'shareFailed');
-    } on MissingPluginException {
-      if (checkCalendarSession()) setState(() => _errorKey = 'shareFailed');
-    }
+    await showEventCardPreview(context, event: event);
   }
 
   void _menu(String action) {
@@ -446,8 +410,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       if (scope != 'PRIVATE' && counts is Map) ...[
         const SizedBox(height: 12),
         Text(copy(
-            ne: 'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
+            ne: localDigits(
+                'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
                 '${counts['awaiting'] is int ? ' · ${counts['awaiting']} जवाफ बाँकी' : ''}',
+                nepali: true),
             en: 'Attendance: ${counts['going']} Going · ${counts['maybe']} Maybe · ${counts['declined']} Can’t go'
                 '${counts['awaiting'] is int ? ' · ${counts['awaiting']} awaiting reply' : ''}')),
       ],

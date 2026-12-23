@@ -71,11 +71,18 @@ class EventShareCard extends StatelessWidget {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: _buildDetails(
-                    title: cleanTitle,
-                    dateLine: cleanDate,
-                    timeLine: cleanTime,
-                    venue: cleanVenue,
+                  // Long names shrink a little instead of running out.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: cardWidth - 48,
+                      child: _buildDetails(
+                        title: cleanTitle,
+                        dateLine: cleanDate,
+                        timeLine: cleanTime,
+                        venue: cleanVenue,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -92,12 +99,12 @@ class EventShareCard extends StatelessWidget {
 
   Widget _buildPhotoArch() {
     return ArchFrame(
-      width: 108,
-      height: 128,
+      width: 148,
+      height: 168,
       child: Image(
         image: const AssetImage(eventCardHeroAsset),
-        width: 108,
-        height: 128,
+        width: 148,
+        height: 168,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.32),
         excludeFromSemantics: true,
@@ -113,12 +120,12 @@ class EventShareCard extends StatelessWidget {
     required String? venue,
   }) {
     final titleStyle = AppTheme.editorial.copyWith(
-      fontSize: 21,
-      height: 1.22,
+      fontSize: 26,
+      height: 1.2,
       color: AppTheme.textDark,
     );
     final rowStyle = AppTheme.editorial.copyWith(
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: FontWeight.w600,
       height: 1.3,
       color: AppTheme.textDark,
@@ -131,7 +138,7 @@ class EventShareCard extends StatelessWidget {
     );
 
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(

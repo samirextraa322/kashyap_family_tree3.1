@@ -81,10 +81,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Fictional annual puja'), findsOneWidget);
-    expect(find.text('BS: 2083-08-01'), findsOneWidget);
-    expect(find.textContaining('2026-11-16 10:00'), findsOneWidget);
-    expect(find.text('Location: Kaskikot Hall'), findsOneWidget);
-    expect(find.text('My RSVP: Going'), findsOneWidget);
+    expect(find.text('1 Mangsir 2083 BS'), findsOneWidget);
+    expect(find.textContaining('16 Nov 2026 · 10:00 AM'), findsOneWidget);
+    expect(find.text('Venue: Kaskikot Hall'), findsOneWidget);
+    expect(find.text('Your reply: Going'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('chat-event-card-evt-1')));
     await tester.pumpAndSettle();
