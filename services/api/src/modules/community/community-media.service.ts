@@ -70,10 +70,12 @@ export class CommunityMediaService {
   }
  }
  private async changed(post:any,user:AuthenticatedUser,reason:string,client:any,action:string,assetId:string){
-  const updated=(await client.query("UPDATE community_posts SET status='PENDING',version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *",[post.id])).rows[0];
+  // COM-04: images are only linked after a CLEAN scan and only CLEAN ones are served, so a published post can stay published.
+  const status=await this.community.statusAfterAuthorChange(post,post.category,client);
+  const updated=(await client.query("UPDATE community_posts SET status=$2,version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *",[post.id,status])).rows[0];
   await client.query("UPDATE community_post_appeals SET status='WITHDRAWN',resolved_at=NOW() WHERE post_id=$1 AND status='OPEN'",[post.id]);
   await this.community.saveRevision(updated,user.id,reason,client);
-  await this.audit.recordAuditIntent({action,entityType:'community_post',entityId:post.id,actorId:user.id,oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status:'PENDING',assetId,reason}},client);
+  await this.audit.recordAuditIntent({action,entityType:'community_post',entityId:post.id,actorId:user.id,oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status,assetId,reason,...(status==='PUBLISHED'?{automatic:true}:{})}},client);
   return updated.version;
  }
  async remove(id:string,user:AuthenticatedUser,body:any){
