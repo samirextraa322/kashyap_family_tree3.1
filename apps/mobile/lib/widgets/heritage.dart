@@ -124,8 +124,9 @@ class HeritageNavigation extends StatelessWidget {
                 icon: const Icon(Icons.account_tree_outlined),
                 label: context.launchText(ne: 'वंशवृक्ष', en: 'Tree')),
             NavigationDestination(
-                icon: const Icon(Icons.video_library_outlined),
-                label: context.launchText(ne: 'रिल्स', en: 'Reels')),
+                icon: const Icon(Icons.chat_bubble_outline),
+                selectedIcon: const Icon(Icons.chat_bubble),
+                label: context.launchText(ne: 'सन्देश', en: 'Messages')),
             NavigationDestination(
                 icon: const Icon(Icons.groups_outlined),
                 label: context.launchText(ne: 'समुदाय', en: 'Community')),

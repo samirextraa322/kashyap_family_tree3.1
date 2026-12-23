@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/main.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
@@ -185,6 +186,7 @@ void main() {
             {'id': 'notice', 'title': 'Synthetic community notice'}
           ]),
         '/community/posts' => jsonResponse([]),
+        '/chat/conversations' => jsonResponse([]),
         _ => jsonResponse({}),
       };
     }))
@@ -200,7 +202,15 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(HeritageNavigation), matching: find.text('Reels')),
-        findsOneWidget);
+        findsNothing);
+    await tester.tap(find.descendant(
+        of: find.byType(HeritageNavigation), matching: find.text('Messages')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
+    expect(paths, contains('/chat/conversations'));
+    await tester.tap(find.descendant(
+        of: find.byType(HeritageNavigation), matching: find.text('Home')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Calendar'));
     await tester.pumpAndSettle();
     await capture(tester, 'calendar');

@@ -564,25 +564,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
     ));
   }
 
-  void _openMessages() {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (routeContext) => ChatScreen(
-        apiService: widget.apiService,
-        onFindFamily: _canFindFamily
-            ? () {
-                Navigator.of(routeContext).pop();
-                if (mounted) _openFamilyDiscovery();
-              }
-            : null,
-        onSignIn: widget.onSignIn == null
-            ? null
-            : () {
-                Navigator.of(routeContext).pop();
-                if (mounted) widget.onSignIn?.call();
-              },
-      ),
-    ));
-  }
+  void _openMessages() => setState(() => _tab = 2);
 
   Future<void> _acceptFamilyInvitation() async {
     final session = widget.apiService.pushSessionGeneration;
@@ -604,12 +586,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen> {
 
   Widget _tabBody() {
     if (_tab == 2) {
-      return CommunityScreen(
-          key: const ValueKey('reels-tab'),
+      return ChatScreen(
+          // A new sign-in gets a fresh inbox instead of the previous session's state.
+          key: ValueKey(
+              'messages-tab-${widget.apiService.pushSessionGeneration}'),
           apiService: widget.apiService,
           onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
-          onSignIn: widget.onSignIn,
-          reelsOnly: true);
+          onSignIn: widget.onSignIn);
     }
     if (_tab == 3) {
       return CommunityScreen(

@@ -69,6 +69,8 @@ tap('Calendar')
 node('Family calendar')
 capture('calendar')
 back()
+# Reels has no bottom tab; it stays a chip inside Community when the server allows it.
+tap('Community', contains=True)
 tap('Reels', contains=True)
 adb('logcat', '-c')
 tap('Play reel', contains=True)
