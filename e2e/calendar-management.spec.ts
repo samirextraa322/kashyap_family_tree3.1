@@ -124,7 +124,7 @@ test('ordinary admin edit validates bounds and retains uncertain intent until ex
   await expect(dialog.getByRole('button',{name:/Save changes/})).toBeDisabled();
   await expect(dialog.getByLabel('Event details',{exact:true})).toHaveValue('Private unresolved draft');
   await expect(page.getByText('Private raw diagnostic',{exact:true})).toHaveCount(0);
-  expect(patches[0]).toEqual({version:4,title:'Fictional edit recovery',description:'Private unresolved draft',location:'Server venue'});
+  await expect.poll(()=>patches[0]).toEqual({version:4,title:'Fictional edit recovery',description:'Private unresolved draft',location:'Server venue'});
   await dialog.getByRole('button',{name:/Close and reload events/}).click();
   await page.getByRole('article',{name:'Server resolved event',exact:true}).getByRole('button',{name:/Edit event/}).click();
   dialog=page.getByRole('dialog',{name:/Edit event/});
