@@ -24,7 +24,7 @@ test('Notification preferences persist across browser reload and inbox remains s
 
 test('An authorized branch follow persists after reload and can be unfollowed',async({page})=>{
   await login(page);await page.goto('/follows');
-  await expect(page.getByRole('heading',{name:'Follow manager'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Following'})).toBeVisible();
   const branch=page.getByRole('combobox',{name:'Branch'});
   await expect(branch.locator('option').nth(1)).toBeAttached();
   await branch.selectOption({index:1});

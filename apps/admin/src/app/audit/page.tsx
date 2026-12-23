@@ -1,19 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Activity, ChevronDown } from 'lucide-react';
 import { AuditDeliveryPanel } from '../../components/audit-delivery-panel';
 import { useAuth } from '../../context/auth-context';
-import { formatEnumLabel } from '../../lib/format';
+import { formatDateTimeNepal, formatEnumLabel, formatPlainLabel } from '../../lib/format';
 import {
-  Alert,
   Badge,
   Button,
   Card,
   CardContent,
   EmptyState,
+  ErrorState,
   Field,
+  IdWithCopy,
   Input,
+  PageContainer,
   PageHeader,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -33,6 +37,7 @@ interface AuditRow {
   entityId: string;
   actorRole?: string | null;
   currentRecordHash: string;
+  metadata?: Record<string, unknown>;
 }
 
 interface IntegrityResult {
@@ -48,6 +53,7 @@ export default function AuditPage() {
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityResult | null>(null);
   const [action, setAction] = useState('');
   const [entity, setEntity] = useState('');
@@ -103,17 +109,23 @@ export default function AuditPage() {
 
   useEffect(() => {
     void load();
-  }, [accessToken, isLoading]);
+  }, [accessToken, isLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Operations"
         title="Audit history"
         description="Saved audit metadata. Restricted evidence and message bodies are excluded from this view."
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Could not load audit history"
+          message={error}
+          onRetry={() => void load()}
+        />
+      )}
 
       <AuditDeliveryPanel key={`${user?.id}:${user?.roles.join(',')}`} />
 
@@ -158,13 +170,15 @@ export default function AuditPage() {
             <Field label="Action" htmlFor="audit-action">
               <Input
                 id="audit-action"
+                placeholder="e.g. PERSON_UPDATED"
                 value={action}
                 onChange={(e) => setAction(e.target.value)}
               />
             </Field>
-            <Field label="Entity ID" htmlFor="audit-entity">
+            <Field label="Record ID" htmlFor="audit-entity">
               <Input
                 id="audit-entity"
+                placeholder="Exact record ID"
                 value={entity}
                 onChange={(e) => setEntity(e.target.value)}
               />
@@ -192,42 +206,91 @@ export default function AuditPage() {
         </CardContent>
       </Card>
 
-      <TableWrapper>
-        <Table>
-          <caption className="sr-only">Persisted audit records</caption>
-          <TableHead>
-            <TableRow>
-              {['Time', 'Action', 'Entity', 'Actor', 'Record hash'].map((h) => (
-                <TableHeaderCell key={h}>{h}</TableHeaderCell>
-              ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {items.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="whitespace-nowrap text-xs">
-                  {new Date(row.createdAt).toLocaleString()}
-                </TableCell>
-                <TableCell className="text-xs font-medium">{row.action}</TableCell>
-                <TableCell className="text-xs">
-                  <span className="font-medium">{formatEnumLabel(row.entityType)}</span>
-                  <br />
-                  <span className="font-mono text-slate-500">{row.entityId}</span>
-                </TableCell>
-                <TableCell className="text-xs">
-                  {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
-                </TableCell>
-                <TableCell className="font-mono text-xs" title={row.currentRecordHash}>
-                  {row.currentRecordHash.slice(0, 16)}…
-                </TableCell>
+      {busy && items.length === 0 ? (
+        <Card>
+          <CardContent className="space-y-3" aria-label="Loading audit history">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </CardContent>
+        </Card>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={Activity}
+          title="No audit records match these filters"
+          description="Try clearing the action, record ID, or date filters to see recorded events."
+        />
+      ) : (
+        <TableWrapper>
+          <Table>
+            <caption className="sr-only">Persisted audit records</caption>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>Time</TableHeaderCell>
+                <TableHeaderCell>Action</TableHeaderCell>
+                <TableHeaderCell>Actor</TableHeaderCell>
+                <TableHeaderCell>Record</TableHeaderCell>
+                <TableHeaderCell className="text-right">Details</TableHeaderCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableWrapper>
-
-      {!items.length && !busy && !error && (
-        <EmptyState title="No records match these filters." />
+            </TableHead>
+            <TableBody>
+              {items.map((row) => {
+                const expanded = expandedId === row.id;
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell className="whitespace-nowrap text-xs text-slate-700">
+                      {formatDateTimeNepal(row.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{row.action}</p>
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-700">
+                      {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <p className="font-medium text-slate-800">
+                        {formatEnumLabel(row.entityType)}
+                      </p>
+                      <IdWithCopy id={row.entityId} label="ID" />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => setExpandedId(expanded ? null : row.id)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <span>{expanded ? 'Hide' : 'Raw detail'}</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
+                            expanded ? 'rotate-180' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      {expanded && (
+                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px]">
+                          <p className="break-all font-mono text-slate-700">
+                            Hash: {row.currentRecordHash}
+                          </p>
+                          <p className="mt-1 break-all font-mono text-slate-500">
+                            Event ID: {row.id}
+                          </p>
+                          {row.metadata && (
+                            <pre className="mt-2 max-h-40 overflow-auto text-slate-700">
+                              {JSON.stringify(row.metadata, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableWrapper>
       )}
 
       {next && (
@@ -235,6 +298,6 @@ export default function AuditPage() {
           Load older records
         </Button>
       )}
-    </section>
+    </PageContainer>
   );
 }

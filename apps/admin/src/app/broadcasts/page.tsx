@@ -1,18 +1,24 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Megaphone, Plus, RefreshCw } from 'lucide-react';
 import { Role } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
+import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
   EmptyState,
+  ErrorState,
   Field,
   Input,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
@@ -39,6 +45,9 @@ export default function BroadcastsPage() {
   const [selected, setSelected] = useState<Notice | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [composeOpen, setComposeOpen] = useState(false);
+
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [scope, setScope] = useState<Scope>('BRANCH');
@@ -71,6 +80,7 @@ export default function BroadcastsPage() {
 
   const refresh = useCallback(async () => {
     if (!accessToken || isLoading) return;
+    setLoadingList(true);
     try {
       const [all, profile, options] = await Promise.all([
         request('/notifications/broadcasts'),
@@ -96,6 +106,8 @@ export default function BroadcastsPage() {
       setError('');
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setLoadingList(false);
     }
   }, [accessToken, isLoading, request]);
 
@@ -160,6 +172,7 @@ export default function BroadcastsPage() {
       setRequestId('');
       setSelectedMembers([]);
       setResults([]);
+      setComposeOpen(false);
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -182,274 +195,355 @@ export default function BroadcastsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-3xl space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-48 w-full" />
-      </div>
+      <PageContainer aria-label="Loading notices">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
-    return <Alert variant="info">Sign in to view official notices.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="info">Sign in to view official notices.</Alert>
+      </PageContainer>
+    );
   }
 
   const available = globalAdmin ? branches : branches.filter((b) => branchIds.includes(b.id));
+  const isComposeDirty = Boolean(title.trim() || body.trim() || selectedMembers.length > 0);
 
   return (
-    <section className="max-w-3xl space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Community"
-        title="Official notices"
-        description="Send and review governed notices for verified member audiences."
+        title="Notices"
+        description="Read sent and received notices, or send a notice to a verified audience."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={busy}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Refresh
+            </Button>
+            {canSend && (
+              <Button variant="primary" size="sm" onClick={() => setComposeOpen(true)}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Send a notice
+              </Button>
+            )}
+          </>
+        }
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Notices request failed"
+          message={error}
+          onRetry={() => void refresh()}
+        />
+      )}
       {status && <Alert variant="success">{status}</Alert>}
 
-      {canSend && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Send a governed notice</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={(e) => void send(e)} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Audience" htmlFor="notice-audience">
-                  <Select
-                    id="notice-audience"
-                    value={scope}
-                    onChange={(e) => {
-                      setScope(e.target.value as Scope);
-                      setPreview(null);
-                      setRequestId('');
-                      setResults([]);
-                      setSelectedMembers([]);
-                    }}
-                  >
-                    {globalAdmin && <option value="ALL">All verified members</option>}
-                    <option value="BRANCH">Branch</option>
-                    <option value="GENERATION">Generation</option>
-                    <option value="DEFINED">Selected members</option>
-                  </Select>
-                </Field>
-                {scope !== 'ALL' && (
-                  <Field label="Branch" htmlFor="notice-branch">
-                    <Select
-                      id="notice-branch"
-                      value={branchId}
-                      onChange={(e) => {
-                        setBranchId(e.target.value);
-                        setPreview(null);
-                        setRequestId('');
-                        setResults([]);
-                        setSelectedMembers([]);
-                      }}
-                      required={!globalAdmin || scope === 'BRANCH'}
+      {loadingList ? (
+        <div className="space-y-3" aria-label="Loading notice list">
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+        </div>
+      ) : notices.length === 0 ? (
+        <EmptyState
+          icon={Megaphone}
+          title="No notices yet"
+          description="Notices sent to your branches or membership will appear here."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+          <Card className="overflow-hidden">
+            <CardHeader className="py-3">
+              <CardTitle className="text-sm">Sent and received ({notices.length})</CardTitle>
+            </CardHeader>
+            <ul aria-label="Official notices" className="divide-y divide-slate-100">
+              {notices.map((n) => {
+                const isSelected = selected?.id === n.id;
+                return (
+                  <li key={n.id}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void open(n.id)}
+                      className={`block w-full px-4 py-3.5 text-left transition-colors ${
+                        isSelected ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200' : 'hover:bg-slate-50'
+                      }`}
                     >
-                      {globalAdmin && (scope === 'GENERATION' || scope === 'DEFINED') && (
-                        <option value="">All branches</option>
-                      )}
-                      {available.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.nameEnglish || b.nameNepali || b.code}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
-              </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-900">{n.title}</span>
+                        <Badge variant="neutral">{formatEnumLabel(n.scope)}</Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {formatDateTimeNepal(n.createdAt)}
+                      </p>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
 
-              {scope === 'GENERATION' && (
-                <Field label="Generation" htmlFor="notice-generation" required>
+          <div>
+            {selected ? (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle>{selected.title}</CardTitle>
+                    <Badge variant="maroon">{formatEnumLabel(selected.scope)}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {formatDateTimeNepal(selected.createdAt)}
+                    {selected.generation ? ` · Generation ${selected.generation}` : ''}
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                    {selected.body}
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <EmptyState
+                icon={Megaphone}
+                title="Select a notice to read"
+                description="Choose a notice from the list to view its full message and audience scope."
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Compose Notice Side Panel */}
+      <Dialog
+        open={composeOpen}
+        onClose={() => setComposeOpen(false)}
+        title="Send a notice"
+        description="Choose an audience, preview the eligible recipient count, and send."
+        variant="drawer"
+        size="lg"
+        isDirty={isComposeDirty}
+      >
+        <form onSubmit={(e) => void send(e)} className="space-y-4">
+          {error && <Alert variant="error">{error}</Alert>}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Audience" htmlFor="notice-audience">
+              <Select
+                id="notice-audience"
+                value={scope}
+                onChange={(e) => {
+                  setScope(e.target.value as Scope);
+                  setPreview(null);
+                  setRequestId('');
+                  setResults([]);
+                  setSelectedMembers([]);
+                }}
+              >
+                {globalAdmin && <option value="ALL">All verified members</option>}
+                <option value="BRANCH">Branch</option>
+                <option value="GENERATION">Generation</option>
+                <option value="DEFINED">Selected members</option>
+              </Select>
+            </Field>
+            {scope !== 'ALL' && (
+              <Field label="Branch" htmlFor="notice-branch">
+                <Select
+                  id="notice-branch"
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    setPreview(null);
+                    setRequestId('');
+                    setResults([]);
+                    setSelectedMembers([]);
+                  }}
+                  required={!globalAdmin || scope === 'BRANCH'}
+                >
+                  {globalAdmin && (scope === 'GENERATION' || scope === 'DEFINED') && (
+                    <option value="">All branches</option>
+                  )}
+                  {available.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nameEnglish || b.nameNepali || b.code}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+          </div>
+
+          {scope === 'GENERATION' && (
+            <Field label="Generation" htmlFor="notice-generation" required>
+              <Input
+                id="notice-generation"
+                type="number"
+                min="1"
+                max="100"
+                required
+                value={generation}
+                onChange={(e) => {
+                  setGeneration(e.target.value);
+                  setPreview(null);
+                  setRequestId('');
+                }}
+                className="w-32"
+              />
+            </Field>
+          )}
+
+          {scope === 'DEFINED' && (
+            <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
+              <legend className="px-1 text-sm font-semibold text-slate-900">
+                Choose verified members
+              </legend>
+              <p className="text-xs text-slate-600">
+                Search by the final 3–4 digits of a phone number. Full numbers and private person
+                details are not displayed.
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Phone ending" htmlFor="notice-phone-ending">
                   <Input
-                    id="notice-generation"
-                    type="number"
-                    min="1"
-                    max="100"
-                    required
-                    value={generation}
-                    onChange={(e) => {
-                      setGeneration(e.target.value);
-                      setPreview(null);
-                      setRequestId('');
-                    }}
-                    className="w-32"
+                    id="notice-phone-ending"
+                    inputMode="numeric"
+                    pattern="[0-9]{3,4}"
+                    maxLength={4}
+                    value={memberQuery}
+                    onChange={(e) => setMemberQuery(e.target.value)}
+                    className="w-32 font-mono"
                   />
                 </Field>
-              )}
-
-              {scope === 'DEFINED' && (
-                <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
-                  <legend className="px-1 text-sm font-semibold text-slate-900">
-                    Choose verified members
-                  </legend>
-                  <p className="text-xs text-slate-600">
-                    Search by the final 3–4 digits of a phone number. Full numbers and private
-                    person details are not displayed.
-                  </p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Field label="Phone ending" htmlFor="notice-phone-ending">
-                      <Input
-                        id="notice-phone-ending"
-                        inputMode="numeric"
-                        pattern="[0-9]{3,4}"
-                        maxLength={4}
-                        value={memberQuery}
-                        onChange={(e) => setMemberQuery(e.target.value)}
-                        className="w-32 font-mono"
-                      />
-                    </Field>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || !/^\d{3,4}$/.test(memberQuery) || (!globalAdmin && !branchId)}
-                      onClick={() => void searchMembers()}
-                    >
-                      Find members
-                    </Button>
-                  </div>
-                  <ul aria-label="Matching members" className="space-y-1 text-sm">
-                    {results.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          disabled={
-                            busy ||
-                            selectedMembers.some((entry) => entry.id === item.id) ||
-                            selectedMembers.length >= 100
-                          }
-                          onClick={() => {
-                            setSelectedMembers((old) => [...old, item]);
-                            setPreview(null);
-                            setRequestId('');
-                          }}
-                          className="text-maroon-700 underline disabled:opacity-50"
-                        >
-                          Add {item.label} ({item.id.slice(0, 8)})
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <ul aria-label="Selected members" className="space-y-1 text-sm">
-                    {selectedMembers.map((item) => (
-                      <li key={item.id} className="flex items-center gap-2">
-                        <span>
-                          {item.label} ({item.id.slice(0, 8)})
-                        </span>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="text-xs font-medium text-red-700 underline"
-                          onClick={() => {
-                            setSelectedMembers((old) => old.filter((entry) => entry.id !== item.id));
-                            setPreview(null);
-                            setRequestId('');
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </fieldset>
-              )}
-
-              <Field label="Title" htmlFor="notice-title" required>
-                <Input
-                  id="notice-title"
-                  required
-                  maxLength={180}
-                  value={title}
-                  onChange={(e) => {
-                    setTitle(e.target.value);
-                    setPreview(null);
-                    setRequestId('');
-                  }}
-                />
-              </Field>
-              <Field label="Notice" htmlFor="notice-body" required>
-                <Textarea
-                  id="notice-body"
-                  required
-                  maxLength={4000}
-                  value={body}
-                  onChange={(e) => {
-                    setBody(e.target.value);
-                    setPreview(null);
-                    setRequestId('');
-                  }}
-                  className="min-h-32"
-                />
-              </Field>
-              <div className="flex flex-wrap items-center gap-3">
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={
-                    busy ||
-                    (scope === 'DEFINED' && !selectedMembers.length) ||
-                    (scope === 'BRANCH' && !branchId)
-                  }
-                  onClick={() => void previewAudience()}
+                  disabled={busy || !/^\d{3,4}$/.test(memberQuery) || (!globalAdmin && !branchId)}
+                  onClick={() => void searchMembers()}
                 >
-                  Preview recipients
+                  Find members
                 </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  type="submit"
-                  disabled={busy || preview === null || preview === 0}
-                >
-                  Send notice
-                </Button>
-                {preview !== null && (
-                  <span role="status" className="text-sm font-medium text-slate-700">
+              </div>
+              <ul aria-label="Matching members" className="space-y-1 text-sm">
+                {results.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        selectedMembers.some((entry) => entry.id === item.id) ||
+                        selectedMembers.length >= 100
+                      }
+                      onClick={() => {
+                        setSelectedMembers((old) => [...old, item]);
+                        setPreview(null);
+                        setRequestId('');
+                      }}
+                      className="text-maroon-700 underline disabled:opacity-50"
+                    >
+                      Add {item.label} ({item.id.slice(0, 8)})
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <ul aria-label="Selected members" className="space-y-1 text-sm">
+                {selectedMembers.map((item) => (
+                  <li key={item.id} className="flex items-center gap-2">
+                    <span>
+                      {item.label} ({item.id.slice(0, 8)})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="text-xs font-medium text-red-700 underline"
+                      onClick={() => {
+                        setSelectedMembers((old) => old.filter((entry) => entry.id !== item.id));
+                        setPreview(null);
+                        setRequestId('');
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
+
+          <Field label="Title" htmlFor="notice-title" required>
+            <Input
+              id="notice-title"
+              required
+              maxLength={180}
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setPreview(null);
+                setRequestId('');
+              }}
+            />
+          </Field>
+          <Field label="Notice" htmlFor="notice-body" required>
+            <Textarea
+              id="notice-body"
+              required
+              maxLength={4000}
+              value={body}
+              onChange={(e) => {
+                setBody(e.target.value);
+                setPreview(null);
+                setRequestId('');
+              }}
+              className="min-h-32"
+            />
+          </Field>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm text-slate-700">
+                {preview !== null ? (
+                  <span role="status" className="font-semibold text-slate-900">
                     {preview} currently eligible recipients
                   </span>
+                ) : (
+                  <span>Preview recipients before sending.</span>
                 )}
               </div>
-              <p className="text-xs text-slate-600">
-                Recipient eligibility is checked again when sending and when a member reads a
-                notice.
-              </p>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Received notices</h2>
-        <ul aria-label="Official notices" className="space-y-2">
-          {notices.map((n) => (
-            <li key={n.id}>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void open(n.id)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium text-slate-900 shadow-sm hover:border-maroon-400"
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  busy ||
+                  (scope === 'DEFINED' && !selectedMembers.length) ||
+                  (scope === 'BRANCH' && !branchId)
+                }
+                onClick={() => void previewAudience()}
               >
-                {n.title}{' '}
-                <span className="font-normal text-slate-500">
-                  · {new Date(n.createdAt).toLocaleString()}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {notices.length === 0 && (
-          <EmptyState title="No notices available for your current membership." />
-        )}
-      </div>
+                Preview recipients
+              </Button>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">
+              Recipient eligibility is checked again when sending and when a member reads a notice.
+            </p>
+          </div>
 
-      {selected && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{selected.title}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="whitespace-pre-wrap text-sm text-slate-800">{selected.body}</p>
-          </CardContent>
-        </Card>
-      )}
-    </section>
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <Button size="sm" variant="outline" onClick={() => setComposeOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
+              disabled={busy || preview === null || preview === 0}
+            >
+              Send notice
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </PageContainer>
   );
 }

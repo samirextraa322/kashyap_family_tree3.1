@@ -1,10 +1,12 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Pencil, Settings } from 'lucide-react';
 import { ApplicationSettingDto, ApplicationSettingHistoryDto } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, SessionRefreshError } from '../../lib/api-client';
+import { formatDateTimeNepal, formatPlainLabel, isUuid } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -13,13 +15,68 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  EmptyState,
+  ErrorState,
   Field,
   Input,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
   Textarea,
 } from '../../components/ui';
+
+function formatSettingValue(setting: ApplicationSettingDto): string {
+  if (setting.type === 'BOOLEAN') {
+    return setting.value ? 'On' : 'Off';
+  }
+  const num = Number(setting.value);
+  const keyLower = `${setting.key} ${setting.labelEnglish}`.toLowerCase();
+  if (Number.isFinite(num)) {
+    if (keyLower.includes('people') || keyLower.includes('person') || keyLower.includes('recipient') || keyLower.includes('member') || keyLower.includes('invitee')) {
+      return `${num} ${num === 1 ? 'person' : 'people'}`;
+    }
+    if (keyLower.includes('day')) {
+      return `${num} ${num === 1 ? 'day' : 'days'}`;
+    }
+    if (keyLower.includes('hour')) {
+      return `${num} ${num === 1 ? 'hour' : 'hours'}`;
+    }
+    if (keyLower.includes('minute')) {
+      return `${num} ${num === 1 ? 'minute' : 'minutes'}`;
+    }
+    return String(num);
+  }
+  return String(setting.value);
+}
+
+function formatSingleValue(type: ApplicationSettingDto['type'], val: unknown): string {
+  if (val === null || val === undefined) return 'Initial default';
+  if (type === 'BOOLEAN') return val === true || val === 'true' ? 'On' : 'Off';
+  return String(val);
+}
+
+function getSettingTopic(setting: ApplicationSettingDto): string {
+  const key = setting.key.toLowerCase();
+  const label = setting.labelEnglish.toLowerCase();
+  if (key.includes('calendar') || key.includes('event') || key.includes('invite') || label.includes('invitation') || label.includes('audience')) {
+    return 'Calendar and invitations';
+  }
+  if (key.includes('chat') || key.includes('message') || key.includes('group')) {
+    return 'Messaging';
+  }
+  if (key.includes('community') || key.includes('post') || key.includes('moderat')) {
+    return 'Community';
+  }
+  if (key.includes('claim') || key.includes('person') || key.includes('genealogy')) {
+    return 'Family records';
+  }
+  if (key.includes('notif') || key.includes('push') || key.includes('sms')) {
+    return 'Notifications';
+  }
+  return 'General';
+}
 
 export default function SettingsPage() {
   const { accessToken, user, isLoading } = useAuth();
@@ -35,8 +92,27 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const permitted = !!user?.roles.some((r) => r === 'SUPER_ADMIN');
 
-  useEffect(() => {
+  const loadCatalog = () => {
+    if (!accessToken || !permitted) return;
     const request = ++epoch.current;
+    const token = accessToken;
+    setBusy(true);
+    setError('');
+    ApiClient.applicationSettings<ApplicationSettingDto[]>('', token)
+      .then((data) => {
+        if (current.current === token && epoch.current === request) setSettings(data);
+      })
+      .catch((e: unknown) => {
+        if (current.current === token && epoch.current === request) {
+          setError(e instanceof Error ? e.message : 'Unable to load settings');
+        }
+      })
+      .finally(() => {
+        if (current.current === token && epoch.current === request) setBusy(false);
+      });
+  };
+
+  useEffect(() => {
     setSettings([]);
     setSelected(null);
     setHistory(null);
@@ -44,20 +120,19 @@ export default function SettingsPage() {
     setReason('');
     setError('');
     setBusy(false);
-    if (!accessToken || !permitted) return;
-    const token = accessToken;
-    setBusy(true);
-    ApiClient.applicationSettings<ApplicationSettingDto[]>('', token)
-      .then((data) => {
-        if (current.current === token && epoch.current === request) setSettings(data);
-      })
-      .catch((e) => {
-        if (current.current === token && epoch.current === request) setError(e.message);
-      })
-      .finally(() => {
-        if (current.current === token && epoch.current === request) setBusy(false);
-      });
-  }, [accessToken, permitted]);
+    if (accessToken && permitted) loadCatalog();
+  }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const groupedSettings = useMemo(() => {
+    const groups = new Map<string, ApplicationSettingDto[]>();
+    for (const s of settings) {
+      const topic = getSettingTopic(s);
+      const list = groups.get(topic) || [];
+      list.push(s);
+      groups.set(topic, list);
+    }
+    return Array.from(groups.entries());
+  }, [settings]);
 
   async function choose(setting: ApplicationSettingDto) {
     if (!accessToken) return;
@@ -158,24 +233,30 @@ export default function SettingsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-3xl space-y-4">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-32 w-full" />
-      </div>
+      <PageContainer width="reading" aria-label="Loading settings">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-40 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
     return (
-      <Alert variant="info">
-        <Link href="/login" className="font-medium underline">
-          Sign in
-        </Link>{' '}
-        to view application settings.
-      </Alert>
+      <PageContainer width="reading">
+        <Alert variant="info">
+          <Link href="/login" className="font-medium underline">
+            Sign in
+          </Link>{' '}
+          to view application settings.
+        </Alert>
+      </PageContainer>
     );
   }
   if (!permitted) {
-    return <Alert variant="warning">Super Admin authority required.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="warning">Super Admin authority required.</Alert>
+      </PageContainer>
+    );
   }
 
   const unchanged = selected
@@ -184,43 +265,105 @@ export default function SettingsPage() {
       : Number(value) === selected.value
     : true;
 
+  const isDirty = Boolean(selected && (!unchanged || reason.trim()));
+
   return (
-    <section className="max-w-3xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Account"
         title="Application settings"
         description="Limits apply to new or replaced invitation lists. Existing rosters remain. Policy changes require a fresh genealogy preview."
       />
 
-      <div className="space-y-2">
-        {settings.map((s) => (
-          <button
-            key={s.key}
-            type="button"
-            disabled={busy}
-            onClick={() => void choose(s)}
-            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
-          >
-            <span className="font-medium text-slate-900">{s.labelEnglish}</span>
-            <span className="flex items-center gap-2">
-              <Badge variant="neutral">{String(s.value)}</Badge>
-              <Badge variant="maroon">v{s.version}</Badge>
-            </span>
-          </button>
-        ))}
-      </div>
+      {error && !selected && (
+        <ErrorState title="Could not load settings" message={error} onRetry={loadCatalog} />
+      )}
 
-      {selected && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{selected.labelEnglish}</CardTitle>
-          </CardHeader>
-          <CardContent>
+      {busy && settings.length === 0 ? (
+        <div className="space-y-3" aria-label="Loading settings list">
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+        </div>
+      ) : settings.length === 0 ? (
+        <EmptyState
+          icon={Settings}
+          title="No configurable settings"
+          description="Platform limits and switches returned by the API will appear here grouped by topic."
+        />
+      ) : (
+        <div className="space-y-6">
+          {groupedSettings.map(([topic, items]) => (
+            <section key={topic} aria-label={topic} className="space-y-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
+                {topic}
+              </h2>
+              <div className="space-y-2.5">
+                {items.map((s) => (
+                  <Card key={s.key} className="transition-colors hover:border-maroon-300">
+                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-slate-900">
+                            {s.labelEnglish}
+                          </h3>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            v{s.version}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">{s.descriptionEnglish}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <Badge
+                          variant={
+                            s.type === 'BOOLEAN'
+                              ? s.value
+                                ? 'success'
+                                : 'neutral'
+                              : 'maroon'
+                          }
+                        >
+                          {formatSettingValue(s)}
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void choose(s)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* Edit Setting Side Panel with history */}
+      <Dialog
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected?.labelEnglish || 'Edit setting'}
+        description={selected?.descriptionEnglish}
+        variant="drawer"
+        size="md"
+        isDirty={isDirty}
+      >
+        {selected && (
+          <div className="space-y-6">
+            {error && <Alert variant="error">{error}</Alert>}
+
             <form onSubmit={save} className="space-y-4">
-              <p className="text-sm text-slate-600">{selected.descriptionEnglish}</p>
-              <p className="text-xs text-slate-500">
-                Current value: <strong>{String(selected.value)}</strong> · v{selected.version}
-              </p>
+              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                Current value:{' '}
+                <strong className="text-slate-900">{formatSettingValue(selected)}</strong>{' '}
+                <span className="ml-2 font-mono text-slate-400">v{selected.version}</span>
+              </div>
+
               <Field label="New value" htmlFor="setting-new-value">
                 {selected.type === 'BOOLEAN' ? (
                   <Select
@@ -229,8 +372,8 @@ export default function SettingsPage() {
                     disabled={busy}
                     onChange={(e) => setValue(e.target.value)}
                   >
-                    <option value="false">false</option>
-                    <option value="true">true</option>
+                    <option value="false">Off</option>
+                    <option value="true">On</option>
                   </Select>
                 ) : (
                   <Input
@@ -246,6 +389,7 @@ export default function SettingsPage() {
                   />
                 )}
               </Field>
+
               <Field
                 label="Change reason"
                 htmlFor="setting-change-reason"
@@ -262,48 +406,70 @@ export default function SettingsPage() {
                   onChange={(e) => setReason(e.target.value)}
                 />
               </Field>
-              <p className="font-mono text-xs text-slate-600">
-                {String(selected.value)} → {value || '—'}
+
+              <p className="text-xs text-slate-600">
+                {formatSingleValue(selected.type, selected.value)} →{' '}
+                {formatSingleValue(selected.type, value || null)}
               </p>
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={busy || unchanged || reason.trim().length < 10}
-              >
-                Save change
-              </Button>
+
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setSelected(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  type="submit"
+                  disabled={busy || unchanged || reason.trim().length < 10}
+                >
+                  Save change
+                </Button>
+              </div>
             </form>
-          </CardContent>
-        </Card>
-      )}
 
-      {error && <Alert variant="error">{error}</Alert>}
-
-      {history && (
-        <section aria-label="Setting history" className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900">Change history</h2>
-          {history.items.map((r) => (
-            <Card key={r.version}>
-              <CardContent className="space-y-1 text-sm">
-                <p className="font-mono text-xs font-semibold text-slate-900">
-                  v{r.version}: {r.oldValue === null ? '—' : String(r.oldValue)} →{' '}
-                  {String(r.newValue)}
-                </p>
-                <p className="whitespace-pre-wrap text-slate-700">{r.reason}</p>
-                <p className="text-xs text-slate-500">
-                  {r.actorId || 'Initial system default'} ·{' '}
-                  {new Date(r.changedAt).toLocaleString()}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-          {history.nextBefore && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void older()}>
-              Older history
-            </Button>
-          )}
-        </section>
-      )}
-    </section>
+            {history && (
+              <section
+                aria-label="Setting history"
+                className="space-y-3 border-t border-slate-200 pt-5"
+              >
+                <h3 className="text-sm font-semibold text-slate-900">Change history</h3>
+                {history.items.length === 0 ? (
+                  <p className="text-xs text-slate-500">No changes recorded yet.</p>
+                ) : (
+                  history.items.map((r) => (
+                    <div
+                      key={r.version}
+                      className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                    >
+                      <p className="text-xs font-semibold text-slate-900">
+                        {formatSingleValue(selected.type, r.oldValue)} →{' '}
+                        {formatSingleValue(selected.type, r.newValue)}{' '}
+                        <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
+                          v{r.version}
+                        </span>
+                      </p>
+                      <p className="whitespace-pre-wrap text-xs text-slate-700">{r.reason}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {r.actorId && !isUuid(r.actorId)
+                          ? r.actorId
+                          : r.actorId
+                          ? 'Administrator'
+                          : 'Initial system default'}{' '}
+                        · {formatDateTimeNepal(r.changedAt)}
+                      </p>
+                    </div>
+                  ))
+                )}
+                {history.nextBefore && (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void older()}>
+                    Older history
+                  </Button>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+      </Dialog>
+    </PageContainer>
   );
 }

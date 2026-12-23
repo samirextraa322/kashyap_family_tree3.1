@@ -1,8 +1,22 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Laptop, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
-import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader } from '../../components/ui';
+import { formatDateTimeNepal } from '../../lib/format';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  PageContainer,
+  PageHeader,
+  Skeleton,
+} from '../../components/ui';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 type Device = {
@@ -104,8 +118,9 @@ export default function DevicesPage() {
   }
 
   return (
-    <section aria-label="My devices" className="mx-auto max-w-3xl space-y-6">
-      <PageHeader
+    <PageContainer width="reading">
+      <section aria-label="My devices" className="space-y-6">
+        <PageHeader
         eyebrow="Account"
         title="My devices"
         description="Review recorded sessions and sign out another device. Device labels are supplied by the client and do not prove device identity."
@@ -116,17 +131,34 @@ export default function DevicesPage() {
             disabled={busy || !accessToken || isLoading}
             onClick={() => void load()}
           >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh devices
           </Button>
         }
       />
 
       {!accessToken && !isLoading && <Alert variant="error">Sign in required.</Alert>}
-      {message && <Alert variant="error">{message}</Alert>}
-      {busy && <Alert variant="info">Loading...</Alert>}
+      {message && (
+        <ErrorState
+          title="Could not load devices"
+          message={message}
+          onRetry={() => void load()}
+        />
+      )}
+
+      {busy && items.length === 0 && (
+        <div className="space-y-3" aria-label="Loading devices">
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      )}
 
       {!busy && accessToken && !message && items.length === 0 && (
-        <EmptyState title="No sessions found." />
+        <EmptyState
+          icon={Laptop}
+          title="No active sessions found"
+          description="Signed-in browsers and devices for your account will appear here."
+        />
       )}
 
       <div className="space-y-3">
@@ -142,10 +174,10 @@ export default function DevicesPage() {
                     {device.platform} — {device.label || 'Device'}
                   </h2>
                   <p className="text-xs text-slate-600">
-                    Created: {new Date(device.createdAt).toLocaleString()}
+                    Created: {formatDateTimeNepal(device.createdAt)}
                   </p>
                   <p className="text-xs text-slate-600">
-                    Expires: {new Date(device.expiresAt).toLocaleString()}
+                    Expires: {formatDateTimeNepal(device.expiresAt)}
                   </p>
                 </div>
                 {device.isCurrent ? (
@@ -172,25 +204,29 @@ export default function DevicesPage() {
         </Button>
       )}
 
-      {selected && loadedToken === accessToken && (
-        <Card>
-          <CardContent>
-            <section aria-label="Confirm device sign out" className="space-y-3">
-              <Alert variant="warning">
-                The selected other device will need to sign in again.
-              </Alert>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="danger" disabled={busy} onClick={() => void revoke()}>
-                  Confirm sign out
-                </Button>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => setSelected(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </section>
-          </CardContent>
-        </Card>
-      )}
-    </section>
+      <Dialog
+        open={Boolean(selected && loadedToken === accessToken)}
+        onClose={() => setSelected(null)}
+        title="Sign out this device?"
+        description="The selected other device will need to sign in again."
+        variant="dialog"
+        size="sm"
+        footer={
+          <>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setSelected(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => void revoke()}>
+              Confirm sign out
+            </Button>
+          </>
+        }
+      >
+        <Alert variant="warning">
+          This ends the selected session immediately and requires signing in again on that device.
+        </Alert>
+      </Dialog>
+      </section>
+    </PageContainer>
   );
 }

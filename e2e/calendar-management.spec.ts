@@ -18,7 +18,7 @@ test('an older real event-list response cannot erase a newly created gathering',
     await page.evaluate(async()=>{localStorage.setItem('kashyap_token_refreshed_at','0');await (window as any).__kashyap_refreshSession();});await captured;
     const tokenBefore=await headers(page);
     expect(capturedToken).toBe(tokenBefore.Authorization);
-    await createButton.click();const create=page.getByRole('dialog',{name:'Create event',exact:true});
+    await createButton.click();const create=page.getByRole('dialog',{name:'New calendar event',exact:true});
     const title=`Fictional list ordering ${Date.now()}`;
     await create.getByPlaceholder('e.g. Kul Puja BS 2083').fill(title);
     await create.getByRole('combobox',{name:/Date source/}).selectOption('AD');
@@ -39,7 +39,7 @@ test('organizer creates an AD gathering, edits its revision and cancels RSVP', a
   await login(page);
   await page.goto('/calendar');
   await page.getByRole('button', { name: /Create Event/i }).click();
-  const create = page.getByRole('dialog', { name: 'Create event', exact: true });
+  const create = page.getByRole('dialog', { name: 'New calendar event', exact: true });
   const title = `Fictional calendar acceptance ${Date.now()}`;
   await create.getByPlaceholder('e.g. Kul Puja BS 2083').fill(title);
   await create.getByRole('combobox',{name:'Event type',exact:true}).selectOption('GENERAL_EVENT');
@@ -78,7 +78,7 @@ test('organizer creates an AD gathering, edits its revision and cancels RSVP', a
   const browse=page.getByRole('region',{name:'Browse all calendar events',exact:true});
   await browse.getByRole('button',{name:'Latest calendar events'}).click();
   await expect(browse).toContainText(`${title} updated`);
-  await expect(browse).toContainText('CANCELLED');
+  await expect(browse).toContainText('Cancelled');
   await browse.getByLabel('Browse BS year',{exact:true}).fill('2000');
   await browse.getByRole('button',{name:'Apply calendar filters'}).click();
   await expect(browse).not.toContainText(`${title} updated`);
@@ -89,11 +89,11 @@ test('organizer creates an AD gathering, edits its revision and cancels RSVP', a
   await period.getByRole('button',{name:'Show calendar period'}).click();
   await expect(period).toContainText(`${title} updated`);
   await period.getByRole('button',{name:new RegExp(`Open calendar day ${nepalDate},`)}).click();
-  await expect(period).toContainText('AD · DAY');
+  await expect(period).toContainText('AD · Day');
   await expect(period).toContainText(`${title} updated`);
   await period.getByLabel('Calendar view mode',{exact:true}).selectOption('AGENDA');
   await period.getByRole('button',{name:'Show calendar period'}).click();
-  await expect(period).toContainText('AD · AGENDA');
+  await expect(period).toContainText('AD · Agenda');
   await expect(period).toContainText(`${title} updated`);
 
 });

@@ -9,11 +9,11 @@ test('late recurring reminder rows do not move the event creation control',async
   await route.fulfill({json:{items,nextAfter:null}});
  });
  try{
-  await page.goto('/calendar');const create=page.getByRole('button',{name:/Create Event/});await expect(create).toBeEnabled();
+  await page.goto('/calendar');const create=page.getByRole('button',{name:/Create event/i});await expect(create).toBeEnabled();
   const before=await create.boundingBox();expect(before).not.toBeNull();
   release();await expect(page.getByRole('region',{name:'Annual recurring reminders'})).toContainText('Fictional layout evidence 11');
   const after=await create.boundingBox();expect(after).not.toBeNull();expect(Math.abs(after!.y-before!.y)).toBeLessThan(1);
-  await create.click();const dialog=page.getByRole('dialog',{name:'Create event',exact:true});await expect(dialog).toBeVisible();
+  await create.click();const dialog=page.getByRole('dialog',{name:'New calendar event',exact:true});await expect(dialog).toBeVisible();
   await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional stable calendar creation');
   await expect(dialog.getByPlaceholder('e.g. Kul Puja BS 2083')).toHaveValue('Fictional stable calendar creation');
  }finally{release();await page.unroute('**/calendar/recurrences*');}
@@ -27,11 +27,11 @@ test('calendar creation waits for restored session before opening the private fo
  await page.route('**/auth/refresh',async route=>{entered();await gate;await route.continue();});
  try{
   await page.goto('/calendar');await restoring;
-  const create=page.getByRole('button',{name:/Create Event/});
+  const create=page.getByRole('button',{name:/Create event/i});
   await expect(create).toBeDisabled();
-  await expect(page.getByRole('dialog',{name:'Create event',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'New calendar event',exact:true})).toHaveCount(0);
   release();await expect(create).toBeEnabled();await create.click();
-  const dialog=page.getByRole('dialog',{name:'Create event',exact:true});
+  const dialog=page.getByRole('dialog',{name:'New calendar event',exact:true});
   await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional restored-session event');
   await expect(dialog.getByPlaceholder('e.g. Kul Puja BS 2083')).toHaveValue('Fictional restored-session event');
   await page.unroute('**/auth/refresh');
@@ -41,7 +41,7 @@ test('calendar creation waits for restored session before opening the private fo
 });
 test('same-account token refresh does not disable creation while the event list reloads',async({page})=>{
  await login(page);await page.goto('/calendar');
- const create=page.getByRole('button',{name:/Create Event/});await expect(create).toBeEnabled();
+ const create=page.getByRole('button',{name:/Create event/i});await expect(create).toBeEnabled();
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  let entered!:()=>void;const reloading=new Promise<void>(resolve=>{entered=resolve;});
  const eventList=(url:URL)=>url.pathname==='/calendar/events';
@@ -49,15 +49,15 @@ test('same-account token refresh does not disable creation while the event list 
  try{
   await page.evaluate(async()=>{localStorage.setItem('kashyap_token_refreshed_at','0');await (window as any).__kashyap_refreshSession();});await reloading;
   await expect(create).toBeEnabled();await create.click();
-  const dialog=page.getByRole('dialog',{name:'Create event',exact:true});await expect(dialog).toBeVisible();
+  const dialog=page.getByRole('dialog',{name:'New calendar event',exact:true});await expect(dialog).toBeVisible();
   await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional creation during list refresh');
   release();await expect(dialog.getByPlaceholder('e.g. Kul Puja BS 2083')).toHaveValue('Fictional creation during list refresh');
  }finally{release();await page.unroute(eventList);}
 });
 test('account changes clear private calendar drafts without a page reload',async({page})=>{
  await login(page);await page.goto('/calendar');
- const create=page.getByRole('button',{name:/Create Event/});await expect(create).toBeEnabled();await create.click();
- const dialog=page.getByRole('dialog',{name:'Create event',exact:true});await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional previous-account private draft');
+ const create=page.getByRole('button',{name:/Create event/i});await expect(create).toBeEnabled();await create.click();
+ const dialog=page.getByRole('dialog',{name:'New calendar event',exact:true});await dialog.getByPlaceholder('e.g. Kul Puja BS 2083').fill('Fictional previous-account private draft');
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  let entered!:()=>void;const searching=new Promise<void>(resolve=>{entered=resolve;});
  await page.route('**/calendar/invitees?*',async route=>{entered();await gate;await route.fulfill({json:[{userId:'fictional-old-account',name:'Fictional previous-account private recipient'}]});});
@@ -83,7 +83,7 @@ test('organizer previews a generation, invalidates changed criteria and creates 
  await login(page);
  const profileResponse=await page.request.get(`${API}/profile/me`,{headers:await headers(page)});expect(profileResponse.ok()).toBeTruthy();const profile=await profileResponse.json();
  expect(profile.person.branchId).toBeTruthy();
- await page.goto('/calendar');await page.getByRole('button',{name:/Create Event/}).click();const create=page.getByRole('dialog',{name:'Create event',exact:true});
+ await page.goto('/calendar');await page.getByRole('button',{name:/Create event/i}).click();const create=page.getByRole('dialog',{name:'New calendar event',exact:true});
  const title='Fictional audience browser '+Date.now();await create.getByPlaceholder('e.g. Kul Puja BS 2083').fill(title);
  await create.getByRole('combobox',{name:/Date source/}).selectOption('AD');await create.getByLabel(/Gregorian date and time/).fill(new Date(Date.now()+86400000*5).toISOString().slice(0,16));
  // Restrict event visibility separately from the recipient-selection criterion.

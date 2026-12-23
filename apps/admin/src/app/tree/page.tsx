@@ -3,11 +3,20 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
-import { Button, Input, PageHeader } from '../../components/ui';
+import { formatEnumLabel, formatGeneration } from '../../lib/format';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  IdWithCopy,
+  Input,
+  PageContainer,
+  PageHeader,
+  Skeleton,
+} from '../../components/ui';
 import { TreeNodeDto, LivingStatus, PersonSearchItemDto } from '@kashyap/contracts';
 
 function TreeCanvasContent() {
@@ -32,23 +41,17 @@ function TreeCanvasContent() {
   const [selectedNode, setSelectedNode] = useState<TreeNodeDto | null>(null);
 
   useEffect(() => {
-    async function initRoot() {
-      if (!rootPersonId) {
-        try {
-          const res = await ApiClient.searchPersons({ limit: 1 }, token || undefined);
-          if (res.items.length > 0) {
-            setRootPersonId(res.items[0].id);
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      }
+    if (focusId) {
+      setRootPersonId(focusId);
     }
-    void initRoot();
-  }, [rootPersonId, token]);
+  }, [focusId]);
 
   useEffect(() => {
-    if (!rootPersonId) return;
+    if (!rootPersonId) {
+      setTreeData(null);
+      setSelectedNode(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     ApiClient.getTree(rootPersonId, 3, 3, token || undefined)
@@ -65,8 +68,12 @@ function TreeCanvasContent() {
   const handleSearch = async (q: string) => {
     setSearchQuery(q);
     if (q.trim().length >= 2) {
-      const res = await ApiClient.searchPersons({ query: q.trim(), limit: 5 }, token || undefined);
-      setSearchResults(res.items);
+      try {
+        const res = await ApiClient.searchPersons({ query: q.trim(), limit: 6 }, token || undefined);
+        setSearchResults(res.items);
+      } catch {
+        setSearchResults([]);
+      }
     } else {
       setSearchResults([]);
     }
@@ -111,25 +118,27 @@ function TreeCanvasContent() {
           </div>
         )}
 
-        <div
+        <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             setSelectedNode(node);
           }}
-          className={`flex min-w-[160px] max-w-[200px] cursor-pointer flex-col items-center rounded-xl border-2 px-4 py-3 shadow-sm transition-all ${
+          className={`flex min-w-[168px] max-w-[210px] cursor-pointer flex-col items-center rounded-xl border-2 px-4 py-3 text-center shadow-sm transition-all motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600 ${
             isSelected
-              ? 'scale-105 border-maroon-600 bg-maroon-50 shadow-md'
+              ? 'border-maroon-600 bg-maroon-50 shadow-md ring-2 ring-maroon-200'
               : 'border-slate-300 bg-white hover:border-maroon-300 hover:shadow'
           }`}
         >
           <div className="mb-1 flex items-center gap-1.5">
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-2.5 w-2.5 rounded-full ${
                 node.livingStatus === LivingStatus.LIVING ? 'bg-green-600' : 'bg-slate-400'
               }`}
+              aria-hidden="true"
             />
-            <span className="text-[10px] font-bold text-slate-500">
-              {node.generation ? `G${node.generation}` : 'G?'}
+            <span className="text-[11px] font-semibold text-slate-600">
+              {node.generation ? formatGeneration(node.generation) : 'Generation unknown'}
             </span>
           </div>
 
@@ -137,17 +146,17 @@ function TreeCanvasContent() {
             {node.nameNepali}
           </p>
           {node.nameEnglish && (
-            <p className="w-full truncate text-center text-[11px] text-slate-500">
+            <p className="mt-0.5 w-full truncate text-center text-[11px] text-slate-500">
               {node.nameEnglish}
             </p>
           )}
 
           {node.spouses && node.spouses.length > 0 && (
-            <div className="mt-2 w-full border-t border-slate-100 pt-1 text-center text-[10px] text-slate-600">
+            <div className="mt-2 w-full border-t border-slate-100 pt-1 text-center text-[11px] text-slate-600">
               Spouse: <span lang="ne">{node.spouses.map((s) => s.nameNepali).join(', ')}</span>
             </div>
           )}
-        </div>
+        </button>
 
         {node.children && node.children.length > 0 && (
           <div className="flex flex-col items-center">
@@ -170,94 +179,150 @@ function TreeCanvasContent() {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-140px)] flex-col gap-4">
+    <PageContainer className="flex min-h-[calc(100vh-140px)] flex-col gap-4 space-y-0">
       <PageHeader
         eyebrow="Family records"
-        title="Interactive Tree Canvas"
-        description="Explore ancestors and descendants with zoom, pan, and branch navigation."
+        title="Interactive tree canvas"
+        description="Search for a person to explore their ancestors and descendants."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-56 sm:w-64">
-              <Input
-                type="text"
-                aria-label="Search focus person"
-                placeholder="Search focus person..."
-                value={searchQuery}
-                onChange={(e) => void handleSearch(e.target.value)}
-                className="py-1.5 text-xs"
-              />
-              {searchResults.length > 0 && (
-                <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 divide-y overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                  {searchResults.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setRootPersonId(r.id);
-                        setSearchResults([]);
-                        setSearchQuery('');
-                      }}
-                      className="block w-full p-2 text-left text-xs hover:bg-slate-50"
-                    >
-                      <div lang="ne" className="font-bold text-slate-800">
-                        {r.primaryNameNepali}
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        {r.branchName || '—'} · {r.generation ? `G${r.generation}` : ''}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label="Zoom out"
-                onClick={() => setScale((s) => Math.max(0.4, s - 0.15))}
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              aria-label="Search focus person"
+              placeholder="Search focus person..."
+              value={searchQuery}
+              onChange={(e) => void handleSearch(e.target.value)}
+              className="pl-9 text-sm"
+            />
+            {searchResults.length > 0 && (
+              <div
+                data-testid="tree-search-results"
+                className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 divide-y overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
               >
-                -
-              </Button>
-              <span className="w-11 text-center font-mono text-xs text-slate-600">
-                {Math.round(scale * 100)}%
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label="Zoom in"
-                onClick={() => setScale((s) => Math.min(2.0, s + 0.15))}
-              >
-                +
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setScale(1);
-                  setPosition({ x: 0, y: 0 });
-                }}
-              >
-                Reset
-              </Button>
-            </div>
+                {searchResults.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setRootPersonId(r.id);
+                      setSearchResults([]);
+                      setSearchQuery('');
+                    }}
+                    className="block w-full p-2.5 text-left text-xs hover:bg-slate-50"
+                  >
+                    <div lang="ne" className="font-bold text-slate-900">
+                      {r.primaryNameNepali}
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      {r.primaryNameEnglish ? `${r.primaryNameEnglish} · ` : ''}
+                      {r.branchName || 'Unavailable'} ·{' '}
+                      {r.generation ? formatGeneration(r.generation) : 'Generation unknown'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         }
       />
 
-      <div className="relative flex flex-1 flex-col gap-4 overflow-hidden lg:flex-row">
+      <div className="relative flex flex-1 flex-col gap-4 lg:flex-row">
         <div
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          className="relative flex min-h-[360px] flex-1 cursor-grab select-none items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 active:cursor-grabbing"
+          className="relative flex min-h-[520px] flex-1 cursor-grab select-none items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70 active:cursor-grabbing lg:min-h-[620px]"
         >
-          {loading ? (
-            <div className="text-sm text-slate-500">Loading tree...</div>
+          {/* Legend */}
+          <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-green-600" aria-hidden="true" />
+              Living
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-400" aria-hidden="true" />
+              Deceased
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded border-2 border-maroon-600 bg-maroon-50" aria-hidden="true" />
+              Selected
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 bg-gold-500" aria-hidden="true" />
+              Ancestor line
+            </span>
+          </div>
+
+          {/* Canvas zoom controls */}
+          <div
+            className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Zoom out"
+              onClick={() => setScale((s) => Math.max(0.4, s - 0.15))}
+              className="h-9 w-9 p-0"
+            >
+              <Minus className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <span className="w-12 text-center font-mono text-xs font-medium text-slate-700">
+              {Math.round(scale * 100)}%
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Zoom in"
+              onClick={() => setScale((s) => Math.min(2.0, s + 0.15))}
+              className="h-9 w-9 p-0"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label="Reset view"
+              onClick={() => {
+                setScale(1);
+                setPosition({ x: 0, y: 0 });
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </Button>
+          </div>
+
+          {!rootPersonId ? (
+            <div className="max-w-md p-6" onMouseDown={(e) => e.stopPropagation()}>
+              <EmptyState
+                icon={Search}
+                title="Search for a person to view their tree"
+                description="Type a Nepali or English name in the search box above, or open a tree link from any person profile."
+              />
+            </div>
+          ) : loading ? (
+            <div className="flex flex-col items-center gap-3 p-8">
+              <Skeleton className="h-20 w-44 rounded-xl" />
+              <div className="flex gap-4">
+                <Skeleton className="h-20 w-40 rounded-xl" />
+                <Skeleton className="h-20 w-40 rounded-xl" />
+              </div>
+              <p className="text-xs text-slate-500">Loading family tree...</p>
+            </div>
           ) : error ? (
-            <div className="text-sm text-red-700">{error}</div>
+            <div className="max-w-md p-6" onMouseDown={(e) => e.stopPropagation()}>
+              <ErrorState
+                title="Tree could not load"
+                message={error}
+                onRetry={() => setRootPersonId((prev) => prev)}
+              />
+            </div>
           ) : treeData ? (
             <div
               style={{
@@ -269,9 +334,7 @@ function TreeCanvasContent() {
             >
               {renderNode(treeData)}
             </div>
-          ) : (
-            <div className="text-sm text-slate-500">No person selected.</div>
-          )}
+          ) : null}
         </div>
 
         {selectedNode && (
@@ -285,56 +348,67 @@ function TreeCanvasContent() {
                   type="button"
                   aria-label="Close summary"
                   onClick={() => setSelectedNode(null)}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div>
+              <div className="space-y-1">
                 <h3 lang="ne" className="text-lg font-bold text-slate-900">
                   {selectedNode.nameNepali}
                 </h3>
                 {selectedNode.nameEnglish && (
-                  <p className="text-xs text-slate-500">{selectedNode.nameEnglish}</p>
+                  <p className="text-sm text-slate-600">{selectedNode.nameEnglish}</p>
                 )}
+                <IdWithCopy id={selectedNode.id} label="ID" className="pt-1" />
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-lg bg-slate-50 p-2.5">
+                <div className="rounded-lg bg-slate-50 p-3">
                   <span className="text-slate-500">Generation</span>
-                  <p className="font-bold text-slate-800">
-                    {selectedNode.generation ? `G${selectedNode.generation}` : '—'}
+                  <p className="mt-0.5 font-semibold text-slate-900">
+                    {selectedNode.generation ? formatGeneration(selectedNode.generation) : 'Unknown'}
                   </p>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2.5">
+                <div className="rounded-lg bg-slate-50 p-3">
                   <span className="text-slate-500">Status</span>
-                  <p className="font-bold text-slate-800">
+                  <p className="mt-0.5 font-semibold text-slate-900">
                     {formatEnumLabel(selectedNode.livingStatus)}
                   </p>
                 </div>
               </div>
 
-              <div className="text-xs">
-                <span className="text-slate-500">Children: </span>
-                <span className="font-semibold text-slate-800">
-                  {selectedNode.children ? selectedNode.children.length : 0}
-                </span>
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                  <p className="text-slate-500">Ancestors</p>
+                  <p className="font-bold text-slate-900">{selectedNode.ancestors?.length ?? 0}</p>
+                </div>
+                <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                  <p className="text-slate-500">Spouses</p>
+                  <p className="font-bold text-slate-900">{selectedNode.spouses?.length ?? 0}</p>
+                </div>
+                <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                  <p className="text-slate-500">Children</p>
+                  <p className="font-bold text-slate-900">{selectedNode.children?.length ?? 0}</p>
+                </div>
               </div>
 
-              <div className="space-y-2 border-t border-slate-100 pt-3 text-xs">
-                <span className="block text-[11px] font-bold text-slate-600">Relatives:</span>
+              <div className="space-y-3 border-t border-slate-100 pt-3 text-xs">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                  Relatives
+                </span>
                 {selectedNode.ancestors && selectedNode.ancestors.length > 0 && (
                   <div>
-                    <span className="text-[10px] text-slate-500">Ancestors:</span>
-                    <div className="mt-1 flex flex-wrap gap-1">
+                    <span className="text-[11px] text-slate-500">Ancestors:</span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
                       {selectedNode.ancestors.map((a) => (
                         <button
                           key={a.id}
                           type="button"
                           lang="ne"
                           onClick={() => setRootPersonId(a.id)}
-                          className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+                          className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
                         >
                           {a.nameNepali}
                         </button>
@@ -344,15 +418,15 @@ function TreeCanvasContent() {
                 )}
                 {selectedNode.spouses && selectedNode.spouses.length > 0 && (
                   <div>
-                    <span className="text-[10px] text-slate-500">Spouses:</span>
-                    <div className="mt-1 flex flex-wrap gap-1">
+                    <span className="text-[11px] text-slate-500">Spouses:</span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
                       {selectedNode.spouses.map((s) => (
                         <button
                           key={s.id}
                           type="button"
                           lang="ne"
                           onClick={() => setRootPersonId(s.id)}
-                          className="rounded border border-maroon-200 bg-maroon-50 px-2 py-0.5 text-[10px] font-medium text-maroon-800 hover:bg-maroon-100"
+                          className="rounded border border-maroon-200 bg-maroon-50 px-2 py-1 text-[11px] font-medium text-maroon-800 hover:bg-maroon-100"
                         >
                           {s.nameNepali}
                         </button>
@@ -362,15 +436,15 @@ function TreeCanvasContent() {
                 )}
                 {selectedNode.children && selectedNode.children.length > 0 && (
                   <div>
-                    <span className="text-[10px] text-slate-500">Children:</span>
-                    <div className="mt-1 flex flex-wrap gap-1">
+                    <span className="text-[11px] text-slate-500">Children:</span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
                       {selectedNode.children.map((c) => (
                         <button
                           key={c.id}
                           type="button"
                           lang="ne"
                           onClick={() => setRootPersonId(c.id)}
-                          className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-800 hover:bg-blue-100"
+                          className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-800 hover:bg-blue-100"
                         >
                           {c.nameNepali}
                         </button>
@@ -381,32 +455,39 @@ function TreeCanvasContent() {
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-slate-100 pt-4">
+            <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
               <Button
                 variant="outline"
                 size="sm"
                 className="w-full"
                 onClick={() => setRootPersonId(selectedNode.id)}
               >
-                Center Here
+                Center here
               </Button>
               <Link
                 href={`/people/${selectedNode.id}`}
-                className="block w-full rounded-lg bg-maroon-700 py-2 text-center text-xs font-semibold text-white hover:bg-maroon-800"
+                className="flex min-h-[44px] w-full items-center justify-center rounded-lg bg-maroon-700 py-2 text-center text-xs font-semibold text-white hover:bg-maroon-800 sm:min-h-[38px]"
               >
-                View Profile
+                View profile
               </Link>
             </div>
           </aside>
         )}
       </div>
-    </div>
+    </PageContainer>
   );
 }
 
 export default function TreePage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading tree...</div>}>
+    <Suspense
+      fallback={
+        <PageContainer>
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-[520px] w-full rounded-2xl" />
+        </PageContainer>
+      }
+    >
       <TreeCanvasContent />
     </Suspense>
   );

@@ -1,11 +1,24 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { FileCheck2 } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { policyLabels as l } from '../../lib/policy-labels';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader } from '../../components/ui';
+import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  ErrorState,
+  PageContainer,
+  PageHeader,
+  Skeleton,
+} from '../../components/ui';
 
 type Policy = {
   id: string;
@@ -101,7 +114,7 @@ export default function PoliciesPage() {
   const visible = loaded === scope && !isLoading && !!accessToken;
 
   return (
-    <section className="max-w-4xl space-y-6" aria-label="Policy acknowledgements">
+    <PageContainer width="reading" aria-label="Policy acknowledgements">
       <PageHeader
         eyebrow="Operations"
         title={l.title}
@@ -118,9 +131,27 @@ export default function PoliciesPage() {
         }
       />
 
-      {message && <Alert variant="warning">{message}</Alert>}
+      {message && (
+        <ErrorState
+          title="Policy action not confirmed"
+          message={message}
+          onRetry={() => void load()}
+        />
+      )}
 
-      {visible && documents.length === 0 && <EmptyState title={l.noApprovedPolicy} />}
+      {busy && !visible && (
+        <div className="space-y-3" aria-label="Loading policies">
+          <Skeleton className="h-40 w-full rounded-xl" />
+        </div>
+      )}
+
+      {visible && documents.length === 0 && (
+        <EmptyState
+          icon={FileCheck2}
+          title={l.noApprovedPolicy}
+          description="Approved policy documents requiring your acknowledgement will appear here."
+        />
+      )}
 
       {visible &&
         documents.map((d) => (
@@ -143,7 +174,7 @@ export default function PoliciesPage() {
                 </p>
                 {d.acceptedAt ? (
                   <p className="text-xs font-medium text-green-800">
-                    {l.acknowledged}: {d.acceptedAt}
+                    {l.acknowledged}: {formatDateTimeNepal(d.acceptedAt)}
                   </p>
                 ) : (
                   <div className="space-y-3 border-t border-slate-100 pt-3">
@@ -175,6 +206,6 @@ export default function PoliciesPage() {
             </CardContent>
           </Card>
         ))}
-    </section>
+    </PageContainer>
   );
 }

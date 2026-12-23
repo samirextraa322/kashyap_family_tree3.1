@@ -37,8 +37,10 @@ test('live claim reads enforce ownership and branch authority without private ca
     const owners = [await member(), await member()];
     const markers = [`Private fictional Kaski ${randomUUID()}`, `Private fictional Lamjung ${randomUUID()}`];
     const claims: any[] = [];
+    const personNames: string[] = [];
     for (const [index, branch] of [ownBranch, foreignBranch].entries()) {
       const name = `Fictional claim privacy ${randomUUID()}`;
+      personNames.push(name);
       const person = await checked(await api.post(`${API}/genealogy/people`, { headers: await headers(page), data: {
         names: [{ language: 'en', firstName: name, lastName: 'Adhikari', fullName: `${name} Adhikari`, isPrimary: true }],
         gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id,
@@ -61,7 +63,10 @@ test('live claim reads enforce ownership and branch authority without private ca
     await login(reviewer, '9800000002');
     await reviewer.goto('/claims');
     // The list renders only after cookie restoration and its replacement token settle.
-    await expect(reviewer.getByRole('cell', { name: markers[0], exact: true })).toBeVisible();
+    const ownClaimRow = reviewer.getByRole('button').filter({ hasText: personNames[0] });
+    await expect(ownClaimRow).toBeVisible();
+    await ownClaimRow.click();
+    await expect(reviewer.locator('dd').filter({ hasText: markers[0] })).toBeVisible();
     const token = (await headers(reviewer)).Authorization.replace('Bearer ', '');
     const allowed = await read(reviewer, `/claims/${claims[0].id}`, token);
     expect(allowed.status).toBe(200); expect(allowed.cache).toContain('private'); expect(allowed.cache).toContain('no-store');
@@ -74,7 +79,7 @@ test('live claim reads enforce ownership and branch authority without private ca
     expect(list.body).not.toContain(claims[1].id); expect(list.body).not.toContain(markers[1]);
     const foreign = await read(reviewer, `/claims?branchId=${foreignBranch.id}`, token);
     expect(foreign.status).toBe(403); expect(foreign.body).not.toContain(markers[1]);
-    await expect(reviewer.getByRole('cell', { name: markers[0], exact: true })).toBeVisible();
+    await expect(reviewer.locator('dd').filter({ hasText: markers[0] })).toBeVisible();
     await expect(reviewer.getByText(markers[1], { exact: true })).toHaveCount(0);
   } finally {
     await reviewerContext.close(); await api.dispose();

@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
-import { Alert, Button, Card, CardContent, Field, Input, PageHeader, Skeleton } from '../../components/ui';
+import { Alert, Button, Card, CardContent, Field, Input, PageContainer, PageHeader, Skeleton } from '../../components/ui';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -121,7 +121,7 @@ export default function VerificationPage() {
   }
 
   return (
-    <section className="mx-auto max-w-xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Account security"
         title="Security verification"
@@ -143,7 +143,8 @@ export default function VerificationPage() {
       {codes.length > 0 ? (
         <Card>
           <CardContent className="space-y-4">
-            <Alert variant="warning" title="Save your recovery codes">
+            <h2 className="text-lg font-semibold text-slate-900">Save your recovery codes</h2>
+            <Alert variant="warning">
               These codes are shown once. Keep them offline in a safe place. Each code can be used
               once after phone login. If you lose the authenticator and all codes, access cannot be
               recovered through phone login alone.
@@ -292,6 +293,6 @@ export default function VerificationPage() {
           </Card>
         )
       )}
-    </section>
+    </PageContainer>
   );
 }

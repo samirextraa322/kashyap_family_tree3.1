@@ -34,8 +34,9 @@ test('private group creation, admin promotion, settings, removal and transfer pe
   // Clearing UI state can route to login before the server logout and final reload finish.
   const loggedOut=page.waitForResponse(r=>r.url()===`${API}/auth/logout`&&r.request().method()==='POST');
   const loginDocument=page.waitForResponse(r=>r.request().resourceType()==='document'&&new URL(r.url()).pathname==='/login');
-  await page.getByRole('button',{name:/Logout/}).click();expect((await loggedOut).ok()).toBeTruthy();await (await loginDocument).finished();await page.waitForLoadState('load');
+  await page.getByRole('button',{name:'Account menu'}).click();await page.getByRole('menuitem',{name:'Log out'}).click();expect((await loggedOut).ok()).toBeTruthy();await (await loginDocument).finished();await page.waitForLoadState('load');
   await expect(page.locator('input[type=tel]')).toBeVisible();await login(page,owner.phone);await page.goto('/chat');
+  await page.getByRole('button',{name:'New group'}).click();
   const creator=page.getByRole('group',{name:/Create private group/});
   const title=`Fictional private ${label}`;
   await creator.getByLabel(/Private group title/).fill(title);
@@ -49,7 +50,7 @@ test('private group creation, admin promotion, settings, removal and transfer pe
   expect(group.type).toBe('GROUP');
   await page.getByRole('button',{name:/Group information/}).click();const dialog=page.getByRole('dialog',{name:/Group information/});
   const memberRow=dialog.locator(`[data-user-id="${member.id}"]`);
-  await memberRow.getByRole('button',{name:/Make admin/}).click();await expect(memberRow).toContainText('ADMIN');
+  await memberRow.getByRole('button',{name:/Make admin/}).click();await expect(memberRow).toContainText('Admin');
   await dialog.getByLabel('Group title',{exact:true}).fill(title+' edited');
   await dialog.getByRole('button',{name:/Save group settings/}).click();
   await expect(dialog.getByText(title+' edited',{exact:false}).first()).toBeVisible();
@@ -57,14 +58,14 @@ test('private group creation, admin promotion, settings, removal and transfer pe
   await expect(memberRow).toHaveCount(0);
   const denied=await page.request.get(`${API}/chat/conversations/${group.id}/messages`,{headers:{Authorization:`Bearer ${member.token}`}});expect(denied.status()).toBe(404);
   await dialog.getByLabel(/Find group members/).fill(label+'Member');await dialog.getByRole('button',{name:/Search members/}).click();
-  await dialog.getByRole('button',{name:new RegExp(`Add member.*${member.name}`)}).click();await expect(memberRow).toContainText('MEMBER');
-  page.once('dialog',d=>d.accept());await memberRow.getByRole('button',{name:/Transfer ownership/}).click();await expect(memberRow).toContainText('OWNER');
+  await dialog.getByRole('button',{name:new RegExp(`Add member.*${member.name}`)}).click();await expect(memberRow).toContainText('Member');
+  page.once('dialog',d=>d.accept());await memberRow.getByRole('button',{name:/Transfer ownership/}).click();await expect(memberRow).toContainText('Owner');
   await dialog.getByRole('button',{name:/Close/}).click();await page.reload();
   await page.getByRole('button',{name:new RegExp(title+' edited')}).click();await page.getByRole('button',{name:/Group information/}).click();
-  await expect(dialog.locator(`[data-user-id="${owner.id}"]`)).toContainText('ADMIN');
+  await expect(dialog.locator(`[data-user-id="${owner.id}"]`)).toContainText('Admin');
   await expect(dialog.getByRole('button',{name:/Transfer ownership/})).toHaveCount(0);
   const memberPage=await otherContext.newPage();await login(memberPage,member.phone);await memberPage.goto('/chat');
   await memberPage.getByRole('button',{name:new RegExp(title+' edited')}).click();await memberPage.getByRole('button',{name:/Group information/}).click();
-  await expect(memberPage.getByRole('dialog').locator(`[data-user-id="${member.id}"]`)).toContainText('OWNER');
+  await expect(memberPage.getByRole('dialog').locator(`[data-user-id="${member.id}"]`)).toContainText('Owner');
  }finally{await otherContext.close();await db.end();}
 });

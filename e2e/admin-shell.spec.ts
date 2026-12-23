@@ -8,6 +8,34 @@ const mockUser = {
   roles: ['SUPER_ADMIN'],
 };
 
+const MENU_ROUTES = [
+  '/',
+  '/people',
+  '/tree',
+  '/claims',
+  '/change-requests',
+  '/duplicates',
+  '/branches',
+  '/imports',
+  '/lookup',
+  '/community',
+  '/chat',
+  '/broadcasts',
+  '/calendar',
+  '/cultural',
+  '/cultural/rule-proposals',
+  '/map',
+  '/follows',
+  '/audit',
+  '/media-operations',
+  '/policies',
+  '/notifications',
+  '/profile',
+  '/mfa?setup=1',
+  '/devices',
+  '/settings',
+];
+
 async function mockSignedInSession(page: import('@playwright/test').Page) {
   await page.route('**/auth/refresh', (route) =>
     route.fulfill({
@@ -37,6 +65,129 @@ async function mockSignedInSession(page: import('@playwright/test').Page) {
       }),
     }),
   );
+  await page.route('**/genealogy/branches', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/genealogy/search**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], total: 0, page: 1, limit: 15 }),
+    }),
+  );
+  await page.route('**/genealogy/duplicates**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], total: 0, page: 1, limit: 15 }),
+    }),
+  );
+  await page.route('**/claims**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/change-requests**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/community/posts**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/chat/conversations**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/notifications**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        route.request().url().includes('broadcasts')
+          ? []
+          : route.request().url().includes('follows')
+          ? []
+          : route.request().url().includes('preferences')
+          ? { inAppEnabled: true, workflowEnabled: true, chatEnabled: true, familyEventsEnabled: true }
+          : { items: [], unreadCount: 0, nextCursor: null },
+      ),
+    }),
+  );
+  await page.route('**/calendar/events**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/cultural/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        route.request().url().includes('rule-proposals') ? { items: [], nextBefore: null } : [],
+      ),
+    }),
+  );
+  await page.route('**/map/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(route.request().url().includes('households') ? { data: [] } : route.request().url().includes('review-queue') ? [] : null),
+    }),
+  );
+  await page.route('**/audit?**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], nextCursor: null }),
+    }),
+  );
+  await page.route('**/audit/delivery**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'DISABLED', recentFailures: [] }),
+    }),
+  );
+  await page.route('**/media-operations/inventories**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/policies**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ documents: [] }),
+    }),
+  );
+  await page.route('**/profile/me', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: mockUser.id,
+        phoneNumber: mockUser.phoneNumber,
+        roles: mockUser.roles,
+        roleAssignments: [],
+      }),
+    }),
+  );
+  await page.route('**/auth/sessions**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], nextCursor: null }),
+    }),
+  );
+  await page.route('**/admin/settings**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/admin/branches**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], nextAfter: null }),
+    }),
+  );
+  await page.route('**/admin/genealogy-imports**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], nextAfter: null }),
+    }),
+  );
   await page.addInitScript((user) => {
     localStorage.removeItem('kashyap_admin_signed_out');
     localStorage.setItem('kashyap_admin_access_token', 'mock-token');
@@ -61,18 +212,32 @@ test('login page has no Devanagari, no sidebar/header, and no horizontal scroll 
   expect(overflow).toBe(false);
 });
 
-test('signed-in shell has no Devanagari, marks current page, and scrolls cleanly on desktop', async ({ page }) => {
+test('signed-in shell has no Devanagari, marks current page, shows pending counts, and scrolls cleanly on desktop', async ({ page }) => {
   await mockSignedInSession(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.getByRole('heading', { name: 'Executive Dashboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Executive dashboard', exact: true })).toBeVisible();
 
   const nav = page.getByRole('navigation', { name: 'Administration navigation' });
   await expect(nav).toBeVisible();
   const dashboardLink = nav.getByRole('link', { name: 'Dashboard', exact: true });
   await expect(dashboardLink).toHaveAttribute('aria-current', 'page');
+
+  // Pending counts loaded by dashboard appear beside Claims and Change requests without extra polling
+  await expect(nav.getByRole('link', { name: /Claims/ })).toContainText('2');
+  await expect(nav.getByRole('link', { name: /Change requests/ })).toContainText('1');
+
+  // Account menu opens and contains Profile, Devices, Log out
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  const menu = page.getByRole('menu', { name: 'Account actions' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Profile' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Devices' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
 
   const shellText = await page.locator('body').innerText();
   expect(DEVANAGARI_RE.test(shellText)).toBe(false);
@@ -112,4 +277,76 @@ test('mobile navigation drawer opens and closes by keyboard at 375px with no sid
   await expect(drawer).toHaveCount(0);
   await expect(menuButton).toBeFocused();
   await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('current menu item is scrolled into view and menu groups collapse and persist', async ({ page }) => {
+  await mockSignedInSession(page);
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await page.goto('/settings');
+
+  const nav = page.getByRole('navigation', { name: 'Administration navigation' });
+  const settingsLink = nav.getByRole('link', { name: 'Settings', exact: true });
+  await expect(settingsLink).toHaveAttribute('aria-current', 'page');
+  await expect(settingsLink).toBeInViewport();
+
+  const familyGroupBtn = nav.getByRole('button', { name: /Family records/i });
+  await expect(familyGroupBtn).toHaveAttribute('aria-expanded', 'true');
+  await familyGroupBtn.click();
+  await expect(familyGroupBtn).toHaveAttribute('aria-expanded', 'false');
+
+  await page.reload();
+  await expect(nav.getByRole('button', { name: /Family records/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+});
+
+test('side panel moves focus in, closes on Escape when clean, and warns before discarding typed text', async ({ page }) => {
+  await mockSignedInSession(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/community');
+
+  const newPostBtn = page.getByRole('button', { name: 'New post' });
+  await newPostBtn.click();
+  const dialog = page.getByRole('dialog', { name: 'New post' });
+  await expect(dialog).toBeVisible();
+
+  // Focus moved inside dialog
+  const focusedInside = await dialog.evaluate((el) => el.contains(document.activeElement));
+  expect(focusedInside).toBe(true);
+
+  // Clean panel closes on Escape and returns focus
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(newPostBtn).toBeFocused();
+
+  // Dirty panel warns before discarding typed text
+  await newPostBtn.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Title').fill('Unsaved draft title');
+  await page.keyboard.press('Escape');
+  const discardWarning = dialog.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+  await expect(discardWarning).toBeVisible();
+
+  await discardWarning.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Title')).toHaveValue('Unsaved draft title');
+
+  await page.keyboard.press('Escape');
+  await discardWarning.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('every route in the sidebar has no sideways scroll at 375px', async ({ page }) => {
+  await mockSignedInSession(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+
+  for (const route of MENU_ROUTES) {
+    await page.goto(route);
+    await page.waitForLoadState('domcontentloaded');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(overflow, `Horizontal overflow detected on ${route}`).toBe(false);
+  }
 });

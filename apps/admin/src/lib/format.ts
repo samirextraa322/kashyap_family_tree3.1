@@ -25,8 +25,10 @@ const ENUM_LABELS: Record<string, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   VOUCHED: 'Vouched',
-  TIER1_VERIFIED: 'Tier 1 verified',
-  TIER2_APPROVED: 'Tier 2 approved',
+  PENDING_TIER1: 'First review',
+  PENDING_TIER2: 'Final approval',
+  TIER1_VERIFIED: 'First review complete',
+  TIER2_APPROVED: 'Final approval',
   CORRECTION_REQUESTED: 'Correction requested',
   CORRECTION_REQUIRED: 'Correction required',
   DISPUTED: 'Disputed',
@@ -171,4 +173,68 @@ export function formatBsDate(
   const monthLabel = month && month >= 1 && month <= 12 ? ` ${BS_MONTH_NAMES_EN[month - 1]}` : '';
   const dayLabel = day && day >= 1 && day <= 32 ? ` ${day}` : '';
   return `BS ${year}${monthLabel}${dayLabel}`;
+}
+
+export function formatGeneration(generation?: number | null): string {
+  if (typeof generation !== 'number' || !Number.isFinite(generation) || generation <= 0) {
+    return 'Generation unavailable';
+  }
+  return `Generation ${generation}`;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value?: string | null): boolean {
+  if (!value) return false;
+  return UUID_RE.test(value.trim());
+}
+
+/**
+ * Formats an ISO timestamp consistently in readable English using Nepal time (Asia/Kathmandu).
+ */
+export function formatDateTimeNepal(
+  value?: string | number | Date | null,
+  options?: { includeTime?: boolean; labelZone?: boolean },
+): string {
+  if (value === null || value === undefined || value === '') return 'Unavailable';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unavailable';
+
+  const includeTime = options?.includeTime ?? true;
+  const labelZone = options?.labelZone ?? includeTime;
+
+  try {
+    const formatted = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kathmandu',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit', hour12: true } : {}),
+    }).format(date);
+    return labelZone ? `${formatted} (Nepal time)` : formatted;
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+export function formatDateOnly(value?: string | number | Date | null): string {
+  return formatDateTimeNepal(value, { includeTime: false, labelZone: false });
+}
+
+/**
+ * Converts camelCase or snake_case technical tokens to plain English sentence case.
+ */
+export function formatPlainLabel(code?: string | null): string {
+  if (!code) return 'Unavailable';
+  const raw = code.trim();
+  if (!raw) return 'Unavailable';
+  if (ENUM_LABELS[raw.toUpperCase()]) return ENUM_LABELS[raw.toUpperCase()];
+  const spaced = raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!spaced) return 'Unavailable';
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

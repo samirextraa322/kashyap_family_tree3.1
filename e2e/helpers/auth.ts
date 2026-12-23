@@ -7,7 +7,11 @@ export async function login(page:Page, phone='9800000001',next?:string) {
   await expect(page.getByText('Verification code',{exact:true})).toBeVisible();
   const response=await page.request.get(`${API}/auth/test-otp`,{params:{phoneNumber:`+977${phone}`}});expect(response.ok()).toBeTruthy();
   const {otp}=await response.json();await page.locator('input[placeholder="6-digit code"]').fill(otp);
-  await page.getByRole('button',{name:/Verify and sign in/}).click();await expect(page.getByRole('button',{name:/Logout/})).toBeVisible();
+  await page.getByRole('button',{name:/Verify and sign in/}).click();await expect(page.getByRole('button',{name:'Account menu'})).toBeVisible();
+}
+export async function logoutFromMenu(page:Page) {
+  await page.getByRole('button',{name:'Account menu'}).click();
+  await page.getByRole('menuitem',{name:'Log out'}).click();
 }
 export async function headers(page:Page){
  const token=await page.evaluate(()=>localStorage.getItem('kashyap_admin_access_token'));expect(token).toBeTruthy();return {Authorization:`Bearer ${token}`};

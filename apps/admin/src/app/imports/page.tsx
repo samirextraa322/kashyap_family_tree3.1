@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Upload } from 'lucide-react';
 import {
   GenealogyImportBatch,
   GenealogyImportDetail,
@@ -10,7 +11,7 @@ import {
 } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -19,7 +20,12 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  EmptyState,
+  ErrorState,
   Field,
+  FilePicker,
+  PageContainer,
   PageHeader,
   Skeleton,
   Textarea,
@@ -50,27 +56,21 @@ export default function ImportsPage() {
   const [catalog, setCatalog] = useState<Page>({ items: [], nextAfter: null });
   const [detail, setDetail] = useState<GenealogyImportDetail | null>(null);
   const [runs, setRuns] = useState<Runs>({ items: [], nextBefore: null });
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [source, setSource] = useState('');
+  const [sourceFileName, setSourceFileName] = useState('');
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const requestKey = useRef<string | null>(null);
 
-  useEffect(() => {
-    const e = ++epoch.current;
-    setCatalog({ items: [], nextAfter: null });
-    setDetail(null);
-    setRuns({ items: [], nextBefore: null });
-    setSource('');
-    setReason('');
-    setConfirmed(false);
-    setBusy(false);
-    setError('');
-    requestKey.current = null;
+  const loadBatches = () => {
     if (!accessToken || !permitted) return;
+    const e = ++epoch.current;
     const token = accessToken;
     setBusy(true);
+    setError('');
     ApiClient.genealogyImports<Page>('', token)
       .then((c) => {
         if (valid(token, e)) setCatalog(c);
@@ -81,7 +81,21 @@ export default function ImportsPage() {
       .finally(() => {
         if (valid(token, e)) setBusy(false);
       });
-  }, [accessToken, permitted]);
+  };
+
+  useEffect(() => {
+    setCatalog({ items: [], nextAfter: null });
+    setDetail(null);
+    setRuns({ items: [], nextBefore: null });
+    setSource('');
+    setSourceFileName('');
+    setReason('');
+    setConfirmed(false);
+    setBusy(false);
+    setError('');
+    requestKey.current = null;
+    if (accessToken && permitted) loadBatches();
+  }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function select(id: string) {
     if (!accessToken) return;
@@ -116,6 +130,22 @@ export default function ImportsPage() {
     }
   }
 
+  async function handleFileSelect(file?: File) {
+    if (!file) return;
+    if (file.size > 1048576) {
+      setError('Source file exceeds 1 MiB.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setSource(text);
+      setSourceFileName(file.name);
+      setError('');
+    } catch {
+      setError('Unable to read selected file.');
+    }
+  }
+
   async function stage(event: FormEvent) {
     event.preventDefault();
     if (!accessToken) return;
@@ -143,7 +173,9 @@ export default function ImportsPage() {
         setCatalog(c);
         setDetail(d);
         setSource('');
+        setSourceFileName('');
         setReason('');
+        setUploadOpen(false);
         requestKey.current = null;
         setRuns({ items: d.runs, nextBefore: d.runs.length === 50 ? d.runs[49].sequence : null });
       }
@@ -245,32 +277,44 @@ export default function ImportsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-4xl space-y-4">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+      <PageContainer aria-label="Loading imports">
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="h-40 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
     return (
-      <Alert variant="info">
-        <Link href="/login?next=/imports" className="font-medium underline">
-          Sign in
-        </Link>{' '}
-        to review genealogy imports.
-      </Alert>
+      <PageContainer width="reading">
+        <Alert variant="info">
+          <Link href="/login?next=/imports" className="font-medium underline">
+            Sign in
+          </Link>{' '}
+          to review genealogy imports.
+        </Alert>
+      </PageContainer>
     );
   }
   if (!permitted) {
-    return <Alert variant="warning">Super Admin authority required.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="warning">Super Admin authority required.</Alert>
+      </PageContainer>
+    );
   }
 
   return (
-    <section className="max-w-4xl space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Family records"
         title="Genealogy import review"
-        description="Stage source records for validation and reconciliation. The live genealogy remains unchanged."
+        description="Upload records to check against validation rules. The live family tree stays unchanged until approved separately."
+        actions={
+          <Button variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            Upload records to check
+          </Button>
+        }
       />
 
       <Alert variant="info">
@@ -278,67 +322,48 @@ export default function ImportsPage() {
         documents.
       </Alert>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Stage source JSON</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={stage} className="space-y-4">
-            <Field label="Source JSON" htmlFor="source-json" required>
-              <Textarea
-                id="source-json"
-                required
-                disabled={busy}
-                value={source}
-                maxLength={1048576}
-                onChange={(e) => setSource(e.target.value)}
-                rows={8}
-                className="font-mono text-xs"
-              />
-            </Field>
-            <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-              <summary className="cursor-pointer font-medium text-slate-900">Source format</summary>
-              <p className="mt-2">
-                schemaVersion: 1; datasetKey; branchId; sourceDescription; persons; parentLinks.
-                Each Person: sourceId, nameNepali, optional nameEnglish, gender, livingStatus,
-                generation, sourceRef, consent, verification, visibility. Each parent link:
-                sourceId, parentSourceId, childSourceId, type, sourceRef, verification. Optional
-                targetPersonId reconciles an existing Person. Optional birth/death: value, calendar,
-                precision.
-              </p>
-              <p className="mt-1">
-                This controlled JSON format requires approved mapping from the complete collection
-                workbook.
-              </p>
-            </details>
-            <Button variant="primary" type="submit" disabled={busy || !source.trim()}>
-              Stage source
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+      {error && !uploadOpen && (
+        <ErrorState title="Import request failed" message={error} onRetry={loadBatches} />
+      )}
 
-      <div className="space-y-2">
-        {catalog.items.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            disabled={busy}
-            onClick={() => void select(b.id)}
-            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm transition hover:border-maroon-400 disabled:opacity-50"
-          >
-            <span className="font-semibold text-slate-900">{b.datasetKey}</span>
-            <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <Badge variant="neutral">{b.persons} Persons</Badge>
-              <Badge variant="neutral">{b.parentLinks} Links</Badge>
-              <span>{b.createdAt}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      {busy && catalog.items.length === 0 ? (
+        <div className="space-y-3" aria-label="Loading import batches">
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+        </div>
+      ) : catalog.items.length === 0 ? (
+        <EmptyState
+          icon={Upload}
+          title="No import batches yet"
+          description="Upload a JSON batch of records to run validation and duplicate checks without modifying live family records."
+        />
+      ) : (
+        <div className="space-y-2.5">
+          {catalog.items.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void select(b.id)}
+              className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3.5 text-left text-sm transition disabled:opacity-50 ${
+                detail?.id === b.id
+                  ? 'border-maroon-500 bg-maroon-50/50'
+                  : 'border-slate-200 bg-white hover:border-maroon-300'
+              }`}
+            >
+              <span className="font-semibold text-slate-900">{b.datasetKey}</span>
+              <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <Badge variant="neutral">{b.persons} people</Badge>
+                <Badge variant="neutral">{b.parentLinks} links</Badge>
+                <span>{formatDateTimeNepal(b.createdAt)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {catalog.nextAfter && (
-        <Button disabled={busy} onClick={() => void more()}>
+        <Button disabled={busy} variant="outline" size="sm" onClick={() => void more()}>
           More batches
         </Button>
       )}
@@ -351,14 +376,16 @@ export default function ImportsPage() {
           <CardContent>
             <section aria-label="Staged source" className="space-y-4 text-sm">
               <p className="text-slate-700">{detail.sourceDescription}</p>
-              <p className="break-all font-mono text-xs text-slate-600">
+              <p className="break-all font-mono text-xs text-slate-500">
                 Source hash: {detail.sourceHash}
               </p>
               <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <summary className="cursor-pointer font-medium text-slate-900">
-                  Review source
+                  Review uploaded records
                 </summary>
-                <pre className="mt-2 overflow-auto text-xs">{JSON.stringify(detail.payload, null, 2)}</pre>
+                <pre className="mt-2 max-h-80 overflow-auto text-xs">
+                  {JSON.stringify(detail.payload, null, 2)}
+                </pre>
               </details>
 
               <form onSubmit={validate} className="space-y-3">
@@ -381,7 +408,7 @@ export default function ImportsPage() {
                     }}
                   />
                 </Field>
-                <Button variant="primary" type="submit" disabled={busy || reason.trim().length < 10}>
+                <Button variant="primary" size="sm" type="submit" disabled={busy || reason.trim().length < 10}>
                   Run validation and reconciliation
                 </Button>
               </form>
@@ -399,6 +426,7 @@ export default function ImportsPage() {
                 </label>
                 <Button
                   variant="danger"
+                  size="sm"
                   disabled={busy || !confirmed || reason.trim().length < 10}
                   onClick={() => void erase()}
                 >
@@ -410,59 +438,120 @@ export default function ImportsPage() {
         </Card>
       )}
 
-      <section aria-label="Import reports" className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Validation history</h2>
-        {runs.items.map((r) => (
-          <Card key={r.id}>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-slate-900">
-                  #{r.sequence} · {r.createdAt}
+      {runs.items.length > 0 && (
+        <section aria-label="Import reports" className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">Validation history</h2>
+          {runs.items.map((r) => (
+            <Card key={r.id}>
+              <CardContent className="space-y-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-slate-900">
+                    Run #{r.sequence} · {formatDateTimeNepal(r.createdAt)}
+                  </p>
+                  <Badge variant={r.report.validationPassed ? 'success' : 'warning'}>
+                    {r.report.validationPassed
+                      ? 'Preliminary checks passed'
+                      : 'Exceptions need resolution'}
+                  </Badge>
+                </div>
+                <p className="text-slate-700">{r.reason}</p>
+                <p className="text-xs text-slate-600">
+                  People: {r.report.persons}; Links: {r.report.parentLinks}; Mapped:{' '}
+                  {r.report.mappedTargets}; Unmapped: {r.report.unmappedPersons}
                 </p>
-                <Badge variant={r.report.validationPassed ? 'success' : 'warning'}>
-                  {r.report.validationPassed
-                    ? 'Preliminary checks passed'
-                    : 'Exceptions need resolution'}
-                </Badge>
-              </div>
-              <p className="text-slate-700">{r.reason}</p>
-              <p className="text-xs text-slate-600">
-                Persons: {r.report.persons}; Links: {r.report.parentLinks}; Mapped:{' '}
-                {r.report.mappedTargets}; Unmapped: {r.report.unmappedPersons}
-              </p>
-              <p className="text-xs font-medium text-amber-800">Production promotion blocked.</p>
-              {r.report.issues.length > 0 && (
-                <ul className="list-disc space-y-1 pl-5 text-xs text-red-800">
-                  {r.report.issues.map((i, n) => (
-                    <li key={n}>
-                      <span className="font-mono">{i.sourceId}</span>:{' '}
-                      {issueCodes[i.code] || formatEnumLabel(i.code)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <details className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
-                <summary className="cursor-pointer font-medium text-slate-900">
-                  Outstanding mandatory gates
-                </summary>
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {r.report.gates.map((g) => (
-                    <li key={g}>{g}</li>
-                  ))}
-                </ul>
-              </details>
-            </CardContent>
-          </Card>
-        ))}
-        {detail && runs.nextBefore && (
-          <Button disabled={busy} onClick={() => void older()}>
-            Older reports
-          </Button>
-        )}
-      </section>
+                <p className="text-xs font-medium text-amber-800">Production promotion blocked.</p>
+                {r.report.issues.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-red-800">
+                    {r.report.issues.map((i, n) => (
+                      <li key={n}>
+                        <span className="font-mono">{i.sourceId}</span>:{' '}
+                        {issueCodes[i.code] || formatEnumLabel(i.code)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <details className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
+                  <summary className="cursor-pointer font-medium text-slate-900">
+                    Outstanding mandatory gates
+                  </summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {r.report.gates.map((g) => (
+                      <li key={g}>{g}</li>
+                    ))}
+                  </ul>
+                </details>
+              </CardContent>
+            </Card>
+          ))}
+          {detail && runs.nextBefore && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void older()}>
+              Older reports
+            </Button>
+          )}
+        </section>
+      )}
 
-      {busy && <Alert variant="info">Loading...</Alert>}
-      {error && <Alert variant="error">{error}</Alert>}
-    </section>
+      {/* Upload Records Side Panel */}
+      <Dialog
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title="Upload records to check"
+        description="Choose a JSON file or paste JSON below (maximum 1 MiB). Records are only staged for checking."
+        variant="drawer"
+        size="lg"
+        isDirty={Boolean(source.trim())}
+      >
+        <form onSubmit={stage} className="space-y-4">
+          {error && <Alert variant="error">{error}</Alert>}
+          <FilePicker
+            id="import-json-file"
+            accept=".json,application/json"
+            disabled={busy}
+            label="Choose JSON file"
+            helperText="Maximum size: 1 MiB"
+            fileName={sourceFileName}
+            onChange={(e) => void handleFileSelect(e.target.files?.[0])}
+            onClear={() => {
+              setSource('');
+              setSourceFileName('');
+            }}
+          />
+          <Field label="Source JSON" htmlFor="source-json" required>
+            <Textarea
+              id="source-json"
+              required
+              disabled={busy}
+              value={source}
+              maxLength={1048576}
+              onChange={(e) => setSource(e.target.value)}
+              rows={10}
+              className="font-mono text-xs"
+            />
+          </Field>
+          <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            <summary className="cursor-pointer font-medium text-slate-900">Source format</summary>
+            <p className="mt-2">
+              schemaVersion: 1; datasetKey; branchId; sourceDescription; persons; parentLinks. Each
+              Person: sourceId, nameNepali, optional nameEnglish, gender, livingStatus, generation,
+              sourceRef, consent, verification, visibility. Each parent link: sourceId,
+              parentSourceId, childSourceId, type, sourceRef, verification. Optional targetPersonId
+              reconciles an existing Person. Optional birth/death: value, calendar, precision.
+            </p>
+            <p className="mt-1">
+              This controlled JSON format requires approved mapping from the complete collection
+              workbook.
+            </p>
+          </details>
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <Button variant="outline" size="sm" onClick={() => setUploadOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" disabled={busy || !source.trim()}>
+              Upload to check
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </PageContainer>
   );
 }

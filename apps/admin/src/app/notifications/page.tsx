@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { Bell, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
+import { formatDateTimeNepal } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -11,6 +13,8 @@ import {
   Card,
   CardContent,
   EmptyState,
+  ErrorState,
+  PageContainer,
   PageHeader,
   Skeleton,
 } from '../../components/ui';
@@ -109,25 +113,29 @@ export default function NotificationsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-3xl space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+      <PageContainer width="reading" aria-label="Loading notifications">
+        <Skeleton className="h-9 w-48" />
+        <Skeleton className="h-40 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
-    return <Alert variant="info">Sign in for notifications.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="info">Sign in for notifications.</Alert>
+      </PageContainer>
+    );
   }
 
   return (
-    <section className="max-w-3xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Operations"
         title="Notifications"
         description="View workflow alerts, message notices, and update your notification preferences."
         actions={
           <Link
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[34px] sm:text-xs"
             href="/follows"
           >
             Manage follows
@@ -135,7 +143,13 @@ export default function NotificationsPage() {
         }
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Could not load notifications"
+          message={error}
+          onRetry={() => void load()}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="status" className="text-sm font-medium text-slate-700">
@@ -143,6 +157,7 @@ export default function NotificationsPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh inbox
           </Button>
           <Button
@@ -209,8 +224,8 @@ export default function NotificationsPage() {
             >
               <span className="block text-sm font-semibold text-slate-900">{item.message}</span>
               <span className="mt-1 block text-xs text-slate-600">
-                {new Date(item.createdAt).toLocaleString()} · {item.readAt ? 'Read' : 'Unread'} ·
-                Open {item.destination}
+                {formatDateTimeNepal(item.createdAt)} · {item.readAt ? 'Read' : 'Unread'} · Open{' '}
+                {item.destination}
               </span>
             </button>
             {item.readAt && (
@@ -232,7 +247,20 @@ export default function NotificationsPage() {
         ))}
       </ol>
 
-      {inbox?.items.length === 0 && <EmptyState title="No notifications yet." />}
+      {!inbox && !error && (
+        <div className="space-y-3" aria-label="Loading inbox">
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      )}
+
+      {inbox?.items.length === 0 && (
+        <EmptyState
+          icon={Bell}
+          title="No notifications yet"
+          description="Workflow alerts, review updates, and messages will appear here."
+        />
+      )}
 
       {inbox?.nextCursor && (
         <Button
@@ -251,6 +279,6 @@ export default function NotificationsPage() {
           Load older notifications
         </Button>
       )}
-    </section>
+    </PageContainer>
   );
 }

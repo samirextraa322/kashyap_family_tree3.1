@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { HeartHandshake } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { formatEnumLabel, formatGeneration } from '../../lib/format';
 import {
   Alert,
   Button,
@@ -12,8 +13,10 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  ErrorState,
   Field,
   Input,
+  PageContainer,
   PageHeader,
   Select,
   Skeleton,
@@ -42,6 +45,7 @@ const base = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 export default function FollowsPage() {
   const { accessToken, isLoading } = useAuth();
   const [follows, setFollows] = useState<Follow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [people, setPeople] = useState<Person[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [query, setQuery] = useState('');
@@ -67,11 +71,14 @@ export default function FollowsPage() {
 
   const refresh = useCallback(async () => {
     if (accessToken && !isLoading) {
+      setLoading(true);
       try {
         setFollows(await request(''));
         setError('');
       } catch (e) {
         setError((e as Error).message);
+      } finally {
+        setLoading(false);
       }
     }
   }, [request, accessToken, isLoading]);
@@ -101,29 +108,83 @@ export default function FollowsPage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-4xl space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-36 w-full" />
-      </div>
+      <PageContainer width="reading" aria-label="Loading following">
+        <Skeleton className="h-9 w-48" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+      </PageContainer>
     );
   }
   if (!accessToken) {
-    return <Alert variant="info">Sign in to manage following.</Alert>;
+    return (
+      <PageContainer width="reading">
+        <Alert variant="info">Sign in to manage following.</Alert>
+      </PageContainer>
+    );
   }
 
   return (
-    <section className="max-w-4xl space-y-6">
+    <PageContainer width="reading">
       <PageHeader
         eyebrow="Community"
-        title="Follow manager"
+        title="Following"
         description="Follow people, relatives, or branches to receive updates about approved genealogy changes."
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <ErrorState
+          title="Could not update follows"
+          message={error}
+          onRetry={() => void refresh()}
+        />
+      )}
+
+      <div className="space-y-3">
+        <h2 className="text-base font-semibold text-slate-900">Your active follows</h2>
+        {loading ? (
+          <Skeleton className="h-24 w-full rounded-xl" />
+        ) : !follows.length ? (
+          <EmptyState
+            icon={HeartHandshake}
+            title="You are not following anything yet"
+            description="Choose a person, family group, or branch below to receive updates when approved records change."
+          />
+        ) : (
+          <ul className="space-y-2">
+            {follows.map((f) => (
+              <li
+                key={f.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+              >
+                <span>
+                  {formatEnumLabel(f.targetType)} ·{' '}
+                  {f.relationshipGroup
+                    ? formatEnumLabel(f.relationshipGroup)
+                    : branches.find((b) => b.id === f.branchId)?.nameEnglish ||
+                      branches.find((b) => b.id === f.branchId)?.nameNepali ||
+                      'Selected record'}
+                  {f.generation ? ` · ${formatGeneration(f.generation)}` : ''}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      await request(`/${f.id}`, 'DELETE');
+                    })
+                  }
+                >
+                  Unfollow
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>People</CardTitle>
+          <CardTitle>Follow people</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <form
@@ -285,42 +346,6 @@ export default function FollowsPage() {
           </div>
         </CardContent>
       </Card>
-
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Following</h2>
-        {!follows.length && <EmptyState title="No active follows." />}
-        <ul className="space-y-2">
-          {follows.map((f) => (
-            <li
-              key={f.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
-            >
-              <span>
-                {formatEnumLabel(f.targetType)} ·{' '}
-                {f.relationshipGroup
-                  ? formatEnumLabel(f.relationshipGroup)
-                  : branches.find((b) => b.id === f.branchId)?.nameEnglish ||
-                    branches.find((b) => b.id === f.branchId)?.nameNepali ||
-                    f.personId ||
-                    ''}
-                {f.generation ? ` · Generation ${f.generation}` : ''}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  void action(async () => {
-                    await request(`/${f.id}`, 'DELETE');
-                  })
-                }
-              >
-                Unfollow
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    </PageContainer>
   );
 }

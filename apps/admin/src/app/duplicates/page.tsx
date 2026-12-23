@@ -1,16 +1,25 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { X } from 'lucide-react';
+import { ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { formatEnumLabel, formatGeneration } from '../../lib/format';
 import {
   Alert,
   Badge,
   Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  ErrorState,
+  IdWithCopy,
+  PageContainer,
   PageHeader,
   Select,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -34,8 +43,9 @@ export default function DuplicatesPage() {
   const [, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>(DuplicateCandidateStatus.DETECTED);
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [activeCandidate, setActiveCandidate] = useState<DuplicateCandidateDto | null>(null);
   const [comparison, setComparison] = useState<DuplicateCompareDto | null>(null);
@@ -47,8 +57,36 @@ export default function DuplicatesPage() {
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
 
-  const [dismissReason] = useState('');
+  const [dismissReason, setDismissReason] = useState('');
   const [dismissing, setDismissing] = useState(false);
+
+  const selectCandidate = useCallback(
+    async (c: DuplicateCandidateDto) => {
+      setActiveCandidate(c);
+      setLoadingCompare(true);
+      setMergeError(null);
+      setSurvivingPersonId(c.personAId);
+      setFieldOverrides({});
+      setJustificationReason('');
+      setDismissReason('');
+      setComparison(null);
+
+      try {
+        const comp = await ApiClient.compareDuplicates(
+          c.personAId,
+          c.personBId,
+          c.id,
+          token || undefined,
+        );
+        setComparison(comp);
+      } catch (err: unknown) {
+        setMergeError(err instanceof Error ? err.message : 'Unable to load comparison');
+      } finally {
+        setLoadingCompare(false);
+      }
+    },
+    [token],
+  );
 
   const fetchCandidates = useCallback(async () => {
     if (!token) return;
@@ -65,57 +103,40 @@ export default function DuplicatesPage() {
       );
       setCandidates(res.items);
       setTotal(res.total);
+      if (res.items.length > 0) {
+        void selectCandidate(res.items[0]);
+      } else {
+        setActiveCandidate(null);
+        setComparison(null);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load duplicate candidates');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, page, token]);
+  }, [statusFilter, page, token, selectCandidate]);
 
   useEffect(() => {
     void fetchCandidates();
   }, [fetchCandidates]);
 
-  const openCompareModal = async (c: DuplicateCandidateDto) => {
-    setActiveCandidate(c);
-    setLoadingCompare(true);
-    setMergeError(null);
-    setSurvivingPersonId(c.personAId);
-    setFieldOverrides({});
-    setJustificationReason('');
-
-    try {
-      const comp = await ApiClient.compareDuplicates(
-        c.personAId,
-        c.personBId,
-        c.id,
-        token || undefined,
-      );
-      setComparison(comp);
-    } catch (err: unknown) {
-      setMergeError(err instanceof Error ? err.message : 'Unable to load comparison');
-    } finally {
-      setLoadingCompare(false);
-    }
-  };
-
   const handleDismiss = async () => {
     if (!token || !activeCandidate) return;
     setDismissing(true);
+    setMergeError(null);
     try {
       await ApiClient.resolveCandidate(
         activeCandidate.id,
         {
           status: DuplicateCandidateStatus.NOT_A_DUPLICATE,
-          notes: dismissReason || 'Confirmed as not a duplicate by administrator',
+          notes: dismissReason.trim() || 'Confirmed as not a duplicate by administrator',
         },
         token,
       );
-      setActiveCandidate(null);
-      setComparison(null);
+      setNotice('Duplicate candidate dismissed.');
       void fetchCandidates();
     } catch (err: unknown) {
-      alert(`Dismiss failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setMergeError(err instanceof Error ? err.message : 'Dismiss failed');
     } finally {
       setDismissing(false);
     }
@@ -151,10 +172,8 @@ export default function DuplicatesPage() {
         },
         token,
       );
-      setActiveCandidate(null);
-      setComparison(null);
+      setNotice('Records merged successfully.');
       void fetchCandidates();
-      alert('Records merged successfully.');
     } catch (err: unknown) {
       setMergeError(err instanceof Error ? err.message : 'Failed to execute merge');
     } finally {
@@ -163,283 +182,306 @@ export default function DuplicatesPage() {
   };
 
   const bothClaimed = Boolean(comparison?.personA?.isClaimed && comparison?.personB?.isClaimed);
+  const activeIndex = activeCandidate
+    ? candidates.findIndex((c) => c.id === activeCandidate.id)
+    : -1;
+  const nextCandidate =
+    activeIndex >= 0 && activeIndex + 1 < candidates.length ? candidates[activeIndex + 1] : null;
+
+  const compareRows: Array<{ label: string; a: string; b: string; isNepali?: boolean }> =
+    comparison
+      ? [
+          {
+            label: 'Name in Nepali',
+            a: comparison.personA.primaryNameNepali || 'Unavailable',
+            b: comparison.personB.primaryNameNepali || 'Unavailable',
+            isNepali: true,
+          },
+          {
+            label: 'Name in English',
+            a: comparison.personA.primaryNameEnglish || 'Unavailable',
+            b: comparison.personB.primaryNameEnglish || 'Unavailable',
+          },
+          {
+            label: 'Branch',
+            a: comparison.personA.branchName || 'Unavailable',
+            b: comparison.personB.branchName || 'Unavailable',
+          },
+          {
+            label: 'Generation',
+            a: comparison.personA.generation
+              ? formatGeneration(comparison.personA.generation)
+              : 'Unavailable',
+            b: comparison.personB.generation
+              ? formatGeneration(comparison.personB.generation)
+              : 'Unavailable',
+          },
+          {
+            label: 'Date of birth (BS)',
+            a: comparison.personA.birthDateBs || 'Unavailable',
+            b: comparison.personB.birthDateBs || 'Unavailable',
+          },
+          {
+            label: 'Account claimed',
+            a: comparison.personA.isClaimed ? 'Claimed' : 'Unclaimed',
+            b: comparison.personB.isClaimed ? 'Claimed' : 'Unclaimed',
+          },
+        ]
+      : [];
 
   return (
-    <div className="space-y-6">
+    <PageContainer>
       <PageHeader
         eyebrow="Family records"
-        title="Duplicate Resolution & Merge"
-        description="Review potential duplicate person records, compare details side by side, and run governed merges."
+        title="Duplicate resolution and merge"
+        description="Compare possible duplicate records side by side and merge confirmed matches with a documented reason."
         actions={
-          <Select
-            aria-label="Filter duplicate status"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="w-48"
-          >
-            <option value={DuplicateCandidateStatus.DETECTED}>Pending Review</option>
-            <option value={DuplicateCandidateStatus.MERGED}>Merged</option>
-            <option value={DuplicateCandidateStatus.NOT_A_DUPLICATE}>Dismissed</option>
-          </Select>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter duplicate status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-44"
+            >
+              <option value={DuplicateCandidateStatus.DETECTED}>Pending review</option>
+              <option value={DuplicateCandidateStatus.MERGED}>Merged</option>
+              <option value={DuplicateCandidateStatus.NOT_A_DUPLICATE}>Dismissed</option>
+            </Select>
+            <Button variant="outline" size="sm" onClick={() => void fetchCandidates()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Refresh
+            </Button>
+          </div>
         }
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {notice && <Alert variant="success">{notice}</Alert>}
+      {error && (
+        <ErrorState
+          title="Could not load duplicates"
+          message={error}
+          onRetry={() => void fetchCandidates()}
+        />
+      )}
 
-      <TableWrapper>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableHeaderCell>Person A</TableHeaderCell>
-              <TableHeaderCell>Person B</TableHeaderCell>
-              <TableHeaderCell>Score</TableHeaderCell>
-              <TableHeaderCell>Reason</TableHeaderCell>
-              <TableHeaderCell>Status</TableHeaderCell>
-              <TableHeaderCell className="text-right">Action</TableHeaderCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                  Loading duplicates...
-                </TableCell>
-              </TableRow>
-            ) : candidates.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                  No candidates found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              candidates.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <div lang="ne" className="font-semibold text-slate-900">
-                      {c.personA?.primaryNameNepali || c.personAId}
+      {loading ? (
+        <div
+          className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
+          aria-label="Loading duplicates"
+        >
+          <Skeleton className="h-80 w-full rounded-xl" />
+          <Skeleton className="h-96 w-full rounded-xl" />
+        </div>
+      ) : candidates.length === 0 ? (
+        <EmptyState
+          icon={Copy}
+          title="No duplicate candidates in this view"
+          description="When similar person records are detected, they will appear here for side-by-side comparison and merging."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+          {/* Left queue */}
+          <Card className="overflow-hidden">
+            <CardHeader className="py-3">
+              <CardTitle className="text-sm">Queue ({candidates.length})</CardTitle>
+            </CardHeader>
+            <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
+              {candidates.map((c) => {
+                const selected = activeCandidate?.id === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => void selectCandidate(c)}
+                    aria-current={selected ? 'true' : undefined}
+                    className={`block w-full p-4 text-left transition-colors ${
+                      selected
+                        ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200'
+                        : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p lang="ne" className="truncate text-sm font-semibold text-slate-900">
+                          {c.personA?.primaryNameNepali || 'Person A'}
+                        </p>
+                        <p lang="ne" className="truncate text-xs text-slate-600">
+                          vs {c.personB?.primaryNameNepali || 'Person B'}
+                        </p>
+                      </div>
+                      <Badge
+                        variant={
+                          c.confidenceScore >= 0.9
+                            ? 'danger'
+                            : c.confidenceScore >= 0.75
+                            ? 'warning'
+                            : 'info'
+                        }
+                      >
+                        {Math.round(c.confidenceScore * 100)}%
+                      </Badge>
                     </div>
-                    <div className="text-xs text-slate-500">
-                      {c.personA?.primaryNameEnglish || 'N/A'}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div lang="ne" className="font-semibold text-slate-900">
-                      {c.personB?.primaryNameNepali || c.personBId}
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      {c.personB?.primaryNameEnglish || 'N/A'}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        c.confidenceScore >= 0.9
-                          ? 'danger'
-                          : c.confidenceScore >= 0.75
-                          ? 'warning'
-                          : 'info'
-                      }
-                    >
-                      {Math.round(c.confidenceScore * 100)}%
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-xs text-slate-600">
-                    {c.detectionSignals?.reasons?.join(', ') || 'Similar name and branch'}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="neutral">{formatEnumLabel(c.status)}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button size="sm" variant="primary" onClick={() => void openCompareModal(c)}>
-                      Compare & Merge
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </TableWrapper>
-
-      {/* Side-by-Side Comparison & Merge Modal */}
-      {activeCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Duplicate Comparison & Governed Merge"
-            className="my-8 max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-          >
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Duplicate Comparison & Governed Merge
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Similarity score:{' '}
-                  <strong>{Math.round(activeCandidate.confidenceScore * 100)}%</strong> ·{' '}
-                  {activeCandidate.detectionSignals?.reasons?.join(', ') || 'Possible duplicate'}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => {
-                  setActiveCandidate(null);
-                  setComparison(null);
-                }}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
+                    <p className="mt-1.5 truncate text-xs text-slate-500">
+                      {c.detectionSignals?.reasons?.join(', ') || 'Similar name and branch'}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
+          </Card>
 
-            {loadingCompare ? (
-              <div className="py-12 text-center text-sm text-slate-500">
-                Loading comparison data...
-              </div>
-            ) : comparison ? (
-              <div className="space-y-6">
-                {bothClaimed && (
-                  <Alert variant="error" title="Merge blocked">
-                    Both profiles are claimed by separate user accounts. For identity safety, two
-                    claimed profiles cannot be merged directly (CANNOT_MERGE_CLAIMED_PERSONS).
-                  </Alert>
-                )}
-
-                {mergeError && <Alert variant="error">{mergeError}</Alert>}
-
-                {/* Primary Surviving Record Selector */}
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-                  <p className="mb-2 text-xs font-bold text-amber-900">
-                    Select Primary Surviving Person:
-                  </p>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <label
-                      className={`flex cursor-pointer items-center gap-3 rounded-lg border-2 bg-white p-3 ${
-                        survivingPersonId === comparison.personA.id
-                          ? 'border-maroon-600 bg-maroon-50/40'
-                          : 'border-slate-200'
-                      }`}
+          {/* Right comparison workspace */}
+          {activeCandidate ? (
+            <Card className="flex flex-col overflow-hidden">
+              <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Side-by-side comparison
+                    </h2>
+                    <Badge variant="neutral">{formatEnumLabel(activeCandidate.status)}</Badge>
+                    <Badge
+                      variant={activeCandidate.confidenceScore >= 0.9 ? 'danger' : 'warning'}
                     >
-                      <input
-                        type="radio"
-                        name="surviving"
-                        value={comparison.personA.id}
-                        checked={survivingPersonId === comparison.personA.id}
-                        onChange={() => setSurvivingPersonId(comparison.personA.id)}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900">
-                          <span lang="ne">{comparison.personA.primaryNameNepali}</span> (Person A)
-                        </p>
-                        <p className="truncate font-mono text-[11px] text-slate-500">
-                          {comparison.personA.id}
-                        </p>
-                      </div>
-                    </label>
-
-                    <label
-                      className={`flex cursor-pointer items-center gap-3 rounded-lg border-2 bg-white p-3 ${
-                        survivingPersonId === comparison.personB.id
-                          ? 'border-maroon-600 bg-maroon-50/40'
-                          : 'border-slate-200'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="surviving"
-                        value={comparison.personB.id}
-                        checked={survivingPersonId === comparison.personB.id}
-                        onChange={() => setSurvivingPersonId(comparison.personB.id)}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900">
-                          <span lang="ne">{comparison.personB.primaryNameNepali}</span> (Person B)
-                        </p>
-                        <p className="truncate font-mono text-[11px] text-slate-500">
-                          {comparison.personB.id}
-                        </p>
-                      </div>
-                    </label>
+                      {Math.round(activeCandidate.confidenceScore * 100)}% match
+                    </Badge>
                   </div>
+                  <p className="text-xs text-slate-600">
+                    {activeCandidate.detectionSignals?.reasons?.join(', ') ||
+                      'Possible duplicate detected'}
+                  </p>
                 </div>
+                {nextCandidate && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void selectCandidate(nextCandidate)}
+                  >
+                    <span>Next item</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                )}
+              </CardHeader>
 
-                {/* Side-by-Side Table */}
-                <TableWrapper>
-                  <Table className="text-xs">
-                    <TableHead>
-                      <TableRow>
-                        <TableHeaderCell className="w-1/4">Field</TableHeaderCell>
-                        <TableHeaderCell className="w-3/8">Person A</TableHeaderCell>
-                        <TableHeaderCell className="w-3/8">Person B</TableHeaderCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Name in Nepali</TableCell>
-                        <TableCell lang="ne" className="font-semibold text-slate-900">
-                          {comparison.personA.primaryNameNepali}
-                        </TableCell>
-                        <TableCell lang="ne" className="font-semibold text-slate-900">
-                          {comparison.personB.primaryNameNepali}
-                        </TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Name in English</TableCell>
-                        <TableCell>{comparison.personA.primaryNameEnglish || '—'}</TableCell>
-                        <TableCell>{comparison.personB.primaryNameEnglish || '—'}</TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Branch</TableCell>
-                        <TableCell>{comparison.personA.branchName || '—'}</TableCell>
-                        <TableCell>{comparison.personB.branchName || '—'}</TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Generation</TableCell>
-                        <TableCell>
-                          {comparison.personA.generation ? `G${comparison.personA.generation}` : '—'}
-                        </TableCell>
-                        <TableCell>
-                          {comparison.personB.generation ? `G${comparison.personB.generation}` : '—'}
-                        </TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Date of birth (BS)</TableCell>
-                        <TableCell>{comparison.personA.birthDateBs || '—'}</TableCell>
-                        <TableCell>{comparison.personB.birthDateBs || '—'}</TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold text-slate-500">Account claimed</TableCell>
-                        <TableCell>
-                          {comparison.personA.isClaimed ? (
-                            <Badge variant="warning">Claimed</Badge>
-                          ) : (
-                            <span className="text-slate-500">Unclaimed</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {comparison.personB.isClaimed ? (
-                            <Badge variant="warning">Claimed</Badge>
-                          ) : (
-                            <span className="text-slate-500">Unclaimed</span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </TableWrapper>
+              <CardContent className="flex-1 space-y-6">
+                {loadingCompare ? (
+                  <div className="space-y-3" aria-label="Loading comparison">
+                    <Skeleton className="h-20 w-full rounded-xl" />
+                    <Skeleton className="h-48 w-full rounded-xl" />
+                  </div>
+                ) : comparison ? (
+                  <>
+                    {bothClaimed && (
+                      <Alert variant="error" title="Merge blocked">
+                        Both profiles are claimed by separate user accounts. For identity safety,
+                        two claimed profiles cannot be merged directly
+                        (CANNOT_MERGE_CLAIMED_PERSONS).
+                      </Alert>
+                    )}
 
-                <form onSubmit={handleExecuteMerge} className="space-y-4">
+                    {mergeError && <Alert variant="error">{mergeError}</Alert>}
+
+                    {/* Surviving record selector */}
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                      <p className="mb-2 text-xs font-bold text-amber-900">
+                        Choose which record to keep:
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {[
+                          { person: comparison.personA, label: 'Person A' },
+                          { person: comparison.personB, label: 'Person B' },
+                        ].map(({ person, label }) => (
+                          <label
+                            key={person.id}
+                            className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 bg-white p-3 ${
+                              survivingPersonId === person.id
+                                ? 'border-maroon-600 bg-maroon-50/40'
+                                : 'border-slate-200'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="surviving"
+                              value={person.id}
+                              checked={survivingPersonId === person.id}
+                              onChange={() => setSurvivingPersonId(person.id)}
+                              className="mt-1"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900">
+                                <span lang="ne">{person.primaryNameNepali}</span>{' '}
+                                <span className="text-xs font-normal text-slate-500">
+                                  ({label})
+                                </span>
+                              </p>
+                              <IdWithCopy id={person.id} label="ID" className="mt-1" />
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <TableWrapper>
+                      <Table className="text-xs">
+                        <TableHead>
+                          <TableRow>
+                            <TableHeaderCell className="w-1/4">Field</TableHeaderCell>
+                            <TableHeaderCell>Person A</TableHeaderCell>
+                            <TableHeaderCell>Person B</TableHeaderCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {compareRows.map((row) => {
+                            const differs = row.a !== row.b;
+                            return (
+                              <TableRow key={row.label} className={differs ? 'bg-amber-50/50' : ''}>
+                                <TableCell className="font-semibold text-slate-600">
+                                  {row.label}
+                                  {differs && (
+                                    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                                      Differs
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell
+                                  lang={row.isNepali ? 'ne' : undefined}
+                                  className="text-slate-900"
+                                >
+                                  {row.a}
+                                </TableCell>
+                                <TableCell
+                                  lang={row.isNepali ? 'ne' : undefined}
+                                  className="text-slate-900"
+                                >
+                                  {row.b}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableWrapper>
+                  </>
+                ) : (
+                  mergeError && <Alert variant="error">{mergeError}</Alert>
+                )}
+              </CardContent>
+
+              {/* Anchored decision footer */}
+              {comparison && (
+                <form
+                  onSubmit={handleExecuteMerge}
+                  className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-slate-50 p-5"
+                >
                   <div className="space-y-1.5">
                     <label
                       htmlFor="merge-justification"
-                      className="block text-xs font-bold text-slate-800"
+                      className="block text-xs font-semibold text-slate-800"
                     >
-                      Merge Justification <span className="text-red-700">*</span>
+                      Merge justification <span className="text-red-700">*</span>
                     </label>
                     <Textarea
                       id="merge-justification"
@@ -448,11 +490,11 @@ export default function DuplicatesPage() {
                       placeholder="Explain why these two records represent the same person..."
                       value={justificationReason}
                       onChange={(e) => setJustificationReason(e.target.value)}
-                      className="text-xs"
+                      className="bg-white text-sm"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
                       type="button"
                       variant="secondary"
@@ -460,37 +502,29 @@ export default function DuplicatesPage() {
                       onClick={() => void handleDismiss()}
                       disabled={dismissing}
                     >
-                      Dismiss Candidate
+                      {dismissing ? 'Dismissing...' : 'Not a duplicate'}
                     </Button>
-
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setActiveCandidate(null);
-                          setComparison(null);
-                        }}
-                      >
-                        Close
-                      </Button>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        disabled={merging || bothClaimed}
-                      >
-                        {merging ? 'Merging...' : 'Execute Merge'}
-                      </Button>
-                    </div>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      disabled={merging || bothClaimed}
+                    >
+                      {merging ? 'Merging...' : 'Merge records'}
+                    </Button>
                   </div>
                 </form>
-              </div>
-            ) : null}
-          </div>
+              )}
+            </Card>
+          ) : (
+            <EmptyState
+              icon={Copy}
+              title="Select a candidate pair"
+              description="Choose a pair from the queue to compare details side by side."
+            />
+          )}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }
