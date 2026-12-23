@@ -113,6 +113,9 @@ services:
         value: "false"
       - key: COMMUNITY_REELS_ENABLED
         value: "false"
+      # COM-04: members' posts publish at once (owner, 24 Dec 2026); property/room, assistance, missing-person and reels are still reviewed.
+      - key: COMMUNITY_POSTS_AUTO_PUBLISH
+        value: "true"
       - key: COMMUNITY_REACTION_TYPE
         value: like
       - key: COMMUNITY_REACTION_COUNTS_PUBLIC

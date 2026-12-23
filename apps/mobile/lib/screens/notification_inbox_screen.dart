@@ -13,6 +13,7 @@ import 'calendar_event_detail_screen.dart';
 import 'oem_battery_checklist_screen.dart';
 import 'person_search_screen.dart';
 import 'official_notices_screen.dart';
+import 'link_requests_screen.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -80,6 +81,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       else if(target=='/broadcasts'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficialNoticesScreen(
         apiService:widget.apiService, initialNoticeId:notice['broadcastId'] is String?notice['broadcastId'] as String:null)));}
       else if(target=='/change-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MyChangeRequestsScreen(api:widget.apiService)));}
+      else if(target=='/link-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>LinkRequestsScreen(api:widget.apiService)));}
       else if(target=='/claims'){
         // Notifications intentionally omit private person IDs. Let the member
         // select an authorized person before opening a governed workflow.

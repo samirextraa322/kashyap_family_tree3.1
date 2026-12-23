@@ -2,5 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "cd ../.. && npx --yes pnpm@9.15.9 install --frozen-lockfile",
-  "buildCommand": "cd ../.. && npx --yes pnpm@9.15.9 build:packages && npx --yes pnpm@9.15.9 --filter @kashyap/admin build"
+  "buildCommand": "cd ../.. && npx --yes pnpm@9.15.9 build:packages && npx --yes pnpm@9.15.9 --filter @kashyap/admin build",
+  "git": {
+    "deploymentEnabled": {
+      "agent/*": false,
+      "agent/**": false
+    }
+  },
+  "ignoreCommand": "bash ../../scripts/vercel-skip-unchanged-admin.sh"
 }

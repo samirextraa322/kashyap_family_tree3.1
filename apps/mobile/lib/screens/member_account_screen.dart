@@ -14,6 +14,7 @@ import 'sign_in_screen.dart';
 import 'authenticator_screen.dart';
 import 'read_only_tree_screen.dart';
 import 'person_invitation_screen.dart';
+import 'link_requests_screen.dart';
 
 class MemberAccountScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -366,6 +367,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                         HeritageHeading(copy(ne: 'वंशावली', en: 'Genealogy')),
                         Card(
                             child: Column(children: [
+                          _link(
+                              Icons.family_restroom,
+                              copy(
+                                  ne: 'पारिवारिक सम्बन्ध',
+                                  en: 'Family connections'),
+                              () => _open(LinkRequestsScreen(api: widget.api))),
                           if (personId != null)
                             _link(
                                 Icons.account_tree_outlined,

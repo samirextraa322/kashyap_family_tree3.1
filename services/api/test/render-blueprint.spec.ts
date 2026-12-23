@@ -46,6 +46,7 @@ describe('Render free staging Blueprint', () => {
     expect(env).toMatchObject({
       NODE_ENV: 'production', AUTH_DEV_LOGIN_ENABLED: 'false', SEED_ADMINS: 'false', MEDIA_STORAGE_BACKEND: 's3',
       CHAT_BREAK_GLASS_ENABLED: 'false', RETENTION_PURGE_ENABLED: 'false', COMMUNITY_REELS_ENABLED: 'false',
+      COMMUNITY_POSTS_AUTO_PUBLISH: 'true',
       IMPORT_PROMOTION_ENABLED: 'false', COMMUNITY_REACTION_TYPE: 'like', COMMUNITY_REACTION_COUNTS_PUBLIC: 'false',
     });
   });

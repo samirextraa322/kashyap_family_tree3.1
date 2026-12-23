@@ -4,7 +4,8 @@ import type { PoolClient } from 'pg';
 import { CapabilityCohortService, communityReelsEnabled } from '../capabilities';
 import { communitySharing } from './community-privacy';
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional, Inject } from '@nestjs/common';
+import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
@@ -13,11 +14,42 @@ import { canSeeReactionCount, communityReactionConfig, storedReactionType } from
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'];
+/** COM-04: money or safety risk, so these are reviewed before publication even with auto-publish on. */
+const REVIEWED_CATEGORIES = ['MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE'];
 
 @Injectable()
 export class CommunityService {
   private readonly privacy=new PrivacyEngineService();
-  constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService) {}
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig) {}
+
+  private autoPublishes(category: string): boolean {
+    return this.config?.communityPosts.autoPublish === true && !REVIEWED_CATEGORIES.includes(category);
+  }
+
+  /**
+   * COM-04: the status an author's own change leaves a post in. A change never makes a hidden post visible:
+   * only a post that is PUBLISHED now, has no open report or escalation and is not a reel can stay published.
+   * Everything else goes (back) to review. The caller must hold the post row lock.
+   */
+  async statusAfterAuthorChange(post: { id: string; status: string }, category: string, client: PoolClient): Promise<'PUBLISHED' | 'PENDING'> {
+    if (post.status !== 'PUBLISHED' || !this.autoPublishes(category)) return 'PENDING';
+    const held = await client.query(
+      `SELECT 1 FROM community_reports WHERE post_id=$1 AND status='OPEN'
+       UNION ALL SELECT 1 FROM community_escalations WHERE post_id=$1 AND status='OPEN'
+       UNION ALL SELECT 1 FROM community_post_media WHERE post_id=$1 AND (reel_status IS NOT NULL OR reel_duration_seconds IS NOT NULL)
+       LIMIT 1`, [post.id]);
+    return held.rows.length ? 'PENDING' : 'PUBLISHED';
+  }
+
+  /** The one place a post is decided, by a moderator or automatically. The audit intent is what notifies the author. */
+  private async applyDecision(post: { id: string; status: string }, decision: string,
+    by: { actorId: string | null; actorRole?: string; details: Record<string, unknown> }, client: PoolClient) {
+    const row = (await client.query('UPDATE community_posts SET status=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *', [post.id, decision])).rows[0];
+    await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_MODERATED', entityType: 'community_post', entityId: post.id, actorId: by.actorId, actorRole: by.actorRole,
+      oldValue: { status: post.status }, newValue: { status: decision, ...by.details, version: row.version } }, client);
+    return row;
+  }
 
   async visiblePost(id: string, user: AuthenticatedUser, client?: PoolClient) {
     member(user);
@@ -162,7 +194,9 @@ export class CommunityService {
         VALUES ($1,$2,$3,$4,$5,'PENDING') RETURNING *`, [user.id, branchId, title, content, body.category])).rows[0];
       await this.saveRevision(row, user.id, 'Initial submission', client);
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
-      return this.dto(row, user);
+      if (!this.autoPublishes(row.category)) return this.dto(row, user);
+      // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
+      return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user);
     });
   }
 
@@ -187,12 +221,13 @@ export class CommunityService {
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before editing');
       if (body.category === 'ANNOUNCEMENT' && !canModerate(user, post.branch_id)) throw new ForbiddenException('Announcements require moderator authority');
       if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user);
+      const status = await this.statusAfterAuthorChange(post, body.category, client);
       const updated = (await client.query(`UPDATE community_posts SET title=$2,content=$3,category=$4,
-        status='PENDING',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`, [id,title,content,body.category])).rows[0];
+        status=$5,version=version+1,updated_at=now() WHERE id=$1 RETURNING *`, [id,title,content,body.category,status])).rows[0];
       await client.query("UPDATE community_post_appeals SET status='WITHDRAWN',resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id]);
       await this.saveRevision(updated,user.id,reason,client);
       await this.audit.recordAuditIntent({action:'COMMUNITY_POST_EDITED',entityType:'community_post',entityId:id,actorId:user.id,
-        oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status:'PENDING',reason}},client);
+        oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status,reason,...(status==='PUBLISHED'?{automatic:true}:{})}},client);
       return this.dto(updated,user);
     });
   }
@@ -205,14 +240,15 @@ export class CommunityService {
       if(post.version!==body.version)throw new ConflictException('Post changed; reload before changing sharing');
       if(post.category==='ANNOUNCEMENT'&&!canModerate(user,post.branch_id))throw new ForbiddenException('Announcements require moderator authority');
       if((post.locality?.district??null)===(input.locality?.district??null)&&(post.locality?.municipality??null)===(input.locality?.municipality??null)&&post.locality_visibility===body.localityVisibility&&post.contact_visibility===body.contactVisibility&&post.contact_consent===body.contactConsent)return {version:post.version,unchanged:true};
+      const status=await this.statusAfterAuthorChange(post,post.category,client);
       const updated=(await client.query(`UPDATE community_posts SET locality=$2,locality_visibility=$3,contact_visibility=$4,contact_consent=$5,
-        status='PENDING',version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *`,[id,input.locality?JSON.stringify(input.locality):null,body.localityVisibility,body.contactVisibility,body.contactConsent])).rows[0];
+        status=$6,version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *`,[id,input.locality?JSON.stringify(input.locality):null,body.localityVisibility,body.contactVisibility,body.contactConsent,status])).rows[0];
       await client.query("UPDATE community_post_appeals SET status='WITHDRAWN',resolved_at=NOW() WHERE post_id=$1 AND status='OPEN'",[id]);
       await this.saveRevision(updated,user.id,input.reason,client);
       // Audit the consent transition, never copy contact numbers or locality labels to delivery payloads.
       await this.audit.recordAuditIntent({action:'COMMUNITY_SHARING_CHANGED',entityType:'community_post',entityId:id,actorId:user.id,
         oldValue:{version:post.version,localityVisibility:post.locality_visibility,contactVisibility:post.contact_visibility},
-        newValue:{version:updated.version,localityVisibility:body.localityVisibility,contactVisibility:body.contactVisibility,contactConsent:body.contactConsent}},client);
+        newValue:{version:updated.version,localityVisibility:body.localityVisibility,contactVisibility:body.contactVisibility,contactConsent:body.contactConsent,...(status==='PUBLISHED'?{status,automatic:true}:{})}},client);
       return {version:updated.version};
     });
   }
@@ -466,11 +502,9 @@ export class CommunityService {
       await client.query(`INSERT INTO community_moderation_decisions(post_id,version,reviewer_user_id,decision,notes)
         VALUES($1,$2,$3,$4,$5)`,[id,post.version+1,user.id,body.decision,notes]);
       await client.query("UPDATE community_post_appeals SET status='RESOLVED',resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id]);
-      await client.query('UPDATE community_posts SET status=$2, version=version+1, updated_at=now() WHERE id=$1', [id,body.decision]);
       await client.query("UPDATE community_escalations SET status='RESOLVED',resolved_by=$2,resolved_at=now() WHERE post_id=$1 AND status='OPEN'",[id,user.id]);
       await client.query("UPDATE community_reports SET status='RESOLVED', reviewed_by=$2,review_notes=$3,resolved_at=now() WHERE post_id=$1 AND status='OPEN'", [id,user.id,notes]);
-      await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_MODERATED', entityType: 'community_post', entityId: id, actorId: user.id,
-        oldValue: {status:post.status}, newValue: {status:body.decision,notes,version:post.version+1} }, client);
+      await this.applyDecision(post, body.decision, { actorId: user.id, details: { notes } }, client);
       return { success: true };
     });
   }

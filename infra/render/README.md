@@ -54,7 +54,7 @@ Use a **separate, empty** Supabase database for staging. Don't point staging at 
 
 Render generates `JWT_SECRET`, `EMAIL_OTP_HASH_KEY`, `ACCESS_INVITE_HASH_KEY`, `MEDIA_HMAC_SECRET` and `MFA_ENCRYPTION_KEY` for you. Don't change them later, or every sign-in, code and signed link becomes invalid.
 
-4. Click **Apply**. The first build takes about 5–10 minutes. Auto-deploy is off, so later pushes don't deploy on their own. Use **Manual Deploy**, then **Deploy latest commit**, when you want to update.
+4. Click **Apply**. The first build takes about 5–10 minutes. If you change the service's repository, check that its build type is still **Docker** with `./infra/docker/api.Dockerfile`: on 24 Dec 2026 the service was found set to Node after a repository change, and builds failed. Auto-deploy is off, so later pushes don't deploy on their own. Use **Manual Deploy**, then **Deploy latest commit**, when you want to update.
 
 ## Step 3: check it started
 
@@ -158,6 +158,6 @@ The install and build commands are in `apps/admin/vercel.json`. The site calls t
 | `NEXT_PUBLIC_SOCKET_ORIGIN` | `https://kashyap-api-staging.onrender.com` |
 | `NEXT_PUBLIC_ENABLE_EMAIL_PILOT` | `true` |
 
-2. The project is not connected to GitHub, so pushes don't deploy it. Deploy with `vercel deploy --prod` from a clean export of the commit (`git archive`), never from a working folder that holds `.env` files.
+2. The project is connected to GitHub. A push to `feat/application-completion` that changes the admin site or shared packages deploys to production. Pushes that change neither are skipped, and `agent/*` branches never deploy.
 3. In Render, set `CORS_ORIGINS` to the exact site address, `https://kashyap-staging-admin.vercel.app` (no slash at the end). Until this is set, the site cannot sign in.
 4. Open the site and sign in with your admin email. The authenticator step is off while `AUTH_ADMIN_MFA_ENFORCED=false`. **Set it to `true` before any real family data goes in.**
