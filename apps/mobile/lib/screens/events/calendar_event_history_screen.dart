@@ -4,6 +4,8 @@ import '../../localization/launch_copy.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../calendar_session_guard.dart';
+import '../../widgets/look/app_icon.dart';
+import '../../theme/app_theme.dart';
 
 /// Who changed what, for people who manage the event.
 class CalendarEventHistoryScreen extends StatefulWidget {
@@ -91,7 +93,8 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
               for (final row in rows ?? <Map<String, dynamic>>[])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.history),
+                  leading: const AppIcon(AppGlyph.clock,
+                      color: AppTheme.sindoor),
                   title: Text(
                       '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
                   subtitle: row['createdAt'] is String

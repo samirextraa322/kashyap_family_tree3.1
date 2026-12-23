@@ -30,7 +30,6 @@ class CalendarDateTimeField extends StatelessWidget {
               helperText: helperText,
               helperMaxLines: 3,
               enabled: onTap != null,
-              border: const OutlineInputBorder(),
               prefixIcon: const Icon(Icons.calendar_today_outlined),
             ),
             child: Text(value ?? placeholder),

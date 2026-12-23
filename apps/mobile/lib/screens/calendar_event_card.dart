@@ -6,6 +6,7 @@ import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Who can see an event, in words. Unknown values are never shown as codes.
 String calendarAudienceText(BuildContext context, Object? scope) {
@@ -170,15 +171,18 @@ class CalendarEventCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 4),
-                    _line(Icons.event_outlined,
+                    _line(const AppIcon(AppGlyph.clock, size: 18, color: AppTheme.sindoor),
                         Text(calendarEventDateLine(context, event))),
                     if (location is String && location.isNotEmpty)
-                      _line(Icons.place_outlined,
+                      _line(const AppIcon(AppGlyph.pin, size: 18, color: AppTheme.sindoor),
                           Text('${labels['location']}: $location')),
                     _line(
-                        private
-                            ? Icons.lock_outline
-                            : Icons.visibility_outlined,
+                        Icon(
+                            private
+                                ? Icons.lock_outline
+                                : Icons.visibility_outlined,
+                            size: 18,
+                            color: AppTheme.textMuted),
                         Text(calendarAudienceText(
                             context, event['audienceScope']))),
                     if (cancelled)
@@ -186,7 +190,7 @@ class CalendarEventCard extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(labels['cancelled']!,
                             style: const TextStyle(
-                                color: AppTheme.heritageBrown,
+                                color: AppTheme.sindoor,
                                 fontWeight: FontWeight.bold)),
                       ),
                     if (ordinary)
@@ -229,10 +233,10 @@ class CalendarEventCard extends StatelessWidget {
     );
   }
 
-  Widget _line(IconData icon, Widget child) => Padding(
+  Widget _line(Widget icon, Widget child) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 18, color: AppTheme.textMuted),
+          Padding(padding: const EdgeInsets.only(top: 2), child: icon),
           const SizedBox(width: 8),
           Expanded(child: child),
         ]),

@@ -126,7 +126,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
         ne: 'स्वतन्त्र स्वीकृति पछि मूल कार्यक्रमको अर्को वर्षदेखि निजी सम्झना। तिथि तथा सांस्कृतिक नियम उपलब्ध छैनन्।',
         en: 'Private reminders start the year after the source event, after independent approval. Cultural recurrence is unavailable.',
       )),
-      if (errorMessage != null) Text(errorMessage, key: const ValueKey('recurrence-error'), style: const TextStyle(color: Colors.red)),
+      if (errorMessage != null) Text(errorMessage, key: const ValueKey('recurrence-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
       if (_busy) const LinearProgressIndicator(),
       if (!_expired) ...[
         if (widget.source != null) ...[

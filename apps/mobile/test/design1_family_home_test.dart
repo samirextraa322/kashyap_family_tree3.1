@@ -23,6 +23,7 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
+import 'package:kashyap_mobile/widgets/look/arch_frame.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
@@ -74,6 +75,8 @@ class _Backend {
   int directStatus = 201;
   int unread = 0;
   String name = 'Sita Sharma';
+  String? avatar;
+  List<Map<String, dynamic>> children = [];
   Completer<void>? hold;
   final writes = <String>[];
 
@@ -84,6 +87,7 @@ class _Backend {
       return jsonResponse({
         'id': 'me-user',
         'personId': linked ? 'p-me' : null,
+        if (avatar != null) 'avatarAssetId': avatar,
         'person': linked
             ? {'primaryNameEnglish': name, 'primaryNameNepali': 'सीता शर्मा'}
             : null,
@@ -99,6 +103,7 @@ class _Backend {
         'primaryNameEnglish': name,
         'gender': 'FEMALE',
         'livingStatus': 'LIVING',
+        'children': children,
       });
     }
     if (path == '/genealogy/people/p-me/tree') {
@@ -369,7 +374,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('Tomorrow'), findsNothing);
-      expect(find.text('Your reply: Going'), findsOneWidget);
+      expect(find.text('Going'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Your reply: Going')),
+          findsOneWidget);
       expect(find.text('Send wishes'), findsOneWidget);
       expect(find.byKey(const ValueKey('events-add')), findsOneWidget);
     });
@@ -417,7 +424,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Welcome, Sita'), findsOneWidget);
       expect(find.text('Thu, 24 Dec 2026'), findsOneWidget);
-      expect(find.byType(HeritagePaper), findsNothing);
+      expect(find.byKey(const ValueKey('home-guidance')), findsNothing);
       expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
       expect(find.text('Messages'), findsNothing);
     });
@@ -425,7 +432,7 @@ void main() {
     testWidgets('keeps the guidance card when not linked', (tester) async {
       await tester.pumpWidget(_home((_Backend()..linked = false).api()));
       await tester.pumpAndSettle();
-      expect(find.byType(HeritagePaper), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-guidance')), findsOneWidget);
       expect(find.text('Find my family'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-add-family')), findsNothing);
     });
@@ -446,7 +453,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sign in for family events and messages.'),
           findsOneWidget);
-      expect(find.text('Next in your family'), findsNothing);
+      expect(find.text('Coming up'), findsNothing);
+      expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
     });
 
     for (final entry in {
@@ -523,11 +531,70 @@ void main() {
       });
     }
 
-    testWidgets('an empty month offers to add a family event', (tester) async {
+    testWidgets('card with a birthday shows the person in the arch',
+        (tester) async {
+      final backend = _Backend()
+        ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-25')];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      expect(_inNext(find.byType(ArchFrame)), findsOneWidget);
+      expect(_inNext(find.text('Tomorrow · Birthday')), findsOneWidget);
+      expect(_inNext(find.text('Send wishes')), findsOneWidget);
+    });
+
+    testWidgets('a quiet day shows the next event', (tester) async {
+      final backend = _Backend()
+        ..events = [
+          _event('e-1', 'Fictional gathering', '2027-01-02T04:15:00Z')
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      expect(_inNext(find.text('Fictional gathering')), findsOneWidget);
+      expect(_inNext(find.text('Fictional hall')), findsOneWidget);
+      expect(_inNext(find.text('See event')), findsOneWidget);
+      expect(find.byType(ArchFrame), findsNothing);
+    });
+
+    testWidgets('an empty month without a photo asks for one', (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
       expect(find.text('No family dates in the next 30 days'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-add-photo')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-add-relative')), findsNothing);
+      expect(find.byKey(const ValueKey('home-add-event')), findsNothing);
+    });
+
+    testWidgets('with a photo and no family it asks to add a relative',
+        (tester) async {
+      await tester
+          .pumpWidget(_home((_Backend()..avatar = 'asset-1').api()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-add-relative')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-add-event')), findsNothing);
+    });
+
+    testWidgets('with a photo and family it offers to add an event',
+        (tester) async {
+      final backend = _Backend()
+        ..avatar = 'asset-1'
+        ..children = [
+          {
+            'id': 'r-1',
+            'personId': 'p-child',
+            'parentType': 'BIOLOGICAL',
+            'person': {
+              'id': 'p-child',
+              'primaryNameNepali': 'हरि',
+              'primaryNameEnglish': 'Hari',
+              'gender': 'MALE',
+              'livingStatus': 'LIVING',
+            },
+          }
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
       expect(find.text('Add a family event'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-add-relative')), findsNothing);
     });
 
     testWidgets('drops dates that arrive after the session changed',
@@ -606,6 +673,32 @@ void main() {
   });
 
   for (final language in ['en', 'ne']) {
+    for (final quiet in [true, false]) {
+      testWidgets('quiet cards fit 360 at 1.5 ($language, event: $quiet)',
+          (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(360, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final backend = _Backend()
+          ..name = 'Bishnu Prasad Kashyap Adhikari Upadhyaya Sharma'
+          ..events = [
+            if (quiet)
+              _event(
+                  'e-1',
+                  'विष्णु प्रसाद कश्यप अधिकारी उपाध्याय शर्माको जन्मोत्सव',
+                  '2027-01-02T04:15:00Z')
+          ];
+        await tester
+            .pumpWidget(_home(backend.api(), locale: Locale(language)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home-next-card')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('360x640 at 1.5 does not overflow ($language)',
         (tester) async {
       tester.view.devicePixelRatio = 1;

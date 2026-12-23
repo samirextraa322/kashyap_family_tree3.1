@@ -196,6 +196,35 @@ void main() {
   });
 
   for (final locale in ['en', 'ne']) {
+    testWidgets('long names and words fit 360 at 1.5 and scroll ($locale)',
+        (tester) async {
+      _phone(tester, 1.5);
+      const long = 'विष्णु प्रसाद कश्यप अधिकारी उपाध्याय शर्माको जन्मोत्सव';
+      await _open(
+          tester,
+          _event({
+            'title': long,
+            'location': 'Bishnu Prasad Kashyap Adhikari Upadhyaya Sharma house',
+            'description': long,
+            'startsAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(days: 9))
+                .toIso8601String(),
+            'canManage': true,
+            'canMessageOrganizer': true,
+          }),
+          locale: locale);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('detail-countdown')), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('detail-share')).hitTestable(),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final locale in ['en', 'ne']) {
     for (final scale in [1.0, 1.5]) {
       testWidgets('event page fits a small phone ($locale, $scale)',
           (tester) async {

@@ -13,6 +13,7 @@ import 'calendar_event_detail_screen.dart';
 import 'calendar_recurrence_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
+import '../widgets/look/app_icon.dart';
 
 class CalendarEventsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -724,7 +725,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             const SizedBox(height: 12),
             KeyedSubtree(key: startField, child: TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
               decoration: InputDecoration(labelText: labels['time'], helperText: copy(ne: 'वर्ष-महिना-दिन घण्टा:मिनेट · नेपाल समय', en: 'Year-month-day hour:minute · Nepal time'), helperMaxLines: 3,
-                prefixIcon: const Icon(Icons.calendar_today_outlined), border: const OutlineInputBorder()),
+                prefixIcon: const Icon(Icons.calendar_today_outlined)),
               onChanged: (_) { timeChanged = true; })),
           ],
           if(ordinary) ...[
@@ -907,7 +908,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             ? copy(ne: 'बाँकी सिर्जना पुनः प्रयास', en: 'Retry pending creation')
             : labels['create'],
         onPressed: !calendarSessionCurrent ? null : _create,
-        icon: const Icon(Icons.add),
+        icon: const AppIcon(AppGlyph.plus, size: 22, color: Colors.white),
         label: Text(pending
             ? copy(ne: 'पुनः प्रयास', en: 'Retry')
             : labels['create']!),

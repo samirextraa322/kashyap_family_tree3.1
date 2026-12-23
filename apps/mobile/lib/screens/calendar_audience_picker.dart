@@ -127,7 +127,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker> with Ca
       const SizedBox(height: 12),
       Text(copy(ne: 'प्रमाणित योग्य खाताहरू मात्र समावेश हुन्छन्। वंशज छनोटमा पूर्वज स्वयं र निजी वा संरक्षित अभिलेखका मार्ग समावेश हुँदैनन्।', en: 'Only eligible verified accounts are included; descendants exclude the ancestor and paths through private or protected records.')),
       Text(copy(ne: 'स्वीकृत सम्बन्ध समूह उपलब्ध छैनन्।', en: 'Authority-defined relationship groups are unavailable.')),
-      if (errorMessage != null) Text(errorMessage, style: const TextStyle(color: Colors.red)),
+      if (errorMessage != null) Text(errorMessage, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       if (_busy) const LinearProgressIndicator(),
       TextButton(onPressed: _busy ? null : _resolve, child: Text(copy(ne: 'समूह पूर्वावलोकन', en: 'Preview audience'))),
       if (_preview != null) ...[

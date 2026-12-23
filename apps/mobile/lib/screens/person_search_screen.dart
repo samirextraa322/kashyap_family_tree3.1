@@ -1,11 +1,14 @@
 import '../config/app_layout.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
 import 'family_events_screen.dart';
 import 'home_dashboard.dart';
 import 'member_account_screen.dart';
 import 'my_claims_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -315,43 +318,64 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
   }
 
+  /// The notifications button, or sign in for a visitor.
+  Widget? _accountButton() {
+    final copy = context.launchText;
+    if (widget.apiService.authToken != null) {
+      return IconButton(
+          tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
+          style: roundIconStyle(),
+          icon: const AppIcon(AppGlyph.bell,
+              size: 24, color: AppTheme.textDark),
+          onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                  builder: (_) => NotificationInboxScreen(
+                      apiService: widget.apiService,
+                      onEnablePush: widget.onEnablePush,
+                      onDisablePush: widget.onDisablePush))));
+    }
+    if (widget.onSignIn == null) return null;
+    return IconButton(
+        tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
+        style: roundIconStyle(),
+        onPressed: widget.onSignIn,
+        icon: const Icon(Icons.login));
+  }
+
+  List<Widget> _topActions() {
+    final account = _accountButton();
+    return [if (account != null) account, _messagesButton()];
+  }
+
+  /// Home has no app bar: the border sits at the very top and the greeting
+  /// carries the buttons.
+  Widget _homeBody() => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            const DhakaRibbon(),
+            Expanded(child: _tabBody()),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final chooser = _tab == AppTab.tree && _treeId == null;
     return Scaffold(
-      appBar: _tab == AppTab.home || chooser
+      appBar: chooser
           ? AppBar(
-              centerTitle: false,
-              title: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.editorial
-                            .copyWith(color: AppTheme.saffron, fontSize: 19)),
-                  ]),
-              actions: [
-                _messagesButton(),
-                if (widget.apiService.authToken != null)
-                  IconButton(
-                      tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
-                      icon: const Icon(Icons.notifications_none),
-                      onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => NotificationInboxScreen(
-                                  apiService: widget.apiService,
-                                  onEnablePush: widget.onEnablePush,
-                                  onDisablePush: widget.onDisablePush)))),
-                if (widget.apiService.authToken == null &&
-                    widget.onSignIn != null)
-                  IconButton(
-                      tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
-                      onPressed: widget.onSignIn,
-                      icon: const Icon(Icons.login)),
-              ],
+              flexibleSpace: const SafeArea(
+                  child: Align(
+                      alignment: Alignment.topCenter, child: DhakaRibbon())),
+              title: Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge),
+              actions: _topActions(),
             )
           : null,
       bottomNavigationBar: HeritageNavigation(
@@ -365,7 +389,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onSignOut: widget.onSignOut,
           onEnablePush: widget.onEnablePush,
           onDisablePush: widget.onDisablePush),
-      body: _tabBody(),
+      body: _tab == AppTab.home ? _homeBody() : _tabBody(),
     );
   }
 
@@ -575,6 +599,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 onProfile: () => _selectTab(AppTab.profile),
                 searchField: searchField,
                 searching: searching,
+                headerLeading: const DrawerButton(),
+                headerActions: _topActions(),
                 onSignIn: widget.onSignIn,
                 onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
                 onViewVerification: _openVerification,
