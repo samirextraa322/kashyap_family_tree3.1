@@ -4,6 +4,8 @@ import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/heritage.dart';
+import '../../widgets/look/app_icon.dart';
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
 
@@ -175,6 +177,13 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     final loadedCount = communityNumber(_comments.length, nepali: usesNepali);
     return Scaffold(
       appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
         title: Text(copy(ne: 'टिप्पणी', en: 'Comments')),
         actions: [
           if (widget.post['canViewReports'] == true)
@@ -201,95 +210,32 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           if (_loading) const LinearProgressIndicator(),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               children: [
                 if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softPeach,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(color: Colors.red),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: AppTheme.sindoor),
                     ),
                   ),
-                ..._comments.map((c) {
-                  final comment = c as Map;
-                  final authorTime = communityAuthorAndTime(
-                    authorName: memberName(comment, 'authorName',
-                        nepali: context.usesNepali),
-                    createdAt: comment['createdAt'],
-                    nepali: usesNepali,
-                  );
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  authorTime,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        color: AppTheme.textMuted,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(comment['content']?.toString() ?? ''),
-                                if (comment['parentCommentId'] != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '${copy(ne: 'जवाफ', en: 'Reply to')}: ${comment['parentContent'] ?? copy(ne: 'मूल टिप्पणी उपलब्ध छैन', en: 'Parent comment unavailable')}',
-                                      style:
-                                          Theme.of(context).textTheme.bodySmall,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              TextButton(
-                                onPressed: _busy || _loading
-                                    ? null
-                                    : () => setState(() => _replyTo = comment),
-                                child: Text(copy(ne: 'जवाफ', en: 'Reply')),
-                              ),
-                              IconButton(
-                                tooltip: copy(
-                                  ne: 'टिप्पणी रिपोर्ट',
-                                  en: 'Report comment',
-                                ),
-                                onPressed: _busy || _loading
-                                    ? null
-                                    : () => _report(comment),
-                                icon: const Icon(Icons.flag_outlined),
-                              ),
-                              if (comment['canRemove'] == true)
-                                IconButton(
-                                  tooltip: copy(
-                                    ne: 'टिप्पणी हटाउनुहोस्',
-                                    en: 'Remove comment',
-                                  ),
-                                  onPressed: _busy || _loading
-                                      ? null
-                                      : () => _remove(comment),
-                                  icon: const Icon(Icons.delete_outline),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
+                for (var i = 0; i < _comments.length; i++) ...[
+                  if (i > 0)
+                    const Divider(height: 1, color: AppTheme.outline),
+                  _buildCommentRow(context, _comments[i] as Map),
+                ],
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
@@ -396,6 +342,105 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  Widget _buildCommentRow(BuildContext context, Map comment) {
+    final usesNepali = context.usesNepali;
+    final copy = context.launchText;
+    final authorDisplay = communityAuthorName(
+      memberName(comment, 'authorName', nepali: usesNepali),
+      nepali: usesNepali,
+    );
+    final authorTime = communityAuthorAndTime(
+      authorName: memberName(comment, 'authorName', nepali: usesNepali),
+      createdAt: comment['createdAt'],
+      nepali: usesNepali,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HeritageAvatar(name: authorDisplay, size: 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  authorTime,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppTheme.textMuted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  comment['content']?.toString() ?? '',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                if (comment['parentCommentId'] != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '${copy(ne: 'जवाफ', en: 'Reply to')}: ${comment['parentContent'] ?? copy(ne: 'मूल टिप्पणी उपलब्ध छैन', en: 'Parent comment unavailable')}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.textMuted,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _busy || _loading
+                          ? null
+                          : () => setState(() => _replyTo = comment),
+                      child: Text(copy(ne: 'जवाफ', en: 'Reply')),
+                    ),
+                    IconButton(
+                      tooltip: copy(
+                        ne: 'टिप्पणी रिपोर्ट',
+                        en: 'Report comment',
+                      ),
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: _busy || _loading
+                          ? null
+                          : () => _report(comment),
+                      icon: const Icon(
+                        Icons.flag_outlined,
+                        size: 20,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                    if (comment['canRemove'] == true)
+                      IconButton(
+                        tooltip: copy(
+                          ne: 'टिप्पणी हटाउनुहोस्',
+                          en: 'Remove comment',
+                        ),
+                        constraints:
+                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                        onPressed: _busy || _loading
+                            ? null
+                            : () => _remove(comment),
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],

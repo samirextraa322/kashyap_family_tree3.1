@@ -1,12 +1,12 @@
 import 'dart:async';
-import '../theme/app_theme.dart';
-import '../widgets/heritage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
+import '../widgets/look/dhaka.dart';
 
 class SignInScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -155,310 +155,513 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
+  Widget _buildHeroPhoto(
+    BuildContext context, {
+    required double height,
+    required bool reduceMotion,
+  }) {
+    final hasLanguage = widget.onLanguageSelected != null;
+    final showPhoto = height > 0;
+    final topPad = MediaQuery.paddingOf(context).top;
+    return AnimatedContainer(
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      height: showPhoto ? height : (hasLanguage ? topPad + 64 : 0),
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(color: Colors.white),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (showPhoto)
+            Image.asset(
+              'assets/heritage/window.jpg',
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.2),
+              excludeFromSemantics: true,
+            ),
+          if (hasLanguage)
+            Positioned(
+              top: topPad + 8,
+              right: 12,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  shape: BoxShape.circle,
+                ),
+                child: LanguageMenu(onSelected: widget.onLanguageSelected!),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineLanguageRow(BuildContext context) {
+    final onSelected = widget.onLanguageSelected;
+    if (onSelected == null) {
+      return const SizedBox.shrink();
+    }
+    final nepali = context.usesNepali;
+    Widget item(String code, String label, bool selected) => Semantics(
+          button: true,
+          selected: selected,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: _busy ? null : () => onSelected(Locale(code)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Center(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color:
+                              selected ? AppTheme.textDark : AppTheme.textMuted,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        item('ne', 'नेपाली', nepali),
+        Text(
+          '·',
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: AppTheme.textMuted),
+        ),
+        item('en', 'English', !nepali),
+      ],
+    );
+  }
+
+  Widget _buildDestinationFields(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          widget.linkEmail
+              ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
+              : _email
+                  ? copy(ne: 'आफ्नो इमेल लेख्नुहोस्', en: 'Enter your email')
+                  : copy(
+                      ne: 'मोबाइल नम्बर लेख्नुहोस्',
+                      en: 'Enter your mobile number',
+                    ),
+          style: Theme.of(context).textTheme.headlineLarge,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _emailPilot && !widget.linkEmail
+              ? copy(
+                  ne: 'परीक्षणमा सहभागी हुन निमन्त्रणा पाएको इमेल प्रयोग गर्नुहोस्। पुष्टि कोड इमेलमा आउँछ।',
+                  en: 'Use the email address on your pilot invitation. We’ll send a sign-in code to that inbox.',
+                )
+              : _email
+                  ? copy(
+                      ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
+                      en: 'Your family tree, birthdays and events in one private place.',
+                    )
+                  : copy(
+                      ne: 'तपाईंको मोबाइलमा पुष्टि कोड पठाउँछौँ।',
+                      en: 'We’ll text you a verification code.',
+                    ),
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: AppTheme.textMuted,
+              ),
+        ),
+        if (kDebugMode &&
+            const bool.fromEnvironment('ENABLE_DEV_PREVIEW') &&
+            widget.onDevelopmentPreview != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: OutlinedButton.icon(
+              key: const Key('enter-development-preview'),
+              onPressed: widget.onDevelopmentPreview,
+              icon: const Icon(Icons.science_outlined),
+              label: const Text('Enter Development Preview'),
+            ),
+          ),
+        if (!widget.linkEmail && !_emailPilot)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text(copy(ne: 'मोबाइल', en: 'Mobile')),
+                  selected: !_email,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                            _email = false;
+                            _destination.clear();
+                            _error = null;
+                          }),
+                ),
+                ChoiceChip(
+                  key: const Key('sign-in-email-method'),
+                  label: Text(copy(ne: 'इमेल', en: 'Email')),
+                  selected: _email,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                            _email = true;
+                            _destination.clear();
+                            _error = null;
+                          }),
+                ),
+              ],
+            ),
+          ),
+        if (widget.linkEmail)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              copy(
+                ne: 'साइन इन गरेको पाँच मिनेटभित्र इमेल जोड्नुहोस्।',
+                en: 'Link your email within five minutes of signing in.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        const SizedBox(height: 18),
+        Text(
+          _email
+              ? copy(ne: 'इमेल ठेगाना', en: 'Email address')
+              : copy(ne: 'फोन नम्बर', en: 'Phone number'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppTheme.textDark,
+                fontWeight: FontWeight.w600,
+              ),
+        ),
+        const SizedBox(height: 6),
+        TextFormField(
+          key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
+          controller: _destination,
+          enabled: !_busy,
+          keyboardType:
+              _email ? TextInputType.emailAddress : TextInputType.phone,
+          textInputAction: TextInputAction.go,
+          onFieldSubmitted: (_) => _submit(),
+          autocorrect: false,
+          enableSuggestions: false,
+          autofillHints: [
+            _email ? AutofillHints.email : AutofillHints.telephoneNumber,
+          ],
+          decoration: InputDecoration(
+            hintText: _email ? 'you@example.com' : '+97798XXXXXXXX',
+            prefixIcon: Icon(
+              _email ? Icons.mail_outline : Icons.phone_outlined,
+              color: AppTheme.textMuted,
+            ),
+          ),
+          validator: (value) => (_email
+                      ? RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                      : RegExp(r'^\+?[0-9]{10,15}$'))
+                  .hasMatch(value?.trim() ?? '')
+              ? null
+              : _email
+                  ? copy(
+                      ne: 'मान्य इमेल ठेगाना लेख्नुहोस्।',
+                      en: 'Enter a valid email address.',
+                    )
+                  : copy(
+                      ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
+                      en: 'Enter a valid mobile number.',
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtpFields(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Center(
+          child: Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              color: AppTheme.softPeach,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              size: 40,
+              color: AppTheme.sindoor,
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+        Text(
+          _email
+              ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
+              : copy(ne: 'नम्बर पुष्टि गर्नुहोस्', en: 'Verify your number'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '${copy(ne: 'छ अङ्कको कोड लेख्नुहोस्।', en: 'Enter the six-digit code.')}\n${_destination.text.trim()}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 28),
+        TextFormField(
+          key: const Key('sign-in-code'),
+          controller: _code,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          textAlign: TextAlign.center,
+          maxLength: 6,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          style: const TextStyle(
+            fontSize: 24,
+            letterSpacing: 12,
+            color: AppTheme.textDark,
+          ),
+          decoration: InputDecoration(
+            labelText: copy(ne: 'पुष्टि कोड', en: 'Verification code'),
+            counterText: '',
+            hintText: '······',
+          ),
+          validator: (value) =>
+              RegExp(r'^[0-9]{6}$').hasMatch(value?.trim() ?? '')
+                  ? null
+                  : copy(
+                      ne: 'छ अङ्कको कोड लेख्नुहोस्।',
+                      en: 'Enter the six-digit code.',
+                    ),
+        ),
+        if (_email) ...[
+          const SizedBox(height: 12),
+          Text(
+            copy(
+              ne: 'कोड भेटिएन भने स्प्याम फोल्डर पनि हेर्नुहोस्।',
+              en: 'If the code hasn’t arrived, check your spam folder.',
+            ),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final media = MediaQuery.of(context);
+    final keyboardOpen = media.viewInsets.bottom > 0;
+    final showWelcomeChrome = !widget.linkEmail && _otpSessionId == null;
+    final availableHeight = media.size.height - media.viewInsets.bottom;
+    final photoHeight = !showWelcomeChrome
+        ? 0.0
+        : keyboardOpen || availableHeight < 520
+            ? 0.0
+            : (media.size.height * 0.42).clamp(140.0, 380.0);
+
     return Scaffold(
-      appBar: AppBar(
-          title: widget.linkEmail
-              ? Text(copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'))
-              : null,
-          actions: [
-            if (widget.onLanguageSelected != null)
-              LanguageMenu(onSelected: widget.onLanguageSelected!)
-          ]),
-      body: HeritagePaper(
-          child: LayoutBuilder(
-        builder: (context, constraints) => Center(
+      resizeToAvoidBottomInset: true,
+      appBar: showWelcomeChrome
+          ? null
+          : AppBar(
+              title: widget.linkEmail
+                  ? Text(copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'))
+                  : null,
+              actions: [
+                if (widget.onLanguageSelected != null)
+                  LanguageMenu(onSelected: widget.onLanguageSelected!),
+              ],
+            ),
+      body: Column(
+        children: [
+          if (showWelcomeChrome) ...[
+            _buildHeroPhoto(
+              context,
+              height: photoHeight,
+              reduceMotion: reduceMotion,
+            ),
+            if (photoHeight == 0) SizedBox(height: media.padding.top),
+            const DhakaRibbon(height: 10),
+          ],
+          Expanded(
             child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Form(
-                key: _form,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.accountDeletionConfirmed)
-                        Semantics(
-                            liveRegion: true,
-                            child: Text(
-                                accountDeletionLabels(
-                                    nepali: context.usesNepali)['done']!,
-                                key: const Key('account-deletion-confirmed'))),
-                      if (_otpSessionId == null) ...[
-                        Center(
-                            child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.asset('assets/heritage/tree.png',
-                                    height:
-                                        constraints.maxHeight > 650 ? 135 : 70,
-                                    width:
-                                        constraints.maxHeight > 650 ? 135 : 70,
-                                    fit: BoxFit.cover))),
-                        const SizedBox(height: 12),
-                        Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                            textAlign: TextAlign.center,
-                            style: AppTheme.editorial.copyWith(
-                                color: AppTheme.saffron, fontSize: 27)),
-                        const SizedBox(height: 6),
-                        Text(
-                            copy(
-                                ne: 'वंशावली र समुदाय',
-                                en: 'Lineage & Community'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: AppTheme.textMuted, fontSize: 12)),
-                        SizedBox(height: constraints.maxHeight > 650 ? 32 : 20),
-                        Text(
-                            widget.linkEmail
-                                ? copy(
-                                    ne: 'इमेल पुष्टि गर्नुहोस्',
-                                    en: 'Verify your email')
-                                : _email
-                                    ? copy(
-                                        ne: 'आफ्नो इमेल लेख्नुहोस्',
-                                        en: 'Enter your email')
-                                    : copy(
-                                        ne: 'मोबाइल नम्बर लेख्नुहोस्',
-                                        en: 'Enter your mobile number'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.headlineSmall),
-                        const SizedBox(height: 8),
-                        Text(
-                            _emailPilot && !widget.linkEmail
-                                ? copy(
-                                    ne:
-                                        'परीक्षणमा सहभागी हुन निमन्त्रणा पाएको इमेल प्रयोग गर्नुहोस्। पुष्टि कोड इमेलमा आउँछ।',
-                                    en:
-                                        'Use the email address on your pilot invitation. We’ll send a sign-in code to that inbox.')
-                                : _email
-                                    ? copy(
-                                        ne:
-                                            'तपाईंको इमेलमा पुष्टि कोड पठाउँछौँ।',
-                                        en:
-                                            'We’ll email you a verification code.')
-                                    : copy(
-                                        ne: 'तपाईंको मोबाइलमा पुष्टि कोड पठाउँछौँ।',
-                                        en: 'We’ll text you a verification code.'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall),
-                        const SizedBox(height: 20),
-                        if (kDebugMode &&
-                            const bool.fromEnvironment('ENABLE_DEV_PREVIEW') &&
-                            widget.onDevelopmentPreview != null)
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                24,
+                showWelcomeChrome ? 20 : 12,
+                24,
+                24 + media.padding.bottom,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (widget.accountDeletionConfirmed)
                           Padding(
-                              padding: const EdgeInsets.only(bottom: 16),
-                              child: FilledButton.icon(
-                                key: const Key('enter-development-preview'),
-                                onPressed: widget.onDevelopmentPreview,
-                                icon: const Icon(Icons.science_outlined),
-                                label: const Text('Enter Development Preview'),
-                              )),
-                        if (!widget.linkEmail && !_emailPilot)
-                          Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ChoiceChip(
-                                    label:
-                                        Text(copy(ne: 'मोबाइल', en: 'Mobile')),
-                                    selected: !_email,
-                                    onSelected: _busy
-                                        ? null
-                                        : (_) => setState(() {
-                                              _email = false;
-                                              _destination.clear();
-                                              _error = null;
-                                            })),
-                                ChoiceChip(
-                                    key: const Key('sign-in-email-method'),
-                                    label: Text(copy(ne: 'इमेल', en: 'Email')),
-                                    selected: _email,
-                                    onSelected: _busy
-                                        ? null
-                                        : (_) => setState(() {
-                                              _email = true;
-                                              _destination.clear();
-                                              _error = null;
-                                            })),
-                              ]),
-                        if (widget.linkEmail)
-                          Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Text(copy(
-                                  ne: 'साइन इन गरेको पाँच मिनेटभित्र इमेल जोड्नुहोस्।',
-                                  en: 'Link your email within five minutes of signing in.'))),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                            key:
-                                Key(_email ? 'sign-in-email' : 'sign-in-phone'),
-                            controller: _destination,
-                            enabled: !_busy,
-                            keyboardType: _email
-                                ? TextInputType.emailAddress
-                                : TextInputType.phone,
-                            textInputAction: TextInputAction.go,
-                            onFieldSubmitted: (_) => _submit(),
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            autofillHints: [
-                              _email
-                                  ? AutofillHints.email
-                                  : AutofillHints.telephoneNumber
-                            ],
-                            decoration: InputDecoration(
-                                labelText: _email
-                                    ? copy(
-                                        ne: 'इमेल ठेगाना', en: 'Email address')
-                                    : copy(ne: 'फोन नम्बर', en: 'Phone number'),
-                                hintText: _email
-                                    ? 'name@example.com'
-                                    : '+97798XXXXXXXX',
-                                prefixIcon: Icon(_email
-                                    ? Icons.mail_outline
-                                    : Icons.phone_outlined)),
-                            validator: (value) => (_email
-                                        ? RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                        : RegExp(r'^\+?[0-9]{10,15}$'))
-                                    .hasMatch(value?.trim() ?? '')
-                                ? null
-                                : _email
-                                    ? copy(
-                                        ne: 'मान्य इमेल ठेगाना लेख्नुहोस्।',
-                                        en: 'Enter a valid email address.')
-                                    : copy(
-                                        ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
-                                        en: 'Enter a valid mobile number.')),
-                      ] else ...[
-                        const SizedBox(height: 28),
-                        Center(
-                            child: Container(
-                                width: 90,
-                                height: 90,
-                                decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: .8),
-                                    borderRadius: BorderRadius.circular(16),
-                                    border:
-                                        Border.all(color: AppTheme.outline)),
-                                child: const Icon(Icons.lock_outline_rounded,
-                                    size: 42, color: AppTheme.saffron))),
-                        const SizedBox(height: 28),
-                        Text(
-                            _email
-                                ? copy(
-                                    ne: 'इमेल पुष्टि गर्नुहोस्',
-                                    en: 'Verify your email')
-                                : copy(
-                                    ne: 'नम्बर पुष्टि गर्नुहोस्',
-                                    en: 'Verify your number'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.headlineMedium),
-                        const SizedBox(height: 12),
-                        Text(
-                            '${copy(ne: 'छ अङ्कको कोड लेख्नुहोस्।', en: 'Enter the six-digit code.')}\n${_destination.text.trim()}',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall),
-                        const SizedBox(height: 36),
-                        TextFormField(
-                            key: const Key('sign-in-code'),
-                            controller: _code,
-                            enabled: !_busy,
-                            keyboardType: TextInputType.number,
-                            autofillHints: const [AutofillHints.oneTimeCode],
-                            textAlign: TextAlign.center,
-                            maxLength: 6,
-                            textInputAction: TextInputAction.done,
-                            onFieldSubmitted: (_) => _submit(),
-                            style: const TextStyle(
-                                fontSize: 24,
-                                letterSpacing: 12,
-                                color: AppTheme.heritageBrown),
-                            decoration: InputDecoration(
-                                labelText: copy(
-                                    ne: 'पुष्टि कोड', en: 'Verification code'),
-                                counterText: '',
-                                hintText: '······'),
-                            validator: (value) => RegExp(r'^[0-9]{6}$')
-                                    .hasMatch(value?.trim() ?? '')
-                                ? null
-                                : copy(
-                                    ne: 'छ अङ्कको कोड लेख्नुहोस्।',
-                                    en: 'Enter the six-digit code.')),
-                        const SizedBox(height: 12),
-                        if (_email)
-                          Text(
-                              copy(
-                                  ne: 'कोड भेटिएन भने स्प्याम फोल्डर पनि हेर्नुहोस्।',
-                                  en: 'If the code hasn’t arrived, check your spam folder.'),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodySmall),
-                      ],
-                      if (_error != null)
-                        Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            padding: const EdgeInsets.only(bottom: 12),
                             child: Semantics(
-                                liveRegion: true,
-                                child: Text(_error!,
-                                    key: const Key('sign-in-error'),
-                                    style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)))),
-                      const SizedBox(height: 20),
-                      FilledButton(
+                              liveRegion: true,
+                              child: Text(
+                                accountDeletionLabels(
+                                  nepali: context.usesNepali,
+                                )['done']!,
+                                key: const Key('account-deletion-confirmed'),
+                              ),
+                            ),
+                          ),
+                        if (_otpSessionId == null)
+                          _buildDestinationFields(context)
+                        else
+                          _buildOtpFields(context),
+                        if (_error != null)
+                          Container(
+                            margin: const EdgeInsets.only(top: 14),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softPeach,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline,
+                                    size: 18,
+                                    color: AppTheme.sindoor,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _error!,
+                                      key: const Key('sign-in-error'),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: AppTheme.textDark),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 18),
+                        FilledButton(
                           key: const Key('sign-in-submit'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.sindoor,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(54),
+                          ),
                           onPressed: _busy ? null : () => _submit(),
-                          child: Text(_busy
-                              ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                              : _otpSessionId == null
-                                  ? copy(ne: 'कोड पठाउनुहोस्', en: 'Send code')
-                                  : copy(
-                                      ne: 'पुष्टि गर्नुहोस्',
-                                      en: widget.linkEmail
-                                          ? 'Verify email'
-                                          : 'Verify and sign in'))),
-                      const SizedBox(height: 12),
-                      if (_otpSessionId != null)
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          children: [
-                            TextButton(
-                              key: const Key('sign-in-resend'),
-                              onPressed: _busy || _cooldown > 0
-                                  ? null
-                                  : () => _submit(resend: true),
-                              child: Text(_cooldown > 0
-                                  ? copy(
-                                      ne: 'फेरि पठाउन $_cooldown सेकेन्ड',
-                                      en: 'Resend in $_cooldown s')
-                                  : copy(
-                                      ne: 'कोड फेरि पठाउनुहोस्',
-                                      en: 'Resend code')),
-                            ),
-                            TextButton(
-                              key: const Key('sign-in-change-destination'),
-                              onPressed: _busy ? null : _changeDestination,
-                              child: Text(_email
-                                  ? copy(
-                                      ne: 'इमेल बदल्नुहोस्', en: 'Change email')
-                                  : copy(
-                                      ne: 'नम्बर बदल्नुहोस्',
-                                      en: 'Change number')),
-                            ),
-                          ],
+                          child: Text(
+                            _busy
+                                ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+                                : _otpSessionId == null
+                                    ? copy(
+                                        ne: 'कोड पठाउनुहोस्',
+                                        en: 'Send code',
+                                      )
+                                    : copy(
+                                        ne: 'पुष्टि गर्नुहोस्',
+                                        en: widget.linkEmail
+                                            ? 'Verify email'
+                                            : 'Verify and sign in',
+                                      ),
+                          ),
                         ),
-                      if (!widget.linkEmail && _otpSessionId == null)
-                        TextButton(
+                        if (_otpSessionId != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              children: [
+                                TextButton(
+                                  key: const Key('sign-in-resend'),
+                                  onPressed: _busy || _cooldown > 0
+                                      ? null
+                                      : () => _submit(resend: true),
+                                  child: Text(
+                                    _cooldown > 0
+                                        ? copy(
+                                            ne: 'फेरि पठाउन $_cooldown सेकेन्ड',
+                                            en: 'Resend in $_cooldown s',
+                                          )
+                                        : copy(
+                                            ne: 'कोड फेरि पठाउनुहोस्',
+                                            en: 'Resend code',
+                                          ),
+                                  ),
+                                ),
+                                TextButton(
+                                  key: const Key('sign-in-change-destination'),
+                                  onPressed: _busy ? null : _changeDestination,
+                                  child: Text(
+                                    _email
+                                        ? copy(
+                                            ne: 'इमेल बदल्नुहोस्',
+                                            en: 'Change email',
+                                          )
+                                        : copy(
+                                            ne: 'नम्बर बदल्नुहोस्',
+                                            en: 'Change number',
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (showWelcomeChrome) ...[
+                          const SizedBox(height: 8),
+                          _buildInlineLanguageRow(context),
+                          TextButton(
                             onPressed: _busy ? null : widget.onBrowsePublic,
-                            child: Text(copy(
+                            child: Text(
+                              copy(
                                 ne: 'सार्वजनिक वंशवृक्ष हेर्नुहोस्',
-                                en: 'Browse public tree'))),
-                    ])),
+                                en: 'Browse public tree',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-        )),
-      )),
+        ],
+      ),
     );
   }
 }

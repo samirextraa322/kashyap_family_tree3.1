@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/oem_battery_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 import 'oem_battery_checklist_screen.dart';
 
 /// Device notifications, the background checklist and inbox preferences.
@@ -144,62 +146,116 @@ class _NotificationSettingsScreenState
     final preferences = _preferences;
     return Scaffold(
       appBar: AppBar(
-          title: Text(copy(ne: 'सूचना सेटिङ', en: 'Notification settings'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        if (widget.onEnablePush != null) ...[
-          Text(copy(ne: 'उपकरण सूचना', en: 'Device notifications')),
-          Wrap(spacing: 8, children: [
-            OutlinedButton(
-                onPressed: _busy ? null : _enable,
-                child: Text(
-                    copy(ne: 'उपकरण सूचना खोल्नुहोस्', en: 'Enable'))),
-            if (widget.onDisablePush != null)
-              OutlinedButton(
-                  onPressed: _busy ? null : _disable,
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'सूचना सेटिङ', en: 'Notification settings')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
+          if (widget.onEnablePush != null) ...[
+            Text(
+              copy(ne: 'उपकरण सूचना', en: 'Device notifications'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: _busy ? null : _enable,
                   child: Text(
-                      copy(ne: 'उपकरण सूचना बन्द गर्नुहोस्', en: 'Disable'))),
-          ]),
-          if (pushStatus != null) Text(pushStatus),
-        ],
-        if (defaultTargetPlatform == TargetPlatform.android)
-          ListTile(
-            key: const ValueKey('oem-battery-checklist-tile'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.battery_saver_outlined),
-            title: Text(copy(
-              ne: 'पृष्ठभूमि सूचना जाँचसूची',
-              en: 'Background notification checklist',
-            )),
-            subtitle: Text(copy(
-              ne: 'रिमाइन्डर समयमै आउन ब्याट्री सेटिङ जाँच गर्नुहोस्',
-              en: 'Keep reminders reliable on this device',
-            )),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _busy ? null : _openOemChecklist,
+                    copy(ne: 'उपकरण सूचना खोल्नुहोस्', en: 'Enable'),
+                  ),
+                ),
+                if (widget.onDisablePush != null)
+                  OutlinedButton(
+                    onPressed: _busy ? null : _disable,
+                    child: Text(
+                      copy(ne: 'उपकरण सूचना बन्द गर्नुहोस्', en: 'Disable'),
+                    ),
+                  ),
+              ],
+            ),
+            if (pushStatus != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  pushStatus,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+          if (defaultTargetPlatform == TargetPlatform.android)
+            ListTile(
+              key: const ValueKey('oem-battery-checklist-tile'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(
+                Icons.battery_saver_outlined,
+                color: AppTheme.textDark,
+              ),
+              title: Text(copy(
+                ne: 'पृष्ठभूमि सूचना जाँचसूची',
+                en: 'Background notification checklist',
+              )),
+              subtitle: Text(
+                copy(
+                  ne: 'रिमाइन्डर समयमै आउन ब्याट्री सेटिङ जाँच गर्नुहोस्',
+                  en: 'Keep reminders reliable on this device',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              trailing:
+                  const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+              onTap: _busy ? null : _openOemChecklist,
+            ),
+          const Divider(color: AppTheme.outline),
+          Text(
+            copy(ne: 'सूचना प्राथमिकताहरू', en: 'Preferences'),
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-        const Divider(),
-        Text(copy(ne: 'सूचना प्राथमिकताहरू', en: 'Preferences'),
-            style: Theme.of(context).textTheme.titleMedium),
-        if (_failed) ...[
-          Text(copy(
-              ne: 'प्राथमिकता लोड वा सुरक्षित हुन सकेन।',
-              en: 'Preferences could not be loaded or saved.')),
-          TextButton(
-              onPressed: _load,
-              child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
-        ],
-        if (preferences != null)
-          for (final item in <(String, String)>[
-            ('inAppEnabled', copy(ne: 'इन एप सूचना', en: 'In app')),
-            ('workflowEnabled', copy(ne: 'दाबी र संशोधन', en: 'Workflows')),
-            ('chatEnabled', copy(ne: 'सन्देश', en: 'Messages')),
-            ('familyEventsEnabled', copy(ne: 'कार्यक्रम', en: 'Events')),
-          ])
-            SwitchListTile(
+          if (_failed) ...[
+            const SizedBox(height: 8),
+            Text(
+              copy(
+                ne: 'प्राथमिकता लोड वा सुरक्षित हुन सकेन।',
+                en: 'Preferences could not be loaded or saved.',
+              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppTheme.sindoor),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _load,
+                child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+              ),
+            ),
+          ],
+          if (preferences != null)
+            for (final item in <(String, String)>[
+              ('inAppEnabled', copy(ne: 'इन एप सूचना', en: 'In app')),
+              ('workflowEnabled', copy(ne: 'दाबी र संशोधन', en: 'Workflows')),
+              ('chatEnabled', copy(ne: 'सन्देश', en: 'Messages')),
+              ('familyEventsEnabled', copy(ne: 'कार्यक्रम', en: 'Events')),
+            ])
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: Text(item.$2),
                 value: preferences[item.$1] == true,
-                onChanged: _busy ? null : (v) => _preference(item.$1, v)),
-      ]),
+                onChanged: _busy ? null : (v) => _preference(item.$1, v),
+              ),
+        ],
+      ),
     );
   }
 }

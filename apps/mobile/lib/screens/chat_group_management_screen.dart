@@ -3,12 +3,19 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
+import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
   final preferred = nepali ? p.primaryNameNepali : p.primaryNameEnglish;
   final fallback = nepali ? p.primaryNameEnglish : p.primaryNameNepali;
-  if (preferred != null && preferred.trim().isNotEmpty) return preferred;
-  if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+  if (preferred != null && preferred.trim().isNotEmpty) {
+    return preferred;
+  }
+  if (fallback != null && fallback.trim().isNotEmpty) {
+    return fallback;
+  }
   return nepali ? 'सदस्य' : 'Member';
 }
 
@@ -97,29 +104,218 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
     final labels = chatGroupLabels(nepali: usesNepali);
-    return Scaffold(appBar:AppBar(title:Text(labels['info']!),actions:[IconButton(tooltip:context.launchText(ne:'समूह पुनः लोड गर्नुहोस्',en:'Refresh group'),onPressed:_busy?null:_reload,icon:const Icon(Icons.refresh))]),
-    body:ListView(padding:const EdgeInsets.all(16),children:[if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
-      if(_info!=null)...[
-        Text('${_info!['title']} · ${_info!['myRole']} · ${_info!['memberCount']}'),Text(_info!['description']??''),
-        if(_info!['canManage']==true)...[
-          TextField(controller:_title,maxLength:150,decoration:InputDecoration(labelText:labels['title'])),
-          TextField(controller:_description,maxLength:1000,decoration:InputDecoration(labelText:labels['description'])),
-          FilledButton(onPressed:_busy?null:()=>_change('','PATCH',{'title':_title.text.trim(),'description':_description.text.trim()}),child:Text(labels['save']!)),
-          TextField(controller:_query,decoration:InputDecoration(labelText:labels['search']),onChanged:(_)=>setState((){})),
-          TextButton(onPressed:_busy||_query.text.trim().length<2?null:_search,child:Text(labels['search']!)),
-          ..._people.map((p)=>TextButton(onPressed:_busy?null:()=>_change('/members','POST',{'personId':p.id}),child:Text('${labels['add']}: ${_name(p, nepali: usesNepali)}'))),
+    return Scaffold(
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(labels['info']!),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: context.launchText(
+                ne: 'समूह पुनः लोड गर्नुहोस्',
+                en: 'Refresh group',
+              ),
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.stone,
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: _busy ? null : _reload,
+              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+            ),
+          ),
         ],
-        ...(_info!['members'] as List).map((m)=>Card(child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('${m['name']} · ${m['role']}'),Wrap(spacing:8,children:[
-            if(_info!['isOwner']==true&&m['role']!='OWNER')...[
-              TextButton(onPressed:_busy?null:()=>_change('/members/${m['userId']}','PATCH',{'role':m['role']=='ADMIN'?'MEMBER':'ADMIN'}),child:Text(labels[m['role']=='ADMIN'?'demote':'promote']!)),
-              TextButton(onPressed:_busy?null:()=>_change('/owner','POST',{'userId':m['userId']},confirm:labels['transfer']),child:Text(labels['transfer']!)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: [
+          if (_error != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.softPeach,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 20,
+                    color: AppTheme.sindoor,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _error!,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: AppTheme.textDark),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_info != null) ...[
+            Text(
+              '${_info!['title']} · ${_info!['myRole']} · ${_info!['memberCount']}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if ((_info!['description'] as String? ?? '').isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                _info!['description'] as String,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
-            if(_info!['canManage']==true&&m['role']!='OWNER'&&(_info!['isOwner']==true||m['role']=='MEMBER'))
-              TextButton(onPressed:_busy?null:()=>_change('/members/${m['userId']}','DELETE',{},confirm:labels['remove']),child:Text(labels['remove']!)),
-          ]),
-        ])))),Text(labels['historyNote']!),Text(labels['transferNote']!),
-      ],
-    ]));
+            if (_info!['canManage'] == true) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _title,
+                maxLength: 150,
+                decoration: InputDecoration(labelText: labels['title']),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _description,
+                maxLength: 1000,
+                decoration: InputDecoration(labelText: labels['description']),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () => _change('', 'PATCH', {
+                          'title': _title.text.trim(),
+                          'description': _description.text.trim(),
+                        }),
+                child: Text(labels['save']!),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _query,
+                decoration: InputDecoration(labelText: labels['search']),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton(
+                  onPressed:
+                      _busy || _query.text.trim().length < 2 ? null : _search,
+                  child: Text(labels['search']!),
+                ),
+              ),
+              for (final p in _people)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _change('/members', 'POST', {'personId': p.id}),
+                    child: Text('${labels['add']}: ${_name(p, nepali: usesNepali)}'),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 16),
+            for (final m in _info!['members'] as List) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        HeritageAvatar(
+                          name: (m['name'] ?? '').toString(),
+                          size: 40,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            '${m['name']} · ${m['role']}',
+                            style: Theme.of(context).textTheme.bodyLarge,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        if (_info!['isOwner'] == true && m['role'] != 'OWNER') ...[
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _change(
+                                      '/members/${m['userId']}',
+                                      'PATCH',
+                                      {
+                                        'role': m['role'] == 'ADMIN'
+                                            ? 'MEMBER'
+                                            : 'ADMIN',
+                                      },
+                                    ),
+                            child: Text(
+                              labels[m['role'] == 'ADMIN'
+                                  ? 'demote'
+                                  : 'promote']!,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _change(
+                                      '/owner',
+                                      'POST',
+                                      {'userId': m['userId']},
+                                      confirm: labels['transfer'],
+                                    ),
+                            child: Text(labels['transfer']!),
+                          ),
+                        ],
+                        if (_info!['canManage'] == true &&
+                            m['role'] != 'OWNER' &&
+                            (_info!['isOwner'] == true ||
+                                m['role'] == 'MEMBER'))
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _change(
+                                      '/members/${m['userId']}',
+                                      'DELETE',
+                                      {},
+                                      confirm: labels['remove'],
+                                    ),
+                            child: Text(labels['remove']!),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppTheme.outline),
+            ],
+            const SizedBox(height: 16),
+            Text(
+              labels['historyNote']!,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              labels['transferNote']!,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

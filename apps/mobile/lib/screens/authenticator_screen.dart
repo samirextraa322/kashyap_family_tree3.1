@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
 
 /// Keeps authenticator material in this route's memory only.
 class AuthenticatorScreen extends StatefulWidget {
@@ -101,7 +102,22 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
       ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (_busy) const LinearProgressIndicator(),
-        if (errorMessage != null) Text(errorMessage, style: const TextStyle(color: Colors.red)),
+        if (errorMessage != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.softPeach,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              errorMessage,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppTheme.sindoor),
+            ),
+          ),
         if (_status == null) ElevatedButton(onPressed: _busy ? null : _load, child: Text(copy(ne: 'सुरक्षा जाँच पुनः प्रयास गर्नुहोस्', en: 'Retry security check'))),
         if (_recoveryCodes != null) ...[
           Text(copy(ne: 'यी रिकभरी कोडहरू सुरक्षित स्थानमा अफलाइन राख्नुहोस्। प्रत्येक कोड फोन साइन इनपछि एकपटक काम गर्छ। सबै प्रमाण हराएमा फोन साइन इन मात्रले पहुँच फिर्ता हुँदैन।', en: 'Save these recovery codes offline in a safe place. Each works once after phone sign-in. If all credentials are lost, phone sign-in alone cannot restore access.')),

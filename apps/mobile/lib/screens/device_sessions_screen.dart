@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 class DeviceSessionsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -86,35 +88,137 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       _ => copy(ne: 'उपकरण', en: 'Device'),
     };
   }
-  Widget _device(BuildContext context, Map<String,dynamic> item) {
+  Widget _device(BuildContext context, Map<String, dynamic> item) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final label = item['label'];
-    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(_deviceName(context,item),style:Theme.of(context).textTheme.titleMedium),
-      if(label is String && label.trim().isNotEmpty) Text(label),
-      Text('${copy(ne:'साइन इन',en:'Signed in')}: ${friendlyDateTime(item['authenticatedAt']??item['createdAt'],nepali:nepali)}'),
-      Text('${copy(ne:'म्याद',en:'Ends')}: ${friendlyDateTime(item['expiresAt'],nepali:nepali)}'),
-      if(item['isCurrent']!=true)
-        OutlinedButton(onPressed:_busy?null:()=>_revoke(item['id'] as String),child:Text(copy(ne:'साइन आउट गर्नुहोस्',en:'Sign out device'))),
-    ])));
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: item['isCurrent'] == true ? AppTheme.stone : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.outline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _deviceName(context, item),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (label is String && label.trim().isNotEmpty) Text(label),
+          const SizedBox(height: 4),
+          Text(
+            '${copy(ne: 'साइन इन', en: 'Signed in')}: ${friendlyDateTime(item['authenticatedAt'] ?? item['createdAt'], nepali: nepali)}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Text(
+            '${copy(ne: 'म्याद', en: 'Ends')}: ${friendlyDateTime(item['expiresAt'], nepali: nepali)}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (item['isCurrent'] != true) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _revoke(item['id'] as String),
+              child: Text(copy(ne: 'साइन आउट गर्नुहोस्', en: 'Sign out device')),
+            ),
+          ],
+        ],
+      ),
+    );
   }
+
   @override
-  Widget build(BuildContext context){
+  Widget build(BuildContext context) {
     final copy = context.launchText;
     final errorMessage = _errorMessage(context);
     final destructive = Theme.of(context).colorScheme.error;
-    return Scaffold(appBar:AppBar(title:Text(copy(ne:'मेरा उपकरणहरू',en:'My devices'))),
-    body:RefreshIndicator(onRefresh:()=>_load(),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
-      Text(copy(ne:'उपकरणका नाम ग्राहकले दिएको विवरण हुन्।',en:'Device names are reported by the device and are not proof of which device it is.')),
-      if(errorMessage!=null)Semantics(liveRegion:true,child:Text(errorMessage)),
-      if(_busy)const Center(child:CircularProgressIndicator()),
-      for(final item in _items)_device(context,item),
-      if(_next!=null)TextButton(onPressed:_busy?null:()=>_load(_next),child:Text(copy(ne:'अर्को पृष्ठ',en:'Next devices'))),
-      TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'सूची ताजा गर्नुहोस्',en:'Refresh devices'))),
-      const SizedBox(height:24),
-      OutlinedButton(key:const ValueKey('logout-all'),style:OutlinedButton.styleFrom(foregroundColor:destructive,side:BorderSide(color:destructive),minimumSize:const Size.fromHeight(48)),
-        onPressed:_busy?null:_logoutAll,child:Text(copy(ne:'सबै उपकरणबाट साइन आउट',en:'Sign out everywhere'))),
-    ])));
+    return Scaffold(
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'मेरा उपकरणहरू', en: 'My devices')),
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => _load(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          children: [
+            Text(
+              copy(
+                ne: 'उपकरणका नाम ग्राहकले दिएको विवरण हुन्।',
+                en: 'Device names are reported by the device and are not proof of which device it is.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (errorMessage != null)
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppTheme.softPeach,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    errorMessage,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: AppTheme.sindoor),
+                  ),
+                ),
+              ),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            for (final item in _items) _device(context, item),
+            if (_next != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _busy ? null : () => _load(_next),
+                  child: Text(copy(ne: 'अर्को पृष्ठ', en: 'Next devices')),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _busy ? null : () => _load(),
+                child:
+                    Text(copy(ne: 'सूची ताजा गर्नुहोस्', en: 'Refresh devices')),
+              ),
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton(
+              key: const ValueKey('logout-all'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: destructive,
+                side: BorderSide(color: destructive),
+                minimumSize: const Size.fromHeight(50),
+              ),
+              onPressed: _busy ? null : _logoutAll,
+              child: Text(
+                copy(
+                  ne: 'सबै उपकरणबाट साइन आउट',
+                  en: 'Sign out everywhere',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

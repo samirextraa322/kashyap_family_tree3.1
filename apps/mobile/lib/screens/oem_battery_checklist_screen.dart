@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/oem_battery_service.dart';
-import '../widgets/heritage.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 class OemBatteryChecklistScreen extends StatefulWidget {
   final OemBatteryService? service;
@@ -35,14 +36,18 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
   }
 
   Future<void> _openDeepLink(Future<bool> Function() openPrimary) async {
-    if (_openingSettings) return;
+    if (_openingSettings) {
+      return;
+    }
     setState(() {
       _openingSettings = true;
       _settingsStatusKey = null;
     });
     try {
       try {
-        if (await openPrimary()) return;
+        if (await openPrimary()) {
+          return;
+        }
       } catch (_) {
         // Fall back to the app's settings page.
       }
@@ -103,6 +108,13 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
         title: Text(copy(
           ne: 'पृष्ठभूमि सूचना जाँचसूची',
           en: 'Background delivery checklist',
@@ -111,57 +123,67 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
       body: guide == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
-                Card(
-                  child: HeritagePaper(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            copy(
-                              ne: 'रिमाइन्डर समयमै आउन किन यो आवश्यक छ?',
-                              en: 'Why reminders need background activity',
-                            ),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(copy(
-                            ne: 'धेरै एन्ड्रोइड फोनका ब्याट्री प्रबन्धकहरूले एप बन्द हुँदा सूचना रोक्छन्। बिहानको रिमाइन्डर र परिवारका सूचनाहरू समयमै आउन तलका सेटिङहरू जाँच गर्नुहोस्।',
-                            en: 'Many Android battery managers stop apps when they are closed. Check the settings below so reminders and family announcements arrive on time.',
-                          )),
-                        ],
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppTheme.stone,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        copy(
+                          ne: 'रिमाइन्डर समयमै आउन किन यो आवश्यक छ?',
+                          en: 'Why reminders need background activity',
+                        ),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Text(
+                        copy(
+                          ne: 'धेरै एन्ड्रोइड फोनका ब्याट्री प्रबन्धकहरूले एप बन्द हुँदा सूचना रोक्छन्। बिहानको रिमाइन्डर र परिवारका सूचनाहरू समयमै आउन तलका सेटिङहरू जाँच गर्नुहोस्।',
+                          en: 'Many Android battery managers stop apps when they are closed. Check the settings below so reminders and family announcements arrive on time.',
+                        ),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Card(
+                const SizedBox(height: 14),
+                Container(
                   key: ValueKey('oem-vendor-${guide.vendor.name}'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppTheme.outline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        copy(
+                          ne: guide.vendorLabelNe,
+                          en: guide.vendorLabelEn,
+                        ),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 12),
+                      for (final step in guide.steps) ...[
                         Text(
-                          copy(
-                            ne: guide.vendorLabelNe,
-                            en: guide.vendorLabelEn,
-                          ),
-                          style: Theme.of(context).textTheme.titleMedium,
+                          copy(ne: step.titleNe, en: step.titleEn),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          copy(ne: step.bodyNe, en: step.bodyEn),
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 12),
-                        for (final step in guide.steps) ...[
-                          Text(
-                            copy(ne: step.titleNe, en: step.titleEn),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(copy(ne: step.bodyNe, en: step.bodyEn)),
-                          const SizedBox(height: 12),
-                        ],
+                      ],
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -208,8 +230,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                             key: const ValueKey('oem-settings-status'),
                           ),
                         ],
-                      ],
-                    ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),

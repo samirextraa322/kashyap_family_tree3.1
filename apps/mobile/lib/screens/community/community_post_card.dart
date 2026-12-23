@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/heritage.dart';
+import '../../widgets/look/app_icon.dart';
 import 'community_format.dart';
 
 enum CommunityPostMenuAction {
@@ -146,9 +148,12 @@ class CommunityPostCard extends StatelessWidget {
     final status = post['moderationStatus'] as String?;
     final isPublished = status == 'PUBLISHED';
     final menuItems = _buildMenuItems(context);
+    final authorDisplay = communityAuthorName(
+      memberName(post, 'authorName', nepali: usesNepali),
+      nepali: usesNepali,
+    );
     final authorTime = communityAuthorAndTime(
-      authorName: memberName(post, 'authorName',
-                        nepali: context.usesNepali),
+      authorName: memberName(post, 'authorName', nepali: usesNepali),
       createdAt: post['createdAt'],
       nepali: usesNepali,
       now: now,
@@ -159,15 +164,18 @@ class CommunityPostCard extends StatelessWidget {
     final likesText = communityNumber(likesCount, nepali: usesNepali);
     final commentsText = communityNumber(commentsCount, nepali: usesNepali);
 
-    return Card(
+    return ColoredBox(
+      color: Colors.white,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                HeritageAvatar(name: authorDisplay, size: 46),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,7 +187,7 @@ class CommunityPostCard extends StatelessWidget {
                               fontWeight: FontWeight.w500,
                             ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         post['title']?.toString() ?? '',
                         style: Theme.of(context).textTheme.titleMedium,
@@ -192,7 +200,7 @@ class CommunityPostCard extends StatelessWidget {
                     key: ValueKey('post-menu-${post['id']}'),
                     enabled: !busy,
                     tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
-                    icon: const Icon(Icons.more_horiz),
+                    icon: const AppIcon(AppGlyph.more, size: 22),
                     constraints: const BoxConstraints(
                       minWidth: 48,
                       minHeight: 48,
@@ -204,85 +212,154 @@ class CommunityPostCard extends StatelessWidget {
             ),
             if (!isPublished)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 10),
                 child: Chip(
+                  backgroundColor: AppTheme.marigoldSoft,
+                  side: BorderSide.none,
                   label: Text(
                     communityStatusLabel(status, nepali: usesNepali),
-                    style: Theme.of(context).textTheme.labelSmall,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppTheme.marigoldInk,
+                          fontWeight: FontWeight.w600,
+                        ),
                   ),
                 ),
               ),
-            const SizedBox(height: 8),
-            Text(post['content']?.toString() ?? ''),
+            const SizedBox(height: 10),
+            Text(
+              post['content']?.toString() ?? '',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
             if (post['moderationOutcome'] != null)
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   '${copy(ne: 'समीक्षा', en: 'Moderation')}: ${post['moderationOutcome']['decision']} · ${post['moderationOutcome']['notes']}',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (post['locality'] != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   "${copy(ne: 'स्थान', en: 'Approximate locality')}: ${post['locality']['district']} · ${post['locality']['municipality']}",
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (post['contactPhone'] != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   "${copy(ne: 'सम्पर्क', en: 'Shared contact')}: ${post['contactPhone']}",
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (post['escalated'] == true)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   copy(
                     ne: 'माथिल्लो समीक्षामा: स्वतन्त्र केन्द्रीय समीक्षाको पर्खाइमा।',
                     en: 'Escalated: awaiting independent central review.',
                   ),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (post['appealReason'] != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   '${copy(ne: 'अपिल', en: 'Appeal')}: ${post['appealReason']}',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (showReels && post['reel'] != null)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 12),
                 child: post['reel']['status'] == 'PROCESSING'
-                    ? Chip(
-                        avatar: const Icon(Icons.hourglass_top, size: 16),
-                        label: Text(
-                          copy(ne: 'भिडियो तयार हुँदैछ', en: 'Processing'),
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.stone,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.hourglass_top,
+                                size: 18, color: AppTheme.textMuted),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                copy(
+                                  ne: 'भिडियो तयार हुँदैछ',
+                                  en: 'Processing',
+                                ),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     : post['reel']['status'] == 'FAILED'
-                        ? Chip(
-                            avatar: const Icon(Icons.error_outline, size: 16),
-                            label: Text(
-                              copy(
-                                ne: 'भिडियो प्रशोधन असफल भयो',
-                                en: 'Processing failed',
-                              ),
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softPeach,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.error_outline,
+                                    size: 18, color: AppTheme.sindoor),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    copy(
+                                      ne: 'भिडियो प्रशोधन असफल भयो',
+                                      en: 'Processing failed',
+                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: AppTheme.sindoor),
+                                  ),
+                                ),
+                              ],
                             ),
                           )
-                        : OutlinedButton.icon(
-                            onPressed: busy ? null : onPlayReel,
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(
-                              '${copy(ne: 'भिडियो चलाउनुहोस्', en: 'Play reel')} · ${((post['reel']['durationSeconds'] as num?) ?? 0).ceil()} s',
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: OutlinedButton.icon(
+                              onPressed: busy ? null : onPlayReel,
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: AppTheme.stone,
+                                side: BorderSide.none,
+                                minimumSize: const Size(48, 48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                              ),
+                              icon: const Icon(Icons.play_arrow,
+                                  color: AppTheme.sindoor),
+                              label: Text(
+                                '${copy(ne: 'भिडियो चलाउनुहोस्', en: 'Play reel')} · ${((post['reel']['durationSeconds'] as num?) ?? 0).ceil()} s',
+                              ),
                             ),
                           ),
               ),
             if (isPublished) ...[
-              const Divider(),
-              Row(
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
                 children: [
                   Semantics(
                     button: true,
@@ -294,18 +371,21 @@ class CommunityPostCard extends StatelessWidget {
                     child: TextButton.icon(
                       key: ValueKey('post-like-${post['id']}'),
                       style: TextButton.styleFrom(
+                        foregroundColor:
+                            liked ? AppTheme.sindoor : AppTheme.textMuted,
                         minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
                       onPressed: busy ? null : onLike,
                       icon: Icon(
                         liked ? Icons.favorite : Icons.favorite_border,
-                        color: liked ? AppTheme.saffron : AppTheme.heritageBrown,
+                        size: 21,
+                        color: liked ? AppTheme.sindoor : AppTheme.textMuted,
                       ),
                       label: Text(likesText),
                     ),
                   ),
-                  if (post['commentsEnabled'] != false) ...[
-                    const SizedBox(width: 8),
+                  if (post['commentsEnabled'] != false)
                     Semantics(
                       button: true,
                       label: copy(
@@ -315,17 +395,19 @@ class CommunityPostCard extends StatelessWidget {
                       child: TextButton.icon(
                         key: ValueKey('post-comments-${post['id']}'),
                         style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.textMuted,
                           minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         onPressed: onComments,
-                        icon: const Icon(
-                          Icons.chat_bubble_outline,
-                          color: AppTheme.heritageBrown,
+                        icon: const AppIcon(
+                          AppGlyph.chat,
+                          size: 21,
+                          color: AppTheme.textMuted,
                         ),
                         label: Text(commentsText),
                       ),
                     ),
-                  ],
                 ],
               ),
             ],
