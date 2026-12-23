@@ -51,7 +51,7 @@ describe('Private media storage boundaries', () => {
     const store=new MediaStorageService(),name=`evidence_${randomUUID()}.png`;
     const location=await store.put('private-profiles',name,bytes,'image/png'),row=record(name,location);
     expect(await new MediaStorageService().read(row)).toEqual(bytes);
-    for(const bucket of ['private-chat','private-community','private-derivatives','public'])
+    for(const bucket of ['private-chat','private-community','private-events','private-derivatives','public'])
       expect(()=>store.location(bucket,name)).toThrow('Invalid media location');
     expect(()=>store.location('private-profiles','../'+name)).toThrow('Invalid media location');
     await expect(store.read({...row,storage_path:'/etc/passwd'})).rejects.toThrow('Invalid media location');
@@ -70,8 +70,17 @@ describe('Private media storage boundaries', () => {
     const store=new MediaStorageService(),name=`community_${randomUUID()}.png`,location=await store.put('private-community',name,bytes,'image/png');
     const row={...record(name,location),bucket:'private-community'};
     expect(await store.read(row)).toEqual(bytes);
-    const page=await store.inventoryPage({index:3});expect(page.objects.map(o=>o.location)).toEqual([location]);expect(page.next).toBeNull();
+    const page=await store.inventoryPage({index:3});expect(page.objects.map(o=>o.location)).toEqual([location]);expect(page.next).toEqual({index:4});
     expect((await store.inventoryPage()).objects.some(o=>o.location.endsWith('/community'))).toBe(false);
+    await store.remove(row);await expect(store.read(row)).rejects.toThrow('not found');
+  });
+  it('stores and inventories event media in a bounded separate directory',async()=>{
+    const store=new MediaStorageService(),name=`event_${randomUUID()}.png`,location=await store.put('private-events',name,bytes,'image/png');
+    const row={...record(name,location),bucket:'private-events'};
+    expect(await store.read(row)).toEqual(bytes);
+    expect(()=>store.location('private-community',name)).toThrow('Invalid media location');
+    const page=await store.inventoryPage({index:4});expect(page.objects.map(o=>o.location)).toEqual([location]);expect(page.next).toBeNull();
+    expect((await store.inventoryPage()).objects.some(o=>o.location.endsWith('/events'))).toBe(false);
     await store.remove(row);await expect(store.read(row)).rejects.toThrow('not found');
   });
   it('rejects local symlinks on reads and deletion', async () => {

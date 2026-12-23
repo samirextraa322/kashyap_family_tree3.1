@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Header,
   Post,
@@ -9,8 +10,10 @@ import {
   Optional,
   Param,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   AnalyticsCalendarEntry,
   AnalyticsEventName,
@@ -22,6 +25,7 @@ import {
   EventAudienceScope,
 } from '@kashyap/contracts';
 import { CalendarService } from './calendar.service';
+import { EventPhotosService } from './event-photos.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AnalyticsService } from '../analytics';
@@ -36,6 +40,7 @@ function normalizeCalendarEntry(entry: string | undefined, fallback: AnalyticsCa
 export class CalendarController {
   constructor(
     private readonly calendarService: CalendarService,
+    private readonly eventPhotos: EventPhotosService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -134,5 +139,50 @@ export class CalendarController {
     @Body() dto: CalendarEventRsvpDto,
   ): Promise<{ success: boolean; myRsvp: string }> {
     return this.calendarService.rsvpEvent(id, user.id, dto);
+  }
+
+  @Get('events/:id/photos')
+  @Header('Cache-Control', 'private, no-store')
+  listEventPhotos(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('before') before?: string,
+  ) {
+    return this.eventPhotos.list(id, user, before);
+  }
+
+  @Post('events/:id/photos')
+  @Header('Cache-Control', 'private, no-store')
+  uploadEventPhoto(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ) {
+    return this.eventPhotos.upload(id, user, body);
+  }
+
+  @Get('events/:id/photos/:photoId')
+  async downloadEventPhoto(
+    @Param('id') id: string,
+    @Param('photoId') photoId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('variant') variant: string | undefined,
+    @Res() res: Response,
+  ) {
+    const file = await this.eventPhotos.download(id, photoId, user, variant);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(file.buffer);
+  }
+
+  @Delete('events/:id/photos/:photoId')
+  @Header('Cache-Control', 'private, no-store')
+  removeEventPhoto(
+    @Param('id') id: string,
+    @Param('photoId') photoId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.eventPhotos.remove(id, photoId, user);
   }
 }

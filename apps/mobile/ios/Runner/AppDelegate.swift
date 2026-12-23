@@ -30,7 +30,7 @@ import UniformTypeIdentifiers
         return
       }
       switch call.method {
-      case "pickProfile", "pickReel":
+      case "pickProfile", "pickPhoto", "pickReel":
         self.pickEvidence(result, reel: call.method == "pickReel")
       case "playReel":
         self.playReel(call.arguments as? FlutterStandardTypedData, result: result)

@@ -3,6 +3,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
 import 'calendar_event_card.dart';
@@ -420,6 +421,12 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       const SizedBox(height: 18),
       ..._actions(context, event),
       ..._errorBlock(context),
+      EventPhotosSection(
+        key: ValueKey('event-photos-${widget.eventId}'),
+        api: widget.api,
+        eventId: widget.eventId,
+        canAdd: !cancelled && widget.api.chatAccountId != null,
+      ),
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
