@@ -6,6 +6,9 @@ export interface UpcomingBirthdayDto {
   daysAway: number;
   /** Primary display name when the member may see the profile; null otherwise. */
   displayName: string | null;
+  /** The name in each language, so the app can show the one the member reads; null when not recorded. */
+  displayNameNepali: string | null;
+  displayNameEnglish: string | null;
 }
 
 export interface UpcomingBirthdaysDto {

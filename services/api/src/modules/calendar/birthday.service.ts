@@ -240,12 +240,14 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     }
     found.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const page = found.slice(0, UPCOMING_CAP);
-    const names = page.length ? (await this.db.query<{ person_id: string; full_name: string | null }>(
-      `SELECT DISTINCT ON (person_id) person_id,full_name FROM person_names WHERE person_id=ANY($1::uuid[])
+    const names = page.length ? (await this.db.query<{ person_id: string; language: string; full_name: string | null }>(
+      `SELECT person_id,language,full_name FROM person_names WHERE person_id=ANY($1::uuid[])
        ORDER BY person_id,is_primary DESC,id`, [page.map((f) => f.id)])).rows : [];
-    const nameOf = new Map(names.map((n) => [n.person_id, n.full_name]));
+    // The first row of a person is the primary name.
+    const nameOf = (id: string, language?: string) =>
+      names.find((n) => n.person_id === id && (!language || n.language === language))?.full_name ?? null;
     const dayNumber = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) / 86_400_000;
     return { enabled: true, items: page.map((f) => ({ personId: f.id, date: f.date, daysAway: dayNumber(f.date) - dayNumber(today),
-      displayName: nameOf.get(f.id) ?? null })) };
+      displayName: nameOf(f.id), displayNameNepali: nameOf(f.id, 'ne'), displayNameEnglish: nameOf(f.id, 'en') })) };
   }
 }
