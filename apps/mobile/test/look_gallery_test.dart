@@ -229,6 +229,15 @@ void _registerShot({
   });
 }
 
+/// Sign-in needs an invite here, so the invite page offers email invites.
+class _EnforcedGalleryApi extends GalleryApi {
+  _EnforcedGalleryApi({required super.fixture});
+
+  @override
+  Future<Capabilities> capabilities() async => const Capabilities(
+      bsConversionApproved: true, accessInvitesEnforced: true);
+}
+
 /// The gallery answers with family codes turned on, for a linked or new member.
 class _CodeGalleryApi extends GalleryApi {
   _CodeGalleryApi({required super.fixture, required this.linked});
@@ -1241,6 +1250,17 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    _registerShot(
+      name: '20b-invite-by-email',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _EnforcedGalleryApi(fixture: fixture);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(
+            _galleryShell(AccessInviteScreen(api: api), locale: locale));
       },
     );
 

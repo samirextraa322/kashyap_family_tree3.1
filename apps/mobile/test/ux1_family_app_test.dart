@@ -915,7 +915,10 @@ void main() {
       final api = GenealogyApiService(
         sessionStore: MemorySessionStore(),
         chatOutboxStore: MemoryChatOutboxStore(),
-        client: MockClient((_) async => jsonResponse({'items': [], 'nextCursor': null})),
+        client: MockClient((request) async => jsonResponse(
+            request.url.path == '/capabilities'
+                ? {'accessInvitesEnforced': true}
+                : {'items': [], 'nextCursor': null})),
       )..setAuthToken(_jwtForUser('u-1'));
       addTearDown(api.dispose);
 
