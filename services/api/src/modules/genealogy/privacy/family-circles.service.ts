@@ -1,0 +1,152 @@
+import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
+import { Role } from '@kashyap/contracts';
+import { DatabaseService } from '../../../database/database.service';
+import { accountMinorSql, livingMinorSql } from '../../../common/privacy/known-minor';
+import { ApplicationSettingsService } from '../../application-settings';
+import {
+  CircleReach, CircleSubject, FamilyCircle, FamilyCircles, FamilyGraph, NO_CIRCLES, circleSeen, classifyCircles, relativesAncestors,
+} from './family-circles';
+import type { ViewerContext } from './privacy-engine.service';
+
+/** Bounds of one walk. The near family is always read whole; only far line relatives can be cut by the cap. */
+const MAX_GENERATIONS_UP = 40;
+const LINE_PEOPLE_CAP = 20000;
+
+/** VERIFIED links between Persons that are not archived, and marriages that stand. */
+const LINKS = `
+  links AS NOT MATERIALIZED (
+    SELECT l.parent_id, l.child_id FROM parent_links l
+      JOIN persons a ON a.id = l.parent_id AND a.is_archived = FALSE
+      JOIN persons b ON b.id = l.child_id AND b.is_archived = FALSE
+     WHERE l.confidence = 'VERIFIED' AND l.parent_type IN ('BIOLOGICAL', 'ADOPTIVE')),
+  marriages AS NOT MATERIALIZED (
+    SELECT s.person_id, s.spouse_id FROM spouse_links s
+      JOIN persons a ON a.id = s.person_id AND a.is_archived = FALSE
+      JOIN persons b ON b.id = s.spouse_id AND b.is_archived = FALSE
+     WHERE s.confidence = 'VERIFIED' AND (s.status IS NULL OR s.status IN ('CURRENT', 'WIDOWED'))),
+  couples AS NOT MATERIALIZED (
+    SELECT person_id AS a, spouse_id AS b FROM marriages UNION ALL SELECT spouse_id, person_id FROM marriages)`;
+
+/**
+ * Everything {@link classifyCircles} needs for the viewer $1: blood relatives (up at most $2 generations; the
+ * near ones by N = $3), their spouses, and the few links behind the viewer's own and the children's spouses.
+ */
+const VIEWER_LINKS_SQL = `WITH RECURSIVE ${LINKS},
+  up(id, depth) AS (
+    SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
+    UNION SELECT l.parent_id, up.depth + 1 FROM up JOIN links l ON l.child_id = up.id WHERE up.depth < $2),
+  own(id) AS (SELECT id FROM up WHERE depth = 0 UNION SELECT l.child_id FROM own JOIN links l ON l.parent_id = own.id),
+  near(id, room) AS (
+    SELECT id, depth + 1 FROM up WHERE depth BETWEEN 1 AND $3
+    UNION SELECT l.child_id, near.room - 1 FROM near JOIN links l ON l.parent_id = near.id WHERE near.room > 0),
+  down(id) AS (SELECT id FROM up WHERE $4::boolean UNION SELECT l.child_id FROM down JOIN links l ON l.parent_id = down.id),
+  blood AS MATERIALIZED (
+    SELECT id FROM up UNION SELECT id FROM own UNION SELECT id FROM near
+    UNION (SELECT id FROM down LIMIT ${LINE_PEOPLE_CAP})),
+  mates AS MATERIALIZED (SELECT c.a, c.b FROM blood JOIN couples c ON c.a = blood.id),
+  doors AS MATERIALIZED (
+    SELECT b AS id, a = $1 AS mine FROM mates WHERE a = $1 OR a IN (SELECT child_id FROM links WHERE parent_id = $1)),
+  in_laws AS MATERIALIZED (SELECT l.parent_id, l.child_id, d.mine FROM doors d JOIN links l ON l.child_id = d.id),
+  siblings AS MATERIALIZED (SELECT l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT parent_id FROM in_laws WHERE mine))
+  SELECT 'P' AS kind, l.parent_id AS a, l.child_id AS b FROM links l
+   WHERE l.parent_id IN (SELECT id FROM blood) AND l.child_id IN (SELECT id FROM blood)
+  UNION SELECT 'P', parent_id, child_id FROM in_laws
+  UNION SELECT 'P', parent_id, child_id FROM siblings
+  UNION SELECT 'P', l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT child_id FROM siblings)
+  UNION SELECT 'S', a, b FROM mates`;
+
+/**
+ * The links that can connect the Person $1 to anyone whose near circles hold them: everyone within $2 steps,
+ * and all ancestors of the Person and of their spouses (whose own descendants they and their spouses are).
+ */
+const AROUND_PERSON_SQL = `WITH RECURSIVE ${LINKS},
+  steps(a, b) AS NOT MATERIALIZED (
+    SELECT parent_id, child_id FROM links UNION ALL SELECT child_id, parent_id FROM links UNION ALL SELECT a, b FROM couples),
+  walk(id, depth) AS (
+    SELECT p.id, 0 FROM persons p WHERE p.id = $1 AND p.is_archived = FALSE
+    UNION SELECT s.b, walk.depth + 1 FROM walk JOIN steps s ON s.a = walk.id WHERE walk.depth < $2),
+  above(id) AS (
+    SELECT id FROM walk WHERE depth = 0 UNION SELECT b FROM couples WHERE a = $1
+    UNION SELECT l.parent_id FROM above JOIN links l ON l.child_id = above.id),
+  people AS MATERIALIZED (SELECT id FROM walk UNION SELECT id FROM above)
+  SELECT 'P' AS kind, parent_id AS a, child_id AS b FROM links
+   WHERE parent_id IN (SELECT id FROM people) AND child_id IN (SELECT id FROM people)
+  UNION SELECT 'S', a, b FROM couples WHERE a IN (SELECT id FROM people) AND b IN (SELECT id FROM people)`;
+
+interface LinkRow { kind: 'P' | 'S'; a: string; b: string }
+interface SubjectRow { id: string; profile_visibility: string; deceased: boolean; living_minor: boolean; show_in_family_line: boolean }
+
+const graphOf = (rows: readonly LinkRow[]) => new FamilyGraph({
+  parents: rows.filter((r) => r.kind === 'P').map((r) => [r.a, r.b] as const),
+  couples: rows.filter((r) => r.kind === 'S').map((r) => [r.a, r.b] as const),
+});
+
+/**
+ * Reads the family once per request and answers who the viewer sees, and in which circle. Nothing is kept
+ * between requests: a removed link or a changed setting counts from the next one.
+ */
+@Injectable()
+export class FamilyCirclesService {
+  constructor(private readonly db: DatabaseService, private readonly settings: ApplicationSettingsService) {}
+
+  /** The viewer with their circles. Safe to call again in the same request: it reads the family only once. */
+  async withCircles<V extends ViewerContext | undefined>(viewer: V, client?: PoolClient): Promise<V> {
+    if (!viewer || viewer.circles) return viewer;
+    const verified = Boolean(viewer.isVerifiedMember || viewer.roles?.includes(Role.VERIFIED_MEMBER));
+    return { ...viewer, circles: viewer.personId ? await this.forPerson(viewer.personId, verified, client) : NO_CIRCLES };
+  }
+
+  /** A linked account that is not a verified member yet sees only its close family, as before. */
+  async forPerson(personId: string, verified: boolean, client?: PoolClient): Promise<FamilyCircles> {
+    const reach = await this.settings.familyReach(client);
+    const up = reach.lineGenerations === null ? MAX_GENERATIONS_UP : Math.max(reach.lineGenerations, relativesAncestors(reach));
+    const rows = (await this.db.query<LinkRow>(
+      VIEWER_LINKS_SQL, [personId, verified ? up : 2, reach.relativesGenerations, verified], client)).rows;
+    const graph = graphOf(rows);
+    const circles = classifyCircles(personId, graph, reach, { withLine: verified });
+    if (!verified) for (const [id, circle] of circles) if (circle !== 'CLOSE') circles.delete(id);
+
+    const subjects = await this.subjects([...circles.keys()], client);
+    const seen = new Map<string, FamilyCircle>();
+    for (const [id, circle] of circles) {
+      const subject = subjects.get(id);
+      const shown = id === personId ? circle : subject && circleSeen(circle, subject);
+      if (shown) seen.set(id, shown);
+    }
+    const immediate = [...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)];
+    return { seen, immediate: new Set(immediate.filter((id) => seen.has(id))) };
+  }
+
+  /**
+   * The other way round, for notices about one Person: which of these members (by Person id) see them as close
+   * family or relatives. One read of the family, however many members are asked about.
+   */
+  async viewersOf(personId: string, viewerPersonIds: readonly string[], client?: PoolClient): Promise<Map<string, { circle: FamilyCircle; immediate: boolean }>> {
+    const result = new Map<string, { circle: FamilyCircle; immediate: boolean }>();
+    if (!viewerPersonIds.length) return result;
+    const reach: CircleReach = await this.settings.familyReach(client);
+    const subject = (await this.subjects([personId], client)).get(personId);
+    if (!subject) return result;
+    const graph = graphOf((await this.db.query<LinkRow>(
+      AROUND_PERSON_SQL, [personId, 2 * reach.relativesGenerations + 2], client)).rows);
+    const nearest = new Set([...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)]);
+    for (const viewer of new Set(viewerPersonIds)) {
+      const circle = circleSeen(classifyCircles(viewer, graph, reach, { withLine: false }).get(personId), subject);
+      if (circle) result.set(viewer, { circle, immediate: nearest.has(viewer) });
+    }
+    return result;
+  }
+
+  private async subjects(ids: string[], client?: PoolClient): Promise<Map<string, CircleSubject>> {
+    if (!ids.length) return new Map();
+    const rows = (await this.db.query<SubjectRow>(
+      `SELECT p.id, p.profile_visibility, p.living_status = 'DECEASED' AS deceased, p.show_in_family_line,
+              (${livingMinorSql('p')} OR (p.living_status <> 'DECEASED' AND ${accountMinorSql('a')})) AS living_minor
+         FROM persons p LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
+        WHERE p.id = ANY($1::uuid[]) AND p.is_archived = FALSE`, [ids], client)).rows;
+    return new Map(rows.map((r) => [r.id, {
+      profileVisibility: r.profile_visibility, deceased: r.deceased, livingMinor: r.living_minor, showInFamilyLine: r.show_in_family_line,
+    }]));
+  }
+}
