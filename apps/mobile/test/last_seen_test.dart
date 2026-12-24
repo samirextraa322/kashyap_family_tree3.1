@@ -291,14 +291,14 @@ void main() {
       await tester.pumpWidget(app(home(api)));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Welcome, Sita'), findsOneWidget);
+      expect(find.text('Namaste, Sita'), findsOneWidget);
       expect(find.text('Kid Testperson'), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       backend.hold!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, Gita'), findsOneWidget);
+      expect(find.text('Namaste, Gita'), findsOneWidget);
       expect(_stale, findsNothing);
     });
 
@@ -310,7 +310,7 @@ void main() {
       backend.offline = true;
       await tester.pumpWidget(app(home(api)));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, Sita'), findsOneWidget);
+      expect(find.text('Namaste, Sita'), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(_stale, findsOneWidget);
       expect(find.textContaining('Showing what was saved at'), findsOneWidget);
@@ -423,7 +423,7 @@ void main() {
     await tester.pumpWidget(app(const SizedBox()));
     await tester.pumpWidget(app(home(other)));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome, Sita'), findsNothing);
+    expect(find.text('Namaste, Sita'), findsNothing);
     expect(find.text('Kid Testperson'), findsNothing);
     expect(_stale, findsNothing);
   });

@@ -669,7 +669,7 @@ void main() {
       await tester.pumpAndSettle();
       // A linked member is greeted by first name; the blank English name falls
       // back to the Nepali one.
-      expect(find.text('Welcome, सीता'), findsOneWidget);
+      expect(find.text('Namaste, सीता'), findsOneWidget);
     });
   });
 

@@ -422,11 +422,27 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, Sita'), findsOneWidget);
+      expect(find.text('Namaste, Sita'), findsOneWidget);
       expect(find.text('Thu, 24 Dec 2026'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-guidance')), findsNothing);
       expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
       expect(find.text('Messages'), findsNothing);
+    });
+
+    testWidgets('a long name stays on one greeting line on a narrow phone',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(_home(
+          (_Backend()..name = 'Bishweshwarprasadnarayan Sharma').api()));
+      await tester.pumpAndSettle();
+      final greeting = find.byKey(const Key('home-greeting'));
+      expect(greeting, findsOneWidget);
+      // One line of the heading style.
+      expect(tester.getSize(greeting).height, lessThan(48));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('keeps the guidance card when not linked', (tester) async {
