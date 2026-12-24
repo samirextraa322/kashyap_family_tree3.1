@@ -1000,6 +1000,21 @@ class GenealogyApiService {
     return Map<String, dynamic>.from(result);
   }
 
+  /// Who answered an event. Only its organizer or a manager may read it.
+  Future<Map<String, dynamic>> getCalendarEventRoster(String id) async {
+    final result = await requestJson('/calendar/events/${Uri.encodeComponent(id)}/roster');
+    if (result is! Map ||
+        result['eventId'] != id ||
+        result['people'] is! List ||
+        (result['people'] as List).any((row) =>
+            row is! Map ||
+            row['displayName'] is! String ||
+            row['response'] is! String)) {
+      throw const FormatException('Invalid event roster response');
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
   Future<List<Map<String, dynamic>>> getCalendarEventHistory(String id) async {
     final result = await requestJson('/calendar/events/${Uri.encodeComponent(id)}/history');
     if (result is! List || result.any((row) => row is! Map || row['version'] is! int || row['action'] is! String)) {

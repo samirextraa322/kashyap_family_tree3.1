@@ -78,6 +78,9 @@ void main() {
           }
         ]);
       }
+      if (r.url.path.endsWith('/roster')) {
+        return jsonResponse({'eventId': 'event', 'people': []});
+      }
       return jsonResponse({
         'id': 'event',
         'title': 'Synthetic event',
@@ -108,8 +111,10 @@ void main() {
     expect(find.textContaining('must not render'), findsNothing);
     expect(paths, [
       'GET /calendar/events/event',
+      'GET /calendar/events/event/roster',
       'POST /calendar/events/event/rsvp',
       'GET /calendar/events/event',
+      'GET /calendar/events/event/roster',
       'GET /calendar/events/event/history'
     ]);
   });

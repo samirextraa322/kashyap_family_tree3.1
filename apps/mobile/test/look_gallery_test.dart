@@ -782,6 +782,38 @@ void main() {
       );
     }
 
+    for (final (name, size, scale) in const [
+      ('44-event-roster-card', _phoneSize, 1.0),
+      ('45-event-roster', _phoneSize, 1.0),
+      ('46-event-roster-small', Size(320, 640), 2.0),
+      ('47-event-roster-card-small', Size(320, 640), 2.0),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        size: size,
+        textScale: scale,
+        draw: (tester, _, api) async {
+          await tester.pumpWidget(
+            _galleryShell(
+              CalendarEventDetailScreen(
+                  api: api, eventId: GalleryFixture.gatheringEventId),
+              locale: locale,
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final card = find.byKey(const ValueKey('detail-roster'));
+          await tester.scrollUntilVisible(card, 120,
+              scrollable: find.byType(Scrollable).first);
+          await tester.ensureVisible(card);
+          await tester.pumpAndSettle();
+          if (!name.contains('card')) await tester.tap(card);
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+
     _registerShot(
       name: '32-notification-settings',
       code: code,
