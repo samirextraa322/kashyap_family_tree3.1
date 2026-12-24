@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -21,6 +22,7 @@ import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
+import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_editors.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
@@ -36,6 +38,7 @@ import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_claims_screen.dart';
+import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/my_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
@@ -153,6 +156,21 @@ Future<void> _capture(WidgetTester tester, String fileName) async {
     return;
   }
   await tester.pumpAndSettle();
+  // Pictures that came from the server are decoded outside the test clock.
+  final memory = tester
+      .widgetList<Image>(find.byType(Image))
+      .where((image) =>
+          image.image is MemoryImage || image.image is ResizeImage)
+      .toList();
+  if (memory.isNotEmpty) {
+    final context = tester.element(find.byType(MaterialApp).first);
+    await tester.runAsync(() async {
+      for (final image in memory) {
+        await precacheImage(image.image, context);
+      }
+    });
+    await tester.pumpAndSettle();
+  }
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_captureKey),
   );
@@ -205,10 +223,25 @@ void _registerShot({
     );
     final api = GalleryApi(fixture: fixture, signedIn: signedIn);
     addTearDown(api.dispose);
-    await draw(tester, fixture, api);
-    await _capture(tester, fileName);
-    await _unmount(tester);
+    // Tests paint every shadow as a solid black outline; a phone does not.
+    debugDisableShadows = false;
+    try {
+      await draw(tester, fixture, api);
+      await _capture(tester, fileName);
+      await _unmount(tester);
+    } finally {
+      debugDisableShadows = true;
+    }
   });
+}
+
+/// Sign-in needs an invite here, so the invite page offers email invites.
+class _EnforcedGalleryApi extends GalleryApi {
+  _EnforcedGalleryApi({required super.fixture});
+
+  @override
+  Future<Capabilities> capabilities() async => const Capabilities(
+      bsConversionApproved: true, accessInvitesEnforced: true);
 }
 
 /// The gallery answers with family codes turned on, for a linked or new member.
@@ -852,6 +885,7 @@ void main() {
           personName: _tabLabel(code, 'Hari Adhikari', 'हरि अधिकारी'),
           apiService: api),
       '41-my-requests': (_, api) => MyRequestsScreen(api: api),
+      '41b-my-family': (_, api) => MyFamilyScreen(api: api),
       '42-my-claims': (_, api) => MyClaimsScreen(api: api),
       '43-my-changes': (_, api) => MyChangeRequestsScreen(api: api),
       '44-devices': (_, api) => DeviceSessionsScreen(apiService: api),
@@ -864,6 +898,8 @@ void main() {
       '53-person-invitation': (_, api) => PersonInvitationScreen(api: api),
       '54-culture': (_, api) => CulturalContentScreen(apiService: api),
       '55-new-post': (_, __) => const CommunityPostEditor(),
+      // Also drawn alone: at 2x text the navigation hides its labels.
+      '15b-community-feed': (_, api) => CommunityScreen(apiService: api),
       '56-family-step': (_, api) =>
           FamilyStep(api: api, canAddChild: true, onDone: () {}),
       '57-policies': (_, api) => PolicyAcknowledgementsScreen(api: api),
@@ -1201,6 +1237,32 @@ void main() {
       },
     );
 
+    // A new post: empty, then with words, a photo and "More" open.
+    _registerShot(
+      name: '55b-new-post-photo',
+      code: code,
+      draw: (tester, _, api) async {
+        const channel = MethodChannel('kashyap/chat_attachments');
+        final picture = base64Encode(
+            File('assets/heritage/window.jpg').readAsBytesSync());
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+            (call) async => {'mimeType': 'image/jpeg', 'dataBase64': picture});
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        await tester.pumpWidget(
+            _galleryShell(const CommunityPostEditor(), locale: locale));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const ValueKey('new-post-content')),
+            _tabLabel(code, 'We are meeting at the old house on Saturday.',
+                'शनिबार पुरानो घरमा भेट्दैछौँ।'));
+        final add = find.byKey(const ValueKey('new-post-add-photo'));
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+      },
+    );
+
     _registerShot(
       name: '16-messages',
       code: code,
@@ -1274,6 +1336,17 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    _registerShot(
+      name: '20b-invite-by-email',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _EnforcedGalleryApi(fixture: fixture);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(
+            _galleryShell(AccessInviteScreen(api: api), locale: locale));
       },
     );
 

@@ -1,7 +1,7 @@
 import {BadRequestException,NotFoundException} from '@nestjs/common';
 import {ApplicationSettingKey,ApplicationSettingValue} from '@kashyap/contracts';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const settingCatalog = {
  'calendar.max_invitees': {type:'INTEGER',labelEnglish:'Invitation account limit',labelNepali:'आमन्त्रित खाताको सीमा',descriptionEnglish:'Maximum accounts in a new or replaced invitation list.',descriptionNepali:'नयाँ वा प्रतिस्थापित आमन्त्रण सूचीमा खाताको अधिकतम संख्या।',minimum:1,maximum:100},

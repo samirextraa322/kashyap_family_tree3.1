@@ -2,11 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
-import '../screens/access_invite_screen.dart';
 import '../screens/nepali_calendar_screen.dart';
 import '../screens/cultural_content_screen.dart';
-import '../screens/follow_manager_screen.dart';
-import '../screens/link_requests_screen.dart';
+import '../screens/my_family_screen.dart';
 import '../screens/my_requests_screen.dart';
 import '../screens/notification_inbox_screen.dart';
 import '../screens/official_notices_screen.dart';
@@ -121,21 +119,11 @@ class AppMenu extends StatelessWidget {
             }),
           page(Icons.calendar_month_outlined, copy(ne: 'पात्रो', en: 'Calendar'),
               () => NepaliCalendarScreen(api: api)),
-          if (signedIn) ...[
+          if (signedIn)
             page(
                 Icons.family_restroom,
-                copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
-                () => LinkRequestsScreen(api: api)),
-            if (!canFindFamily)
-              page(
-                  Icons.person_add_alt,
-                  copy(
-                      ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
-                      en: 'Invite family member'),
-                  () => AccessInviteScreen(api: api)),
-            page(Icons.people_outline, copy(ne: 'अनुसरण', en: 'Following'),
-                () => FollowManagerScreen(apiService: api)),
-          ],
+                copy(ne: 'मेरो परिवार', en: 'My family'),
+                () => MyFamilyScreen(api: api, canInvite: !canFindFamily)),
           page(
               Icons.assignment_outlined,
               copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
@@ -153,8 +141,16 @@ class AppMenu extends StatelessWidget {
                 Icons.campaign_outlined,
                 copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices'),
                 () => OfficialNoticesScreen(apiService: api)),
-            page(Icons.menu_book_outlined, copy(ne: 'संस्कृति', en: 'Culture'),
-                () => CulturalContentScreen(apiService: api)),
+            FutureBuilder<bool>(
+              future: api.hasCultureStories(),
+              initialData: api.cultureStoriesSeen,
+              builder: (context, snapshot) => snapshot.data == true
+                  ? page(
+                      Icons.menu_book_outlined,
+                      copy(ne: 'संस्कृति', en: 'Culture'),
+                      () => CulturalContentScreen(apiService: api))
+                  : const SizedBox.shrink(),
+            ),
           ],
           if (signedIn)
             page(

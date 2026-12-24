@@ -610,8 +610,6 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       ),
       const SizedBox(height: 20),
       _answer(copy(ne: 'पूरा नाम', en: 'Full name'), _name.text.trim()),
-      _answer(copy(ne: 'नामको भाषा', en: 'Name language'),
-          _language == 'en' ? 'English' : 'नेपाली'),
       _answer(
           copy(ne: 'जन्ममिति', en: 'Birth date'),
           _calendar == 'BS'

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
+import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/comment_cases_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
@@ -295,11 +296,10 @@ void main() {
     expect(find.text('1'), findsOneWidget);
     expect(find.byIcon(Icons.favorite), findsOneWidget);
     await tester.tap(find.byTooltip('Create post'));await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(0), 'Fictional title');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Fictional body');
+    await tester.enterText(find.byType(TextFormField), 'Fictional body');
     await tester.ensureVisible(find.text('Post'));
     await tester.tap(find.text('Post'));await tester.pumpAndSettle();
-    expect(submitted, {'title':'Fictional title','content':'Fictional body','category':'DISCUSSION'});
+    expect(submitted, {'title':'Fictional body','content':'Fictional body','category':'DISCUSSION'});
     expect(submitted!.containsKey('authorUserId'), isFalse);
     expect(find.text('Sent for review. It will appear once approved.'), findsOneWidget);
   });
@@ -327,8 +327,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
     await _openPostMenu(tester, 'post-id', 'Edit');
     expect(find.text('Original fictional message'),findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).at(1),'Updated fictional message');
-    await tester.enterText(find.byType(TextFormField).at(2),'Correct gathering details');
+    await tester.enterText(find.byType(TextFormField).at(0),'Updated fictional message');
+    await tester.enterText(find.byType(TextFormField).at(1),'Correct gathering details');
     await tester.ensureVisible(find.text('Post'));
     await tester.tap(find.text('Post'));await tester.pumpAndSettle();
     expect(edited,{'title':'Fictional discussion','content':'Updated fictional message','category':'DISCUSSION','version':2,'reason':'Correct gathering details'});
@@ -474,6 +474,106 @@ void main() {
     expect(find.text('Processing failed'),
         findsOneWidget);
     expect(find.text('Play reel · 24 s'), findsOneWidget);
+  });
+
+  testWidgets('A new post needs only words and a photo, and a failed photo can be sent again', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
+    const channel = MethodChannel('kashyap/chat_attachments');
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpBAAAAAABJRU5ErkJggg==';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async => call.method == 'pickPhoto' ? {'mimeType': 'image/png', 'dataBase64': png} : null);
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    const text = 'We are all gathering at the old house this Saturday for lunch and tea, please come early';
+    Map<String, dynamic>? posted;
+    final uploads = <Map>[];
+    var posts = 0;
+    final service = GenealogyApiService(sessionStore: MemorySessionStore(), client: MockClient((request) async {
+      if (request.url.path.endsWith('/capabilities')) return http.Response('{}', 200);
+      if (request.url.path.endsWith('/media')) {
+        uploads.add(jsonDecode(request.body) as Map);
+        return uploads.length == 1 ? http.Response('{}', 500) : http.Response('{"assetId":"asset-1","version":2}', 201);
+      }
+      if (request.method == 'POST') {
+        posts++;
+        posted = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{"id":"new-post","version":1,"moderationStatus":"PUBLISHED"}', 201);
+      }
+      if (posted == null) return http.Response('[]', 200);
+      return http.Response(jsonEncode([{'id': 'new-post', ...posted!, 'version': 1, 'moderationStatus': 'PUBLISHED',
+        'canEdit': true, 'media': uploads.length > 1 ? {'assetId': 'asset-1'} : null}]), 200);
+    }));
+    service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"post-owner"}'))}.signature');
+    addTearDown(service.dispose);
+    await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Create post')); await tester.pumpAndSettle();
+    expect(find.text('What would you like to share?'), findsOneWidget);
+    expect(find.byType(TextFormField), findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    await tester.enterText(find.byType(TextFormField), text);
+    await tester.tap(find.text('Add photo')); await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('new-post-preview')), findsOneWidget);
+    await tester.tap(find.text('Post')); await tester.pumpAndSettle();
+    expect(posted!['title'], 'We are all gathering at the old house this Saturday for');
+    expect(posted!.containsKey('photo'), isFalse);
+    expect(find.textContaining('the photo was not sent'), findsOneWidget);
+    // The words are shown by the post itself, and never repeated as a title.
+    expect(find.text(posted!['title'] as String), findsNothing);
+    await tester.tap(find.text('Try again')); await tester.pumpAndSettle();
+    expect(posts, 1);
+    expect(uploads, hasLength(2));
+    expect(uploads[1], uploads[0]);
+    expect(uploads[0]['version'], 1);
+    expect(find.textContaining('the photo was not sent'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('post-photo-new-post'))); await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
+
+  testWidgets('A post that could not be sent is kept and sent once on Try again', (tester) async {
+    Map<String, dynamic>? posted;
+    var fail = true;
+    var posts = 0;
+    final service = GenealogyApiService(sessionStore: MemorySessionStore(), client: MockClient((request) async {
+      if (request.url.path.endsWith('/capabilities')) return http.Response('{}', 200);
+      if (request.method == 'POST') {
+        posts++;
+        if (fail) return http.Response('{}', 500);
+        posted = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{"id":"new-post","version":1,"moderationStatus":"PUBLISHED"}', 201);
+      }
+      return http.Response('[]', 200);
+    }));
+    service.setAuthToken('community-session');
+    addTearDown(service.dispose);
+    await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Create post')); await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Kept words');
+    await tester.tap(find.text('Post')); await tester.pumpAndSettle();
+    expect(find.text('Kept words'), findsOneWidget);
+    expect(find.textContaining('Your post was not sent.'), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('Try again')); await tester.pumpAndSettle();
+    expect(posts, 2);
+    expect(posted!['content'], 'Kept words');
+    expect(find.textContaining('Your post was not sent.'), findsNothing);
+  });
+
+  testWidgets('My own comment has no report button and the list has no counting line', (tester) async {
+    final service = GenealogyApiService(sessionStore: MemorySessionStore(), client: MockClient((request) async {
+      return http.Response(jsonEncode({'items': [
+        {'id': 'mine', 'authorUserId': 'me', 'content': 'My words'},
+        {'id': 'theirs', 'authorUserId': 'other', 'content': 'Their words'},
+      ], 'nextBefore': null}), 200);
+    }));
+    service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"me"}'))}.signature');
+    addTearDown(service.dispose);
+    await tester.pumpWidget(MaterialApp(home: CommunityCommentsScreen(api: service, post: const {'id': 'post-id'})));
+    await tester.pumpAndSettle();
+    expect(find.text('Their words'), findsOneWidget);
+    expect(find.byTooltip('Report comment'), findsOneWidget);
+    expect(find.textContaining('Newest comments first'), findsNothing);
   });
 
   for (final locale in const [Locale('en'), Locale('ne')]) {

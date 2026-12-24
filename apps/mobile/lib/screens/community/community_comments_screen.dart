@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../services/friendly_time.dart';
 import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
@@ -61,7 +60,9 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           _comments = older
               ? [
                   ..._comments,
-                  ...items.where((c) => !_comments.any((old) => old['id'] == c['id'])),
+                  ...items.where(
+                    (c) => !_comments.any((old) => old['id'] == c['id']),
+                  ),
                 ]
               : items;
           _before = page['nextBefore'] as String?;
@@ -174,9 +175,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final usesNepali = context.usesNepali;
     final copy = context.launchText;
-    final loadedCount = communityNumber(_comments.length, nepali: usesNepali);
     return Scaffold(
       appBar: AppBar(
         leading: Navigator.maybeOf(context)?.canPop() == true
@@ -234,27 +233,15 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                     ),
                   ),
                 for (var i = 0; i < _comments.length; i++) ...[
-                  if (i > 0)
-                    Divider(height: 1, color: context.colors.outline),
+                  if (i > 0) Divider(height: 1, color: context.colors.outline),
                   _buildCommentRow(context, _comments[i] as Map),
                 ],
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    copy(
-                      ne: 'नयाँ टिप्पणी पहिले · ${localDigits(loadedCount, nepali: true)} लोड भयो',
-                      en: 'Newest comments first · $loadedCount loaded',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
                 if (_before != null)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton(
-                      onPressed: _busy || _loading
-                          ? null
-                          : () => _load(older: true),
+                      onPressed:
+                          _busy || _loading ? null : () => _load(older: true),
                       child: Text(
                         copy(ne: 'पुराना टिप्पणी', en: 'Older comments'),
                       ),
@@ -325,26 +312,31 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                               fillColor: context.colors.stone,
                               counterText: '',
                               hintText: copy(
-                                  ne: 'टिप्पणी लेख्नुहोस्',
-                                  en: 'Write a comment'),
+                                ne: 'टिप्पणी लेख्नुहोस्',
+                                en: 'Write a comment',
+                              ),
                               contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 13),
+                                horizontal: 20,
+                                vertical: 13,
+                              ),
                               border: _composerBorder,
                               enabledBorder: _composerBorder,
                               focusedBorder: _composerBorder.copyWith(
-                                  borderSide: BorderSide(
-                                      color: context.colors.accent, width: 1.5)),
+                                borderSide: BorderSide(
+                                  color: context.colors.accent,
+                                  width: 1.5,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         IconButton(
                           tooltip: copy(ne: 'पठाउनुहोस्', en: 'Send comment'),
-                          onPressed: _busy ||
-                                  _loading ||
-                                  _text.text.trim().isEmpty
-                              ? null
-                              : _send,
+                          onPressed:
+                              _busy || _loading || _text.text.trim().isEmpty
+                                  ? null
+                                  : _send,
                           style: IconButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
                             disabledBackgroundColor: context.colors.stone,
@@ -365,8 +357,11 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       ),
     );
   }
+
   static final _composerBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none);
+    borderRadius: BorderRadius.circular(25),
+    borderSide: BorderSide.none,
+  );
 
   Widget _buildCommentRow(BuildContext context, Map comment) {
     final usesNepali = context.usesNepali;
@@ -386,10 +381,11 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           MemberAvatar(
-              api: widget.api,
-              photo: comment['authorPhoto'],
-              name: authorDisplay,
-              size: 36),
+            api: widget.api,
+            photo: comment['authorPhoto'],
+            name: authorDisplay,
+            size: 36,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -429,33 +425,37 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                           : () => setState(() => _replyTo = comment),
                       child: Text(copy(ne: 'जवाफ', en: 'Reply')),
                     ),
-                    IconButton(
-                      tooltip: copy(
-                        ne: 'टिप्पणी रिपोर्ट',
-                        en: 'Report comment',
+                    if (comment['authorUserId'] == null ||
+                        comment['authorUserId'] != widget.api.chatAccountId)
+                      IconButton(
+                        tooltip: copy(
+                          ne: 'टिप्पणी रिपोर्ट',
+                          en: 'Report comment',
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed:
+                            _busy || _loading ? null : () => _report(comment),
+                        icon: Icon(
+                          Icons.flag_outlined,
+                          size: 20,
+                          color: context.colors.muted,
+                        ),
                       ),
-                      constraints:
-                          const BoxConstraints(minWidth: 48, minHeight: 48),
-                      onPressed: _busy || _loading
-                          ? null
-                          : () => _report(comment),
-                      icon: Icon(
-                        Icons.flag_outlined,
-                        size: 20,
-                        color: context.colors.muted,
-                      ),
-                    ),
                     if (comment['canRemove'] == true)
                       IconButton(
                         tooltip: copy(
                           ne: 'टिप्पणी हटाउनुहोस्',
                           en: 'Remove comment',
                         ),
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        onPressed: _busy || _loading
-                            ? null
-                            : () => _remove(comment),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed:
+                            _busy || _loading ? null : () => _remove(comment),
                         icon: Icon(
                           Icons.delete_outline,
                           size: 20,
@@ -512,10 +512,7 @@ class _CommentRemovalReasonScreenState
             maxLength: 1000,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: copy(
-                ne: 'हटाउने कारण',
-                en: 'Comment removal reason',
-              ),
+              labelText: copy(ne: 'हटाउने कारण', en: 'Comment removal reason'),
             ),
           ),
           FilledButton(
@@ -523,10 +520,7 @@ class _CommentRemovalReasonScreenState
                 ? null
                 : () => Navigator.pop(context, _reason.text.trim()),
             child: Text(
-              copy(
-                ne: 'टिप्पणी हटाउने पुष्टि',
-                en: 'Confirm comment removal',
-              ),
+              copy(ne: 'टिप्पणी हटाउने पुष्टि', en: 'Confirm comment removal'),
             ),
           ),
         ],

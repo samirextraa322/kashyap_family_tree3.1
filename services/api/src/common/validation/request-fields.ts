@@ -10,8 +10,12 @@ export function textField(value: unknown, label: string, max: number, min = 1): 
 }
 
 /** Any UUID PostgreSQL stores; version bits are not checked, since existing records may lack them. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 export function uuid(value: unknown, label = 'ID'): string {
-  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+  if (!isUuid(value)) {
     throw new BadRequestException(`Invalid ${label}`);
   }
   return value;

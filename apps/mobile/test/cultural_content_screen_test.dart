@@ -28,8 +28,8 @@ void main() {
   testWidgets('Failed searches clear stale articles and offer refresh recovery', (tester) async {
     final api = CulturalApi();
     await tester.pumpWidget(MaterialApp(home: CulturalContentScreen(apiService: api)));await tester.pumpAndSettle();
-    api.fail = true;await tester.tap(find.byTooltip('Refresh cultural content'));await tester.pumpAndSettle();
+    api.fail = true;tester.widget<Semantics>(find.byKey(const ValueKey('refresh-action'))).properties.onTap!();await tester.pumpAndSettle();
     expect(find.text('Fictional history'),findsNothing);expect(find.text('That did not work. Please try again.'),findsOneWidget);
-    api.fail = false;await tester.tap(find.byTooltip('Refresh cultural content'));await tester.pumpAndSettle();expect(find.text('Fictional history'),findsOneWidget);
+    api.fail = false;tester.widget<Semantics>(find.byKey(const ValueKey('refresh-action'))).properties.onTap!();await tester.pumpAndSettle();expect(find.text('Fictional history'),findsOneWidget);
   });
 }

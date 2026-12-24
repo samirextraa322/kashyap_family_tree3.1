@@ -56,9 +56,7 @@ void main() {
       await _open(tester);
       for (final label in [
         'Calendar',
-        'Family connections',
-        'Invite family member',
-        'Following',
+        'My family',
         'My requests',
         'Notifications',
         'Official notices',
@@ -73,6 +71,11 @@ void main() {
         'Messages',
         'Profile Claims',
         'Change Requests',
+        // Grouped under My family; Culture has no stories here.
+        'Family connections',
+        'Invite family member',
+        'Following',
+        'Culture',
       ]) {
         expect(find.text(label), findsNothing, reason: label);
       }
@@ -80,7 +83,7 @@ void main() {
       await tester.pumpAndSettle();
       for (final label in [
         'Profile requests',
-        'My corrections',
+        'Additions and changes',
       ]) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
@@ -90,6 +93,42 @@ void main() {
           findsOneWidget);
     });
   }
+
+  testWidgets('My family holds connections, invite and following',
+      (tester) async {
+    _size(tester, const Size(800, 2000));
+    await tester.pumpWidget(_app(
+        AppMenu(api: _api(_token(['MEMBER'])), onSignOut: () async {}),
+        const Locale('en')));
+    await _open(tester);
+    await tester.tap(find.text('My family'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Family connections',
+      'Invite family member',
+      'Following',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
+
+  testWidgets('Culture is in the menu only once it has stories',
+      (tester) async {
+    _size(tester, const Size(800, 2000));
+    for (final stories in [<Object>[], <Object>[{'id': 's1'}]]) {
+      final api = GenealogyApiService(
+          client: MockClient((_) async => jsonResponse(stories, 200)))
+        ..setAuthToken(_token(['MEMBER']));
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_app(
+          AppMenu(key: ObjectKey(api), api: api, onSignOut: () async {}),
+          const Locale('en')));
+      await _open(tester);
+      expect(find.text('Culture'),
+          stories.isEmpty ? findsNothing : findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
 
   testWidgets('Calendar opens the month, not the event list', (tester) async {
     _size(tester, const Size(800, 2000));
@@ -109,8 +148,7 @@ void main() {
         _app(AppMenu(api: _api()), const Locale('en')));
     await _open(tester);
     for (final label in [
-      'Following',
-      'Family connections',
+      'My family',
       'Notifications',
       'Settings',
       'Log out'

@@ -52,7 +52,7 @@ class HomeDashboard extends StatefulWidget {
   final DateTime Function()? now;
 
   /// Optional source for the weekly "Ask an elder" question.
-  /// Defaults to [UnavailableElderQuestionSource] until the server exists.
+  /// Defaults to this week's question from the server.
   final ElderQuestionSource? elderQuestionSource;
 
   /// Optional store for 30-day tree gap dismissals.
@@ -129,7 +129,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _feed = HomeFeedController(
       api: widget.api,
       elderQuestionSource:
-          widget.elderQuestionSource ?? const UnavailableElderQuestionSource(),
+          widget.elderQuestionSource ?? ServerElderQuestionSource(widget.api),
       treeGapStore: widget.treeGapStore ?? PrefsTreeGapDismissalStore(),
       now: widget.now,
       isScrolledDown: () =>
@@ -786,14 +786,14 @@ class _HomeDashboardState extends State<HomeDashboard>
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                   context.launchText(
-                      ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
-                      en: 'We couldn’t refresh your family-link status.'),
+                      ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
+                      en: 'We could not get the newest family details.'),
                   style: theme.textTheme.bodySmall)),
         if (pending || _profileFailed)
           TextButton(
               onPressed: _checkingFamily ? null : _refreshDashboard,
               child: Text(context.launchText(
-                  ne: 'स्थिति अद्यावधिक गर्नुहोस्', en: 'Refresh status'))),
+                  ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ]),
     );
   }
@@ -806,11 +806,24 @@ class _HomeDashboardState extends State<HomeDashboard>
     final first = status ? name.trim().split(RegExp(r'\s+')).first : name.trim();
     final bs = BsDay.today(now);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(
-          first.isEmpty
-              ? copy(ne: 'नमस्ते!', en: 'Welcome')
-              : copy(ne: 'नमस्ते, $first', en: 'Welcome, $first'),
-          style: theme.textTheme.headlineSmall),
+      // One line: it shrinks a little, then a long name is cut.
+      LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 1.5),
+            child: Text(
+                first.isEmpty
+                    ? copy(ne: 'नमस्ते!', en: 'Namaste!')
+                    : copy(ne: 'नमस्ते, $first', en: 'Namaste, $first'),
+                key: const Key('home-greeting'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineSmall),
+          ),
+        ),
+      ),
       if (bs != null) Text(context.bsDate(bs), style: theme.textTheme.bodySmall),
       Text(
           friendlyWeekdayDate(nepalTodayDate(now),
@@ -825,13 +838,13 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (status && _profileFailed) ...[
         Text(
             copy(
-                ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
-                en: 'We couldn’t refresh your family-link status.'),
+                ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
+                en: 'We could not get the newest family details.'),
             style: theme.textTheme.bodySmall),
         TextButton(
             onPressed: _checkingFamily ? null : _refreshDashboard,
             child: Text(
-                copy(ne: 'स्थिति अद्यावधिक गर्नुहोस्', en: 'Refresh status'))),
+                copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ],
     ]);
   }

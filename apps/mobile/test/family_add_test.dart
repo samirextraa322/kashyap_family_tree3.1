@@ -123,7 +123,7 @@ void main() {
     expect(find.byKey(const Key('add-confirm-r1')), findsNothing);
   });
 
-  testWidgets('My corrections: withdraw after confirming', (tester) async {
+  testWidgets('My requests: withdraw after confirming', (tester) async {
     var withdrawn = 0;
     final api = service(tester, (request) async {
       if (request.method == 'POST') {
@@ -147,6 +147,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Waiting for a relative or an admin'),
         findsOneWidget);
+    // Who was asked for is always shown, not only the kind of request.
+    expect(find.text('Ram Test'), findsOneWidget);
     await tapVisible(tester, find.byKey(const ValueKey('proposal-withdraw')));
     await tapVisible(tester, find.byKey(const ValueKey('proposal-withdraw-yes')));
     expect(withdrawn, 1);
