@@ -1053,7 +1053,8 @@ class GalleryApi extends GenealogyApiService {
   final GalleryFixture fixture;
 
   @override
-  Future<Capabilities> capabilities() async => Capabilities.none;
+  Future<Capabilities> capabilities() async =>
+      const Capabilities(bsConversionApproved: true);
 
   @override
   Future<ChatConnection> openChatConnection() async =>
@@ -1074,7 +1075,11 @@ class GalleryApi extends GenealogyApiService {
       });
     }
     if (path == '/capabilities') {
-      return _json({'communityReels': false, 'chatCalls': false});
+      return _json({
+        'communityReels': false,
+        'chatCalls': false,
+        'bsConversionApproved': true,
+      });
     }
     if (path == '/profile/me') {
       return _json(fixture.myProfile);

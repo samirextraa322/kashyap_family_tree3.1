@@ -1,0 +1,84 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../localization/bs_calendar_labels.dart';
+import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
+
+/// Lets people type a date as plain numbers. "20400514", "2040/5/14" and
+/// "२०४०-५-१४" all become "2040-05-14", the form the server expects.
+class DateTypingFormatter extends TextInputFormatter {
+  const DateTypingFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final latin = newValue.text.replaceAllMapped(RegExp('[०-९]'),
+        (match) => '०१२३४५६७८९'.indexOf(match[0]!).toString());
+    final atEnd = !newValue.selection.isValid ||
+        newValue.selection.end == newValue.text.length;
+    // Leave corrections in the middle alone, so the cursor never jumps.
+    if (!atEnd) return newValue.copyWith(text: latin);
+    final growing = newValue.text.length > oldValue.text.length;
+    final parts = latin.split(RegExp('[^0-9]+'));
+    final digits = StringBuffer();
+    for (var i = 0; i < parts.length; i++) {
+      final finished = i < parts.length - 1;
+      // "2040-5-" means May, not the start of a two-digit month.
+      digits.write(growing && finished && i > 0 && parts[i].length == 1
+          ? '0${parts[i]}'
+          : parts[i]);
+    }
+    var all = digits.toString();
+    if (all.length > 8) all = all.substring(0, 8);
+    final text = [
+      all.substring(0, all.length.clamp(0, 4)),
+      if (all.length > 4) all.substring(4, all.length.clamp(4, 6)),
+      if (all.length > 6) all.substring(6),
+    ].join('-');
+    return TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+}
+
+const dateTyping = [DateTypingFormatter()];
+
+/// How to type a date, shown while the box is empty.
+String dateTypingHint(BuildContext context, {required bool bs}) => bs
+    ? context.launchText(
+        ne: 'साल महिना गते, जस्तै 2040 05 14',
+        en: 'Year month day, like 2040 05 14')
+    : context.launchText(
+        ne: 'साल महिना दिन, जस्तै 1983 08 30',
+        en: 'Year month day, like 1983 08 30');
+
+/// The typed date in words, or null until it is a whole date.
+String? typedDateInWords(BuildContext context, String typed,
+    {required bool bs}) {
+  final value = typed.trim();
+  if (bs) {
+    final words = context.bsText(value);
+    return words == value ? null : words;
+  }
+  return friendlyDateOnly(value,
+      nepali: context.usesNepali, includeYear: true);
+}
+
+/// Spells out the typed date under its box, so a slip is easy to notice.
+class TypedDateWords extends StatelessWidget {
+  const TypedDateWords(this.controller, {super.key, required this.bs});
+
+  final TextEditingController controller;
+  final bool bs;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: controller,
+        builder: (context, value, _) {
+          final words = typedDateInWords(context, value.text, bs: bs);
+          return words == null
+              ? const SizedBox.shrink()
+              : Text(words, key: const Key('typed-date-words'));
+        },
+      );
+}

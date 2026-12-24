@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../widgets/date_typing.dart';
+
 import '../../localization/launch_copy.dart';
 import '../../services/bs_calendar.dart';
 import '../../services/calendar_time.dart';
@@ -225,14 +227,14 @@ class _MemorialFormState extends State<MemorialForm> {
     final calendarEn = _inBs ? 'a real BS date' : 'a real AD date';
     if (birth.isNotEmpty && !valid(birth)) {
       return copy(
-        ne: 'जन्म मिति YYYY-MM-DD ढाँचामा वास्तविक $calendarNe मिति हुनुपर्छ।',
-        en: 'Birth date must be $calendarEn as YYYY-MM-DD.',
+        ne: 'जन्म मिति $calendarNe मा मिल्दैन। साल, महिना र दिन फेरि हेर्नुहोस्।',
+        en: 'Birth date must be $calendarEn: year, month and day.',
       );
     }
     if (death.isNotEmpty && !valid(death)) {
       return copy(
-        ne: 'स्वर्गारोहण मिति YYYY-MM-DD ढाँचामा वास्तविक $calendarNe मिति हुनुपर्छ।',
-        en: 'Death date must be $calendarEn as YYYY-MM-DD.',
+        ne: 'स्वर्गारोहण मिति $calendarNe मा मिल्दैन। साल, महिना र दिन फेरि हेर्नुहोस्।',
+        en: 'Death date must be $calendarEn: year, month and day.',
       );
     }
     // Future BS dates are checked by the server, which owns the calendar.
@@ -744,12 +746,14 @@ class _DatesStep extends StatelessWidget {
           key: const Key('memorial-birth-date-ad'),
           controller: birthDate,
           enabled: enabled,
-          keyboardType: TextInputType.datetime,
+          keyboardType: TextInputType.number,
+          inputFormatters: dateTyping,
           decoration: InputDecoration(
             labelText: inBs
                 ? copy(ne: 'जन्म मिति (वि.सं.)', en: 'Birth date (BS)')
                 : copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
-            hintText: 'YYYY-MM-DD',
+            hintText: dateTypingHint(context, bs: inBs),
+            helper: TypedDateWords(birthDate, bs: inBs),
             suffixIcon: IconButton(
               key: const Key('memorial-birth-date-pick'),
               tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
@@ -763,12 +767,14 @@ class _DatesStep extends StatelessWidget {
           key: const Key('memorial-death-date-ad'),
           controller: deathDate,
           enabled: enabled,
-          keyboardType: TextInputType.datetime,
+          keyboardType: TextInputType.number,
+          inputFormatters: dateTyping,
           decoration: InputDecoration(
             labelText: inBs
                 ? copy(ne: 'स्वर्गारोहण मिति (वि.सं.)', en: 'Death date (BS)')
                 : copy(ne: 'स्वर्गारोहण मिति (ई.सं.)', en: 'Death date (AD)'),
-            hintText: 'YYYY-MM-DD',
+            hintText: dateTypingHint(context, bs: inBs),
+            helper: TypedDateWords(deathDate, bs: inBs),
             suffixIcon: IconButton(
               key: const Key('memorial-death-date-pick'),
               tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),

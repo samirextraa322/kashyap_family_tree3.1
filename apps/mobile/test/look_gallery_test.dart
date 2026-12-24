@@ -277,6 +277,32 @@ void main() {
     );
 
     _registerShot(
+      name: '62-setup-birth',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+            PersonalProfileOnboarding(
+              api: api,
+              profile: const {
+                'personalProfile': {'fullName': 'Maya Adhikari'}
+              },
+              onCompleted: (_) {},
+              onSignOut: () async {},
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale));
+        await tester.pumpAndSettle();
+        final next = find.byKey(const Key('onboarding-next'));
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('onboarding-birth')), '20400514');
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
       name: '04-home-birthday',
       code: code,
       homeScenario: GalleryHomeScenario.birthdayTomorrow,
@@ -765,6 +791,11 @@ void main() {
             locale: locale,
           ),
         );
+        await tester.pumpAndSettle();
+        // Typed as plain numbers; older than the calendar table on purpose.
+        await tester.enterText(
+            find.byKey(const Key('memorial-birth-date-ad')), '19850514');
+        await tester.pumpAndSettle();
       },
     );
 

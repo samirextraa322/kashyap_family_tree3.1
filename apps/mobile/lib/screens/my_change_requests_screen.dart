@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/date_typing.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
 import '../models/person.dart';
@@ -91,8 +92,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           en: 'Child name and gender required',
         ),
       'deathDateInvalid' => copy(
-          ne: 'BS मिति YYYY-MM-DD वा चार अङ्कको वर्ष दिनुहोस्',
-          en: 'Enter a stored BS date/year; no conversion',
+          ne: 'पूरा वि.सं. मिति वा वर्ष मात्र लेख्नुहोस्',
+          en: 'Enter the full BS date, or only the year',
         ),
       'resubmitFailed' => copy(
           ne: 'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्।',
@@ -450,33 +451,37 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 ] else
                   Text(_parentProposal(row['type'])
                       ? copy(
-                          ne: 'विद्यमान जैविक अभिभावकको सम्बन्ध लक्ष्य सुरक्षित छ।',
-                          en: 'Existing biological-parent link target is preserved.',
+                          ne: 'छानिएका आमा वा बुबा उही रहन्छन्।',
+                          en: 'The parent you chose stays the same.',
                         )
                       : _spouseProposal(row['type'])
                           ? copy(
-                              ne: 'विद्यमान जीवनसाथीको सम्बन्ध लक्ष्य सुरक्षित छ।',
-                              en: 'Existing spouse link target is preserved.',
+                              ne: 'छानिएका जीवनसाथी उही रहन्छन्।',
+                              en: 'The spouse you chose stays the same.',
                             )
                           : copy(
-                              ne: 'विद्यमान बच्चाको सम्बन्ध लक्ष्य सुरक्षित छ।',
-                              en: 'Existing child link target is preserved.',
+                              ne: 'छानिएका सन्तान उही रहन्छन्।',
+                              en: 'The child you chose stays the same.',
                             )),
               ] else if (row['type'] == 'RECORD_DEATH') ...[
                 TextField(
                     key: const ValueKey('proposal-death-date'),
                     controller: _deathDate,
                     enabled: !_busy,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: dateTyping,
                     decoration: InputDecoration(
+                        hintText: dateTypingHint(context, bs: true),
+                        helper: TypedDateWords(_deathDate, bs: true),
                         labelText: copy(
-                            ne: 'मृत्यु मिति वि.सं. · YYYY-MM-DD',
-                            en: 'Death date BS: YYYY-MM-DD'))),
+                            ne: 'मृत्यु मिति (वि.सं.)',
+                            en: 'Date of passing (BS)'))),
                 TextField(
                     key: const ValueKey('proposal-death-year'),
                     controller: _deathYear,
                     enabled: !_busy,
                     decoration: InputDecoration(
-                        labelText: copy(ne: 'मृत्यु वर्ष वि.सं.', en: 'Death year BS'))),
+                        labelText: copy(ne: 'वर्ष मात्र थाहा भए (वि.सं.)', en: 'Only the year, if that is all you know (BS)'))),
               ] else ...[
                 TextField(
                     key: const ValueKey('proposal-birth'),

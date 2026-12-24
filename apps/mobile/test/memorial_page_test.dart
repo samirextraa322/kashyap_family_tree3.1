@@ -537,7 +537,7 @@ void main() {
       );
       await _tapVisible(tester, find.byKey(const Key('memorial-form-next')));
       expect(
-        find.text('Death date must be a real BS date as YYYY-MM-DD.'),
+        find.text('Death date must be a real BS date: year, month and day.'),
         findsOneWidget,
       );
       await _tapVisible(tester, find.byKey(const Key('memorial-calendar-ad')));
@@ -548,7 +548,7 @@ void main() {
       await _tapVisible(tester, find.byKey(const Key('memorial-form-next')));
       expect(find.byKey(const Key('memorial-step-error')), findsOneWidget);
       expect(
-        find.text('Death date must be a real AD date as YYYY-MM-DD.'),
+        find.text('Death date must be a real AD date: year, month and day.'),
         findsOneWidget,
       );
 

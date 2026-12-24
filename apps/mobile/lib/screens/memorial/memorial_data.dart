@@ -220,8 +220,8 @@ String memorialErrorMessage(BuildContext context, Object error) {
         );
       case 'MEMORIAL_INVALID_DATE':
         return copy(
-          ne: 'कृपया YYYY-MM-DD ढाँचामा वास्तविक ई.सं. मिति लेख्नुहोस्।',
-          en: 'Enter a real AD calendar date as YYYY-MM-DD.',
+          ne: 'यो मिति मिलेन। साल, महिना र दिन फेरि हेर्नुहोस्।',
+          en: 'This date does not look right. Check the year, month and day.',
         );
       case 'BIRTH_DATE_IN_FUTURE':
         return copy(

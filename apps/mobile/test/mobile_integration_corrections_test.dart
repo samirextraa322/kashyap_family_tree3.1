@@ -105,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
     final submit = find.byKey(const ValueKey('proposal-resubmit'));
     await tester.enterText(
-        find.byKey(const ValueKey('proposal-death-date')), 'bad date');
+        find.byKey(const ValueKey('proposal-death-date')), '2083-13-40');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();

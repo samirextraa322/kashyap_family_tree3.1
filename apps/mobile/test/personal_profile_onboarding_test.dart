@@ -133,7 +133,7 @@ void main() {
     await press(tester, 'onboarding-next');
     await tester.enterText(birthField, '2001-02-29');
     await press(tester, 'onboarding-next');
-    expect(find.text('Enter a valid Gregorian birth date.'), findsOneWidget);
+    expect(find.text('This date does not exist. Please check it.'), findsOneWidget);
     expect(tester.widget<TextFormField>(birthField).controller!.text,
         '2001-02-29');
   });
@@ -161,7 +161,7 @@ void main() {
             .widget<TextFormField>(find.byKey(const Key('onboarding-birth')))
             .controller!
             .text,
-        '२०००-०२-२९');
+        '2000-02-29');
     await press(tester, 'onboarding-back');
     expect(
         tester

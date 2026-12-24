@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/date_typing.dart';
 import 'package:flutter/services.dart';
 
 import '../services/bs_calendar.dart';
@@ -747,7 +748,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       );
 
   Widget _field(String? key, TextEditingController controller, String label,
-          {Widget? suffix, TextInputType? keyboard, String? hint}) =>
+          {Widget? suffix, TextInputType? keyboard, String? hint,
+          List<TextInputFormatter>? formatters}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: TextField(
@@ -755,9 +757,15 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           controller: controller,
           enabled: !_submitting,
           keyboardType: keyboard,
+          inputFormatters: formatters,
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(
-              labelText: label, hintText: hint, suffixIcon: suffix),
+              labelText: label,
+              hintText: hint,
+              helper: formatters == null
+                  ? null
+                  : TypedDateWords(controller, bs: true),
+              suffixIcon: suffix),
         ),
       );
 
@@ -858,7 +866,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           copy(
                               ne: 'मृत्यु मिति (वि.सं.)',
                               en: 'Date of passing (BS)'),
-                          hint: 'YYYY-MM-DD',
+                          hint: dateTypingHint(context, bs: true),
+                          keyboard: TextInputType.number,
+                          formatters: dateTyping,
                           suffix: IconButton(
                             key: const ValueKey('death-date-bs-pick'),
                             tooltip: copy(

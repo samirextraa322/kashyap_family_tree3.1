@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/bs_calendar.dart';
+import '../widgets/date_typing.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/review_features.dart';
 import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../theme/app_theme.dart';
@@ -177,6 +179,9 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   late final int _session;
   String _language = 'ne';
   String _calendar = 'AD';
+
+  /// True once the server says it accepts Nepali birth dates.
+  bool _bsApproved = false;
   String? _error;
   bool _busy = false;
   int _step = 0;
@@ -199,6 +204,22 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         _birth.text = birth['value']?.toString() ?? '';
       }
     }
+    _checkBs();
+  }
+
+  /// Most families remember the Nepali date, so it comes first when accepted.
+  Future<void> _checkBs() async {
+    final Capabilities capabilities;
+    try {
+      capabilities = await widget.api.capabilities();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !_current || !capabilities.bsConversionApproved) return;
+    setState(() {
+      _bsApproved = true;
+      if (_birth.text.isEmpty) _calendar = 'BS';
+    });
   }
 
   String _birthValue(String input) => input.trim().replaceAllMapped(
@@ -253,8 +274,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     final copy = context.launchText;
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
       return copy(
-          ne: 'पूरा जन्ममिति YYYY-MM-DD ढाँचामा लेख्नुहोस्।',
-          en: 'Enter your complete birth date in YYYY-MM-DD format.');
+          ne: 'साल, महिना र दिन तीनै लेख्नुहोस्।',
+          en: 'Enter your complete birth date: year, month and day.');
     }
     if (_calendar == 'BS') return null;
     final parsed = DateTime.tryParse(value);
@@ -262,15 +283,15 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         parsed.year == 0 ||
         parsed.toIso8601String().substring(0, 10) != value) {
       return copy(
-          ne: 'मान्य ईस्वी जन्ममिति लेख्नुहोस्।',
-          en: 'Enter a valid Gregorian birth date.');
+          ne: 'यो मिति हुँदैन। फेरि हेर्नुहोस्।',
+          en: 'This date does not exist. Please check it.');
     }
     final nepalNow =
         DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 45));
     if (value.compareTo(nepalNow.toIso8601String().substring(0, 10)) > 0) {
       return copy(
-          ne: 'जन्ममिति भविष्यको हुन सक्दैन।',
-          en: 'Birth date cannot be in the future.');
+          ne: 'यो मिति आउन बाँकी छ। यो वि.सं. हो भने माथि विक्रम संवत् छान्नुहोस्।',
+          en: 'This date is in the future. If it is a Nepali date, choose BS above.');
     }
     return null;
   }
@@ -318,13 +339,11 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     } catch (error) {
       if (_current) {
         setState(() => _error = error is ApiRequestException &&
-                error.statusCode == 503 &&
+                const {400, 503}.contains(error.statusCode) &&
                 _calendar == 'BS'
             ? context.launchText(
-                ne:
-                    'प्रमाणित विक्रम संवत् मिति उपलब्ध छैन। आफ्नो सही ईस्वी जन्ममिति थाहा भए मात्र ईस्वी रोज्नुहोस्।',
-                en:
-                    'Approved BS dates are unavailable. Choose AD only if you know your exact Gregorian birth date.')
+                ne: 'यो वि.सं. मिति सुरक्षित गर्न सकिएन। सही ईस्वी मिति थाहा भए त्यो लेख्नुहोस्।',
+                en: 'This BS date could not be saved. Use AD if you know your exact AD date.')
             : context.launchText(
                 ne: 'प्रोफाइल सुरक्षित भएन। विवरण जाँचेर फेरि प्रयास गर्नुहोस्।',
                 en: 'Profile was not saved. Check your details and retry.'));
@@ -435,6 +454,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
           isExpanded: true,
+          key: ValueKey('birth-calendar-$_calendar'),
           initialValue: _calendar,
           decoration: InputDecoration(
               labelText: copy(
@@ -464,11 +484,14 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           key: const Key('onboarding-birth'),
           controller: _birth,
           enabled: !_busy,
+          keyboardType: TextInputType.number,
+          inputFormatters: dateTyping,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
               labelText: copy(
                   ne: 'जन्ममिति', en: 'Birth date'),
-              hintText: 'YYYY-MM-DD',
+              hintText: dateTypingHint(context, bs: _calendar == 'BS'),
+              helper: TypedDateWords(_birth, bs: _calendar == 'BS'),
               suffixIcon: IconButton(
                 key: const Key('onboarding-birth-date-pick'),
                 tooltip:
@@ -489,12 +512,12 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                 ?.copyWith(color: AppTheme.textMuted),
           ),
         ),
-      if (_calendar == 'BS')
+      if (_calendar == 'BS' && !_bsApproved)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(copy(
-              ne: 'विक्रम संवत् जन्ममिति पुष्टि गर्न स्वीकृत पात्रो आवश्यक छ। सही ईस्वी मिति थाहा भए मात्र प्रयोग गर्नुहोस्।',
-              en: 'BS birth dates require approved calendar data. Use AD only if you know your exact Gregorian date.')),
+              ne: 'वि.सं. जन्ममिति अहिले सुरक्षित गर्न मिल्दैन। सही ईस्वी मिति थाहा भए त्यो लेख्नुहोस्।',
+              en: 'Nepali (BS) birth dates cannot be saved yet. Use AD if you know your exact AD date.')),
         ),
           ];
   }
