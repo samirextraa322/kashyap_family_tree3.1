@@ -1,4 +1,5 @@
 import '../config/app_layout.dart';
+import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
@@ -6,6 +7,8 @@ import '../widgets/messages_icon_button.dart';
 import '../widgets/person_avatar.dart';
 import 'family_events_screen.dart';
 import 'home_dashboard.dart';
+import 'link_request_create_screen.dart';
+import 'link_requests_screen.dart';
 import 'member_account_screen.dart';
 import 'my_claims_screen.dart';
 import 'package:flutter/material.dart';
@@ -427,6 +430,30 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       myPersonId: _currentMyPersonId,
       actions: [_messagesButton(), const SizedBox(width: 12)]);
 
+  /// Someone found through a relative's family code: their page is closed until
+  /// the trees are joined, but a link can be asked for.
+  Future<void> _askForLink(
+      {PersonSummary? person, bool codeAccepted = false}) async {
+    final session = widget.apiService.pushSessionGeneration;
+    if (_currentMyPersonId == null) await _loadMyPersonIdForTree();
+    if (!mounted || session != widget.apiService.pushSessionGeneration) return;
+    final query =
+        person?.displayName(context.usesNepali) ?? _searchController.text;
+    final status = await Navigator.push<String>(
+        context,
+        MaterialPageRoute<String>(
+            builder: (_) => LinkRequestCreateScreen(
+                api: widget.apiService,
+                ownPersonId: _currentMyPersonId,
+                codeAccepted: codeAccepted,
+                query: query)));
+    if (!mounted || session != widget.apiService.pushSessionGeneration) return;
+    if (status != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(linkRequestSentMessage(context, status))));
+    }
+  }
+
   void _openPerson(PersonSummary person) {
     setState(() => _selectedPerson = person);
     Navigator.push(
@@ -609,7 +636,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           ),
                           textAlign: TextAlign.center),
                     )
-                  : null),
+                  : widget.apiService.authToken != null && !_canFindFamily
+                      ? FamilyCodeButton(
+                          api: widget.apiService,
+                          onRedeemed: () => _askForLink(codeAccepted: true))
+                      : null),
         ..._results.map((person) => Card(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -617,7 +648,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     ListTile(
                       selected: _selectedPerson?.id == person.id,
                       onTap: () {
-                        if (_tab == AppTab.tree && !discovery) {
+                        if (person.askOnly) {
+                          _askForLink(person: person);
+                        } else if (_tab == AppTab.tree && !discovery) {
                           setState(() {
                             _selectedPerson = person;
                             _treeId = person.id;
@@ -664,7 +697,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       ),
                       // The name opens the person, this opens the tree with
                       // them in the middle.
-                      trailing: discovery
+                      trailing: discovery || person.askOnly
                           ? const Icon(Icons.chevron_right, size: 18)
                           : IconButton(
                               key: ValueKey('search-tree-${person.id}'),

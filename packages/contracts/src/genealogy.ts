@@ -245,6 +245,8 @@ export interface PersonSearchItemDto {
   photoVersion?: string;
   /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
   nameOnly?: boolean;
+  /** Found only through a relative's invitation or family code: a link can be asked for, the page is closed. */
+  askOnly?: boolean;
 }
 
 export interface PersonSearchResponseDto {

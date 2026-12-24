@@ -35,6 +35,7 @@ export class SearchService {
       if (familyOnly.has(item.id)) {
         delete shown.birthYearBs;
         delete shown.deathYearBs;
+        shown.askOnly = true;
       }
       return shown;
     });

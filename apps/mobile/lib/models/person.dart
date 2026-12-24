@@ -91,6 +91,10 @@ class PersonSummary {
   /// Someone further away in the family: a name and a generation, no page.
   final bool nameOnly;
 
+  /// Found only through a relative's invitation or family code: a link can be
+  /// asked for, their page is closed.
+  final bool askOnly;
+
   PersonSummary({
     required this.id,
     required this.primaryNameNepali,
@@ -111,6 +115,7 @@ class PersonSummary {
     this.version,
     this.isMinorProtected = false,
     this.nameOnly = false,
+    this.askOnly = false,
   });
 
   String get fullNameNepali => primaryNameNepali;
@@ -169,6 +174,7 @@ class PersonSummary {
       version: json['version'],
       isMinorProtected: json['isMinorProtected'] == true,
       nameOnly: json['nameOnly'] == true,
+      askOnly: json['askOnly'] == true,
     );
   }
 }

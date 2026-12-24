@@ -13,8 +13,7 @@ String? familyCodeIn(String text) {
   return found?.group(0)?.toUpperCase();
 }
 
-/// What a relative who is not yet in the tree sees: a place for the family
-/// code. Draws nothing until the server says it takes family codes.
+/// A place for the family code a relative sent. Draws nothing until the server says it takes family codes.
 class FamilyCodeBox extends StatefulWidget {
   const FamilyCodeBox({super.key, required this.api, required this.onRedeemed});
 
@@ -200,6 +199,72 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// "Connect with a family code": asks for the code on a sheet of its own. Draws
+/// nothing until the server says it takes family codes.
+class FamilyCodeButton extends StatefulWidget {
+  const FamilyCodeButton(
+      {super.key, required this.api, required this.onRedeemed});
+
+  final GenealogyApiService api;
+
+  /// Called after the sheet has closed.
+  final VoidCallback onRedeemed;
+
+  @override
+  State<FamilyCodeButton> createState() => _FamilyCodeButtonState();
+}
+
+class _FamilyCodeButtonState extends State<FamilyCodeButton> {
+  late final int _session;
+  bool _available = false;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    widget.api.capabilities().then((capabilities) {
+      if (_current && capabilities.familyCodes) {
+        setState(() => _available = true);
+      }
+    });
+  }
+
+  Future<void> _ask() async {
+    final accepted = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 0, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
+            child: SingleChildScrollView(
+                child: FamilyCodeBox(
+                    api: widget.api,
+                    onRedeemed: () => Navigator.pop(sheet, true)))));
+    if (accepted == true && _current) widget.onRedeemed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_available) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: OutlinedButton.icon(
+          key: const Key('link-enter-code'),
+          style:
+              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: _ask,
+          icon: const Icon(Icons.vpn_key_outlined),
+          label: Text(context.launchText(
+              ne: 'पारिवारिक कोडले जोड्नुहोस्',
+              en: 'Connect with a family code'))),
     );
   }
 }

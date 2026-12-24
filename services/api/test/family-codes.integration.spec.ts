@@ -354,7 +354,7 @@ describe('family codes (integration)', () => {
     const mine = await search(me, 'Yonder', { limit: 100 });
     expect(mine).toEqual(await search(newcomer, 'Yonder', { limit: 100 }));
     expect(mine.items.map((i) => i.id).sort()).toEqual(shown);
-    expect(mine.items.every((i) => i.birthYearBs === undefined)).toBe(true);
+    expect(mine.items.every((i) => i.birthYearBs === undefined && (i as { askOnly?: boolean }).askOnly)).toBe(true);
     for (const id of [...shown, ...hidden]) await http().get(`/genealogy/people/${id}`).set('Authorization', auth(me)).expect(404);
     for (const id of hidden) await propose(me, id).expect(404);
     for (const query of ['', 'Y', 'z%']) expect((await found(me, query)).filter((id) => shown.includes(id))).toEqual([]);
