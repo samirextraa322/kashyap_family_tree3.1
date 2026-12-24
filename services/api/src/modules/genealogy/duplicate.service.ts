@@ -769,8 +769,8 @@ export class DuplicateService {
         : Promise.resolve({ rows: [] }),
     ]);
 
-    const nameNe = names.find((n) => n.language === 'ne' && n.is_primary)?.full_name || names[0]?.full_name || 'अज्ञात';
-    const nameEn = names.find((n) => n.language === 'en' && n.is_primary)?.full_name || names[0]?.full_name || 'Unknown';
+    const nameNe = names.find((n) => n.language === 'ne')?.full_name || names[0]?.full_name || 'अज्ञात';
+    const nameEn = names.find((n) => n.language === 'en')?.full_name || names[0]?.full_name || 'Unknown';
 
     const parents = await Promise.all(
       parentLinks.map(async (pl) => ({

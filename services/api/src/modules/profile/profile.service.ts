@@ -129,8 +129,9 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       if (person) {
         linkedPerson = person;
         const names = await this.personRepo.findNamesByPersonId(person.id, client);
-        const primaryNe = names.find((n) => n.language === 'ne' && n.is_primary)?.full_name || names[0]?.full_name;
-        const primaryEn = names.find((n) => n.language === 'en' && n.is_primary)?.full_name || names[0]?.full_name;
+        // Names come primary first, so a language without a primary name still uses its own.
+        const primaryNe = names.find((n) => n.language === 'ne')?.full_name || names[0]?.full_name;
+        const primaryEn = names.find((n) => n.language === 'en')?.full_name || names[0]?.full_name;
 
         personDetail = {
           id: person.id,

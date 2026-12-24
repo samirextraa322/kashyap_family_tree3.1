@@ -394,8 +394,26 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     ];
   }
 
-  Widget _details(BuildContext context, Map<String, dynamic> event) {
+  /// Only the answers someone gave; a row of zeros tells nobody anything.
+  String _attendance(BuildContext context, Map<dynamic, dynamic> counts) {
     final copy = context.launchText;
+    final parts = [
+      for (final (key, ne, en) in const [
+        ('going', 'जानेछु', 'Going'),
+        ('maybe', 'सम्भवतः', 'Maybe'),
+        ('declined', 'जान सक्दिन', 'Can’t go'),
+        ('awaiting', 'जवाफ बाँकी', 'awaiting reply'),
+      ])
+        if (counts[key] case final int count when count > 0)
+          copy(ne: localDigits('$count $ne', nepali: true), en: '$count $en'),
+    ];
+    if (parts.isEmpty) {
+      return copy(ne: 'अहिलेसम्म कसैले जवाफ दिएको छैन', en: 'No replies yet');
+    }
+    return '${copy(ne: 'उपस्थिति', en: 'Attendance')}: ${parts.join(' · ')}';
+  }
+
+  Widget _details(BuildContext context, Map<String, dynamic> event) {
     final theme = Theme.of(context);
     final cancelled = event['lifecycleState'] == 'CANCELLED';
     final scope = event['audienceScope'];
@@ -410,13 +428,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       ],
       if (scope != 'PRIVATE' && counts is Map) ...[
         const SizedBox(height: 12),
-        Text(copy(
-            ne: localDigits(
-                'उपस्थिति: ${counts['going']} जानेछु · ${counts['maybe']} सम्भवतः · ${counts['declined']} जान सक्दिन'
-                '${counts['awaiting'] is int ? ' · ${counts['awaiting']} जवाफ बाँकी' : ''}',
-                nepali: true),
-            en: 'Attendance: ${counts['going']} Going · ${counts['maybe']} Maybe · ${counts['declined']} Can’t go'
-                '${counts['awaiting'] is int ? ' · ${counts['awaiting']} awaiting reply' : ''}')),
+        Text(_attendance(context, counts)),
       ],
       const SizedBox(height: 18),
       ..._actions(context, event),

@@ -91,6 +91,7 @@ void main() {
       expect(HeritageAvatar.initialsFor('  hari prasad adhikari '), 'HA');
       expect(HeritageAvatar.initialsFor('गीता'), 'गी');
       expect(HeritageAvatar.initialsFor('(…)'), '');
+      expect(HeritageAvatar.initialsFor('Hari Adhikari (Fictional)'), 'HA');
     });
 
     test('the colour is fixed by the name and always readable', () {

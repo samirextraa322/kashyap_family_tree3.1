@@ -95,6 +95,19 @@ describe('Profile privacy updates preserve omitted scopes', () => {
     });
     expect(Reflect.get(profile.privacySettings, 'dobVisibility')).toBe('PRIVATE');
   });
+  it('uses the English name even when only the Nepali one is marked primary', async () => {
+    const db = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+    const personRepo = { findById: jest.fn().mockResolvedValue({ id: personId }),
+      findNamesByPersonId: jest.fn().mockResolvedValue([
+        { language: 'ne', full_name: 'काल्पनिक अधिकारी', is_primary: true },
+        { language: 'en', full_name: 'Fictional Adhikari', is_primary: false },
+      ]) };
+    const userRepo = { findById: jest.fn().mockResolvedValue({ id: userId, person_id: personId }) };
+    const service = new ProfileService(db as any, personRepo as any, {} as any, userRepo as any, {} as any, {} as any);
+    expect((await service.getMe(userId)).person).toMatchObject({
+      primaryNameNepali: 'काल्पनिक अधिकारी', primaryNameEnglish: 'Fictional Adhikari',
+    });
+  });
   it('defaults missing unlinked settings to private on reads and partial writes', async () => {
     const f = fixture(false);
     const db = { query: jest.fn().mockResolvedValue({ rows: [] }), transaction: f.db.transaction };

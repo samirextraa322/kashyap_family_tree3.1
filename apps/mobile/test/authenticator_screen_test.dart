@@ -35,6 +35,16 @@ void main() {
       child: () => const Scaffold(body: Text('Protected home')))));
     await tester.pumpAndSettle();
   }
+  testWidgets('the first check shows only a quiet loader, never the security page', (tester) async {
+    final api = SecurityApi()..required = false;
+    await tester.pumpWidget(MaterialApp(home: AuthenticatorScreen(apiService: api,
+      child: () => const Scaffold(body: Text('Protected home')))));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Extra sign-in check'), findsNothing);
+    expect(find.text('Protected home'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Protected home'), findsOneWidget);
+  });
   testWidgets('failed status stays closed and retry permits an ordinary member', (tester) async {
     final api = SecurityApi()..failStatus = true..required = false;
     await open(tester, api);

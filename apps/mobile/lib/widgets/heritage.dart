@@ -70,7 +70,9 @@ class HeritageAvatar extends StatelessWidget {
   /// The first grapheme of the first and last words, or empty without letters.
   static String initialsFor(String name) {
     final firsts = <String>[];
-    for (final word in name.split(_spaces)) {
+    // A note in brackets is not part of the name.
+    final plain = name.replaceAll(RegExp(r'\([^)]*\)'), ' ');
+    for (final word in plain.split(_spaces)) {
       for (final grapheme in word.characters) {
         if (_letter.hasMatch(grapheme)) {
           firsts.add(grapheme);

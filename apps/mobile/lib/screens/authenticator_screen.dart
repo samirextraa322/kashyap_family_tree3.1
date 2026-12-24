@@ -86,6 +86,10 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
       );
     }
     if (_complete) { return widget.child(); }
+    // The first check runs at every sign-in; most people never need the rest.
+    if (_status == null && _busy && !widget.manageCredentials) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
     final valid = RegExp(_recovery ? r'^[a-f0-9]{32}$' : r'^\d{6}$').hasMatch(_code.text.trim());
