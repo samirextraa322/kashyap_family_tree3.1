@@ -15,6 +15,9 @@ export interface CalendarRosterRow {
   proxyBy: string | null;
   proxyByName: string | null;
   respondedAt: Date | string | null;
+  nameNepali?: string;
+  nameEnglish?: string;
+  proxyByNames?: { nameNepali?: string; nameEnglish?: string };
 }
 
 const GROUP_DEFINITIONS: ReadonlyArray<{
@@ -97,6 +100,10 @@ export function buildCalendarEventRoster(
       proxyByName,
       answeredByLabel: formatAnsweredByLabel(proxyBy, proxyByName),
       respondedAt: parseRespondedAt(row.respondedAt),
+      ...(row.nameNepali ? { nameNepali: row.nameNepali } : {}),
+      ...(row.nameEnglish ? { nameEnglish: row.nameEnglish } : {}),
+      ...(proxyBy && row.proxyByNames?.nameNepali ? { proxyByNameNepali: row.proxyByNames.nameNepali } : {}),
+      ...(proxyBy && row.proxyByNames?.nameEnglish ? { proxyByNameEnglish: row.proxyByNames.nameEnglish } : {}),
     };
     const sortId = `${entry.personId ?? ''}:${entry.userId ?? ''}:${row.invitationId ?? ''}`;
     grouped[response].push({ entry, sortId });

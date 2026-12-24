@@ -31,6 +31,8 @@ export interface CalendarAudienceRecipientDto {
   userId: string;
   personId: string | null;
   name: string;
+  nameNepali?: string;
+  nameEnglish?: string;
 }
 
 export interface CalendarAudienceGroupDto {
@@ -124,6 +126,16 @@ export interface CalendarEventDetailDto {
   endTime?: string | null;
   rsvpCounts?: { going: number; maybe: number; declined: number; awaiting?: number };
   myRsvp?: string;
+  /** Shown to anyone who may see a cancelled event. */
+  cancellationReason?: string;
+  /** Latest date/time and venue changes this viewer may see; on the event page only. */
+  changes?: { startsAt?: { old: string | null; new: string | null }; location?: { old: string | null; new: string | null } };
+  /** Who sent the invitation, when the viewer may see that person. */
+  invitedBy?: { nameNepali?: string; nameEnglish?: string };
+  /** Managers only: how many accounts a change or cancellation is told to. */
+  noticeCount?: number;
+  /** The event's group chat, only for someone who is in it. */
+  eventChat?: { id: string; title: string; type: string };
   rsvpProxies?: CalendarRsvpProxyDto[];
   createdAt: string;
   updatedAt: string;
@@ -143,6 +155,8 @@ export interface CalendarEventRsvpDto {
   note?: string;
   /** EVT-12: answer for this invited Person instead of the caller. */
   onBehalfOfPersonId?: string;
+  /** The event version on screen; a reply to an older one is refused. */
+  seenVersion?: number;
 }
 
 export type CalendarRosterResponseStatus = 'GOING' | 'MAYBE' | 'DECLINED' | 'INVITED';
@@ -159,6 +173,10 @@ export interface CalendarEventRosterPersonDto {
   proxyByName: string | null;
   answeredByLabel: string | null;
   respondedAt: string | null;
+  nameNepali?: string;
+  nameEnglish?: string;
+  proxyByNameNepali?: string;
+  proxyByNameEnglish?: string;
 }
 
 export interface CalendarEventRosterGroupDto {

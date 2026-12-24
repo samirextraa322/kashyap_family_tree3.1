@@ -67,7 +67,7 @@ export class CalendarController {
   @Post('events/preview')
   @Header('Cache-Control','private, no-store')
   preview(@CurrentUser() user: AuthenticatedUser, @Body() body: any) {
-    return this.calendarService.previewInvitations(user.id, body);
+    return this.calendarService.previewWithNames(user.id, body);
   }
 
   @Patch('events/:id')

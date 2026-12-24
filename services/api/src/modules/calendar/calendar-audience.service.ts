@@ -96,6 +96,13 @@ export class CalendarAudienceService {
  async invitable<T extends InvitableRow>(organizer:{userId:string;personId:string|null;roles:string[]},people:T[],tx:PresetQueryExecutor):Promise<T[]>{
   return people.length?this.listed(people,await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx)):[];
  }
+ /** Whose name this viewer may read (for "Invited by"): the profile's own rule, name-only people included. */
+ async namesShownTo(viewer:{userId:string;personId:string|null;roles:string[]},personIds:string[],tx:PresetQueryExecutor):Promise<Set<string>>{
+  if(!personIds.length)return new Set();
+  const seen=await this.viewer(viewer.userId,viewer.personId,viewer.roles,tx);
+  const rows=(await tx.query(`SELECT id,branch_id,profile_visibility,is_minor_protected,is_archived,claimed_user_id FROM persons WHERE id=ANY($1::uuid[])`,[personIds])).rows as unknown as InvitableRow[];
+  return new Set(rows.filter(p=>this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},seen)).map(p=>p.id));
+ }
  /** The same decision as SQL, for a query that has a row limit. */
  async invitableSql(organizer:{userId:string;personId:string|null;roles:string[]},params:unknown[],tx:PresetQueryExecutor):Promise<string>{
   return organizerSeesSql(await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx),params);

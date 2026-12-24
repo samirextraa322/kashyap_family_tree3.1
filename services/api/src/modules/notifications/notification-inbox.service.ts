@@ -4,7 +4,7 @@ import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
-import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone } from '../calendar';
+import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone, eventNoticeDetail } from '../calendar';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
@@ -250,11 +250,22 @@ export class NotificationInboxService {
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
       .map(r => r.rsvp_actor_id as string);
     const rsvpNames = rsvpActorIds.length ? await memberNames(this.db, rsvpActorIds, userId) : new Map<string, MemberName>();
+    // What changed, or why it was cancelled, read now for this recipient; the lock screen keeps its plain line.
+    const eventDetails = new Map<string, {ne:string;en:string}>();
+    for (const r of pageRows) {
+      if (r.calendar_event_id && (r.action==='CALENDAR_EVENT_UPDATED' || r.action==='CALENDAR_EVENT_CANCELLED')) {
+        const detail = await eventNoticeDetail(this.db, r.calendar_event_id, userId, r.action);
+        if (detail) eventDetails.set(r.id, detail);
+      }
+    }
     const items = pageRows.map(r=>{
       const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
         ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
         : null;
-      const texts = rsvpTexts ?? { message: r.message, ...inboxTexts(r.message) };
+      const detail = eventDetails.get(r.id);
+      const texts = rsvpTexts
+        ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
+        ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
         ...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
