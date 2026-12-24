@@ -1,0 +1,24 @@
+:root { --page:#fff; --text:#211b1d; --muted:#665c60; --soft:#f8e9eb; --button:#a8182d; --gold:#b98a2f; --accent:#a8182d; }
+@media (prefers-color-scheme: dark) {
+  :root { --page:#151110; --text:#f1ebe9; --muted:#bbafb2; --soft:#422329; --accent:#ff929b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1.125rem/1.6 system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+main { max-width: 30rem; margin: 0 auto; padding: 1rem 1.25rem 2.5rem; overflow-wrap: anywhere; }
+.language { margin: 0; text-align: right; }
+.language button { min-height: 48px; padding: 0 .75rem; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.arch { display: block; width: 9rem; margin: .5rem auto 1.25rem; }
+.line { fill: none; stroke: var(--gold); stroke-width: 1.5; }
+.window { fill: var(--soft); }
+.tree { fill: var(--accent); stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.tree circle { stroke: none; }
+.tree path { fill: none; }
+h1 { margin: 0 0 1.5rem; font-size: 1.625rem; line-height: 1.35; text-align: center; }
+h2 { margin: 2rem 0 .5rem; font-size: 1.125rem; }
+ol { margin: 0; padding-left: 1.5rem; }
+li { margin-bottom: .5rem; }
+a.open { display: flex; align-items: center; justify-content: center; min-height: 56px; padding: .75rem 1.25rem; border-radius: 28px; background: var(--button); color: #fff; font-weight: 600; text-align: center; text-decoration: none; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.no-link { padding: 1rem 1.25rem; border-radius: 1.25rem; background: var(--soft); }
+.quiet { margin-top: 1.5rem; color: var(--muted); font-size: 1rem; }
+[hidden], body:not(.ready) .has-link, body.ready .no-link { display: none; }

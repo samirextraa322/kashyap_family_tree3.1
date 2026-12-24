@@ -405,7 +405,7 @@ export type LinkRequestStatus =
   | 'expired'
   | 'reverted';
 
-export type LinkRequestRelation = 'PARENT_OF_ME' | 'CHILD_OF_ME';
+export type LinkRequestRelation = 'PARENT_OF_ME' | 'CHILD_OF_ME' | 'SPOUSE_OF_ME' | 'SIBLING_OF_ME';
 
 export interface CreateLinkRequestDto {
   targetPersonId: string;
@@ -415,13 +415,16 @@ export interface CreateLinkRequestDto {
 
 export interface LinkRequestDto {
   id: string;
-  kind: 'parent_child';
+  /** For 'spouse' and 'sibling' the parent* fields are the member who was asked and the child* fields the newcomer. */
+  kind: 'parent_child' | 'spouse' | 'sibling';
   parentPersonId: string;
   childPersonId: string | null;
   /** Self-reported fullName when childPersonId is null and the newcomer has no Person; null otherwise or when unavailable. */
   childName: string | null;
   /** For the child side of a listed request: the parent's name, when that parent may be found or has agreed. */
   parentNames?: { ne?: string; en?: string };
+  /** For the member asked to confirm a brother or sister: their own recorded parents, whom the newcomer will be added under. */
+  commonParentNames?: Array<{ ne?: string; en?: string }>;
   childAccountId: string | null;
   proposerAccountId: string;
   proposerRelation: LinkRequestRelation;

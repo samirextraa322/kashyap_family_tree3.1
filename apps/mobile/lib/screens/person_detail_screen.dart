@@ -7,6 +7,7 @@ import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_relative.dart';
+import '../widgets/invite_relative.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/look/arch_frame.dart';
@@ -531,12 +532,17 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       ],
       if (!isSelf && !isDeceased && !p.isClaimed && signedIn) ...[
         gap,
-        OutlinedButton.icon(
-          key: const Key('person-action-invite'),
-          onPressed: _openInvite,
-          icon: const Icon(Icons.person_add_alt_outlined),
-          label: Text(
-            copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+        InviteRelativeBox(
+          api: _api,
+          personId: p.id,
+          name: displayName,
+          otherwise: OutlinedButton.icon(
+            key: const Key('person-action-invite'),
+            onPressed: _openInvite,
+            icon: const Icon(Icons.person_add_alt_outlined),
+            label: Text(
+              copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+            ),
           ),
         ),
       ],

@@ -41,6 +41,8 @@ import { ApplicationSettingsService } from '../application-settings';
 import { AuthenticatedUser } from '../auth';
 import { MinorPolicyService, minorNotAllowed } from '../profile';
 import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
+import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
+import { tellCloseFamily } from './close-relatives';
 import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE, nptDayWindow } from './family-suggestions.service';
 import {
@@ -49,6 +51,7 @@ import {
   accountBirthRange,
   BirthRange,
   extractAccountAdDob,
+  isParentAgeGapValid,
   selectLinkSample,
   splitFullNameParts,
 } from './link-eligibility';
@@ -95,7 +98,8 @@ export class LinkRequestRateLimitException extends HttpException {
 
 export interface LinkRequestRow {
   id: string;
-  kind: 'parent_child';
+  /** For 'spouse' and 'sibling', parent_* is the member who was asked and child_account_id the newcomer. */
+  kind: LinkRequestDto['kind'];
   parent_person_id: string;
   parent_account_id: string;
   child_person_id: string | null;
@@ -120,6 +124,7 @@ export interface LinkRequestRow {
   linked_child_account_id?: string | null;
   child_name?: string | null;
   parent_names?: { ne?: string; en?: string } | null;
+  common_parent_names?: Array<{ ne?: string; en?: string } | null> | null;
 }
 
 export interface AccountEligibilityRow {
@@ -324,7 +329,7 @@ export class LinkService {
         : null;
     return {
       id: row.id,
-      kind: 'parent_child',
+      kind: row.kind ?? 'parent_child',
       parentPersonId: row.parent_person_id,
       childPersonId: row.child_person_id,
       childName: resolvedChildName,
@@ -339,7 +344,8 @@ export class LinkService {
       expiresAt: new Date(row.expires_at).toISOString(),
       committedEdgeId: row.committed_edge_id,
       createdPersonId: row.created_person_id,
-      reviewReason: row.review_reason,
+      // A newcomer asking as a spouse, brother or sister is not told what the member's family already shows.
+      reviewReason: viewerSide === 'child' && (row.kind ?? 'parent_child') !== 'parent_child' ? null : row.review_reason,
       createdAt: new Date(row.created_at).toISOString(),
       updatedAt: new Date(row.updated_at).toISOString(),
     };
@@ -479,14 +485,20 @@ export class LinkService {
     return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person));
   }
 
-  private async canProposerSeeTarget(
-    tx: PoolClient,
-    callerAccount: AccountEligibilityRow,
-    targetPerson: PersonRow,
-    options: { byFamilyCode?: boolean } = {},
-  ): Promise<boolean> {
-    if (targetPerson.is_archived) return false;
+  /** Of these people, those this member may see with more than a name. One viewer is built for all of them. */
+  async visiblePeople(tx: PoolClient, accountId: string, personIds: readonly string[]): Promise<Set<string>> {
+    const account = await this.loadAccount(tx, accountId);
+    const seen = new Set<string>();
+    if (!account || !personIds.length) return seen;
+    const viewer = await this.viewerOf(tx, account);
+    for (const id of personIds) {
+      const person = await this.loadPerson(tx, id);
+      if (person && !person.is_archived && this.seesPerson(viewer, person)) seen.add(id);
+    }
+    return seen;
+  }
 
+  private async viewerOf(tx: PoolClient, callerAccount: AccountEligibilityRow): Promise<ViewerContext> {
     const rolesRes = await tx.query<RoleRow>('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [
       callerAccount.id,
     ]);
@@ -511,27 +523,36 @@ export class LinkService {
         ].includes(r),
       ),
     };
-    const viewer = this.familyCircles ? await this.familyCircles.withCircles(caller, tx) : caller;
+    return this.familyCircles ? await this.familyCircles.withCircles(caller, tx) : caller;
+  }
 
-    if (
-      this.privacyEngine.isRecordVisible(
-        {
-          id: targetPerson.id,
-          is_archived: targetPerson.is_archived,
-          branch_id: targetPerson.branch_id ?? undefined,
-          living_status: targetPerson.living_status,
-          is_minor_protected: targetPerson.is_minor_protected,
-          birth_year_bs: targetPerson.birth_year_bs,
-          birth_date_bs: targetPerson.birth_date_bs,
-          birth_date_ad: targetPerson.birth_date_ad_text,
-          profile_visibility: targetPerson.profile_visibility,
-          claimed_user_id: targetPerson.claimed_user_id ?? undefined,
-        },
-        viewer,
-      ) && !this.privacyEngine.isNameOnly(viewer, targetPerson.id, targetPerson.branch_id ?? undefined)
-    ) {
-      return true;
-    }
+  private seesPerson(viewer: ViewerContext, targetPerson: PersonRow): boolean {
+    return this.privacyEngine.isRecordVisible(
+      {
+        id: targetPerson.id,
+        is_archived: targetPerson.is_archived,
+        branch_id: targetPerson.branch_id ?? undefined,
+        living_status: targetPerson.living_status,
+        is_minor_protected: targetPerson.is_minor_protected,
+        birth_year_bs: targetPerson.birth_year_bs,
+        birth_date_bs: targetPerson.birth_date_bs,
+        birth_date_ad: targetPerson.birth_date_ad_text,
+        profile_visibility: targetPerson.profile_visibility,
+        claimed_user_id: targetPerson.claimed_user_id ?? undefined,
+      },
+      viewer,
+    ) && !this.privacyEngine.isNameOnly(viewer, targetPerson.id, targetPerson.branch_id ?? undefined);
+  }
+
+  private async canProposerSeeTarget(
+    tx: PoolClient,
+    callerAccount: AccountEligibilityRow,
+    targetPerson: PersonRow,
+    options: { byFamilyCode?: boolean } = {},
+  ): Promise<boolean> {
+    if (targetPerson.is_archived) return false;
+    const viewer = await this.viewerOf(tx, callerAccount);
+    if (this.seesPerson(viewer, targetPerson)) return true;
 
     // The inviter's family is for an account that has no place in the tree yet. A member reaches it only to
     // ask for a link, and only with a relative's family code.
@@ -821,7 +842,10 @@ export class LinkService {
     allowedFields(rawBody, ['targetPersonId', 'relation', 'parentRole']);
     const body = rawBody as { targetPersonId?: unknown; relation?: unknown; parentRole?: unknown };
     const targetPersonId = uuid(body.targetPersonId, 'Target person');
-    if (body.relation !== 'PARENT_OF_ME' && body.relation !== 'CHILD_OF_ME') {
+    // A newcomer may also be the spouse, brother or sister of the member they ask. The member stands on the parent side.
+    const kind: LinkRequestDto['kind'] = !relativeInvitesEnabled() ? 'parent_child'
+      : body.relation === 'SPOUSE_OF_ME' ? 'spouse' : body.relation === 'SIBLING_OF_ME' ? 'sibling' : 'parent_child';
+    if (kind === 'parent_child' && body.relation !== 'PARENT_OF_ME' && body.relation !== 'CHILD_OF_ME') {
       throw new BadRequestException({
         statusCode: 400,
         code: 'INVALID_RELATION',
@@ -829,7 +853,7 @@ export class LinkService {
         message: 'relation must be PARENT_OF_ME or CHILD_OF_ME',
       });
     }
-    const relation: LinkRequestRelation = body.relation;
+    const relation = body.relation as LinkRequestRelation;
     const parentRole: ParentType =
       body.parentRole === undefined
         ? ParentType.BIOLOGICAL
@@ -838,6 +862,10 @@ export class LinkService {
           : (() => {
               throw new BadRequestException('parentRole must be BIOLOGICAL or ADOPTIVE');
             })();
+
+    if (kind !== 'parent_child' && parentRole !== ParentType.BIOLOGICAL) {
+      throw new BadRequestException('parentRole is only for a parent and child');
+    }
 
     const now = this.now(nowOverride);
     const payloadHash = hashPayload({ targetPersonId, relation, parentRole });
@@ -877,7 +905,7 @@ export class LinkService {
       let childPerson: PersonRow | null = null;
       let childAccount: AccountEligibilityRow | null;
 
-      if (relation === 'PARENT_OF_ME') {
+      if (relation !== 'CHILD_OF_ME') {
         parentPerson = targetPerson;
         if (!parentPerson.is_claimed || !parentPerson.claimed_user_id) {
           throw new UnprocessableEntityException({
@@ -906,6 +934,14 @@ export class LinkService {
         }
 
         childAccount = callerAccount;
+        if (kind !== 'parent_child' && callerAccount.person_id) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'ALREADY_IN_FAMILY',
+            errorCode: 'ALREADY_IN_FAMILY',
+            message: 'You already have a place in the family tree',
+          });
+        }
         if (callerAccount.person_id) {
           childPerson = await this.loadPerson(tx, callerAccount.person_id);
           if (!childPerson || childPerson.is_archived) {
@@ -1017,6 +1053,15 @@ export class LinkService {
         throw new LinkRequestRateLimitException(retryAfter, 'Daily link request limit reached; try again tomorrow');
       }
 
+      if (kind === 'sibling' && !(await this.loadExistingVerifiedParents(tx, parentPerson.id)).length) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'COMMON_PARENT_MISSING',
+          errorCode: 'COMMON_PARENT_MISSING',
+          message: 'Your common parent is not in the family tree yet. They must be added first.',
+        });
+      }
+
       if (childPerson) {
         const existingEdge = await tx.query<{ id: string }>(
           'SELECT id FROM parent_links WHERE parent_id = $1 AND child_id = $2 LIMIT 1',
@@ -1063,9 +1108,10 @@ export class LinkService {
       const wouldCycle = childPerson
         ? await this.linkRepo.checkWouldCreateCycle(parentPerson.id, childPerson.id, tx)
         : false;
-      const matchScore = await this.computeProposalMatchScore(tx, parentPerson, childAccount, childPerson);
+      const matchScore = kind === 'parent_child' ? await this.computeProposalMatchScore(tx, parentPerson, childAccount, childPerson) : null;
 
-      const check = evaluateMutualConsentInvariants({
+      // For a spouse, brother or sister the member answers first; relativeReviewReason looks at the rest at the join.
+      const check = kind !== 'parent_child' ? { eligible: true, reason: null } : evaluateMutualConsentInvariants({
         parentDobAd: parentDob.earliest,
         parentDobLatestAd: parentDob.latest,
         childDobAd: childDob.earliest,
@@ -1087,8 +1133,8 @@ export class LinkService {
         `INSERT INTO link_requests (
            parent_person_id, parent_account_id, child_person_id, child_account_id,
            proposer_account_id, proposer_relation, parent_role, status,
-           review_reason, match_score, expires_at, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+           review_reason, match_score, expires_at, created_at, updated_at, kind
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13)
          RETURNING *`,
         [
           parentPerson.id,
@@ -1103,6 +1149,7 @@ export class LinkService {
           matchScore,
           expiresAt.toISOString(),
           now.toISOString(),
+          kind,
         ],
       );
       const row = inserted.rows[0];
@@ -1147,7 +1194,8 @@ export class LinkService {
     return dto;
   }
 
-  async listMine(actor: AuthenticatedUser): Promise<LinkRequestListResponseDto> {
+  /** Apps from before spouse, brother and sister requests do not ask for them and are not sent them. */
+  async listMine(actor: AuthenticatedUser, allRelations = false): Promise<LinkRequestListResponseDto> {
     const res = await this.db.query<LinkRequestRow>(
       `SELECT lr.*,
               cp.claimed_user_id AS linked_child_account_id,
@@ -1165,24 +1213,35 @@ export class LinkService {
               (SELECT jsonb_object_agg(n.language, n.full_name)
                  FROM (SELECT DISTINCT ON (pn.language) pn.language, pn.full_name
                          FROM person_names pn WHERE pn.person_id = pp.id AND pn.language IN ('ne', 'en')
-                        ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) AS parent_names
+                        ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) AS parent_names,
+              -- The member who confirms a brother or sister must see under which parents they will be placed.
+              CASE WHEN lr.kind = 'sibling' AND lr.parent_account_id = $1 THEN (
+                SELECT jsonb_agg((SELECT jsonb_object_agg(n.language, n.full_name)
+                                    FROM (SELECT DISTINCT ON (pn.language) pn.language, pn.full_name
+                                            FROM person_names pn WHERE pn.person_id = c.id AND pn.language IN ('ne', 'en')
+                                           ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) ORDER BY c.id)
+                  FROM parent_links pl JOIN persons c ON c.id = pl.parent_id AND c.is_archived = FALSE
+                 WHERE pl.child_id = lr.parent_person_id AND pl.confidence = 'VERIFIED') END AS common_parent_names
        FROM link_requests lr
        LEFT JOIN persons pp ON pp.id = lr.parent_person_id AND pp.is_archived = FALSE AND pp.privacy_redacted_at IS NULL
          AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
        LEFT JOIN persons cp ON cp.id = lr.child_person_id
        LEFT JOIN user_accounts cu ON cu.id = lr.child_account_id AND lr.child_person_id IS NULL
-       WHERE lr.parent_account_id = $1
+       WHERE (lr.parent_account_id = $1
           OR lr.child_account_id = $1
-          OR cp.claimed_user_id = $1
+          OR cp.claimed_user_id = $1)
+         AND (lr.kind = 'parent_child' OR $2)
        ORDER BY lr.created_at DESC, lr.id DESC
        LIMIT 100`,
-      [actor.id],
+      [actor.id, allRelations && relativeInvitesEnabled()],
     );
     const incoming: LinkRequestDto[] = [];
     const outgoing: LinkRequestDto[] = [];
     for (const row of res.rows) {
       const dto = this.mapDto(row, actor.id, row.child_name ?? null);
       if (dto.viewerSide === 'child' && row.parent_names) dto.parentNames = row.parent_names;
+      const common = row.common_parent_names?.filter((names) => names !== null) ?? [];
+      if (common.length) dto.commonParentNames = common;
       if (row.proposer_account_id === actor.id) {
         outgoing.push(dto);
       } else {
@@ -1230,6 +1289,7 @@ export class LinkService {
       }
 
       const side = this.resolveCallerSide(row, actor.id);
+      if ((row.kind ?? 'parent_child') !== 'parent_child' && !relativeInvitesEnabled()) throw new NotFoundException();
 
       const callerAccount = await this.loadAccount(tx, actor.id);
       const callerPerson = callerAccount?.person_id ? await this.loadPerson(tx, callerAccount.person_id) : null;
@@ -1409,6 +1469,44 @@ export class LinkService {
     return updated;
   }
 
+  /** Why a spouse, brother or sister both people agreed on still needs a reviewer, or null when they may join. */
+  private async relativeReviewReason(tx: Queryable, input: {
+    kind: 'spouse' | 'sibling';
+    member: PersonRow;
+    memberAccountId: string;
+    newcomerAccountId: string;
+    birth: BirthRange;
+    commonParents: Array<{ person: PersonRow; type: string }>;
+    mutualConsentBranches: 'ALL' | ReadonlySet<string>;
+    openConflict: boolean;
+  }): Promise<string | null> {
+    const { member } = input;
+    if (input.openConflict) return 'OPEN_CONFLICT';
+    if (input.mutualConsentBranches !== 'ALL' && !(member.branch_id && input.mutualConsentBranches.has(member.branch_id))) return 'BRANCH_NOT_ENABLED';
+    if (input.kind === 'spouse') {
+      const married = await tx.query(
+        `SELECT 1 FROM spouse_links s JOIN persons p ON p.id = CASE WHEN s.person_id = $1 THEN s.spouse_id ELSE s.person_id END
+          WHERE $1 IN (s.person_id, s.spouse_id) AND s.status = 'CURRENT' AND p.is_archived = FALSE LIMIT 1`, [member.id]);
+      if (married.rows.length) return 'SPOUSE_ALREADY_RECORDED';
+      const asked = await tx.query(
+        `SELECT 1 FROM genealogy_change_requests WHERE status = ANY($1::text[]) AND request_type IN ('ADD_SPOUSE', 'ADD_SPOUSE_LINK')
+            AND (target_person_id = $2 OR $2::text IN (proposed_changes->>'spousePersonId', proposed_changes->>'spouseId')) LIMIT 1`,
+        [OPEN_CHANGE_REQUEST_STATUSES, member.id]);
+      return asked.rows.length ? 'OPEN_CONFLICT' : null;
+    }
+    if (!input.commonParents.length) return 'COMMON_PARENT_MISSING';
+    // An adoptive or step parent of one is not known to be a parent of the other.
+    if (input.commonParents.some((parent) => parent.type !== 'BIOLOGICAL')) return 'COMMON_PARENT_UNCLEAR';
+    for (const { person } of input.commonParents) {
+      const parentBirth = accountBirthRange(null, person);
+      if (parentBirth && (!isParentAgeGapValid(parentBirth.earliest, input.birth.latest) || !isParentAgeGapValid(parentBirth.latest, input.birth.earliest))) {
+        return 'AGE_GAP_OUT_OF_RANGE';
+      }
+      if (await this.hasOpenExternalConflict(tx, person, input.memberAccountId, null, input.newcomerAccountId, 'BIOLOGICAL')) return 'OPEN_CONFLICT';
+    }
+    return null;
+  }
+
   private async commitInTransaction(
     tx: PoolClient,
     requestId: string,
@@ -1453,7 +1551,10 @@ export class LinkService {
       });
     }
 
-    const personIdsToLock = [row.parent_person_id, ...(row.child_person_id ? [row.child_person_id] : [])].sort();
+    const kind = row.kind ?? 'parent_child';
+    const commonParents = kind === 'sibling' ? await this.loadExistingVerifiedParents(tx, row.parent_person_id) : [];
+    const personIdsToLock = [...new Set([row.parent_person_id, ...(row.child_person_id ? [row.child_person_id] : []),
+      ...commonParents.map((parent) => parent.personId)])].sort();
     const lockedPersons = new Map<string, PersonRow>();
     for (const pid of personIdsToLock) {
       const p = await this.loadPerson(tx, pid, true);
@@ -1574,7 +1675,17 @@ export class LinkService {
       ? await this.linkRepo.checkWouldCreateCycle(parentPerson.id, childPerson.id, tx)
       : false;
 
-    const invariantCheck = evaluateMutualConsentInvariants({
+    const relativeReason = kind === 'parent_child' ? null : await this.relativeReviewReason(tx, {
+      kind, member: parentPerson, memberAccountId: parentAccount.id, newcomerAccountId: childAccount.id, birth: childDob,
+      commonParents: commonParents.flatMap((parent) => {
+        const person = lockedPersons.get(parent.personId);
+        return person ? [{ person, type: parent.parentType }] : [];
+      }),
+      mutualConsentBranches, openConflict: hasOpenClaimOrChange || otherOpenLink.rows.length > 0,
+    });
+    if (relativeReason) return failReview(relativeReason);
+
+    const invariantCheck = kind !== 'parent_child' ? { eligible: true, reason: null } : evaluateMutualConsentInvariants({
       parentDobAd: parentDob.earliest,
       parentDobLatestAd: parentDob.latest,
       childDobAd: childDob.earliest,
@@ -1636,13 +1747,13 @@ export class LinkService {
          FROM parent_links pl
          JOIN persons p ON p.id = pl.child_id
          LEFT JOIN person_names pn ON pn.person_id = p.id
-         WHERE pl.parent_id = $1
+         WHERE pl.parent_id = ANY($1::uuid[])
            AND pl.confidence = 'VERIFIED'
            AND p.is_archived = FALSE
            AND p.is_claimed = FALSE
            AND p.claimed_user_id IS NULL
          GROUP BY p.id`,
-        [parentPerson.id],
+        [kind === 'parent_child' ? [parentPerson.id] : commonParents.map((parent) => parent.personId)],
       );
 
       const childBirthYearAd = Number(childDob.earliest.slice(0, 4));
@@ -1704,7 +1815,7 @@ export class LinkService {
       let childPersonIdForEdge: string;
 
       if (row.child_person_id === null) {
-        const generation = Math.min(100, parentPerson.generation + 1);
+        const generation = kind === 'parent_child' ? Math.min(100, parentPerson.generation + 1) : parentPerson.generation;
         const typed = typedProfileFacts(childAccount.unlinked_profile);
         const insertedPerson = (
           await tx.query<{ id: string }>(
@@ -1751,9 +1862,10 @@ export class LinkService {
             `INSERT INTO profile_claims (
                target_person_id, claimant_user_id, status, via,
                relationship_description, statement_of_truth, reviewed_at
-             ) VALUES ($1, $2, 'APPROVED', 'mutual_consent', 'Mutual-consent parent-child link', TRUE, $3)
+             ) VALUES ($1, $2, 'APPROVED', 'mutual_consent', $4, TRUE, $3)
              RETURNING id`,
-            [createdPersonId, childAccount.id, now.toISOString()],
+            [createdPersonId, childAccount.id, now.toISOString(), kind === 'parent_child' ? 'Mutual-consent parent-child link'
+              : kind === 'spouse' ? 'Confirmed by their spouse' : 'Confirmed by their brother or sister'],
           )
         ).rows[0];
         createdClaimId = insertedClaim.id;
@@ -1786,15 +1898,31 @@ export class LinkService {
 
       await this.linkRepo.acquireGraphMutationLock(tx);
 
-      const insertedEdge = (
-        await tx.query<{ id: string }>(
-          `INSERT INTO parent_links (
-             parent_id, child_id, parent_type, confidence, trust, source_request_id, created_by
-           ) VALUES ($1, $2, $3, 'VERIFIED', 'mutual_consent', $4, $5)
-           RETURNING id`,
-          [parentPerson.id, childPersonIdForEdge, row.parent_role, row.id, acceptorId ?? childAccount.id],
-        )
-      ).rows[0];
+      let committedEdgeId: string | null = null;
+      if (kind === 'spouse') {
+        await tx.query(
+          `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance, trust)
+           SELECT p, q, 'CURRENT', $3, 'VERIFIED', $4::jsonb, 'mutual_consent'
+             FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)`,
+          [parentPerson.id, childPersonIdForEdge, acceptorId ?? childAccount.id, JSON.stringify({ source: 'LINK_REQUEST', linkRequestId: row.id })],
+        );
+      } else {
+        // The parents were read before the tree was locked; a brother or sister is never placed on an older answer.
+        if (kind === 'sibling' && (await this.loadExistingVerifiedParents(tx, parentPerson.id)).map((p) => p.personId).sort().join()
+          !== commonParents.map((p) => p.personId).sort().join()) throw new Error('COMMON_PARENT_CHANGED');
+        for (const parentId of kind === 'sibling' ? commonParents.map((p) => p.personId).sort() : [parentPerson.id]) {
+          const edge = (
+            await tx.query<{ id: string }>(
+              `INSERT INTO parent_links (
+                 parent_id, child_id, parent_type, confidence, trust, source_request_id, created_by
+               ) VALUES ($1, $2, $3, 'VERIFIED', 'mutual_consent', $4, $5)
+               RETURNING id`,
+              [parentId, childPersonIdForEdge, row.parent_role, row.id, acceptorId ?? childAccount.id],
+            )
+          ).rows[0];
+          committedEdgeId ??= edge.id;
+        }
+      }
 
       await tx.query(
         'UPDATE graph_state SET graph_version = graph_version + 1, updated_at = clock_timestamp() WHERE id = TRUE',
@@ -1814,7 +1942,7 @@ export class LinkService {
         [
           row.id,
           createdPersonId,
-          insertedEdge.id,
+          committedEdgeId,
           grantedVerifiedRoleId,
           reportCandidates.length > 0 ? reportCandidates.map((c) => c.personId) : null,
           reportCandidates.length > 0 ? JSON.stringify(reportCandidates) : null,
@@ -1893,7 +2021,8 @@ export class LinkService {
             childPersonId: childPersonIdForEdge,
             ...(createdPersonId ? { createdPersonId, createdVia: 'self_claim' } : {}),
             ...(createdClaimId ? { claimId: createdClaimId, via: 'mutual_consent' } : {}),
-            edgeId: insertedEdge.id,
+            ...(committedEdgeId ? { edgeId: committedEdgeId } : {}),
+            ...(kind === 'parent_child' ? {} : { kind, commonParentIds: commonParents.map((p) => p.personId) }),
             ...(sampleId ? { sampleId } : { sampled: false }),
             parentType: row.parent_role,
             trust: 'mutual_consent',
@@ -1903,6 +2032,11 @@ export class LinkService {
       );
 
       await insertNeutralLinkInboxItems(tx, outbox.id, 'LINK_REQUEST_COMMITTED', [parentAccount.id, childAccount.id]);
+      if (kind !== 'parent_child' && createdPersonId) {
+        const joined = await this.audit.recordAuditIntent({ action: 'RELATIVE_JOINED', entityType: 'LINK_REQUEST', entityId: row.id,
+          actorId: acceptorId, newValue: { personId: createdPersonId } }, tx);
+        await tellCloseFamily(tx, joined.id, createdPersonId, [parentAccount.id, childAccount.id]);
+      }
       await tx.query('RELEASE SAVEPOINT link_commit_work');
       return { row: committedRow, childAccountId: childAccount.id, childName: null };
     } catch {

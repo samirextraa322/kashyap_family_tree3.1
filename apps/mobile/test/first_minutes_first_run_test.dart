@@ -192,8 +192,7 @@ void main() {
         SignInScreen(
             apiService: memberApi(),
             passwordSignIn: true,
-            onSignedIn: () {},
-            onBrowsePublic: () {}));
+            onSignedIn: () {}));
     await tester.enterText(
         find.byKey(const Key('sign-in-email')), 'member@example.test');
     await tester.ensureVisible(find.byKey(const Key('sign-in-create')));

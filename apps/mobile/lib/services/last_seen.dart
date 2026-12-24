@@ -247,6 +247,7 @@ final _event = RegExp(r'^/calendar/events/([^/?]+)$');
 const _homeFeedPaths = {
   '/community/posts?limit=10',
   '/genealogy/link-requests',
+  '/genealogy/link-requests?relations=all',
   '/notifications/broadcasts',
   '/cultural/content/published',
 };

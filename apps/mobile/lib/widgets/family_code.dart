@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/join_invitation.dart';
 import '../theme/app_theme.dart';
 
 /// The code inside [text], so that pasting a relative's whole message works.
@@ -15,9 +16,13 @@ String? familyCodeIn(String text) {
 
 /// A place for the family code a relative sent. Draws nothing until the server says it takes family codes.
 class FamilyCodeBox extends StatefulWidget {
-  const FamilyCodeBox({super.key, required this.api, required this.onRedeemed});
+  const FamilyCodeBox(
+      {super.key, required this.api, required this.onRedeemed, this.onLink});
 
   final GenealogyApiService api;
+
+  /// Called when an invitation link was pasted, just before it opens.
+  final VoidCallback? onLink;
   final VoidCallback onRedeemed;
 
   @override
@@ -28,6 +33,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
   final _code = TextEditingController();
   late final int _session;
   bool _available = false;
+
+  /// An invitation link may be pasted too.
+  bool _links = false;
   bool _busy = false;
   bool _done = false;
   String? _error;
@@ -39,9 +47,11 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.capabilities().then((capabilities) {
-      if (_current && capabilities.familyCodes) {
-        setState(() => _available = true);
-      }
+      if (!_current) return;
+      setState(() {
+        _available = capabilities.familyCodes || capabilities.relativeInvites;
+        _links = capabilities.relativeInvites;
+      });
     });
   }
 
@@ -60,7 +70,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
     }
     if (!_current || text.trim().isEmpty) return;
     setState(() {
-      _code.text = familyCodeIn(text) ?? text.trim();
+      _code.text = _links && joinTokenIn(text) != null
+          ? text.trim()
+          : familyCodeIn(text) ?? text.trim();
       _error = null;
     });
   }
@@ -68,11 +80,23 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
   Future<void> _redeem() async {
     if (!_current || _busy) return;
     final copy = context.launchText;
+    if (_links && joinTokenIn(_code.text) != null) {
+      final link = _code.text;
+      _code.clear();
+      FocusScope.of(context).unfocus();
+      widget.onLink?.call();
+      widget.api.joinInvitation.accept(link);
+      return;
+    }
     final code = familyCodeIn(_code.text) ?? _code.text.trim();
     if (code.replaceAll(RegExp(r'[\s\-–—]'), '').length != 8) {
-      setState(() => _error = copy(
-          ne: 'पारिवारिक कोडमा ८ वटा अक्षर र अङ्क हुन्छन्।',
-          en: 'A family code has 8 letters and numbers.'));
+      setState(() => _error = _links
+          ? copy(
+              ne: 'पूरा लिङ्क टाँस्नुहोस्, वा ८ अक्षरको कोड लेख्नुहोस्।',
+              en: 'Paste the whole link, or type the code of 8 letters and numbers.')
+          : copy(
+              ne: 'पारिवारिक कोडमा ८ वटा अक्षर र अङ्क हुन्छन्।',
+              en: 'A family code has 8 letters and numbers.'));
       return;
     }
     FocusScope.of(context).unfocus();
@@ -151,8 +175,12 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
               children: [
                 Text(
                   copy(
-                      ne: 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
-                      en: 'Did a relative send you a code?'),
+                      ne: _links
+                          ? 'आफन्तले तपाईंलाई लिङ्क वा कोड पठाउनुभएको छ?'
+                          : 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
+                      en: _links
+                          ? 'Did a relative send you a link or a code?'
+                          : 'Did a relative send you a code?'),
                   style: theme.titleMedium,
                 ),
                 const SizedBox(height: 12),
@@ -166,7 +194,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _redeem(),
                   decoration: InputDecoration(
-                    labelText: copy(ne: 'पारिवारिक कोड', en: 'Family code'),
+                    labelText: _links
+                        ? copy(ne: 'लिङ्क वा कोड', en: 'Link or code')
+                        : copy(ne: 'पारिवारिक कोड', en: 'Family code'),
                     suffixIcon: IconButton(
                       key: const Key('family-code-paste'),
                       tooltip: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
@@ -195,7 +225,9 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
                   onPressed: _busy ? null : _redeem,
                   child: Text(_busy
                       ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                      : copy(ne: 'कोड प्रयोग गर्नुहोस्', en: 'Use this code')),
+                      : _links
+                          ? copy(ne: 'खोल्नुहोस्', en: 'Open')
+                          : copy(ne: 'कोड प्रयोग गर्नुहोस्', en: 'Use this code')),
                 ),
               ],
             ),
@@ -247,6 +279,7 @@ class _FamilyCodeButtonState extends State<FamilyCodeButton> {
             child: SingleChildScrollView(
                 child: FamilyCodeBox(
                     api: widget.api,
+                    onLink: () => Navigator.pop(sheet),
                     onRedeemed: () => Navigator.pop(sheet, true)))));
     if (accepted == true && _current) widget.onRedeemed();
   }

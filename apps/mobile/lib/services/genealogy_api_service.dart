@@ -12,6 +12,7 @@ import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
 import 'last_seen.dart';
+import 'join_invitation.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message, {this.errorCode});
@@ -38,6 +39,8 @@ class GenealogyApiService {
   /// The copy of what was last on screen; see [LastSeenCache].
   late final LastSeenCache lastSeen = LastSeenCache(
       store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
+  /// The invitation link this phone was opened with.
+  final JoinInvitation joinInvitation;
   Future<bool>? _refreshing;
   int _sessionGeneration = 0;
   final ValueNotifier<int> _sessionChanges = ValueNotifier<int>(0);
@@ -60,7 +63,10 @@ class GenealogyApiService {
     SessionStore? sessionStore,
     ChatOutboxStore? chatOutboxStore,
     LastSeenStore? lastSeenStore,
-  }) : _lastSeenStore = lastSeenStore ??
+    JoinInvitationStore? joinInvitationStore,
+  }) : joinInvitation = JoinInvitation(joinInvitationStore ??
+           (client == null ? SecureJoinInvitationStore() : MemoryJoinInvitationStore())),
+       _lastSeenStore = lastSeenStore ??
            (client == null ? SecureLastSeenStore() : MemoryLastSeenStore()),
        _client = client ?? http.Client(),
        _sessionStore = sessionStore ?? SecureSessionStore(),
@@ -466,6 +472,7 @@ class GenealogyApiService {
         result['deletedAt'] is! String || DateTime.tryParse(result['deletedAt'] as String) == null) {
       throw const FormatException('Deletion outcome unconfirmed');
     }
+    unawaited(joinInvitation.forget());
     await _clearSession();
     if (_sessionGeneration != generation + 1 || _authToken != null) {
       throw StateError('Session changed');
@@ -480,12 +487,14 @@ class GenealogyApiService {
     if (result is! Map || result['success'] != true || result['revokedCount'] is! int || result['revokedCount'] < 0) {
       throw const FormatException('Global logout outcome unconfirmed');
     }
+    unawaited(joinInvitation.forget());
     await _clearSession();
   }
 
   Future<void> logout() async {
     final generation = _sessionGeneration;
     _chatOutbox?.stop();
+    unawaited(joinInvitation.forget());
     try {
       if (_refreshing != null) { await _refreshing; }
       if (generation != _sessionGeneration) { throw StateError('Session changed during logout'); }
@@ -502,6 +511,7 @@ class GenealogyApiService {
     _disposed = true;
     _advanceSessionGeneration(); // Fence requests without notifying unmounting widgets.
     _sessionChanges.dispose();
+    joinInvitation.dispose();
     _chatOutbox?.dispose();
     _client.close();
   }

@@ -8,6 +8,7 @@ import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoti
   REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid, eventNoticeDetail } from '../calendar';
 import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
+import { relativeJoinedTexts } from './relative-joined-notices';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
 import { communityNoticeEligibility } from '../community/community-notice-eligibility';
@@ -43,6 +44,13 @@ function linkRequestInboxMessage(action: string): string {
 export const FAMILY_ADD_MESSAGE =
   'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
+
+/** The inviter and the newcomer. The names are inside the app, never in the notice itself. */
+export const RELATIVE_INVITE_MESSAGES: Record<string, string> = {
+  RELATIVE_INVITE_TO_CONFIRM: 'तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्। (Someone opened your invitation. Please check.)',
+  RELATIVE_INVITE_CONFIRMED: 'स्वागत छ! तपाईं परिवारमा जोडिनुभयो। (Welcome! You have joined your family.)',
+  RELATIVE_INVITE_DECLINED: 'यो निम्तो पुष्टि भएन। आफ्नो नातेदारलाई सोध्नुहोस् र नयाँ निम्तो माग्नुहोस्। (This invitation was not confirmed. Please ask your relative, and ask for a new one.)',
+};
 
 /** Says what kind of message arrived, never what it says. */
 export function chatNoticeMessage(newValue?: Record<string, unknown> | null): string {
@@ -167,6 +175,9 @@ export class NotificationInboxService {
     if (action.startsWith('CHANGE_REQUEST_')) return {
       category: 'WORKFLOW', destination: '/change-requests',
       message: 'संशोधन अनुरोध अपडेट छ। (A change request has an update)',
+    };
+    if (RELATIVE_INVITE_MESSAGES[action]) return {
+      category: 'WORKFLOW', destination: '/link-requests', message: RELATIVE_INVITE_MESSAGES[action],
     };
     if (action.startsWith('LINK_REQUEST_')) return {
       category: 'WORKFLOW', destination: '/link-requests',
@@ -301,6 +312,7 @@ export class NotificationInboxService {
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
     const remembered = await this.remembranceNames(userId, pageRows.flatMap(r => r.remembrance_person_id ?? []));
+    const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
       const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
@@ -310,9 +322,11 @@ export class NotificationInboxService {
       const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
         ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
         : null;
+      const join = joined.get(r.id as string);
       const detail = eventDetails.get(r.id);
       const texts = chatTexts ?? rsvpTexts
         ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
+        ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
@@ -322,6 +336,7 @@ export class NotificationInboxService {
         ...(subjectEn ? {subject:subjectEn,subjectNe,subjectEn} : {}),
         ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
         ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
+        ...(join ? {personId:join.personId} : {}),
         // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
         ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {}),
         // Named only while this member still sees the person.
@@ -447,7 +462,7 @@ export class NotificationInboxService {
         [row.outbox_id, userId]);
       return person.rows[0] ? { kind: 'remembrance', id: person.rows[0].person_id } : { kind: 'inbox' };
     }
-    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM') {
+    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action]) {
       return { kind: 'familyConnections' };
     }
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return { kind: 'myRequests' };

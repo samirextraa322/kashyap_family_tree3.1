@@ -50,6 +50,9 @@ android {
 
     defaultConfig {
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        // The web address of invitation links; the server has the same setting.
+        manifestPlaceholders["joinLinkHost"] = providers.environmentVariable("JOIN_LINK_HOST").orNull
+            ?.takeIf { it.isNotBlank() } ?: "kashyap-staging-admin.vercel.app"
         // Development identity only; release variants receive the approved private ID.
         applicationId = "com.example.kashyap_mobile"
         // You can update the following values to match your application needs.

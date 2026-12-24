@@ -569,10 +569,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Only me and an open page are in the same list.
-    for (final other in ['me', 'everyone']) {
-      expect(find.byKey(ValueKey('family-visibility-$other')), findsOneWidget);
-    }
+    // An open page is no longer offered to someone who never chose it.
+    expect(find.byKey(const ValueKey('family-visibility-me')), findsOneWidget);
+    expect(find.byKey(const ValueKey('family-visibility-everyone')), findsNothing);
+    expect(find.text('Anyone'), findsNothing);
     await choose('line');
     expect(api.writes.last['privacy'], {'showInFamilyLine': true});
     await choose('close');
@@ -697,5 +697,30 @@ void main() {
       expect(find.text('open page'), findsOneWidget);
       expect(api.writes, isEmpty);
     });
+  });
+
+  testWidgets('someone whose page is open to anyone still sees that and can change it',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = SessionProfileApi(() async => privateProfile('A')
+      ..remove('avatarAssetId')
+      ..['privacy'] = {
+        'profileVisibility': 'PUBLIC',
+        'contactVisibility': 'PRIVATE',
+        'addressVisibility': 'PRIVATE',
+        'showInFamilyLine': false,
+      })
+      ..setAuthToken(accountToken('A'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('family-visibility-everyone')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('family-visibility-close')));
+    await tester.pumpAndSettle();
+    // Still there until saved, so a slip can be taken back.
+    expect(find.byKey(const ValueKey('family-visibility-everyone')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

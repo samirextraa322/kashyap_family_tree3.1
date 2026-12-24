@@ -10,6 +10,7 @@ import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
+import '../../widgets/invite_relative.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../community/community_post_card.dart';
@@ -25,7 +26,14 @@ class HomeNeedsReplySection extends StatelessWidget {
     required this.items,
     required this.onTapItem,
     required this.onSeeAll,
+    required this.api,
+    required this.onAnswered,
   });
+
+  final GenealogyApiService api;
+
+  /// After a yes or no to someone who opened an invitation.
+  final VoidCallback onAnswered;
 
   final List<NeedsReplyItem> items;
   final ValueChanged<NeedsReplyItem> onTapItem;
@@ -55,11 +63,14 @@ class HomeNeedsReplySection extends StatelessWidget {
         for (final item in shown)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _NeedsReplyRow(
-              key: ValueKey('needs-reply-${item.keyId}'),
-              item: item,
-              onTap: () => onTapItem(item),
-            ),
+            child: item.joinReply != null
+                ? JoinReplyCard(
+                    api: api, reply: item.joinReply!, onAnswered: onAnswered)
+                : _NeedsReplyRow(
+                    key: ValueKey('needs-reply-${item.keyId}'),
+                    item: item,
+                    onTap: () => onTapItem(item),
+                  ),
           ),
       ],
     );
@@ -109,7 +120,17 @@ class _NeedsReplyRow extends StatelessWidget {
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
       leading = HeritageAvatar(name: title, size: 46);
-      subtitle = req?.viewerSide == 'parent'
+      subtitle = req?.kind == 'spouse'
+          ? copy(
+              ne: 'तपाईंको जीवनसाथीको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your spouse',
+            )
+          : req?.kind == 'sibling'
+          ? copy(
+              ne: 'तपाईंको दाजुभाइ वा दिदीबहिनीको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your brother or sister',
+            )
+          : req?.viewerSide == 'parent'
           ? copy(
               ne: 'तपाईंको सन्तानको रूपमा जोडिन अनुरोध',
               en: 'Asks to be added as your child',
@@ -191,8 +212,12 @@ class HomeAllNeedsReplySheet extends StatelessWidget {
     super.key,
     required this.items,
     required this.onTapItem,
+    required this.api,
+    required this.onAnswered,
   });
 
+  final GenealogyApiService api;
+  final VoidCallback onAnswered;
   final List<NeedsReplyItem> items;
   final ValueChanged<NeedsReplyItem> onTapItem;
 
@@ -216,13 +241,21 @@ class HomeAllNeedsReplySheet extends StatelessWidget {
                 shrinkWrap: true,
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, index) => _NeedsReplyRow(
-                  item: items[index],
-                  onTap: () {
-                    Navigator.pop(context);
-                    onTapItem(items[index]);
-                  },
-                ),
+                itemBuilder: (context, index) => items[index].joinReply != null
+                    ? JoinReplyCard(
+                        api: api,
+                        reply: items[index].joinReply!,
+                        onAnswered: () {
+                          Navigator.pop(context);
+                          onAnswered();
+                        })
+                    : _NeedsReplyRow(
+                        item: items[index],
+                        onTap: () {
+                          Navigator.pop(context);
+                          onTapItem(items[index]);
+                        },
+                      ),
               ),
             ),
           ],
@@ -1174,7 +1207,17 @@ class HomeUnlinkedSection extends StatelessWidget {
     this.onRefresh,
     this.elderQuestion,
     this.onViewSentRequest,
+    this.waitingFor,
+    this.onStopWaiting,
+    this.onDeclinedSeen,
   });
+
+  /// The relative who was asked whether an opened invitation is right.
+  final String? waitingFor;
+  final VoidCallback? onStopWaiting;
+
+  /// Set when that relative said no and the member has not closed the note.
+  final VoidCallback? onDeclinedSeen;
 
   /// Set while a request to a relative is waiting for their answer.
   final VoidCallback? onViewSentRequest;
@@ -1196,12 +1239,15 @@ class HomeUnlinkedSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final sent = !pending && onViewSentRequest != null;
+    final invited = waitingFor != null;
+    final sent = !invited && !pending && onViewSentRequest != null;
     // One next step at a time: finding yourself comes first. While someone
     // else has to answer, there is one small thing to do meanwhile.
     final showWaitActions =
-        (pending || sent) && (!hasAvatar || onTurnOnAlerts != null);
-    final headline = sent
+        (invited || pending || sent) && (!hasAvatar || onTurnOnAlerts != null);
+    final headline = invited
+        ? copy(ne: 'हामीले $waitingForलाई सोध्यौं', en: 'We asked $waitingFor')
+        : sent
         ? copy(
             ne: 'आफन्तको पुष्टि पर्खिँदै',
             en: 'Waiting for your relative to confirm')
@@ -1219,7 +1265,11 @@ class HomeUnlinkedSection extends StatelessWidget {
             ne: 'वंशावलीमा आफूलाई खोज्नुहोस्',
             en: 'Find yourself in the family tree',
           );
-    final body = sent
+    final body = invited
+        ? copy(
+            ne: 'उहाँले हो भनेपछि तपाईंको परिवार यहाँ खुल्छ।',
+            en: 'Once they say yes, your family opens here.')
+        : sent
         ? copy(
             ne: 'उहाँले पुष्टि गरेपछि आफन्त र पारिवारिक समाचार यहाँ देखिनेछन्।',
             en: 'Once they confirm, your relatives and family news will show here.')
@@ -1237,7 +1287,9 @@ class HomeUnlinkedSection extends StatelessWidget {
         : pending
         ? copy(ne: 'समीक्षा स्थिति', en: 'View review status')
         : copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family');
-    final buttonAction = sent
+    final buttonAction = invited
+        ? null
+        : sent
         ? onViewSentRequest
         : pending
             ? onViewVerification
@@ -1247,6 +1299,27 @@ class HomeUnlinkedSection extends StatelessWidget {
       key: const ValueKey('home-unlinked-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (onDeclinedSeen != null)
+          Card(
+            key: const Key('home-join-declined'),
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      copy(
+                          ne: 'निम्तोबाट जोडिन मिलेन। यो गल्ती जस्तो लागे आफन्तलाई फोन गर्नुहोस् र नयाँ निम्तो माग्नुहोस्।',
+                          en: 'The invitation could not be confirmed. If that seems wrong, call your relative and ask for a new one.'),
+                      style: theme.textTheme.bodyLarge),
+                  TextButton(
+                      onPressed: onDeclinedSeen,
+                      child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
+                ],
+              ),
+            ),
+          ),
         Container(
           key: const ValueKey('home-guidance'),
           padding: const EdgeInsets.all(20),
@@ -1267,7 +1340,7 @@ class HomeUnlinkedSection extends StatelessWidget {
                   child: Text(buttonLabel),
                 ),
               ],
-              if ((pending || sent) && onRefresh != null) ...[
+              if ((invited || pending || sent) && onRefresh != null) ...[
                 const SizedBox(height: 6),
                 TextButton(
                   onPressed: onRefresh,
@@ -1277,6 +1350,14 @@ class HomeUnlinkedSection extends StatelessWidget {
                   )),
                 ),
               ],
+              if (invited && onStopWaiting != null)
+                TextButton(
+                  key: const Key('home-stop-waiting'),
+                  onPressed: onStopWaiting,
+                  child: Text(copy(
+                      ne: 'गल्ती भयो, नसोध्नुहोस्',
+                      en: 'That was a mistake, do not ask')),
+                ),
             ],
           ),
         ),
@@ -1364,13 +1445,22 @@ class HomeNextStep extends StatelessWidget {
       required this.name,
       required this.onPressed,
       required this.onLater})
-      : photo = true;
+      : photo = true,
+        invite = false;
   const HomeNextStep.parents(
       {super.key, required this.onPressed, required this.onLater})
       : photo = false,
+        invite = false,
         name = '';
+  const HomeNextStep.invite(
+      {super.key,
+      required this.name,
+      required this.onPressed,
+      required this.onLater})
+      : photo = false,
+        invite = true;
 
-  final bool photo;
+  final bool photo, invite;
   final String name;
   final VoidCallback onPressed, onLater;
 
@@ -1378,22 +1468,34 @@ class HomeNextStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     return _UnlinkedActionCard(
-      key: Key(photo ? 'home-next-photo' : 'home-next-parents'),
+      key: Key(photo
+          ? 'home-next-photo'
+          : invite
+              ? 'home-next-invite'
+              : 'home-next-parents'),
       leading: photo
           ? HeritageAvatar(
               name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
           : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
       title: photo
           ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
-          : copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents'),
+          : invite
+              ? copy(ne: '$nameलाई बोलाउनुहोस्', en: 'Invite $name')
+              : copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents'),
       subtitle: photo
           ? copy(
               ne: 'आफन्तले सजिलै चिन्नेछन्',
               en: 'So relatives know it is you')
-          : copy(
+          : invite
+              ? copy(
+                  ne: 'उहाँ अझै एपमा हुनुहुन्न',
+                  en: 'They are not in the app yet')
+              : copy(
               ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
               en: 'Your family tree grows from here'),
-      buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
+      buttonLabel: invite
+          ? copy(ne: 'निम्तो', en: 'Invite')
+          : copy(ne: 'थप्नुहोस्', en: 'Add'),
       onPressed: onPressed,
       secondaryKey: const Key('home-next-later'),
       secondaryLabel: copy(ne: 'अहिले होइन', en: 'Not now'),

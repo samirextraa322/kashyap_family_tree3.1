@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 
 /// Who sees this member. The family choices narrow what the family allows and
-/// never widen it; [everyone] is an open page.
+/// never widen it; [everyone] is an open page, no longer offered to anyone new.
 enum FamilyVisibility {
   me('PRIVATE', false),
   close('IMMEDIATE_FAMILY', false),
@@ -33,7 +33,8 @@ class FamilyVisibilityChoice extends StatelessWidget {
       {super.key,
       required this.value,
       required this.onChanged,
-      this.lineKnown = true});
+      this.lineKnown = true,
+      this.wasEveryone = false});
 
   /// Null when the saved choice could not be read.
   final FamilyVisibility? value;
@@ -43,6 +44,9 @@ class FamilyVisibilityChoice extends StatelessWidget {
 
   /// False when the server does not offer the family line yet.
   final bool lineKnown;
+
+  /// The member chose "Anyone" in an earlier version and has not changed it.
+  final bool wasEveryone;
 
   @override
   Widget build(BuildContext context) {
@@ -78,13 +82,14 @@ class FamilyVisibilityChoice extends StatelessWidget {
               ne: 'टाढाका नातेदारले तपाईंको नाम र पुस्ता मात्र देख्छन्।',
               en: 'Distant relatives see only your name and generation.'),
         ),
-      (
-        FamilyVisibility.everyone,
-        copy(ne: 'जोसुकैले', en: 'Anyone'),
-        copy(
-            ne: 'साइन इन नगरेका मानिसले पनि तपाईंको प्रोफाइल भेट्न सक्छन्।',
-            en: 'People who have not signed in can also find your profile.'),
-      ),
+      if (wasEveryone)
+        (
+          FamilyVisibility.everyone,
+          copy(ne: 'जोसुकैले', en: 'Anyone'),
+          copy(
+              ne: 'साइन इन नगरेका मानिसले पनि तपाईंको प्रोफाइल भेट्न सक्छन्।',
+              en: 'People who have not signed in can also find your profile.'),
+        ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

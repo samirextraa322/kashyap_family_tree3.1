@@ -4,6 +4,7 @@ import { databasePoolMax } from '../../database/pool-config';
 import { devLoginEnabled } from '../../modules/auth/dev/dev-login.policy';
 import { devHeuristicOnlyScan } from '../../modules/profile/malware-scan.policy';
 import { communityReactionConfig, COMMUNITY_REACTION_TYPES, CommunityReactionConfig } from './community-reactions';
+import { JOIN_LINK_HOST_PATTERN } from './relative-invites';
 import { ProcessRole, processRole } from '../runtime/process-role';
 
 /**
@@ -25,7 +26,7 @@ const BOOLEAN_FLAGS = [
   'AUTH_ACCESS_INVITES_ENFORCED', 'ANALYTICS_ENABLED', 'CALENDAR_REMINDER_EDGES_ENABLED', 'RETENTION_PURGE_ENABLED',
   'IMPORT_PROMOTION_ENABLED', 'BIRTHDAY_NOTIFICATIONS_ENABLED', 'CHAT_INLINE_ATTACHMENTS_ENABLED',
   'COMMUNITY_REACTION_COUNTS_PUBLIC', 'CHAT_BREAK_GLASS_ENABLED',
-  'COMMUNITY_POSTS_AUTO_PUBLISH', 'SHRADDHA_REMINDERS_ENABLED',
+  'COMMUNITY_POSTS_AUTO_PUBLISH', 'SHRADDHA_REMINDERS_ENABLED', 'RELATIVE_INVITES_ENABLED',
 ] as const;
 
 /** Flags that must never be on in a deployed environment. */
@@ -52,6 +53,8 @@ const schema = z.object({
   MIN_APP_VERSION: z.string().trim().optional().refine(v => v === undefined || SEMVER.test(v),
     'must be a semantic version such as 1.4.0'),
   MIN_AGE_YEARS: int(13, 21).optional(),
+  JOIN_LINK_HOST: z.string().trim().optional().refine(v => !v || JOIN_LINK_HOST_PATTERN.test(v),
+    'must be a host name such as family.example.com, without https:// or a path'),
   CHAT_RESYNC_SECONDS: int(15, 600).optional(),
   CHAT_DEGRADED_POLL_SECONDS: int(2, 30).optional(),
   CHAT_AUTH_RECHECK_SECONDS: int(5, 60).optional(),

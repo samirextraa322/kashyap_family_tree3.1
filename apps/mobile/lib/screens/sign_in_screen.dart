@@ -14,7 +14,6 @@ enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 class SignInScreen extends StatefulWidget {
   final GenealogyApiService apiService;
   final VoidCallback onSignedIn;
-  final VoidCallback onBrowsePublic;
   final bool accountDeletionConfirmed;
   final bool linkEmail;
   final bool passwordSignIn;
@@ -25,7 +24,6 @@ class SignInScreen extends StatefulWidget {
       {super.key,
       required this.apiService,
       required this.onSignedIn,
-      required this.onBrowsePublic,
       this.accountDeletionConfirmed = false,
       this.linkEmail = false,
       this.passwordSignIn = const bool.fromEnvironment('ENABLE_EMAIL_PILOT'),
@@ -888,6 +886,33 @@ class _SignInScreenState extends State<SignInScreen> {
                               ),
                             ),
                           ),
+                        if (!widget.linkEmail)
+                          ListenableBuilder(
+                            listenable: widget.apiService.joinInvitation,
+                            builder: (context, _) =>
+                                widget.apiService.joinInvitation.token == null
+                                    ? const SizedBox.shrink()
+                                    : Container(
+                                        key: const Key('sign-in-invited'),
+                                        margin:
+                                            const EdgeInsets.only(bottom: 16),
+                                        padding: const EdgeInsets.all(16),
+                                        decoration: BoxDecoration(
+                                          color: context.colors.softPeach,
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          copy(
+                                            ne: 'तपाईंलाई निम्तो आएको छ। खोल्न साइन इन गर्नुहोस्।',
+                                            en: 'You have an invitation. Sign in to open it.',
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyLarge,
+                                        ),
+                                      ),
+                          ),
                         if (_step == _SignInStep.choosePassword)
                           _buildChoosePasswordFields(context)
                         else if (_step == _SignInStep.codeVerify)
@@ -1057,15 +1082,6 @@ class _SignInScreenState extends State<SignInScreen> {
                         if (showWelcomeChrome) ...[
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
-                          TextButton(
-                            onPressed: _busy ? null : widget.onBrowsePublic,
-                            child: Text(
-                              copy(
-                                ne: 'सार्वजनिक वंशवृक्ष हेर्नुहोस्',
-                                en: 'Browse public tree',
-                              ),
-                            ),
-                          ),
                         ],
                       ],
                     ),

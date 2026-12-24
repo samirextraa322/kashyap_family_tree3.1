@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import type { Request, Response } from 'express';
-import { LinkRequestDto, LinkRequestListResponseDto, ParentType, Role } from '@kashyap/contracts';
+import { LinkRequestDto, LinkRequestListResponseDto, LinkRequestRelation, ParentType, Role } from '@kashyap/contracts';
 import { AuthenticatedUser, CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '../auth';
 import { LinkRequestRateLimitException, LinkService } from './link.service';
 
@@ -10,8 +10,8 @@ class CreateLinkRequestBodyDto {
   @IsString()
   targetPersonId!: string;
 
-  @IsIn(['PARENT_OF_ME', 'CHILD_OF_ME'])
-  relation!: 'PARENT_OF_ME' | 'CHILD_OF_ME';
+  @IsIn(['PARENT_OF_ME', 'CHILD_OF_ME', 'SPOUSE_OF_ME', 'SIBLING_OF_ME'])
+  relation!: LinkRequestRelation;
 
   @IsOptional()
   @IsIn([ParentType.BIOLOGICAL, ParentType.ADOPTIVE])
@@ -56,15 +56,15 @@ export class LinkRequestsController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List incoming and outgoing mutual-consent link requests for the caller' })
-  async listMine(@CurrentUser() user: AuthenticatedUser): Promise<LinkRequestListResponseDto> {
-    return this.linkService.listMine(user);
+  async listMine(@CurrentUser() user: AuthenticatedUser, @Query('relations') relations?: string): Promise<LinkRequestListResponseDto> {
+    return this.linkService.listMine(user, relations === 'all');
   }
 
   @Get('mine')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Alias for GET /genealogy/link-requests' })
-  async listMineAlias(@CurrentUser() user: AuthenticatedUser): Promise<LinkRequestListResponseDto> {
-    return this.linkService.listMine(user);
+  async listMineAlias(@CurrentUser() user: AuthenticatedUser, @Query('relations') relations?: string): Promise<LinkRequestListResponseDto> {
+    return this.linkService.listMine(user, relations === 'all');
   }
 
   @Get(':id/review-candidates')

@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
@@ -279,6 +279,13 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           }
         }
       }
+    } else if (RELATIVE_INVITE_MESSAGES[action] && isUuid(record.entity_id)) {
+      // Only while it still stands: an invitation answered or cancelled meanwhile asks nobody.
+      const invited = (await this.db.query<{ inviter_user_id: string; opened_by: string | null; status: string }>(
+        'SELECT inviter_user_id, opened_by, status FROM relative_invitations WHERE id = $1', [record.entity_id])).rows[0];
+      if (action === 'RELATIVE_INVITE_TO_CONFIRM' && invited?.status === 'WAITING') recipientUserIds.push(invited.inviter_user_id);
+      if (action === 'RELATIVE_INVITE_CONFIRMED' && invited?.status === 'JOINED' && invited.opened_by) recipientUserIds.push(invited.opened_by);
+      if (action === 'RELATIVE_INVITE_DECLINED' && invited?.status === 'DECLINED' && invited.opened_by) recipientUserIds.push(invited.opened_by);
     } else if (action === 'FAMILY_ADD_TO_CONFIRM' && isUuid(record.entity_id)) {
       // The closest relatives chosen when it was sent, while it still waits for one of them.
       const waiting = await this.db.query(
@@ -859,6 +866,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return 'वंशवृक्ष संशोधन स्वीकृत भई लागू भएको छ। (An approved genealogy change was applied)';
       case 'FAMILY_ADD_TO_CONFIRM':
         return FAMILY_ADD_MESSAGE;
+      case 'RELATIVE_INVITE_TO_CONFIRM':
+      case 'RELATIVE_INVITE_CONFIRMED':
+      case 'RELATIVE_INVITE_DECLINED':
+        return RELATIVE_INVITE_MESSAGES[action];
       case 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE':
         return FAMILY_ADD_CONFIRMED_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':

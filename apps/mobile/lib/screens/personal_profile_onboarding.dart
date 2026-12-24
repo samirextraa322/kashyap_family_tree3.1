@@ -11,7 +11,9 @@ import '../localization/bs_calendar_labels.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
+import '../services/relative_invitations.dart';
 import 'start/family_step.dart';
+import 'start/join_invitation_screen.dart';
 import 'member_account_screen.dart';
 
 /// Runs after authentication/MFA. Self-reported details grant no family access.
@@ -39,6 +41,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   // Only set by a save in this run, so the family step is offered once.
   bool _showFamilyStep = false;
   String? _error;
+  /// The link last put on screen, so closing it does not open it again.
+  int _offeredLink = 0;
+  bool _linkOpen = false;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -46,8 +51,40 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
+    widget.api.joinInvitation.addListener(_offerInvitation);
     _load();
   }
+
+  /// Opens the invitation this phone was opened with, once the member's own
+  /// details are saved.
+  Future<void> _offerInvitation() async {
+    final link = widget.api.joinInvitation;
+    if (!_current || !_ready || _linkOpen || link.token == null) return;
+    if (link.serial == _offeredLink) return;
+    _linkOpen = true;
+    try {
+      if (!await widget.api.relativeInvitesOn()) return;
+      final token = link.token;
+      if (!mounted || !_current || token == null) return;
+      _offeredLink = link.serial;
+      final asked = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => JoinInvitationScreen(api: widget.api, token: token)));
+      if (!_current || asked != true) return;
+      // Home now says who was asked, so nothing else is offered first.
+      setState(() {
+        _showFamilyStep = false;
+        _homeEpoch++;
+      });
+    } finally {
+      _linkOpen = false;
+    }
+    // Another link may have arrived while this one was open.
+    if (_current) await _offerInvitation();
+  }
+
+  /// Changes when Home must ask the server again.
+  int _homeEpoch = 0;
 
   void _changed() {
     if (mounted && !_current) {
@@ -74,6 +111,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           onboarding['completed'] == true &&
           onboarding['familyStatus'] == 'UNLINKED';
     });
+    _offerInvitation();
   }
 
   Future<void> _load() async {
@@ -111,6 +149,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_changed);
+    widget.api.joinInvitation.removeListener(_offerInvitation);
     super.dispose();
   }
 
@@ -131,7 +170,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           });
     }
     if (_ready) {
-      return widget.content(false, _canFindFamily);
+      return KeyedSubtree(
+          key: ValueKey(_homeEpoch),
+          child: widget.content(false, _canFindFamily));
     }
     if (_profile != null && _error == null) {
       return PersonalProfileOnboarding(
@@ -144,6 +185,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
                 _showFamilyStep = true;
                 _canFindFamily = !alreadyLinked;
               });
+              _offerInvitation();
             }
           },
           onLanguageSelected: widget.onLanguageSelected,

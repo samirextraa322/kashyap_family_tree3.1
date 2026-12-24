@@ -18,6 +18,7 @@ import 'person_search_screen.dart';
 import 'person_detail_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
+import 'member_disputes_screen.dart';
 import '../widgets/pull_to_refresh.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
@@ -165,6 +166,12 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(friendlyRelative(notice['createdAt'], nepali: usesNepali),
                   style: text.bodySmall?.copyWith(color: context.colors.muted))),
+              if (notice['action'] == 'RELATIVE_JOINED' && notice['personId'] is String) TextButton(
+                key: ValueKey('notice-not-right-${notice['id']}'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 48)),
+                onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute<void>(
+                  builder: (_) => MemberDisputesScreen(api: widget.apiService, personId: notice['personId'] as String))),
+                child: Text(copy(ne: 'यो ठीक होइन?', en: 'Not right?'))),
             ])),
           ]),
         ),

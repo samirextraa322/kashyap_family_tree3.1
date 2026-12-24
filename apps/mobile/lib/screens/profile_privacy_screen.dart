@@ -654,6 +654,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                     _scopes['profileVisibility']!.code, _inLine ?? false),
             // An older server does not know the family line yet.
             lineKnown: _inLine != null,
+            // Kept while "Undo" can still bring it back.
+            wasEveryone: _scopes['profileVisibility'] == _Visibility.public ||
+                _undo?.scopes['profileVisibility'] == _Visibility.public,
             onChanged: !_choosable ||
                     (_scopes['profileVisibility'] == null &&
                         !_unknownScopes.containsKey('profileVisibility'))

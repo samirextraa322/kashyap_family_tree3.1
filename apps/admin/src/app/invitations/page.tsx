@@ -1,0 +1,191 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { MailOpen } from 'lucide-react';
+import {
+  AdminRelativeInvitationDto, AdminRelativeInvitationPageDto, CloseRelation, PersonNamesDto, RelativeInvitationState, Role,
+} from '@kashyap/contracts';
+import { useAuth } from '../../context/auth-context';
+import { ApiClient, ApiError } from '../../lib/api-client';
+import { formatDateTimeNepal } from '../../lib/format';
+import { useAsk } from '../../components/confirm';
+import {
+  Alert, Badge, Button, Card, CardContent, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton,
+} from '../../components/ui';
+
+const FILTERS = [
+  { id: '', label: 'All' },
+  { id: 'WAITING', label: 'Waiting for an answer' },
+  { id: 'JOINED', label: 'Joined' },
+  { id: 'UNDONE', label: 'Undone' },
+] as const;
+
+const STATUS: Record<RelativeInvitationState, string> = {
+  OPEN: 'Sent, not opened',
+  WAITING: 'Waiting for the inviter',
+  JOINED: 'Joined',
+  DECLINED: 'Inviter said no',
+  CANCELLED: 'Cancelled',
+  REPLACED: 'Replaced by a newer link',
+  WITHDRAWN: 'Newcomer stopped it',
+  UNDONE: 'Join undone',
+  EXPIRED: 'Expired',
+};
+
+const RELATION: Record<CloseRelation, string> = { PARENT: 'parent', CHILD: 'child', SPOUSE: 'spouse', SIBLING: 'brother or sister' };
+
+const nameOf = (names: PersonNamesDto) => names.nameEn || names.nameNe || 'Name not given';
+
+const plainError = (error: unknown) => {
+  if (error instanceof ApiError && error.status === 403) return 'You cannot undo this one, because it is about you or your close family. Ask another Super Admin.';
+  if (error instanceof ApiError && error.status === 409) return 'This invitation has changed. The list is up to date now.';
+  return 'That did not work. Please try again.';
+};
+
+export default function FamilyInvitationsPage() {
+  const { accessToken, hasRole, isLoading } = useAuth();
+  const ask = useAsk();
+  const allowed = hasRole(Role.SUPER_ADMIN);
+  const [status, setStatus] = useState<string>('');
+  const [items, setItems] = useState<AdminRelativeInvitationDto[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [off, setOff] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const fetchPage = useCallback((after?: string) => {
+    const query = new URLSearchParams({ ...(status && { status }), ...(after && { cursor: after }) }).toString();
+    return ApiClient.json<AdminRelativeInvitationPageDto>(`/admin/relative-invitations${query && `?${query}`}`, accessToken!);
+  }, [accessToken, status]);
+
+  useEffect(() => {
+    if (!accessToken || !allowed) return undefined;
+    let current = true;
+    setItems(null);
+    setFailed(false);
+    fetchPage().then((page) => {
+      if (!current) return;
+      setItems(page.items);
+      setCursor(page.nextCursor);
+    }).catch((error) => {
+      if (!current) return;
+      // The server answers "not found" while family invitations are switched off.
+      if (error instanceof ApiError && error.status === 404) setOff(true);
+      else setFailed(true);
+    });
+    return () => { current = false; };
+  }, [accessToken, allowed, fetchPage]);
+
+  async function more() {
+    if (!cursor) return;
+    setBusy(true);
+    try {
+      const page = await fetchPage(cursor);
+      setItems((before) => [...(before ?? []), ...page.items]);
+      setCursor(page.nextCursor);
+    } catch (error) {
+      setMessage({ type: 'error', text: plainError(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo(item: AdminRelativeInvitationDto) {
+    const reason = await ask({
+      title: `Undo the join for ${nameOf(item.person)}?`,
+      message: `${item.account?.name || 'This account'} loses access to the family. The family tree itself does not change, and the right person can be invited again.`,
+      confirmLabel: 'Undo join',
+      danger: true,
+      reason: { label: 'Why?', minLength: 5 },
+    });
+    if (reason === null || !accessToken) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await ApiClient.json(`/admin/relative-invitations/${item.id}/undo`, accessToken, 'POST', { reason });
+      setMessage({ type: 'success', text: `The join for ${nameOf(item.person)} was undone.` });
+    } catch (error) {
+      setMessage({ type: 'error', text: plainError(error) });
+    }
+    try {
+      const page = await fetchPage();
+      setItems(page.items);
+      setCursor(page.nextCursor);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (isLoading) return <PageContainer><Skeleton className="h-64 w-full" /></PageContainer>;
+  if (!allowed || off) {
+    return (
+      <PageContainer width="reading">
+        <PageHeader title="Family invitations" />
+        <Alert variant="info">
+          {allowed ? 'Family invitations are not switched on yet.' : 'Only a Super Admin can see family invitations.'}
+        </Alert>
+      </PageContainer>
+    );
+  }
+
+  return (
+    <PageContainer>
+      <PageHeader
+        eyebrow="Family records"
+        title="Family invitations"
+        description="Members invite a parent, child, spouse, brother or sister with a link. The member who sent it must confirm who opened it before anyone joins. If the wrong person joined, undo it here."
+      />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
+        {FILTERS.map((filter) => (
+          <Button key={filter.id} size="sm" variant={status === filter.id ? 'primary' : 'secondary'} aria-pressed={status === filter.id}
+            onClick={() => setStatus(filter.id)}>
+            {filter.label}
+          </Button>
+        ))}
+      </div>
+      {message && <Alert variant={message.type}>{message.text}</Alert>}
+      {failed && <ErrorState title="Invitations could not load" message="Please try again." onRetry={() => window.location.reload()} />}
+      {!items && !failed && <Skeleton className="h-64 w-full rounded-xl" />}
+      {items?.length === 0 && (
+        <EmptyState icon={MailOpen} title="No invitations here" description="Invitations sent by members appear here." />
+      )}
+      {items && items.length > 0 && (
+        <ul className="space-y-3">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Card>
+                <CardContent className="flex flex-wrap items-start justify-between gap-4 p-4 text-sm">
+                  <div className="min-w-0 space-y-1">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Link className="break-words text-base font-semibold underline" href={`/people/${item.person.id}`}>{nameOf(item.person)}</Link>
+                      <Badge variant={item.status === 'JOINED' ? 'success' : item.status === 'WAITING' ? 'warning' : 'neutral'}>{STATUS[item.status]}</Badge>
+                    </p>
+                    <p className="break-words text-slate-600">
+                      Invited by {nameOf(item.inviter)} as their {RELATION[item.relation]} on {formatDateTimeNepal(item.createdAt)}
+                    </p>
+                    {item.account && (
+                      <p className="break-words text-slate-600">
+                        Opened by {[item.account.name, item.account.contact].filter(Boolean).join(', ') || 'an account without a name'}
+                        {item.openedAt && ` on ${formatDateTimeNepal(item.openedAt)}`}
+                      </p>
+                    )}
+                    {item.status === 'JOINED' && item.decidedAt && (
+                      <p className="break-words text-slate-600">Confirmed by {nameOf(item.inviter)} on {formatDateTimeNepal(item.decidedAt)}</p>
+                    )}
+                    {item.undoneAt && <p className="text-slate-600">Undone on {formatDateTimeNepal(item.undoneAt)}</p>}
+                  </div>
+                  {item.canUndo && <Button variant="danger" size="sm" disabled={busy} onClick={() => void undo(item)}>Undo join</Button>}
+                </CardContent>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+      {cursor && <Button disabled={busy} onClick={() => void more()}>Show more</Button>}
+    </PageContainer>
+  );
+}

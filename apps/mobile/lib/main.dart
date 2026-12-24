@@ -83,7 +83,6 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   NativePushLifecycle? _push;
   NativePushInboxRouter? _pushInbox;
   bool _loading = true;
-  bool _browsePublic = false;
   bool _accountDeleted = false;
   int _sessionEpoch = 0;
   static const _languageKey = 'display_language';
@@ -102,10 +101,11 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     if (firebaseSource != null) { _push = NativePushLifecycle(_apiService, firebaseSource); }
     final inboxSource = widget.pushInboxSource ?? firebaseSource;
     if (inboxSource != null) { _pushInbox = NativePushInboxRouter(_apiService, inboxSource); }
+    unawaited(_apiService.joinInvitation.start());
     _apiService.onAccountDeleted = () { if (mounted) setState(() => _accountDeleted = true); };
     _apiService.onSessionExpired = () {
       if (_push != null) { unawaited(_push!.signOut().then<void>((_) {}, onError: (Object _) {})); }
-      if (mounted) { setState(() { _browsePublic = false; _accountDeleted = false; _sessionEpoch++; }); }
+      if (mounted) { setState(() { _accountDeleted = false; _sessionEpoch++; }); }
     };
     _apiService.onMfaRequired = () {
       if (mounted) { setState(() => _sessionEpoch++); }
@@ -241,14 +241,11 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: _loading ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-        : _apiService.authToken != null || _browsePublic
-          ? (_apiService.authToken != null
-              ? AuthenticatorScreen(apiService: _apiService, child: () => _authenticatedSearch())
-              : _personSearch())
+        : _apiService.authToken != null
+          ? AuthenticatorScreen(apiService: _apiService, child: () => _authenticatedSearch())
           : SignInScreen(apiService: _apiService, accountDeletionConfirmed: _accountDeleted,
               onLanguageSelected: _selectLanguage,
-              onSignedIn: () { setState(() { _browsePublic = false; _accountDeleted = false; _sessionEpoch++; }); _resumePush(); },
-              onBrowsePublic: () => setState(() { _browsePublic = true; _accountDeleted = false; })),
+              onSignedIn: () { setState(() { _accountDeleted = false; _sessionEpoch++; }); _resumePush(); }),
     );
   }
 
@@ -258,7 +255,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       try { await _push?.signOut(); }
       finally {
         try { await _apiService.logout(); }
-        finally { if (mounted) { setState(() { _browsePublic = false; _sessionEpoch++; }); } }
+        finally { if (mounted) { setState(() => _sessionEpoch++); } }
       }
     }, content: (findFamilyOnOpen, canFindFamily) {
       final search = _personSearch(findFamilyOnOpen: findFamilyOnOpen,
@@ -272,7 +269,6 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       PersonSearchScreen(apiService: _apiService,
               findFamilyOnOpen: findFamilyOnOpen, canFindFamily: canFindFamily,
               onLanguageSelected: _selectLanguage,
-              onSignIn: () => setState(() => _browsePublic = false),
               onEnablePush: _push?.enable,
               onDisablePush: _push?.disable,
               onSignOut: () async { await _push?.signOut(); await _apiService.logout(); });

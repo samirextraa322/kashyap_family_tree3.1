@@ -5,5 +5,6 @@
  */
 export { MinorPolicyService, isMinor, minorNotAllowed, selfReportedAdBirthDate, todayInNepal, MINOR_NOT_ALLOWED } from './minor-policy';
 export { MINOR_MAX_SCOPE, scopeExceeds, minorVisibilityLocked, MINOR_VISIBILITY_LOCKED } from './minor-policy';
+export { readPersonalProfile } from './profile-onboarding';
 export type { MinorPrivacyField } from './minor-policy';
 export { MalwareScannerService, ScanResultStatus } from './malware-scanner.service';

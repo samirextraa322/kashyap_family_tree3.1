@@ -50,8 +50,7 @@ void main() {
     await tester.pumpWidget(_wrap(SignInScreen(
         apiService: api,
         passwordSignIn: true,
-        onSignedIn: () => signedIn = true,
-        onBrowsePublic: () {})));
+        onSignedIn: () => signedIn = true)));
     await tester.enterText(find.byKey(const Key('sign-in-email')), 'maya@example.com');
     await tester.enterText(find.byKey(const Key('sign-in-password')), 'correct horse');
     await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
@@ -91,7 +90,6 @@ void main() {
         apiService: api,
         passwordSignIn: true,
         onSignedIn: () => signedIn = true,
-        onBrowsePublic: () {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -170,7 +168,6 @@ void main() {
           apiService: api,
           passwordSignIn: true,
           onSignedIn: () {},
-          onBrowsePublic: () {},
         ),
         locale: locale,
       ));
@@ -224,7 +221,6 @@ void main() {
         apiService: api,
         passwordSignIn: true,
         onSignedIn: () => signedIn = true,
-        onBrowsePublic: () {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -304,7 +300,6 @@ void main() {
         apiService: api,
         passwordSignIn: true,
         onSignedIn: () => signedIn = true,
-        onBrowsePublic: () {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -359,7 +354,6 @@ void main() {
         apiService: api,
         passwordSignIn: true,
         onSignedIn: () => signedIn = true,
-        onBrowsePublic: () {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -396,7 +390,6 @@ void main() {
           apiService: api,
           passwordSignIn: true,
           onSignedIn: () {},
-          onBrowsePublic: () {},
           onLanguageSelected: (_) {},
         ),
         locale: locale,

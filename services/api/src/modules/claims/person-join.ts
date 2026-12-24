@@ -1,0 +1,101 @@
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import type { PoolClient } from 'pg';
+import { Role } from '@kashyap/contracts';
+import type { DatabaseService } from '../../database/database.service';
+import type { UserRepository } from '../../database/repositories/user.repository';
+import { readPersonalProfile } from '../profile';
+
+/**
+ * Joining one account to one Person, shared by a reviewer's invitation, a relative's invitation and an
+ * approved claim. No new Person, parent or spouse is ever made here.
+ */
+
+const ACTIVE_CLAIMS = ['PENDING_TIER1', 'PENDING_TIER2', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED', 'DISPUTED'];
+
+export interface JoiningAccount {
+  id: string;
+  person_id: string | null;
+  is_active: boolean;
+  is_suspended: boolean;
+  deleted_at: Date | null;
+  is_phone_verified: boolean;
+  phone_number: string | null;
+  unlinked_profile: unknown;
+  min_age_attested_at: Date | null;
+  created_at: Date;
+}
+export interface JoiningPerson {
+  id: string;
+  branch_id: string | null;
+  living_status: string;
+  is_archived: boolean;
+  is_claimed: boolean;
+  claimed_user_id: string | null;
+  is_minor_protected: boolean;
+  birth_date_ad_text: string | null;
+  birth_date_bs: string | null;
+  birth_year_bs: number | null;
+}
+
+/** Retries a deadlock once; a busy row is a plain "try again". */
+export async function identityTransaction<T>(db: DatabaseService, run: (tx: PoolClient) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.transaction(async (tx) => { await tx.query("SET LOCAL lock_timeout='5s'"); return run(tx); });
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code ?? '';
+      if (['40P01', '40001'].includes(code) && attempt < 1) continue;
+      if (['40P01', '40001', '55P03'].includes(code)) throw new ServiceUnavailableException('Identity operation is busy; retry the same request');
+      throw error;
+    }
+  }
+}
+
+/** Everyone who joins or separates the two locks them in this one order. */
+export async function lockAccountAndPerson(tx: PoolClient, accountId: string, personId: string): Promise<{ user?: JoiningAccount; person?: JoiningPerson }> {
+  const found: { user?: JoiningAccount; person?: JoiningPerson } = {};
+  const lockAccount = async () => {
+    found.user = (await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id=$1 FOR UPDATE', [accountId])).rows[0];
+  };
+  const lockPerson = async () => {
+    found.person = (await tx.query<JoiningPerson>('SELECT *,birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id=$1 FOR UPDATE', [personId])).rows[0];
+  };
+  if (accountId < personId) { await lockAccount(); await lockPerson(); } else { await lockPerson(); await lockAccount(); }
+  return found;
+}
+
+export function assertPersonAvailable(person: JoiningPerson | undefined): asserts person is JoiningPerson {
+  if (!person || person.is_archived || person.living_status !== 'LIVING' || !person.branch_id) throw new ConflictException('Person requires governed review');
+  if (person.is_claimed || person.claimed_user_id) throw new ConflictException('Person is already claimed');
+}
+
+export async function assertNoOpenClaim(tx: PoolClient, personId: string, accountId?: string): Promise<void> {
+  const open = await tx.query(`SELECT id FROM profile_claims WHERE status=ANY($1::text[])
+    AND (target_person_id=$2 OR claimant_user_id=$3) LIMIT 1`, [ACTIVE_CLAIMS, personId, accountId || null]);
+  if (open.rows.length) throw new ConflictException('An existing claim requires governed review');
+}
+
+export function hasPersonalProfile(unlinkedProfile: unknown): boolean {
+  const saved = (typeof unlinkedProfile === 'string' ? JSON.parse(unlinkedProfile) : unlinkedProfile) as { personalProfile?: unknown } | null;
+  return !!readPersonalProfile(saved?.personalProfile);
+}
+
+export function assertAccountCanJoin(user: JoiningAccount): void {
+  if (user.person_id) throw new ConflictException('Account is already linked; governed review is required');
+  if (!hasPersonalProfile(user.unlinked_profile)) throw new ConflictException('Complete your personal profile before connecting family');
+}
+
+/** The caller holds both rows and has made every check. Grants member access in this branch, never an authority role. */
+export async function joinAccountToPerson(tx: PoolClient, users: UserRepository, userId: string, person: { id: string; branch_id: string | null }, grantedBy: string): Promise<void> {
+  await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, userId]);
+  await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [userId, person.id]);
+  await users.assignRole(userId, Role.VERIFIED_MEMBER, person.branch_id, grantedBy, tx);
+}
+
+/** When the account's personal details were finished, for the joining-time measure. */
+export async function profileStartedAt(tx: PoolClient, user: JoiningAccount): Promise<Date> {
+  const audit = (await tx.query<{ created_at: Date }>(
+    `SELECT created_at FROM audit_outbox WHERE entity_type = 'USER_ACCOUNT' AND entity_id = $1 AND action = 'PERSONAL_PROFILE_COMPLETED' ORDER BY created_at ASC LIMIT 1`,
+    [user.id])).rows[0];
+  return audit?.created_at ?? user.min_age_attested_at ?? user.created_at;
+}
