@@ -350,7 +350,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         WHERE bnr.outbox_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND ${birthdayNoticeStillValid('bnr.outbox_id', 'u.id')}`, [record.id]);
       recipientUserIds.push(...recipients.rows.map(r => r.id));
-    } else if (['USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED', 'FAMILY_ADD_OBJECTED', 'FAMILY_ADD_REFERRED'].includes(action)) {
+    } else if (['USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED', 'FAMILY_ADD_OBJECTED', 'FAMILY_ADD_REFERRED', 'FAMILY_ADD_ON_HOLD', 'FAMILY_ADD_CLOSED'].includes(action)) {
       return [];
     } else if (record.actor_id) {
       recipientUserIds.push(record.actor_id);

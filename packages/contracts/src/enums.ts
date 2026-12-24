@@ -86,6 +86,8 @@ export enum ChangeRequestStatus {
   CONFLICT_DETECTED = 'CONFLICT_DETECTED',
   SUPERSEDED = 'SUPERSEDED',
   WITHDRAWN = 'WITHDRAWN',
+  /** An addition hanging on another one by the same person that is not in the tree yet. Only they see it. */
+  ON_HOLD = 'ON_HOLD',
   // Backward compatibility aliases
   IN_REVIEW = 'PENDING',
   CANCELLED = 'WITHDRAWN'

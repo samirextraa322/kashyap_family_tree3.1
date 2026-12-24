@@ -11,6 +11,8 @@ export interface SubmitChangeRequestDto {
   proposedChanges: Record<string, any>;
   reason: string;
   evidenceAssetIds?: string[];
+  /** Instead of targetPersonId: one of the sender's own additions that is still waiting. */
+  waitsForRequestId?: string;
 }
 
 export interface VisualDiffFieldDto {
@@ -42,7 +44,11 @@ export interface VisualDiffDto {
 
 export interface ChangeRequestDetailDto {
   /** The requester's waiting addition: who can finish it. */
-  confirmation?: 'RELATIVE' | 'ADMIN';
+  confirmation?: AdditionWaitsFor;
+  /** The sender's own earlier addition this one hangs on. */
+  waitsForRequestId?: string;
+  /** Closed without a decision of its own, because of the addition it hung on. */
+  closedBecause?: AdditionClosedBecause;
   /** Why an admin has it, when only the requester can fix that. */
   confirmationReason?: 'REQUESTER_BIRTH_DATE_MISSING';
   /** Set when a person they can already see looks like the one being added. */
@@ -76,4 +82,30 @@ export interface ReviewChangeRequestDto {
 export interface ResubmitChangeRequestDto {
   proposedChanges: Record<string, any>;
   reason?: string;
+}
+
+/** Who has to act next. FIRST: another addition by the same person must be added before this one is asked. */
+export type AdditionWaitsFor = 'RELATIVE' | 'ADMIN' | 'FIRST';
+export type AdditionClosedBecause = 'FIRST_REFUSED' | 'FIRST_TAKEN_BACK' | 'NOT_POSSIBLE';
+
+/** One of the caller's own additions that is not in the tree yet. Nobody else is ever sent this. */
+export interface MyWaitingAdditionDto {
+  id: string;
+  type: 'ADD_PARENT' | 'ADD_CHILD' | 'ADD_SPOUSE';
+  /** Whom they are added to: a person in the tree, or another waiting addition. */
+  personId: string | null;
+  waitsForRequestId: string | null;
+  name: { ne?: string; en?: string };
+  gender: string;
+  livingStatus: string;
+  waitingFor: AdditionWaitsFor;
+  /** Relatives who can confirm it, closest first; only those the caller may see. */
+  canConfirm: { personId: string; name: { ne?: string; en?: string } }[];
+}
+
+export type AdditionConfirmStatus = 'CONFIRMED' | 'ALREADY_DONE' | 'NEEDS_ADMIN' | 'NOT_WAITING' | 'FAILED';
+
+/** The answer for each addition of one "yes". One that could not be added never undoes the others. */
+export interface ConfirmAdditionsResultDto {
+  results: { id: string; status: AdditionConfirmStatus }[];
 }

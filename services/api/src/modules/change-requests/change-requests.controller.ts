@@ -16,10 +16,13 @@ import {
   ReviewChangeRequestDto,
   ResubmitChangeRequestDto,
   ChangeRequestStatus,
+  ConfirmAdditionsResultDto,
+  MyWaitingAdditionDto,
   Role,
 } from '@kashyap/contracts';
 import { ChangeRequestsService } from './change-requests.service';
 import { FamilyAddService } from './family-add.service';
+import { WaitingAdditionsService } from './waiting-additions.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -33,6 +36,7 @@ export class ChangeRequestsController {
     private readonly changeRequestsService: ChangeRequestsService,
     private readonly storage: MediaStorageService,
     private readonly familyAdd: FamilyAddService,
+    private readonly waiting: WaitingAdditionsService,
   ) {}
 
   @Post()
@@ -56,6 +60,19 @@ export class ChangeRequestsController {
   @Header('Cache-Control', 'private, no-store')
   async toConfirm(@CurrentUser() user: AuthenticatedUser) {
     return this.familyAdd.toConfirm(user.id);
+  }
+
+  /** The caller's own additions that are not in the tree yet. */
+  @Get('my-waiting')
+  @Header('Cache-Control', 'private, no-store')
+  async myWaiting(@CurrentUser() user: AuthenticatedUser): Promise<MyWaitingAdditionDto[]> {
+    return this.waiting.mine(user.id);
+  }
+
+  @Post('confirm-many')
+  @Header('Cache-Control', 'private, no-store')
+  async confirmMany(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown): Promise<ConfirmAdditionsResultDto> {
+    return this.waiting.confirmMany(user.id, body);
   }
 
   @Post('my-birth-date')

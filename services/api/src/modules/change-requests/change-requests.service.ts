@@ -11,6 +11,7 @@ import {
 import { isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
 import {
+  AdditionClosedBecause,
   SubmitChangeRequestDto,
   ChangeRequestDetailDto,
   ReviewChangeRequestDto,
@@ -35,11 +36,13 @@ import {
   assertMemorialDatesAgainstPerson,
   applyApprovedMemorial,
   LinkService,
-  isoDay,
 } from '../genealogy';
 import { isAddRelativeType, validateProposal } from './proposal-validation';
 import { applyAddition, finalizeApproval } from './apply-addition';
 import { FamilyAddService } from './family-add.service';
+import { personSnapshot } from './person-snapshot';
+import { WaitingAdditionsService } from './waiting-additions.service';
+import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import { canReviewEvidenceContext } from '../../media/evidence-access.policy';
 
 export interface ChangeRequestRecord {
@@ -57,6 +60,8 @@ export interface ChangeRequestRecord {
   correction_notes?: string | null;
   relative_state?: string | null;
   relative_expires_at?: string | null;
+  waits_for_id?: string | null;
+  closed_because?: AdditionClosedBecause | null;
   resubmission_count: number;
   review_notes?: string | null;
   reviewed_by?: string | null;
@@ -79,6 +84,7 @@ export class ChangeRequestsService {
     @Inject(forwardRef(() => LinkService))
     private readonly linkService: LinkService,
     private readonly familyAdd: FamilyAddService,
+    private readonly waiting: WaitingAdditionsService,
   ) {}
 
   async submitRequest(
@@ -90,6 +96,10 @@ export class ChangeRequestsService {
         errorCode: ErrorCode.JUSTIFICATION_REQUIRED,
         message: 'A detailed justification reason is mandatory for change requests',
       });
+    }
+
+    if (dto.waitsForRequestId !== undefined) {
+      return this.mapToDetailDto(await this.waiting.addOnto(requesterUserId, dto));
     }
 
     const changes = validateProposal(dto.type, dto.targetPersonId, dto.proposedChanges);
@@ -152,30 +162,7 @@ export class ChangeRequestsService {
         baseVersion = person.version || 1;
         branchId = person.branch_id || branchId;
 
-        const namesRes = await client.query('SELECT * FROM person_names WHERE person_id = $1', [person.id]);
-        const neName = namesRes.rows.find((n: any) => n.language === 'ne')?.full_name;
-        const enName = namesRes.rows.find((n: any) => n.language === 'en')?.full_name;
-
-        snapshot = {
-          id: person.id,
-          primaryNameNepali: neName,
-          primaryNameEnglish: enName,
-          gender: person.gender,
-          livingStatus: person.living_status,
-          branchId: person.branch_id,
-          generation: person.generation,
-          birthDateAd: isoDay(person.birth_date_ad),
-          birthDateBs: person.birth_date_bs,
-          birthYearBs: person.birth_year_bs,
-          deathDateBs: person.death_date_bs,
-          deathYearBs: person.death_year_bs,
-          birthPlace: person.birth_place,
-          occupation: person.occupation,
-          education: person.education,
-          biography: person.biography,
-          currentAddress: person.current_address,
-          version: person.version,
-        };
+        snapshot = await personSnapshot(client, person);
       }
 
       const insertRes = await client.query<ChangeRequestRecord>(
@@ -463,7 +450,7 @@ export class ChangeRequestsService {
       // Someone else's request is answered like one that does not exist.
       if (!gcr || gcr.requester_user_id !== requesterUserId) throw missing();
       if (gcr.status === ChangeRequestStatus.WITHDRAWN) return this.mapToDetailDto(gcr);
-      this.assertActiveRequest(gcr.status);
+      if (gcr.status !== ChangeRequestStatus.ON_HOLD) this.assertActiveRequest(gcr.status);
 
       const updated = (await client.query<ChangeRequestRecord>(
         `UPDATE genealogy_change_requests SET status = 'WITHDRAWN', version = version + 1, updated_at = NOW()
@@ -487,6 +474,9 @@ export class ChangeRequestsService {
         },
         client,
       );
+      if (isAddRelativeType(gcr.request_type)) {
+        await closeAdditionsWaitingFor(client, this.auditOutboxRepo, [id], 'FIRST_TAKEN_BACK', requesterUserId);
+      }
       return this.mapToDetailDto(updated);
     });
   }
@@ -619,6 +609,9 @@ export class ChangeRequestsService {
           },
           client,
         );
+        if (isAddRelativeType(gcr.request_type)) {
+          await closeAdditionsWaitingFor(client, this.auditOutboxRepo, [id], 'FIRST_REFUSED', reviewer.id);
+        }
 
         return { status: 'REJECTED', gcr: updated };
       }
@@ -631,6 +624,7 @@ export class ChangeRequestsService {
       const requestType = gcr.request_type || gcr.type;
       const changes = gcr.proposed_changes || {};
 
+      let addedId: string | null = null;
       let targetPerson: any = null;
       if (gcr.target_person_id) {
         const personRes = await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [gcr.target_person_id]);
@@ -830,7 +824,7 @@ export class ChangeRequestsService {
           [changes.deathDateBs || null, changes.deathYearBs || null, targetPerson.id],
         );
       } else if (isAddRelativeType(requestType)) {
-        await applyAddition(client, this.linkRepo, {
+        addedId = await applyAddition(client, this.linkRepo, {
           requestType, changes, targetPerson, changeRequestId: id, actor: reviewer, notes: dto.reviewNotes,
         });
       } else if (requestType === 'REMOVE_PARENT_LINK') {
@@ -923,6 +917,7 @@ export class ChangeRequestsService {
         transitionNote: dto.reviewNotes || 'Approved and merged into tree graph',
         action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
       });
+      if (isAddRelativeType(requestType)) await this.familyAdd.releaseWaiting(client, gcr, addedId, reviewer.id);
 
       return { status: 'APPROVED', gcr: updated };
     });
@@ -946,7 +941,8 @@ export class ChangeRequestsService {
       ? await this.db.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1', [id])
       : { rows: [] };
     const req = res.rows[0];
-    if (!req) {
+    // One that waits for another addition is only its sender's business, also for an admin.
+    if (!req || (req.status === ChangeRequestStatus.ON_HOLD && req.requester_user_id !== actor.id)) {
       throw new NotFoundException('Change request not found');
     }
 
@@ -1077,6 +1073,12 @@ export class ChangeRequestsService {
       params.push(options.requesterUserId);
     }
 
+    // One that waits for another addition is only its sender's business, also for an admin.
+    if (isReviewer) {
+      sql += ` AND (r.status <> 'ON_HOLD' OR r.requester_user_id = $${pIdx++})`;
+      params.push(actor.id);
+    }
+
     if (options?.branchId) {
       if (!isUuid(options.branchId)) throw new BadRequestException('Valid branch ID required');
       sql += ` AND p.branch_id = $${pIdx++}`;
@@ -1177,6 +1179,10 @@ export class ChangeRequestsService {
       reviewedAt: req.reviewed_at || undefined,
       createdAt: req.created_at,
       updatedAt: req.updated_at,
+      ...(req.status === ChangeRequestStatus.ON_HOLD && req.waits_for_id
+        ? { confirmation: 'FIRST' as const, waitsForRequestId: req.waits_for_id }
+        : {}),
+      ...(req.closed_because ? { closedBecause: req.closed_because } : {}),
       ...(!includeReviewSnapshot && req.status === ChangeRequestStatus.PENDING && req.relative_state
         ? {
             confirmation: req.relative_state === 'OPEN' && new Date(req.relative_expires_at!) > new Date()

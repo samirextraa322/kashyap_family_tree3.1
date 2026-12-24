@@ -442,7 +442,7 @@ export class RelativeInvitationsService {
   }
 
   private async progress(runner: Pick<DatabaseService, 'query'> | PoolClient, row: InvitationRow): Promise<RelativeInvitationProgressDto> {
-    const status = row.status === 'WAITING' && !expired(row) ? 'WAITING' : row.status === 'JOINED' || row.status === 'DECLINED' ? row.status : 'CLOSED';
+    const status = row.status === 'WAITING' ? (expired(row) ? 'EXPIRED' : 'WAITING') : row.status === 'JOINED' || row.status === 'DECLINED' ? row.status : 'CLOSED';
     if (status !== 'WAITING' && status !== 'JOINED') return { status };
     return { status, person: await this.names(runner, row.target_person_id), inviter: await this.names(runner, row.inviter_person_id) };
   }

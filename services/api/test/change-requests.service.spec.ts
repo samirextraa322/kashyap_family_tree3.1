@@ -36,7 +36,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
     await changeRequestsService.listRequests(actor as any, {branchId: '11111111-1111-4111-8111-111111111111', status: ChangeRequestStatus.PENDING});
     const [sql, params] = mockDb.query.mock.calls[0];
     expect(sql).toMatch(/AND p\.branch_id = \$\d+/);
-    expect(params).toEqual(reviewer ? ['11111111-1111-4111-8111-111111111111', 'PENDING'] : ['owner', '11111111-1111-4111-8111-111111111111', 'PENDING']);
+    expect(params).toEqual(reviewer ? ['reviewer', '11111111-1111-4111-8111-111111111111', 'PENDING'] : ['owner', '11111111-1111-4111-8111-111111111111', 'PENDING']);
     if (!reviewer) expect(sql).toMatch(/AND r\.requester_user_id = \$\d+/);
   });
 
@@ -159,7 +159,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
       mockAuditOutboxRepo,
       diffService,
       mockDuplicateService,
-      { canSeePerson: jest.fn(async () => true) } as never, {} as never,
+      { canSeePerson: jest.fn(async () => true) } as never, { releaseWaiting: jest.fn() } as never, {} as never,
     );
   });
 
@@ -227,7 +227,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
         mockAuditOutboxRepo,
         diffService,
         { evaluateProposedPerson: evaluateSpy, mergePersons: jest.fn(async () => ({})) } as never,
-        { canSeePerson: jest.fn(async () => true) } as never, {} as never,
+        { canSeePerson: jest.fn(async () => true) } as never, { releaseWaiting: jest.fn() } as never, {} as never,
       );
     });
 
