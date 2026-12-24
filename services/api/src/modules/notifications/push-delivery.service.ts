@@ -81,7 +81,8 @@ export class PushDeliveryService {
         const row=(await this.db.query(`UPDATE push_delivery_attempts SET status='SENDING',claim_id=$2,
           lease_expires_at=clock_timestamp()+INTERVAL '2 minutes'
           WHERE id=$1 AND (status='PLANNED' OR (status='RETRY' AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())))
-          RETURNING *,(SELECT d.event_type FROM notification_dispatches d WHERE d.id=dispatch_id) AS event_type`,[attempt.id,claim])).rows[0];
+          RETURNING *,(SELECT CASE WHEN o.new_value->>'voice'='true' THEN 'CHAT_VOICE_MESSAGE' ELSE d.event_type END
+            FROM notification_dispatches d LEFT JOIN audit_outbox o ON o.id=d.outbox_id WHERE d.id=dispatch_id) AS event_type`,[attempt.id,claim])).rows[0];
         if (!row) continue;
         let outcome: PushProviderOutcome={status:'REJECTED'};
         // Definite pre-send failures and ambiguous provider failures stay distinct.

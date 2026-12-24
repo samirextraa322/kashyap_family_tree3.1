@@ -29,6 +29,8 @@ export interface ChatMessageAttachment {
   mimeType: string;
   byteSize: number;
   fileName: string;
+  /** Voice messages only; reported by the sender's phone. */
+  durationSeconds?: number;
 }
 
 export interface ChatMessageRecord {

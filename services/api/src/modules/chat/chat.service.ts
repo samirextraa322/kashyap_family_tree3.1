@@ -69,7 +69,9 @@ export class ChatService {
   member(user);
   const rows=(await this.db.query(`SELECT c.id,c.title,c.conversation_type AS type,c.branch_id AS "branchId",c.event_id AS "eventId",c.updated_at AS "updatedAt",c.version,p.group_role AS "myRole",c.description,
    p.left_at IS NULL AND p.id IS NOT NULL AS "isParticipant",
-   (SELECT count(*)::int FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sender_id<>$1 AND m.sequence>greatest(coalesce(p.last_read_sequence,0),coalesce(p.history_from_sequence,0))) AS "unreadCount"
+   (SELECT count(*)::int FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sender_id<>$1 AND m.sequence>greatest(coalesce(p.last_read_sequence,0),coalesce(p.history_from_sequence,0))) AS "unreadCount",
+   CASE WHEN p.left_at IS NULL AND p.id IS NOT NULL AND p.removed_at IS NULL THEN coalesce((SELECT EXISTS(SELECT 1 FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.mime_type='audio/mp4' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN')
+     FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1),false) ELSE false END AS "lastMessageIsVoice"
    FROM chat_conversations c LEFT JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$1
    WHERE p.conversation_deleted_at IS NULL AND (p.id IS NOT NULL AND p.left_at IS NULL AND p.removed_at IS NULL OR c.conversation_type='FAMILY_BRANCH' AND c.branch_id=ANY($2::uuid[]) AND p.removed_at IS NULL)
      AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
@@ -449,7 +451,7 @@ export class ChatService {
   type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'>&{_eventId?:string|null};
   const rows=(await this.db.query<ChatMessageQueryRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted",m.created_at AS "createdAt",
-   CASE WHEN m.deleted_at IS NULL THEN (SELECT json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
+   CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name,'durationSeconds',(SELECT u.duration_seconds FROM chat_attachment_uploads u WHERE u.asset_id=a.id))) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
    CASE WHEN m.deleted_at IS NULL THEN m.event_id ELSE NULL END AS "_eventId",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id AND p.left_at IS NULL AND p.removed_at IS NULL AND p.last_read_sequence>=m.sequence AND m.sequence>p.history_from_sequence) AS "readByUserIds",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id
@@ -493,7 +495,7 @@ export class ChatService {
   if(conv.conversation_type==='DIRECT'&&await this.directBlocked(id,user.id,client))throw new ForbiddenException('Direct messaging is blocked');
   return conv;
  }
- async send(id:string,user:AuthenticatedUser,body:any,transactionClient?:PoolClient) {
+ async send(id:string,user:AuthenticatedUser,body:any,transactionClient?:PoolClient,voice=false) {
   allowedFields(body,['content','clientMessageId','eventId']);
   const eventId=body.eventId===undefined?null:uuid(body.eventId,'event');
   const content=eventId===null?textField(body.content,'Message',4000):body.content===undefined?'':textField(body.content,'Message',4000,0);
@@ -512,7 +514,7 @@ export class ChatService {
    await client.query('UPDATE chat_participants SET conversation_deleted_at=NULL WHERE conversation_id=$1 AND conversation_deleted_at IS NOT NULL',[id]);
    await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,row.sequence]);
    const recipients=(await client.query('SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND user_id<>$2 AND left_at IS NULL',[id,user.id])).rows.map(r=>r.user_id);
-   await this.audit.recordAuditIntent({action:'CHAT_MESSAGE_CREATED',entityType:'chat_message',entityId:row.id,actorId:user.id,newValue:{conversationId:id,recipientUserIds:recipients}},client);
+   await this.audit.recordAuditIntent({action:'CHAT_MESSAGE_CREATED',entityType:'chat_message',entityId:row.id,actorId:user.id,newValue:{conversationId:id,recipientUserIds:recipients,...(voice?{voice:true}:{})}},client);
    return {...row,alreadySent:false,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};
   };
   if(transactionClient)return work(transactionClient);

@@ -14,6 +14,8 @@ export interface Capabilities {
   chatAttachmentUploads: boolean;
   /** MSG-03: the legacy inline base64 attachment path is still accepted (older app builds). */
   chatInlineAttachments: boolean;
+  /** Recorded voice messages (audio/mp4) are accepted as chat attachments. */
+  chatVoiceMessages: boolean;
   bsConversionApproved: boolean;
   /** COM-03 / D-09: which reaction the like toggle stores, and whether every viewer may see counts. */
   communityReactionType: CommunityReactionType;
@@ -47,6 +49,7 @@ export function capabilities(
     chatCalls: chatCallsEnabled(env),
     chatAttachmentUploads: true,
     chatInlineAttachments: chatInlineAttachmentsEnabled(env),
+    chatVoiceMessages: true,
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,

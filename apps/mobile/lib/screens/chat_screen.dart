@@ -8,6 +8,9 @@ import 'package:flutter/semantics.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/chat_connection.dart';
 import '../services/chat_outbox.dart';
+import '../services/voice_audio.dart';
+import '../services/voice_controller.dart';
+import '../widgets/voice_message.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
@@ -541,7 +544,9 @@ class _ChatScreenState extends State<ChatScreen> {
             ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्',
             en: 'Join branch conversation',
           )
-        : description?.isNotEmpty == true
+        : row['lastMessageIsVoice'] == true
+            ? context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')
+            : description?.isNotEmpty == true
             ? description!
             : group
                 ? context.launchText(
@@ -658,7 +663,9 @@ class ChatConversationScreen extends StatefulWidget {
   final Map conversation;
   final String userId;
   final String? initialDraft;
-  const ChatConversationScreen({super.key,required this.api,required this.conversation,required this.userId,this.initialDraft});
+  /// The phone's recorder and player; tests pass a fake.
+  final VoiceAudio? voiceAudio;
+  const ChatConversationScreen({super.key,required this.api,required this.conversation,required this.userId,this.initialDraft,this.voiceAudio});
   @override
   State<ChatConversationScreen> createState()=>_ChatConversationState();
 }
@@ -669,6 +676,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   List<QueuedChatMessage> _pending=[];
   Timer? _reconnect;
   final _text=TextEditingController();
+  late final VoiceController _voice=VoiceController(widget.voiceAudio??NativeVoiceAudio());
+  bool _voiceCapability=false;
+  RecorderState _recorderShown=RecorderState.idle;
+  VoiceHint? _hintShown;
   static const _files=MethodChannel('kashyap/chat_attachments');
   Map<String,String>? _attachment;
   List<dynamic> _messages=[];
@@ -688,6 +699,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   @override
   void initState(){
     super.initState();
+    _voice.addListener(_voiceChanged);
     final draft=widget.initialDraft;
     if(draft!=null&&draft.isNotEmpty&&_text.text.isEmpty){
       _text.text=draft;
@@ -721,10 +733,62 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Future<void> _loadCallCapability() async {
     final session = widget.api.pushSessionGeneration;
     final caps = await widget.api.capabilities();
-    if (!mounted || widget.api.pushSessionGeneration != session || !caps.chatCalls) return;
+    if (!mounted || widget.api.pushSessionGeneration != session) return;
+    if (caps.chatVoiceMessages) setState(() => _voiceCapability = true);
+    if (!caps.chatCalls) return;
     setState(() => _callsCapability = true);
     _startCallPolling();
   }
+
+  bool get _voiceAllowed => _voiceCapability && NativeVoiceAudio.supported &&
+      widget.conversation['isParticipant'] != false && _error != _accessEnded;
+
+  // The page only rebuilds when the recorder changes; bubbles listen for themselves.
+  void _voiceChanged() {
+    if (!mounted) return;
+    final hint = _voice.hint;
+    if (hint != null && hint != _hintShown) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(hint == VoiceHint.tooShort
+          ? context.launchText(ne: 'धेरै छोटो भयो। बोल्न अलि बढी समय लिनुहोस्।', en: 'That was too short. Speak a little longer.')
+          : context.launchText(ne: 'रेकर्ड गर्न सकिएन। फेरि प्रयास गर्नुहोस्।', en: 'Could not record. Please try again.'))));
+    }
+    _hintShown = hint;
+    if (_recorderShown != _voice.recorder || _voice.recorder == RecorderState.recording) {
+      setState(() => _recorderShown = _voice.recorder);
+    }
+  }
+
+  Future<void> _record() async {
+    FocusScope.of(context).unfocus();
+    final result = await _voice.startRecording();
+    if (mounted && result == VoiceStart.denied) await showMicrophoneRefused(context, _voice.audio);
+  }
+
+  Future<void> _sendVoice() async {
+    final content = context.launchText(ne: 'आवाज सन्देश', en: 'Voice message');
+    final recording = await _voice.takeForSending();
+    if (recording == null || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      if (widget.api.chatAccountId != widget.userId) throw StateError('Message session changed');
+      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String, content, attachment: {
+        'mimeType': voiceMimeType,
+        'dataBase64': base64Encode(recording.bytes),
+        'durationSeconds': '${recording.seconds}',
+      });
+      await _voice.discard();
+      if (mounted) setState(() => _error = null);
+      unawaited(_pump());
+    } catch (_) {
+      // The recording stays on screen, so it can be sent again.
+      if (mounted) setState(() => _error = _storageError);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _toggleVoice(Map message) => _voice.toggle(message['id'] as String, () async =>
+      (await widget.api.downloadChatAttachment(widget.conversation['id'] as String, message['id'] as String, widget.userId)).bodyBytes);
 
   void _startCallPolling() {
     if (!_callsEnabled) return;
@@ -821,11 +885,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_text.dispose();super.dispose();}
+  void dispose(){_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
-    if(_active){widget.api.chatOutbox.start();unawaited(_loadPending());_connect();_startCallPolling();}else{_callPoll?.cancel();widget.api.chatOutbox.stop();unawaited(_stop());}
+    if(_active){widget.api.chatOutbox.start();unawaited(_loadPending());_connect();_startCallPolling();}else{_callPoll?.cancel();widget.api.chatOutbox.stop();unawaited(_stop());if(state==AppLifecycleState.paused){unawaited(_voice.stopPlayback());}}
   }
   void _retry(){if(!mounted||!_active){return;}_reconnect?.cancel();_reconnect=Timer(Duration(seconds:min(30,1<<min(5,_attempt++))),_connect);}
   Future<void> _connect() async {
@@ -911,6 +975,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   Future<void> _action(String action)async{
+    await _voice.stopAll();
+    if(!mounted){return;}
     if(action=='Info'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatGroupManagementScreen(api:widget.api,conversationId:widget.conversation['id'] as String)));if(mounted&&_active&&_messages.isNotEmpty){_connection?.send({'type':'read','sequence':_messages.last['sequence']});}return;}
     final copy = context.launchText;
     final title = action == 'Leave'
@@ -1010,6 +1076,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   if (!mounted || widget.api.chatAccountId != widget.userId) {
                     return;
                   }
+                  unawaited(_voice.stopAll());
                   Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => CalendarEventDetailScreen(
                       api: widget.api,
@@ -1180,7 +1247,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final content = m['content'] is String ? m['content'] as String : '';
     return [
-      if (content.isNotEmpty)
+      if (content.isNotEmpty && !isVoicePlaceholder(content))
         ChatMessageAction(
           label: copy(ne: 'कपी गर्नुहोस्', en: 'Copy'),
           icon: Icons.copy_outlined,
@@ -1234,12 +1301,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       );
     }
     final content = m['content'] is String ? m['content'] as String : '';
+    final attachment = m['attachment'] is Map ? m['attachment'] as Map : null;
+    final isVoice = attachment?['mimeType'] == voiceMimeType && NativeVoiceAudio.supported;
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (content.isNotEmpty || rawCard == null)
+        if ((content.isNotEmpty || rawCard == null) && !(isVoice && isVoicePlaceholder(content)))
           Text(
             content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -1248,7 +1317,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 ),
           ),
         if (rawCard != null) _buildEventCard(context, rawCard),
-        if (m['attachment'] != null)
+        if (isVoice)
+          VoiceBubble(
+            voice: _voice,
+            id: m['id'] as String,
+            durationSeconds: attachment?['durationSeconds'] is int ? attachment!['durationSeconds'] as int : null,
+            onToggle: () => _toggleVoice(m),
+          )
+        else if (m['attachment'] != null)
           TextButton.icon(
             style: TextButton.styleFrom(
               foregroundColor: AppTheme.sindoor,
@@ -1419,7 +1495,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                row.content,
+                row.attachment?['mimeType'] == voiceMimeType
+                    ? '${context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')} · ${voiceClock(context, int.parse(row.attachment!['durationSeconds']!))}'
+                    : row.content,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: AppTheme.textDark,
                     ),
@@ -1481,7 +1559,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 10, 14, 12),
-          child: Row(
+          child: _voice.recorder != RecorderState.idle
+              ? VoiceRecorderBar(voice: _voice, sending: _sending, onSend: _sendVoice)
+              : Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               IconButton(
@@ -1533,6 +1613,19 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 ),
               ),
               const SizedBox(width: 10),
+              if (_voiceAllowed && !_sending && _text.text.trim().isEmpty && _attachment == null)
+                IconButton(
+                  key: const Key('voice-record'),
+                  tooltip: copy(ne: 'आवाज सन्देश रेकर्ड गर्नुहोस्', en: 'Record voice message'),
+                  onPressed: _record,
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppTheme.sindoor,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(50, 50),
+                  ),
+                  icon: const Icon(Icons.mic, size: 24),
+                )
+              else
               IconButton(
                 tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
                 onPressed: canSend ? _send : null,

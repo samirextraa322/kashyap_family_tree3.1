@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var profilePick = false
     private var reelPick = false
     private var reelDialog: Dialog? = null
+    private var voice: VoiceAudio? = null
 
     private fun playReel(bytes: ByteArray, result: MethodChannel.Result) {
         if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024 || reelDialog != null) {
@@ -96,7 +97,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStop() {
+        voice?.onBackground()
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voice?.onPermissionResult(requestCode, grantResults)
+    }
+
     override fun onDestroy() {
+        voice?.releaseAll()
         reelDialog?.dismiss()
         super.onDestroy()
     }
@@ -280,6 +292,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/voice")
+        val voiceAudio = VoiceAudio(this, voiceChannel)
+        voice = voiceAudio
+        voiceChannel.setMethodCallHandler(voiceAudio::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareImage" -> handleShareImage(call, result)

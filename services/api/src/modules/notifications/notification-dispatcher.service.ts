@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage } from './notification-inbox.service';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
@@ -830,7 +830,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'CHANGE_REQUEST_REJECTED':
         return 'वंशवृक्ष संशोधन अनुरोध अस्वीकृत भएको छ। (Change request rejected)';
       case 'CHAT_MESSAGE_CREATED':
-        return 'नयाँ निजी सन्देश आएको छ। (You have a new private message)';
+        return chatNoticeMessage(record?.new_value);
       case BIRTHDAY_ACTION:
         return BIRTHDAY_MESSAGE;
       case 'CALENDAR_EVENT_UPDATED':

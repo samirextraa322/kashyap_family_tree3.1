@@ -51,6 +51,12 @@ import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 import 'package:kashyap_mobile/widgets/person_finder.dart';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/services/review_features.dart';
+
+import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
+import 'support/fake_voice_audio.dart';
 import 'support/gallery_api.dart';
 
 const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
@@ -1167,4 +1173,52 @@ void main() {
       await _tapTab(tester, 'प्रोफाइल');
     },
   );
+  for (final code in const ['en', 'ne']) {
+    for (final (suffix, size, textScale) in const [('', _phoneSize, 1.0), ('-large', Size(320, 700), 2.0)]) {
+      for (final state in const ['chat', 'recording']) {
+        _registerShot(
+          name: '17v-voice-$state',
+          code: code,
+          size: size,
+          textScale: textScale,
+          suffix: suffix,
+          draw: (tester, _, __) async {
+            final chat = FakeChatConnection();
+            final api = ChatTestApi(chat, MockClient((_) async => http.Response('{}', 500)))
+              ..caps = const Capabilities(chatVoiceMessages: true);
+            api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+            addTearDown(api.dispose);
+            await tester.pumpWidget(_galleryShell(
+              ChatConversationScreen(
+                api: api,
+                conversation: const {'id': 'c', 'title': 'Hajurbuwa', 'type': 'DIRECT', 'isParticipant': true},
+                userId: 'viewer',
+                voiceAudio: FakeVoiceAudio(),
+              ),
+              locale: Locale(code),
+              textScale: textScale,
+            ));
+            await tester.pump();
+            Map<String, dynamic> voice(String id, String sender, int sequence) => {
+                  'id': id, 'senderUserId': sender, 'sequence': sequence, 'content': 'Voice message', 'isDeleted': false,
+                  'readByUserIds': <String>[], 'deliveredToUserIds': <String>[],
+                  'attachment': {'id': 'a$id', 'mimeType': 'audio/mp4', 'byteSize': 3, 'fileName': 'x.m4a', 'durationSeconds': 42},
+                };
+            chat.events.add({'type': 'snapshot', 'conversationId': 'c', 'typingUserIds': <String>[], 'messages': [voice('1', 'other', 1), voice('2', 'viewer', 2)]});
+            await tester.pumpAndSettle();
+            if (state == 'chat') {
+              await tester.tap(find.byKey(const ValueKey('voice-play-1')));
+            } else {
+              await tester.tap(find.byKey(const Key('voice-record')));
+              await tester.pump();
+              await tester.pump(const Duration(seconds: 1));
+            }
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+          },
+        );
+      }
+    }
+  }
+
 }

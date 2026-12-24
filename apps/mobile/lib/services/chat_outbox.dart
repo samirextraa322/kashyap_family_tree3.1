@@ -47,7 +47,14 @@ class QueuedChatMessage {
     nextAttemptAt:next,state:retryable?'queued':'failed',failureStatus:status,attachment:attachment);
   QueuedChatMessage retry() => QueuedChatMessage(id:id,conversationId:conversationId,content:content,createdAt:createdAt,attachment:attachment);
 }
-bool _validAttachment(Map<String,String>? value)=>value==null||['image/png','image/jpeg','image/webp','application/pdf'].contains(value['mimeType'])&&(value['dataBase64']?.isNotEmpty??false)&&(value['dataBase64']!.length<=6990508)&&value['dataBase64']!.length%4==0&&RegExp(r'^[A-Za-z0-9+/]*={0,2}$').hasMatch(value['dataBase64']!);
+bool _validAttachment(Map<String,String>? value){
+  if(value==null){return true;}
+  final voice=value['mimeType']=='audio/mp4',data=value['dataBase64'],seconds=int.tryParse(value['durationSeconds']??'');
+  if(!voice&&!['image/png','image/jpeg','image/webp','application/pdf'].contains(value['mimeType'])){return false;}
+  // Base64 of 2 MiB for voice, of 5 MiB for pictures and documents.
+  if(data==null||data.isEmpty||data.length>(voice?2796204:6990508)||data.length%4!=0||!RegExp(r'^[A-Za-z0-9+/]*={0,2}$').hasMatch(data)){return false;}
+  return !voice||seconds!=null&&seconds>=1&&seconds<=300;
+}
 final _uuid = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$');
 String _messageId() {
   final random=Random.secure();

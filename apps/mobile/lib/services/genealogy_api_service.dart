@@ -1,4 +1,5 @@
 import 'review_features.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import '../models/tree_node.dart';
 import 'session_store.dart';
 import 'chat_connection.dart';
 import 'chat_outbox.dart';
+import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
 
 class ApiRequestException implements Exception {
@@ -129,12 +131,37 @@ class GenealogyApiService {
   }
   ChatOutbox get chatOutbox => _chatOutbox ??= ChatOutbox(store:_chatOutboxStore,server:Uri.parse(baseUrl).toString(),
     currentOwner:()=>chatAccountId,send:(message,owner) async {
+      if(message.attachment?['mimeType']==voiceMimeType){return _sendVoice(message,owner);}
       final response=await _send('POST',Uri.parse('$baseUrl/chat/conversations/${message.conversationId}/${message.attachment==null?'messages':'attachments'}'),
         boundAccountId:owner,body:json.encode({'content':message.content,'clientMessageId':message.id,...?message.attachment}));
       if(response.statusCode<200||response.statusCode>=300){throw ChatSendFailure(response.statusCode);}
       final value=json.decode(response.body);
       if(value is! Map||value['id'] is! String){throw const FormatException('Invalid committed message response');}
     });
+
+  /// Voice messages use the signed upload intent (ADR-0011): ask, upload the
+  /// bytes, then attach. A retry uploads again; the server matches the same file
+  /// to the same message, so nothing is sent twice.
+  Future<void> _sendVoice(QueuedChatMessage message, String owner) async {
+    final attachment = message.attachment!;
+    final bytes = base64Decode(attachment['dataBase64']!);
+    final conversation = '$baseUrl/chat/conversations/${message.conversationId}';
+    Map accepted(http.Response response) {
+      if (response.statusCode < 200 || response.statusCode >= 300) { throw ChatSendFailure(response.statusCode); }
+      final value = json.decode(response.body);
+      if (value is! Map) { throw const FormatException('Invalid upload response'); }
+      return value;
+    }
+    final intent = accepted(await _send('POST', Uri.parse('$conversation/attachment-intents'), boundAccountId: owner,
+      body: json.encode({'mimeType': voiceMimeType, 'byteSize': bytes.length, 'durationSeconds': int.parse(attachment['durationSeconds']!)})));
+    final id = intent['intentId'], target = intent['upload'] is Map ? intent['upload']['url'] : null;
+    if (id is! String || target is! String || !target.startsWith('/')) { throw const FormatException('Invalid upload response'); }
+    accepted(await _send('PUT', Uri.parse(baseUrl).resolve(target), boundAccountId: owner,
+      bytes: bytes, headers: {'Content-Type': voiceMimeType}));
+    final sent = accepted(await _send('POST', Uri.parse('$conversation/attachments'), boundAccountId: owner,
+      body: json.encode({'content': message.content, 'clientMessageId': message.id, 'intentId': id})));
+    if (sent['id'] is! String) { throw const FormatException('Invalid committed message response'); }
+  }
 
   Future<void> _acceptSession(Map<String, dynamic> data, {bool replacement = false}) async {
     final generation = _sessionGeneration;
@@ -224,6 +251,7 @@ class GenealogyApiService {
 
   Future<void> _clearSession() async {
     final generation = _advanceSessionGeneration();
+    unawaited(NativeVoiceAudio.releaseAll());
     _authToken = null;
     _refreshToken = null;
     _pushRemovalPending = false;
@@ -263,7 +291,7 @@ class GenealogyApiService {
     return true;
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers}) async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, bool authenticated = true, String? boundAccountId, int? boundSessionGeneration, Map<String, String>? headers, List<int>? bytes}) async {
     // Rotation preserves this generation; replacement sign-in, restore and
     // clearing do not. Never replay an older user's request in a new session.
     final requestGeneration = boundSessionGeneration ?? (authenticated ? _sessionGeneration : null);
@@ -279,7 +307,9 @@ class GenealogyApiService {
       request.headers.addAll(authenticated ? _headers : {'Content-Type': 'application/json'});
       if (headers != null) { request.headers.addAll(headers); }
       if (body != null) { request.body = body; }
-      final result = await _client.send(request).timeout(const Duration(seconds: 20));
+      if (bytes != null) { request.bodyBytes = bytes; }
+      // A five-minute recording needs longer than a text message on a slow link.
+      final result = await _client.send(request).timeout(Duration(seconds: bytes == null ? 20 : 90));
       return http.Response.fromStream(result).timeout(const Duration(seconds: 20));
     }
     final tokenUsed = _authToken;

@@ -1,0 +1,179 @@
+import 'package:flutter/material.dart';
+import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
+import '../services/voice_audio.dart';
+import '../services/voice_controller.dart';
+import '../theme/app_theme.dart';
+
+/// "0:42", in the reader's digits.
+String voiceClock(BuildContext context, int seconds) {
+  final text = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  return localDigits(text, nepali: context.usesNepali);
+}
+
+/// A voice message in the conversation: play or pause, progress and length.
+class VoiceBubble extends StatelessWidget {
+  final VoiceController voice;
+  final String id;
+  final int? durationSeconds;
+  final Future<void> Function() onToggle;
+  const VoiceBubble({super.key, required this.voice, required this.id, required this.durationSeconds, required this.onToggle});
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final state = voice.playState(id);
+        final active = state == PlayState.playing || state == PlayState.paused;
+        final total = durationSeconds;
+        final at = voice.playPosition;
+        final label = switch (state) {
+          PlayState.playing => copy(ne: 'रोक्नुहोस्', en: 'Pause'),
+          PlayState.failed => copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
+          _ => copy(ne: 'आवाज सन्देश सुन्नुहोस्', en: 'Play voice message'),
+        };
+        final time = [
+          if (active) voiceClock(context, at.inSeconds),
+          if (total != null) voiceClock(context, total),
+        ].join(' / ');
+        return SizedBox(
+          width: 240,
+          child: Row(children: [
+            IconButton(
+              key: ValueKey('voice-play-$id'),
+              tooltip: label,
+              onPressed: state == PlayState.loading ? null : onToggle,
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.sindoor,
+                disabledBackgroundColor: AppTheme.sindoor,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 48),
+              ),
+              icon: state == PlayState.loading
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                  : Icon(switch (state) {
+                      PlayState.playing => Icons.pause_rounded,
+                      PlayState.failed => Icons.refresh,
+                      _ => Icons.play_arrow_rounded,
+                    }),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (state == PlayState.failed)
+                    Text(
+                      copy(ne: 'बजाउन सकिएन', en: 'Could not play'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.sindoor),
+                    )
+                  else ...[
+                    Text(copy(ne: 'आवाज सन्देश', en: 'Voice message'), style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.textDark)),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        minHeight: 5,
+                        color: AppTheme.sindoor,
+                        backgroundColor: AppTheme.outline,
+                        value: !active || total == null || total == 0 ? 0 : (at.inMilliseconds / (total * 1000)).clamp(0.0, 1.0),
+                      ),
+                    ),
+                  ],
+                  if (time.isNotEmpty) Text(time, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Takes the place of the message box while recording, and afterwards until the
+/// person sends or deletes.
+class VoiceRecorderBar extends StatelessWidget {
+  final VoiceController voice;
+  final bool sending;
+  final VoidCallback onSend;
+  const VoiceRecorderBar({super.key, required this.voice, required this.sending, required this.onSend});
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final recording = voice.recorder == RecorderState.recording || voice.recorder == RecorderState.starting;
+    final ready = voice.recorder == RecorderState.recording || voice.recorder == RecorderState.review;
+    final time = voiceClock(context, voice.recordedSeconds);
+    final title = recording ? copy(ne: 'रेकर्ड हुँदैछ', en: 'Recording') : copy(ne: 'पठाउन तयार', en: 'Ready to send');
+    const size = Size(48, 56);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Semantics(
+        liveRegion: true,
+        label: title,
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          children: [
+            Icon(recording ? Icons.fiber_manual_record : Icons.mic, size: 18, color: AppTheme.sindoor),
+            ExcludeSemantics(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+            Text(time, style: Theme.of(context).textTheme.titleLarge),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: OutlinedButton(
+            key: const Key('voice-delete'),
+            style: OutlinedButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), foregroundColor: AppTheme.textDark),
+            onPressed: sending ? null : voice.discard,
+            child: _label(Icons.delete_outline, copy(ne: 'हटाउनुहोस्', en: 'Delete')),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton(
+            key: const Key('voice-send'),
+            style: FilledButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), backgroundColor: AppTheme.sindoor),
+            onPressed: sending || !ready ? null : onSend,
+            child: _label(Icons.send_rounded, copy(ne: 'पठाउनुहोस्', en: 'Send')),
+          ),
+        ),
+      ]),
+    ]);
+  }
+
+  // Wraps under the icon instead of overflowing with large text on a narrow phone.
+  Widget _label(IconData icon, String text) => Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [Icon(icon, size: 20), Text(text, textAlign: TextAlign.center)],
+      );
+}
+
+/// Asked after a refusal: says plainly what to do and opens the app's settings.
+Future<void> showMicrophoneRefused(BuildContext context, VoiceAudio audio) async {
+  final copy = context.launchText;
+  final open = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(copy(ne: 'माइक्रोफोन अनुमति चाहियो', en: 'Allow the microphone')),
+      content: Text(copy(
+        ne: 'आवाज सन्देश पठाउन यो एपलाई माइक्रोफोन प्रयोग गर्न दिनुपर्छ। तपाईं सेटिङमा गएर अनुमति दिन सक्नुहुन्छ।',
+        en: 'To send a voice message, this app needs to use the microphone. You can allow it in settings.',
+      )),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(copy(ne: 'बन्द गर्नुहोस्', en: 'Close'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(copy(ne: 'सेटिङ खोल्नुहोस्', en: 'Open settings'))),
+      ],
+    ),
+  );
+  if (open == true) await audio.openSettings();
+}
