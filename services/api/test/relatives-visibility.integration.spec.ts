@@ -176,9 +176,9 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
       }
     };
     // The calendar preview also applies its own older, stricter event rules (never loosened by E3-7):
-    // it only lists PUBLIC, VERIFIED_COMMUNITY and RELATIVES records, and only to verified organizers.
+    // only verified organizers get a list. Close-family-only records are listed to close family alone.
     const inPreview = (level: string, viewer: string) =>
-      verified.has(viewer) && ['PUBLIC', 'VERIFIED_COMMUNITY', 'RELATIVES'].includes(level) && listed(level, viewer);
+      verified.has(viewer) && level !== 'PRIVATE' && listed(level, viewer);
 
     const cases = levels.flatMap((level) => viewers.map((viewer) => [level, viewer] as const));
     const endpoints = {

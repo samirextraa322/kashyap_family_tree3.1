@@ -19,6 +19,9 @@ PushKind pushKindOf(String? body) {
     '/ Family connection update': PushKind.linkRequest,
     '/ A relative wants to add someone to your family. Please check.':
         PushKind.linkRequest,
+    '/ Someone opened your invitation. Please check.': PushKind.linkRequest,
+    '/ Welcome! You have joined your family.': PushKind.linkRequest,
+    '/ There is news about your invitation.': PushKind.linkRequest,
     '/ Your addition was confirmed': PushKind.requestConfirmed,
     '/ New notice': PushKind.notice,
     '/ A family remembrance is coming up': PushKind.remembrance,

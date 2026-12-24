@@ -148,11 +148,11 @@ describe('Reel transcoding, worker durability, and access control (E0-3b)', () =
     it('checks audience and removal before reading private bytes, and refuses non-READY playback', async () => {
       process.env.COMMUNITY_REELS_ENABLED = 'true';
       const id = '1f342bb1-b6bb-4038-bfff-88782a87c6b7';
-      const user = { id: 'reader', roles: [Role.VERIFIED_MEMBER], branchIds: ['a'] } as any;
+      const user = { id: 'reader', roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: ['a'] } as any;
       let post: { status: string; branch_id: string; author_user_id: string } | undefined = { status: 'PUBLISHED', branch_id: 'a', author_user_id: 'author' };
       let mediaRow: { id: string } | undefined = { id: 'video' };
       const query = jest.fn().mockImplementation(async (sql: string) =>
-        ({ rows: sql.includes('FROM community_posts') ? (post ? [post] : []) : (mediaRow ? [mediaRow] : []) }));
+        ({ rows: sql.includes('FROM chat_blocks') ? [] : sql.includes('FROM community_posts') ? (post ? [post] : []) : (mediaRow ? [mediaRow] : []) }));
       const db = { query, transaction: async (work: (c: { query: typeof query }) => unknown) => work({ query }) } as any;
       const storage = { read: jest.fn().mockResolvedValue(Buffer.from('video')) } as any;
       const service = new CommunityReelService(db, new CommunityService(db, {} as any), storage, {} as any, {} as any);

@@ -686,7 +686,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       ne: 'थप विकल्प', en: 'More options')))),
                           if (moreOpen) ...[
                           const SizedBox(height: 8),
-                          if (quick == null)
+                          if (quick == null || quick == 'other')
                           KeyedSubtree(
                               key: ValueKey('type-$eventType'),
                               child: DropdownButtonFormField<String>(

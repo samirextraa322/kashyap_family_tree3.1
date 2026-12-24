@@ -172,8 +172,9 @@ void main() {
     expect(title(), 'Wedding');
     await pick('gathering');
     expect(title(), 'Gathering');
-    // The type under "More options" follows the choice.
-    expect(find.text('Community meeting'), findsOneWidget);
+    // The choice already says the type, so no second box asks for it.
+    expect(find.text('Community meeting'), findsNothing);
+    expect(find.text('General event'), findsNothing);
     await pick('other');
     expect(title(), isEmpty);
     expect(find.text('General event'), findsOneWidget);
