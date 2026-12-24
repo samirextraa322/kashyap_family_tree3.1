@@ -132,3 +132,46 @@ test('claims that need an answer come first and are counted', async ({ page }) =
   await expect(page.getByText('1 waiting · 2 listed')).toBeVisible();
   await expect(page.getByRole('button', { name: /Asked by/ }).first()).toContainText('Waiting Person');
 });
+
+test('a person edit sends the gotra only, and clearing it sends nothing but null', async ({ page }) => {
+  await signIn(page);
+  const person = {
+    id: 'p1', primaryNameNepali: 'काल्पनिक', primaryNameEnglish: 'Fictional Person', gender: 'FEMALE', livingStatus: 'LIVING',
+    generation: 3, branchId: 'b1', branchName: 'कास्की शाखा', gotra: 'कश्यप', version: 4,
+    names: [{ language: 'en', firstName: 'Fictional', middleName: 'Middle', lastName: 'Person', fullName: 'Fictional Middle Person', isPrimary: true }],
+    parents: [], spouses: [], children: [],
+  };
+  const sent: Array<Record<string, unknown>> = [];
+  await page.route(/:\d+\/genealogy\/people\/p1$/, (route) => {
+    if (route.request().method() === 'PATCH') sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: person });
+  });
+  await page.goto('/people/p1');
+  await expect(page.getByText('कश्यप')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Gotra').fill('');
+  await page.getByLabel('Why are you making this change?').fill('Nobody in the family knows it');
+  await page.getByRole('button', { name: /Save/ }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].gotra).toBeNull();
+  // Names were not edited, so they are not replaced (that dropped middle names and added a surname).
+  expect(sent[0].names).toBeUndefined();
+});
+
+test('the gotra list asks before saying a value is right', async ({ page }) => {
+  await signIn(page);
+  let confirmed = 0;
+  await page.route(/:\d+\/admin\/gotra-check$/, (route) =>
+    route.fulfill({ json: { total: confirmed ? 0 : 1, items: confirmed ? [] : [{ id: 'p1', name: 'Fictional Spouse', generation: 3, branchName: 'Kaski Branch' }] } }),
+  );
+  await page.route(/\/admin\/gotra-check\/p1\/confirm$/, (route) => {
+    confirmed += 1;
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.goto('/gotra');
+  await page.getByRole('button', { name: 'कश्यप is right for Fictional Spouse' }).click();
+  expect(confirmed).toBe(0);
+  await page.getByRole('button', { name: 'Yes, it is right' }).click();
+  await expect(page.getByText('Nothing to check')).toBeVisible();
+  expect(confirmed).toBe(1);
+});
