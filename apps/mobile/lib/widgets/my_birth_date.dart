@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import 'date_typing.dart';
 import 'family_date_picker.dart';
 import 'look/quiet_loading.dart';
+import 'look/app_icon.dart';
 
 /// The member's own birth date. The first one is saved at once; a recorded one
 /// is changed only by asking, like every other family record.
@@ -228,7 +229,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
               suffixIcon: IconButton(
                 tooltip: copy(
                     ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from the calendar'),
-                icon: const Icon(Icons.calendar_today_outlined),
+                icon: const AppIcon(AppGlyph.event),
                 onPressed: _saving ? null : _pick,
               ),
             ),

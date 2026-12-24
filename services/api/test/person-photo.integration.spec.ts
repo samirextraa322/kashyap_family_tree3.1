@@ -124,6 +124,7 @@ describe("Person photo route (PostgreSQL/HTTP)", () => {
   it('gives an upcoming birthday the photo version only while the viewer may see the photo', async () => {
     const version = (await detail('relative')).photoVersion;
     await db.query("UPDATE persons SET birth_date_ad='1983-05-10' WHERE id=$1", [ownerPerson]);
+    await db.query('UPDATE user_accounts SET is_phone_verified=TRUE WHERE id=$1', [accounts.relative.id]);
     const birthdays = new BirthdayService(db, module.get(AuditOutboxRepository), module.get(KinshipReadPort), module.get(FamilyCirclesService),
       loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: 'true' }), () => new Date('2027-05-01T02:15:00Z'), module.get(PersonPhotoService));
     const viewer = { id: accounts.relative.id, personId: relativePerson, roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: [branch] } as never;

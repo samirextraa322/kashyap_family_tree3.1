@@ -91,7 +91,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                 suffixIcon: IconButton(
                   tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
                   onPressed: _loading ? null : _load,
-                  icon: const Icon(Icons.search),
+                  icon: const AppIcon(AppGlyph.search),
                 ),
               ),
               onSubmitted: (_) => _load(),

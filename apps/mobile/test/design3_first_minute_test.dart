@@ -185,13 +185,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(OwnProfileAvatar), findsOneWidget);
       expect(find.text('Fictional Member'), findsOneWidget);
-      final logOut = find.byKey(const ValueKey('profile-logout'));
+      final settings = find.text('Settings');
+      await tester.scrollUntilVisible(settings, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      final logOut = find.byKey(const ValueKey('settings-logout'));
       await tester.scrollUntilVisible(logOut, 200,
           scrollable: find.byType(Scrollable).first);
-      await press(tester, const ValueKey('profile-logout'));
+      await press(tester, const ValueKey('settings-logout'));
       expect(signedOut, 0);
       if (signOut) {
-        await tester.tap(find.byKey(const ValueKey('profile-logout-confirm')));
+        await tester.tap(find.byKey(const ValueKey('settings-logout-confirm')));
       } else {
         await tester.tap(find.text('Cancel'));
       }
@@ -236,7 +242,7 @@ void main() {
             scale: scale));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-            find.byKey(const ValueKey('profile-logout')), 200,
+            find.text(language == 'ne' ? 'सेटिङ' : 'Settings'), 200,
             scrollable: find.byType(Scrollable).first);
         expect(tester.takeException(), isNull);
       });

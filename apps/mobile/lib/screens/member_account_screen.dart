@@ -16,6 +16,10 @@ import 'my_family_screen.dart';
 import 'my_requests_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/arch_frame.dart';
+import '../widgets/language_choice.dart';
+import 'cultural_content_screen.dart';
+import '../models/person.dart';
 
 class MemberAccountScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -24,6 +28,9 @@ class MemberAccountScreen extends StatefulWidget {
   final ValueChanged<Locale>? onLanguageSelected;
   final Future<bool> Function()? onEnablePush;
   final Future<void> Function()? onDisablePush;
+
+  /// Who the member last looked at, for a request about them.
+  final PersonSummary? selectedPerson;
   const MemberAccountScreen(
       {super.key,
       required this.api,
@@ -31,7 +38,8 @@ class MemberAccountScreen extends StatefulWidget {
       this.onSignOut,
       this.onLanguageSelected,
       this.onEnablePush,
-      this.onDisablePush});
+      this.onDisablePush,
+      this.selectedPerson});
   @override
   State<MemberAccountScreen> createState() => _MemberAccountScreenState();
 }
@@ -77,6 +85,10 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     }
   }
 
+  late final Future<bool> _culture = widget.api.authToken == null
+      ? Future.value(false)
+      : widget.api.hasCultureStories();
+
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
     try {
@@ -98,149 +110,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     if (!_current || _api.authToken == null) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (_current && widget.api.authToken != null) _load();
-  }
-
-  Widget _link(Widget icon, String title, VoidCallback action,
-          {bool divider = true}) =>
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: action,
-            borderRadius: BorderRadius.circular(12),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
-                child: Row(
-                  children: [
-                    icon,
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right,
-                      size: 20,
-                      color: context.colors.muted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (divider) Divider(height: 1, color: context.colors.outline),
-        ],
-      );
-
-  Widget _languageTile(BuildContext context) {
-    final nepali = context.usesNepali;
-    final onSelected = widget.onLanguageSelected;
-    Widget choice(String code, String label, bool selected) => Semantics(
-          button: true,
-          selected: selected,
-          child: Material(
-            color: selected ? AppTheme.sindoor : Colors.transparent,
-            borderRadius: BorderRadius.circular(17),
-            child: InkWell(
-              key: ValueKey('profile-language-$code'),
-              borderRadius: BorderRadius.circular(17),
-              onTap: onSelected == null ? null : () => onSelected(Locale(code)),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Center(
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 16,
-                        height: 1.3,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w400,
-                        color: selected ? Colors.white : context.colors.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: context.colors.field,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 10,
-        children: [
-          Text(
-            context.launchText(ne: 'भाषा', en: 'Language'),
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: context.colors.raised,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Wrap(
-              children: [
-                choice('ne', 'नेपाली', nepali),
-                choice('en', 'English', !nepali),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _confirmSignOut() async {
-    final copy = context.launchText;
-    final logoutError = copy(
-        ne: 'सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
-        en: 'You are signed out here, but we could not reach our server.');
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
-          FilledButton(
-              key: const ValueKey('profile-logout-confirm'),
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(copy(ne: 'साइन आउट', en: 'Log out'))),
-        ],
-      ),
-    );
-    if (confirmed != true || !_current) return;
-    try {
-      await widget.onSignOut!();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(logoutError)));
-      }
-    }
   }
 
   Widget _buildHeader(BuildContext context, String title) => Padding(
@@ -270,88 +139,25 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         ),
       );
 
+  void _edit([String? field]) => _open(ProfilePrivacyScreen(
+      apiService: widget.api, editDetails: true, focusField: field));
+
   Widget _buildProfileActions(BuildContext context, String? personId) {
     final copy = context.launchText;
-    final editButton = Expanded(
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: context.colors.field,
-          foregroundColor: context.colors.text,
-          minimumSize: const Size(48, 52),
-        ),
-        onPressed: () => _open(ProfilePrivacyScreen(
-            apiService: widget.api, editDetails: true)),
-        child: Text(
-          copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile'),
-          textAlign: TextAlign.center,
-        ),
-      ),
-    );
+    final edit = copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile');
+    final invite = copy(ne: 'परिवार निम्त्याउनुहोस्', en: 'Invite family');
+    final editButton = OutlinedButton(
+        onPressed: _edit, child: Text(edit, textAlign: TextAlign.center));
     if (personId == null) {
-      return Row(children: [editButton]);
+      return Row(children: [Expanded(child: editButton)]);
     }
-    final inviteButton = Expanded(
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppTheme.sindoor,
-          foregroundColor: Colors.white,
-          minimumSize: const Size(48, 52),
-        ),
+    return ButtonPair(labels: [edit, invite], iconSpace: 0, children: [
+      editButton,
+      FilledButton(
         onPressed: () => _open(AccessInviteScreen(api: widget.api)),
-        child: Text(
-          copy(
-            ne: 'परिवार निम्त्याउनुहोस्',
-            en: 'Invite family',
-          ),
-          textAlign: TextAlign.center,
-        ),
+        child: Text(invite, textAlign: TextAlign.center),
       ),
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scaled = MediaQuery.textScalerOf(context).scale(16) > 19;
-        if (scaled || constraints.maxWidth < 320) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: context.colors.field,
-                  foregroundColor: context.colors.text,
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                onPressed: () =>
-                    _open(ProfilePrivacyScreen(
-            apiService: widget.api, editDetails: true)),
-                child: Text(
-                  copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile'),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.sindoor,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                onPressed: () => _open(AccessInviteScreen(api: widget.api)),
-                child: Text(
-                  copy(
-                    ne: 'परिवार निम्त्याउनुहोस्',
-                    en: 'Invite family',
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [editButton, const SizedBox(width: 10), inviteButton],
-        );
-      },
-    );
+    ]);
   }
 
   @override
@@ -394,7 +200,14 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                       ),
                       if (widget.onLanguageSelected != null) ...[
                         const SizedBox(height: 16),
-                        _languageTile(context),
+                        RowsCard(children: [
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: LanguageChoice(
+                                onSelected: widget.onLanguageSelected!,
+                                keyPrefix: 'profile'),
+                          ),
+                        ]),
                       ],
                     ],
                   ),
@@ -458,14 +271,27 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                           padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
                           children: [
                             Center(
-                              child: OwnProfileAvatar(
-                                api: widget.api,
-                                assetId: _profile!['avatarAssetId'] as String?,
-                                name: name,
-                                size: 112,
+                              child: ArchFrame(
+                                child: OwnProfileAvatar(
+                                  api: widget.api,
+                                  assetId:
+                                      _profile!['avatarAssetId'] as String?,
+                                  name: name,
+                                  colorKey: personId,
+                                  size: 140,
+                                  arch: true,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 12),
+                            Center(
+                              child: TextButton(
+                                key: const Key('profile-change-photo'),
+                                onPressed: _edit,
+                                child: Text(copy(
+                                    ne: 'फोटो बदल्नुहोस्',
+                                    en: 'Change photo')),
+                              ),
+                            ),
                             Text(
                               name.isEmpty
                                   ? copy(ne: 'मेरो खाता', en: 'My account')
@@ -473,205 +299,157 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineSmall,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              personId == null
-                                  ? copy(
-                                      ne: 'वंशावलीमा जोडिन बाँकी',
-                                      en: 'Not in the family tree yet',
-                                    )
-                                  : copy(
-                                      ne: 'वंशावलीसँग जोडिएको',
-                                      en: 'In the family tree',
-                                    ),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(color: context.colors.muted),
-                            ),
-                            if (person['generation'] != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Center(
-                                  child: SoftPill(
-                                    copy(
-                                      ne: 'पुस्ता ${localDigits('${person['generation']}', nepali: true)}',
-                                      en: 'Generation ${person['generation']}',
-                                    ),
-                                    background: context.colors.marigoldSoft,
-                                    foreground: context.colors.marigoldInk,
-                                  ),
-                                ),
+                            if (personId == null ||
+                                person['generation'] != null)
+                              Text(
+                                personId == null
+                                    ? copy(
+                                        ne: 'वंशावलीमा जोडिन बाँकी',
+                                        en: 'Not in the family tree yet',
+                                      )
+                                    : copy(
+                                        ne: 'पुस्ता ${localDigits('${person['generation']}', nepali: true)}',
+                                        en: 'Generation ${person['generation']}',
+                                      ),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: context.colors.muted),
                               ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 16),
                             _buildProfileActions(context, personId),
                             if (personId == null) ...[
-                              const SizedBox(height: 18),
-                              Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: context.colors.stone,
-                                  borderRadius: BorderRadius.circular(20),
+                              const SizedBox(height: 24),
+                              RowsCard(
+                                title: copy(
+                                  ne: 'परिवारसँग जोडिनुहोस्',
+                                  en: 'Connect with your family',
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      copy(
-                                        ne: 'परिवारसँग जोडिनुहोस्',
-                                        en: 'Connect with your family',
-                                      ),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium,
+                                children: [
+                                  LinkRow(
+                                    icon: Icons.link,
+                                    title: copy(
+                                      ne: 'परिवारको निमन्त्रणा स्वीकार गर्नुहोस्',
+                                      en: 'Accept family invitation',
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      copy(
-                                        ne: 'निमन्त्रणा छ भने प्रयोग गर्नुहोस्। अनुरोध पठाइसक्नुभएको छ भने त्यसको स्थिति हेर्नुहोस्।',
-                                        en: 'Use a family invitation if you have one. If you already sent a request, check its status.',
-                                      ),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
+                                    onTap: () => _open(
+                                        PersonInvitationScreen(
+                                            api: widget.api)),
+                                  ),
+                                  LinkRow(
+                                    icon: Icons.assignment_ind_outlined,
+                                    title: copy(
+                                      ne: 'जोडिने अनुरोधको स्थिति',
+                                      en: 'Check family link requests',
                                     ),
-                                    const SizedBox(height: 8),
-                                    _link(
-                                      Icon(Icons.link,
-                                          size: 22, color: context.colors.text),
-                                      copy(
-                                        ne: 'परिवारको निमन्त्रणा स्वीकार गर्नुहोस्',
-                                        en: 'Accept family invitation',
-                                      ),
-                                      () => _open(PersonInvitationScreen(
+                                    onTap: () =>
+                                        _open(MyClaimsScreen(api: widget.api)),
+                                  ),
+                                ],
+                              ),
+                            ] else
+                              const SizedBox(height: 24),
+                            RowsCard(children: [
+                              LinkRow(
+                                glyph: AppGlyph.people,
+                                title: copy(ne: 'मेरो परिवार', en: 'My family'),
+                                onTap: () => _open(MyFamilyScreen(
+                                    api: widget.api,
+                                    canInvite: personId != null)),
+                              ),
+                              LinkRow(
+                                icon: Icons.assignment_outlined,
+                                title: copy(
+                                    ne: 'मेरा अनुरोधहरू', en: 'My requests'),
+                                onTap: () =>
+                                    _open(MyRequestsScreen(
                                         api: widget.api,
-                                      )),
+                                        selectedPerson:
+                                            widget.selectedPerson)),
+                              ),
+                              FutureBuilder<bool>(
+                                future: _culture,
+                                initialData: widget.api.cultureStoriesSeen,
+                                builder: (context, snapshot) =>
+                                    snapshot.data == true
+                                        ? LinkRow(
+                                            icon: Icons.menu_book_outlined,
+                                            title: copy(
+                                                ne: 'संस्कृति', en: 'Culture'),
+                                            onTap: () => _open(
+                                                CulturalContentScreen(
+                                                    apiService: widget.api)),
+                                          )
+                                        : const SizedBox.shrink(),
+                              ),
+                              LinkRow(
+                                glyph: AppGlyph.settings,
+                                title: copy(ne: 'सेटिङ', en: 'Settings'),
+                                onTap: () => _open(SettingsScreen(
+                                  api: widget.api,
+                                  onLanguageSelected: widget.onLanguageSelected,
+                                  onEnablePush: widget.onEnablePush,
+                                  onDisablePush: widget.onDisablePush,
+                                  onSignOut: widget.onSignOut,
+                                )),
+                              ),
+                            ]),
+                            RowsCard(
+                              title: copy(ne: 'मेरो विवरण', en: 'My details'),
+                              children: [
+                                if (birthDateWords(context,
+                                        bs: person['birthDateBs'],
+                                        yearBs: person['birthYearBs'],
+                                        ad: person['birthDateAd']) ??
+                                    (selfBirth is Map &&
+                                            selfBirth['value'] is String
+                                        ? selfBirth['calendar'] == 'BS'
+                                            ? birthDateWords(context,
+                                                bs: selfBirth['value'])
+                                            : birthDateWords(context,
+                                                ad: selfBirth['value'])
+                                        : null)
+                                    case final born?)
+                                  _detail(
+                                    copy(ne: 'जन्म', en: 'Born'),
+                                    born,
+                                  ),
+                                _detail(
+                                  copy(ne: 'ठेगाना', en: 'Address'),
+                                  person['currentAddress']?.toString(),
+                                  add: copy(
+                                      ne: 'ठेगाना थप्नुहोस्',
+                                      en: 'Add your address'),
+                                  onTap: () => _edit('currentAddress'),
+                                ),
+                                _detail(
+                                  copy(ne: 'पेशा', en: 'Occupation'),
+                                  person['occupation']?.toString(),
+                                  add: copy(
+                                      ne: 'पेशा थप्नुहोस्',
+                                      en: 'Add your occupation'),
+                                  onTap: () => _edit('occupation'),
+                                ),
+                                if (phone.isNotEmpty)
+                                  _detail(
+                                    copy(ne: 'फोन नम्बर', en: 'Phone number'),
+                                    _showPhone ? phone : '••••••••',
+                                    trailing: TextButton(
+                                      onPressed: () {
+                                        if (_current &&
+                                            _api.authToken != null) {
+                                          setState(
+                                              () => _showPhone = !_showPhone);
+                                        }
+                                      },
+                                      child: Text(_showPhone
+                                          ? copy(ne: 'लुकाउनुहोस्', en: 'Hide')
+                                          : copy(
+                                              ne: 'देखाउनुहोस्', en: 'Show')),
                                     ),
-                                    _link(
-                                      Icon(Icons.assignment_ind_outlined,
-                                          size: 22, color: context.colors.text),
-                                      copy(
-                                        ne: 'जोडिने अनुरोधको स्थिति',
-                                        en: 'Check family link requests',
-                                      ),
-                                      () => _open(
-                                          MyClaimsScreen(api: widget.api)),
-                                      divider: false,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            _link(
-                              AppIcon(AppGlyph.people,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'मेरो परिवार', en: 'My family'),
-                              () => _open(MyFamilyScreen(api: widget.api)),
-                            ),
-                            _link(
-                              Icon(Icons.assignment_outlined,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
-                              () => _open(MyRequestsScreen(api: widget.api)),
-                            ),
-                            _link(
-                              Icon(Icons.settings_outlined,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'सेटिङ', en: 'Settings'),
-                              () => _open(SettingsScreen(
-                                api: widget.api,
-                                onLanguageSelected: widget.onLanguageSelected,
-                                onEnablePush: widget.onEnablePush,
-                                onDisablePush: widget.onDisablePush,
-                              )),
-                              divider: false,
-                            ),
-                            const SizedBox(height: 12),
-                            _languageTile(context),
-                            HeritageHeading(
-                              copy(ne: 'मेरो विवरण', en: 'My details'),
-                            ),
-                            if (_profile!['personId'] == null &&
-                                selfBirth is Map &&
-                                selfBirth['value'] is String)
-                              _detail(
-                                Icons.cake_outlined,
-                                copy(ne: 'जन्म', en: 'Born'),
-                                selfBirth['calendar'] == 'BS'
-                                    ? birthDateWords(context,
-                                        bs: selfBirth['value'])
-                                    : birthDateWords(context,
-                                        ad: selfBirth['value']),
-                              ),
-                            if (birthDateWords(context,
-                                bs: person['birthDateBs'],
-                                yearBs: person['birthYearBs'],
-                                ad: person['birthDateAd'])
-                                case final born?)
-                              _detail(
-                                Icons.cake_outlined,
-                                copy(ne: 'जन्म', en: 'Born'),
-                                born,
-                              ),
-                            _detail(
-                              Icons.location_on_outlined,
-                              copy(ne: 'ठेगाना', en: 'Address'),
-                              person['currentAddress']?.toString(),
-                            ),
-                            _detail(
-                              Icons.work_outline,
-                              copy(ne: 'पेशा', en: 'Occupation'),
-                              person['occupation']?.toString(),
-                            ),
-                            if (phone.isNotEmpty)
-                              ListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 2),
-                                leading: Icon(Icons.phone_outlined,
-                                    size: 23, color: context.colors.text),
-                                title: Text(
-                                  copy(ne: 'फोन नम्बर', en: 'Phone number'),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                subtitle: Text(
-                                  _showPhone ? phone : '••••••••',
-                                  style: Theme.of(context).textTheme.bodyLarge,
-                                ),
-                                trailing: IconButton(
-                                  tooltip: _showPhone
-                                      ? copy(
-                                          ne: 'फोन नम्बर लुकाउनुहोस्',
-                                          en: 'Hide phone number',
-                                        )
-                                      : copy(
-                                          ne: 'फोन नम्बर देखाउनुहोस्',
-                                          en: 'Show phone number',
-                                        ),
-                                  onPressed: () {
-                                    if (_current && _api.authToken != null) {
-                                      setState(() => _showPhone = !_showPhone);
-                                    }
-                                  },
-                                  icon: Icon(_showPhone
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined),
-                                ),
-                              ),
-                            const SizedBox(height: 24),
-                            OutlinedButton.icon(
-                              key: const ValueKey('profile-logout'),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(50),
-                              ),
-                              onPressed: widget.onSignOut == null
-                                  ? null
-                                  : _confirmSignOut,
-                              icon: const Icon(Icons.logout),
-                              label: Text(
-                                copy(ne: 'साइन आउट', en: 'Log out'),
-                              ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -682,15 +460,26 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     );
   }
 
-  Widget _detail(IconData icon, String title, String? value) => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 2),
-        leading: Icon(icon, size: 23, color: context.colors.text),
-        title: Text(title, style: Theme.of(context).textTheme.bodySmall),
-        subtitle: Text(
-          value?.isNotEmpty == true
-              ? value!
-              : context.launchText(ne: 'उपलब्ध छैन', en: 'Not provided'),
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-      );
+  /// What is written about the member; an empty one says how to fill it in.
+  Widget _detail(String title, String? value,
+      {String? add, VoidCallback? onTap, Widget? trailing}) {
+    final text = Theme.of(context).textTheme;
+    final empty = value == null || value.isEmpty;
+    return ListTile(
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      title: Text(title,
+          style: text.bodySmall?.copyWith(color: context.colors.muted)),
+      subtitle: Text(empty ? add ?? '' : value,
+          style: empty
+              ? text.bodyLarge?.copyWith(
+                  color: context.colors.accent, fontWeight: FontWeight.w600)
+              : text.bodyLarge),
+      trailing: trailing ??
+          (onTap == null
+              ? null
+              : AppIcon(AppGlyph.next, size: 20, color: context.colors.muted)),
+      onTap: onTap,
+    );
+  }
 }

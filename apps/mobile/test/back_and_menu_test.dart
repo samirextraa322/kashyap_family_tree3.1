@@ -8,7 +8,7 @@ import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'api_smoke_flow_test.dart' show FakeGenealogyApiService;
 
 void main() {
-  testWidgets('Back closes the menu, then goes Home, then leaves the app',
+  testWidgets('Back goes Home, then leaves the app; there is no side menu',
       (tester) async {
     var left = 0;
     // What Android was last told: true means the app wants to hear about Back.
@@ -42,14 +42,7 @@ void main() {
     expect(selected(), AppTab.home);
     expect(left, 0);
 
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Drawer), findsOneWidget);
-    expect(hearsBack, isTrue);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.byType(Drawer), findsNothing);
-    expect(left, 0);
+    expect(find.byType(DrawerButton), findsNothing);
     expect(hearsBack, isFalse);
 
     await tester.binding.handlePopRoute();

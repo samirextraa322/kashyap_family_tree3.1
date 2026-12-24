@@ -260,8 +260,8 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                           nepali: context.usesNepali),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    trailing: Icon(
-                      Icons.chevron_right,
+                    trailing: AppIcon(
+                      AppGlyph.next,
                       color: context.colors.muted,
                     ),
                     onTap: _busy ? null : () => _openId(notice.id),

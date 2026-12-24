@@ -10,10 +10,10 @@ import 'm4_live_api_device_test.dart'
     show
         api,
         completeFirstProfile,
-        drawer,
         parentId,
         phone,
         press,
+        profileRow,
         reviewerLogin,
         rootId,
         search,
@@ -124,17 +124,14 @@ void main() {
       await press(tester, find.textContaining('पितामह').first);
     });
     for (final entry in [
-      'Calendar',
-      'Family connections',
-      'Invite family member',
-      'Following',
+      'My family',
       'My requests',
       'Settings',
     ]) {
       await step('40-${entry.toLowerCase().replaceAll(' ', '-')}', () async {
         await home();
         await press(tester, tab('Home'));
-        await drawer(tester, entry);
+        await profileRow(tester, entry);
       });
     }
     await step('50-notifications', () async {
@@ -151,7 +148,7 @@ void main() {
     await step('60-ne-settings', () async {
       await home();
       await press(tester, tab('Home'));
-      await drawer(tester, 'Settings');
+      await profileRow(tester, 'Settings');
       await press(tester, find.byKey(const ValueKey('settings-language-ne')));
     });
     Finder nth(int index) => find

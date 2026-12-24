@@ -19,7 +19,13 @@ class ProfilePrivacyScreen extends StatefulWidget {
   final bool editDetails;
 
   const ProfilePrivacyScreen(
-      {super.key, required this.apiService, this.editDetails = false});
+      {super.key,
+      required this.apiService,
+      this.editDetails = false,
+      this.focusField});
+
+  /// The detail the member tapped, such as `occupation`: it is ready to type in.
+  final String? focusField;
 
   @override
   State<ProfilePrivacyScreen> createState() => _ProfilePrivacyScreenState();
@@ -532,6 +538,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         padding: const EdgeInsets.only(bottom: 12),
         child: TextField(
           controller: _controllers[key],
+          autofocus: widget.focusField == key,
           enabled: _editable,
           maxLines: lines,
           decoration: InputDecoration(

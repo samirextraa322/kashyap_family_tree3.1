@@ -238,30 +238,30 @@ const _settle = Duration(milliseconds: 100);
 Future<void> _wait(WidgetTester tester) => tester.pumpAndSettle(
     _settle, EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
 
-Future<void> drawer(WidgetTester tester, String label) async {
-  await press(tester, find.byTooltip('Open navigation menu'));
+/// A row on the Profile tab, such as Settings or My requests.
+Future<void> profileRow(WidgetTester tester, String label) async {
+  await press(tester, find.text('Profile'));
   await _wait(tester);
-  // Drawer rows are built lazily. Adding a destination can put an existing
-  // action outside the viewport before it has an Element to ensureVisible.
-  final menu = find.byType(Drawer);
-  final item = find.descendant(of: menu, matching: find.text(label));
+  final item = find.text(label);
   await tester.scrollUntilVisible(item, 200,
-    scrollable: find.descendant(of: menu, matching: find.byType(Scrollable)));
+    scrollable: find.byType(Scrollable).first);
   await _wait(tester);
   await press(tester, item);
   await _wait(tester);
 }
 
-/// A destination one level below a menu entry (Settings or My requests).
+/// A destination one level below the Profile tab (Settings or My requests).
 Future<void> menuPage(WidgetTester tester, String entry, String label) async {
-  await drawer(tester, entry);
+  await profileRow(tester, entry);
+  await tester.scrollUntilVisible(find.text(label), 200,
+    scrollable: find.byType(Scrollable).last);
   await press(tester, find.text(label));
   await _wait(tester);
 }
 
 Future<void> logOut(WidgetTester tester) async {
-  await drawer(tester, 'Log out');
-  await press(tester, find.byKey(const ValueKey('menu-logout-confirm')));
+  await menuPage(tester, 'Settings', 'Log out');
+  await press(tester, find.byKey(const ValueKey('settings-logout-confirm')));
 }
 
 // Test-only RFC 6238 computation; keys/codes are never printed or persisted.
@@ -307,7 +307,7 @@ void main() {
     expect(await SecureSessionStore().read(), isNotNull);
     debugPrint('[M4 DEVICE] Native OTP, required profile and encrypted session persistence passed');
 
-    await menuPage(tester, 'Settings', 'Profile privacy');
+    await menuPage(tester, 'Settings', 'Who can see my details');
     await until(tester, find.byType(TextField));
     const address = 'Fictional Android address';
     await tester.enterText(find.byType(TextField).at(0), address);
@@ -410,13 +410,13 @@ void main() {
     expect(corrected['birthPlace'], 'Fictional Android birthplace');
     await back(tester);
 
-    await menuPage(tester, 'Settings', 'Profile privacy');
+    await menuPage(tester, 'Settings', 'Who can see my details');
     await until(tester, find.byType(TextField));
     await tester.enterText(find.byType(TextField).at(0), address);
     await press(tester, find.byKey(const Key('profile-privacy-save')));
     await until(tester, find.byKey(const Key('profile-privacy-saved')));
     await back(tester);
-    await menuPage(tester, 'Settings', 'Profile privacy');
+    await menuPage(tester, 'Settings', 'Who can see my details');
     await until(tester, find.byType(TextField));
     expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text, address);
     expect((await service.getMyProfile())['person']['currentAddress'], address);
@@ -437,7 +437,7 @@ void main() {
     expect(processedPhoto.headers['content-type'],contains('image/webp'));expect(utf8.decode(processedPhoto.bodyBytes.take(4).toList()),'RIFF');
     final originalPhoto=await http.get(Uri.parse('$base/profile/media/${uploadedPhoto['assetId']}'),headers:{'Authorization':'Bearer ${service.authToken}'});
     expect(originalPhoto.statusCode,200);expect(originalPhoto.bodyBytes,base64Decode(photoPng));
-    await menuPage(tester, 'Settings', 'Profile privacy');
+    await menuPage(tester, 'Settings', 'Who can see my details');
     await until(tester,find.text('Photo ready'));
     await press(tester,find.text('Remove photo'));
     final removalDeadline=DateTime.now().add(const Duration(seconds:30));
@@ -447,7 +447,8 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Live image worker produced private cropped WebP, preserved original bytes and native photo removal cleared the display reference');
 
-    await drawer(tester, 'Calendar');
+    await press(tester, find.text('Events'));
+    await _wait(tester);
     final going = find.byKey(const ValueKey('rsvp-$eventId-GOING'));
     await until(tester, going);
     await press(tester, going);
@@ -656,7 +657,7 @@ void main() {
     expect((await service.getMyProfile())['personId'], deletionRoot);
     final oldToken = service.authToken!;
     expect((await api('/profile/me',token:independentToken))['personId'],deletionRoot);
-    await menuPage(tester, 'Settings', 'Profile privacy');
+    await menuPage(tester, 'Settings', 'Who can see my details');
     await press(tester, find.byKey(const Key('account-deletion-open')));
     await until(tester, find.byType(AccountDeletionScreen));
     await press(tester, find.byKey(const Key('deletion-request')));

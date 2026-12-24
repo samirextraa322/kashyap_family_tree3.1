@@ -36,7 +36,7 @@ class MyRequestsScreen extends StatelessWidget {
         leading: large ? null : Icon(icon),
         title: Text(title),
         subtitle: subtitle == null ? null : Text(subtitle),
-        trailing: large ? null : const Icon(Icons.chevron_right),
+        trailing: large ? null : const AppIcon(AppGlyph.next),
         onTap: onTap);
     return Scaffold(
       appBar: AppBar(

@@ -8,6 +8,7 @@ import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 /// Whose news the member wants to hear about.
 class FollowManagerScreen extends StatefulWidget {
@@ -165,7 +166,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: person == null
-          ? const CircleAvatar(radius: 22, child: Icon(Icons.groups_outlined))
+          ? const CircleAvatar(radius: 22, child: AppIcon(AppGlyph.people))
           : PersonAvatar(
               api: widget.apiService,
               personId: person.id,

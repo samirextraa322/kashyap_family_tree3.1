@@ -2,11 +2,24 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
+import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
+
+/// The one place in the app where the language is chosen.
+Future<void> openSettings(WidgetTester tester) async {
+  final settings =
+      find.byWidgetPredicate((w) => w is LinkRow && w.glyph == AppGlyph.settings);
+  await tester.scrollUntilVisible(settings, 200,
+      scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+  await tester.tap(settings);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   GenealogyApiService mockAppApi() => GenealogyApiService(
@@ -69,8 +82,9 @@ void main() {
 
     expect(find.text('My profile'), findsOneWidget);
 
-    final neChip = find.byKey(const ValueKey('profile-language-ne'));
-    final enChip = find.byKey(const ValueKey('profile-language-en'));
+    final neChip = find.byKey(const ValueKey('settings-language-ne'));
+    final enChip = find.byKey(const ValueKey('settings-language-en'));
+    await openSettings(tester);
     await tester.scrollUntilVisible(
       neChip,
       200,
@@ -92,21 +106,17 @@ void main() {
     await tester.tap(neChip);
     await tester.pumpAndSettle();
     expect(savedLanguage, 'ne');
-    expect(find.text('मेरो प्रोफाइल'), findsOneWidget);
-    expect(find.text('My profile'), findsNothing);
+    expect(find.text('सेटिङ'), findsOneWidget);
+    expect(find.text('Settings'), findsNothing);
     expect(find.text('भाषा'), findsOneWidget);
     expect(find.text('Language'), findsNothing);
-    expect(find.text('प्रोफाइल'), findsOneWidget);
-    expect(find.text('Profile'), findsNothing);
 
     // Switch Nepali -> English.
     await tester.tap(enChip);
     await tester.pumpAndSettle();
     expect(savedLanguage, 'en');
-    expect(find.text('My profile'), findsOneWidget);
-    expect(find.text('मेरो प्रोफाइल'), findsNothing);
-    expect(find.text('Profile'), findsOneWidget);
-    expect(find.text('प्रोफाइल'), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('सेटिङ'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -127,7 +137,8 @@ void main() {
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    final neChip = find.byKey(const ValueKey('profile-language-ne'));
+    final neChip = find.byKey(const ValueKey('settings-language-ne'));
+    await openSettings(tester);
     await tester.scrollUntilVisible(
       neChip,
       200,

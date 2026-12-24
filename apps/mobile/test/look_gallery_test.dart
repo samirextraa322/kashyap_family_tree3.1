@@ -1620,25 +1620,6 @@ void main() {
         },
       );
     }
-
-    _registerShot(
-      name: '69-menu',
-      code: code,
-      draw: (tester, _, api) async {
-        await tester.pumpWidget(_galleryShell(
-            PersonSearchScreen(
-                apiService: api,
-                onLanguageSelected: (_) {},
-                onSignOut: () async {}),
-            locale: locale));
-        await tester.pumpAndSettle();
-        tester
-            .state<ScaffoldState>(find.byWidgetPredicate(
-                (widget) => widget is Scaffold && widget.drawer != null))
-            .openDrawer();
-        await tester.pumpAndSettle();
-      },
-    );
   }
 
   for (final code in const ['en', 'ne']) {

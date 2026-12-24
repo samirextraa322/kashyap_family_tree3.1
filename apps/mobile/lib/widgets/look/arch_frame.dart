@@ -69,3 +69,22 @@ class _ArchLines extends CustomPainter {
   @override
   bool shouldRepaint(_ArchLines oldDelegate) => oldDelegate.color != color || oldDelegate.lines != lines;
 }
+
+/// The same window with nobody in it yet, for a page without anything on it.
+class EmptyArch extends StatelessWidget {
+  const EmptyArch({super.key, required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: CustomPaint(
+          painter: const _ArchLines(AppTheme.gold, 1),
+          child: SizedBox(
+            width: 88,
+            height: 112,
+            child: Icon(icon, size: 32, color: context.colors.muted),
+          ),
+        ),
+      );
+}

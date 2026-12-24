@@ -462,7 +462,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             FilledButton.icon(
               key: const Key('person-action-tree'),
               onPressed: () => _openTree(p),
-              icon: const Icon(Icons.account_tree_outlined),
+              icon: const AppIcon(AppGlyph.tree),
               label: Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree')),
             ),
           ],
@@ -681,7 +681,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             deceased: deceased),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-        trailing: Icon(Icons.chevron_right, color: context.colors.muted),
+        trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
         onTap: () {
           Navigator.push(
             context,

@@ -18,6 +18,7 @@ import '../widgets/family_choice.dart';
 import '../widgets/family_date_picker.dart';
 import 'my_change_requests_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
   final String personId;
@@ -685,7 +686,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         onPressed: !enabled || draft.searching
             ? null
             : () => _searchRelative(draft, revision),
-        icon: const Icon(Icons.search),
+        icon: const AppIcon(AppGlyph.search),
         label: Text(
           draft.searching
               ? copy(ne: 'खोज्दै...', en: 'Searching...')
@@ -713,7 +714,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       draft.selected = null;
                     });
                   },
-            icon: const Icon(Icons.close),
+            icon: const AppIcon(AppGlyph.close),
           ),
         ),
       for (final person in draft.results)
@@ -721,7 +722,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           key: ValueKey('$_relativeKey-person-result-${person.id}'),
           title: Text(person.displayName(usesNepali)),
           subtitle: Text(_relativeDescription(context, person)),
-          trailing: const Icon(Icons.person_add_alt),
+          trailing: const AppIcon(AppGlyph.addPerson),
           onTap: !enabled
               ? null
               : () {
@@ -977,7 +978,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             tooltip: copy(
                                 ne: 'पात्रोबाट छान्नुहोस्',
                                 en: 'Pick from calendar'),
-                            icon: const Icon(Icons.calendar_today_outlined),
+                            icon: const AppIcon(AppGlyph.event),
                             onPressed: enabled ? _pickDeathDateBs : null,
                           ),
                         ),

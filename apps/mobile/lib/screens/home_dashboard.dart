@@ -56,7 +56,6 @@ class HomeDashboard extends StatefulWidget {
   final bool searching;
 
   /// The buttons beside the greeting, at the top of the page.
-  final Widget? headerLeading;
   final List<Widget>? headerActions;
 
   /// Clock override for tests.
@@ -96,7 +95,6 @@ class HomeDashboard extends StatefulWidget {
       this.onEvents,
       this.searchField,
       this.searching = false,
-      this.headerLeading,
       this.headerActions,
       this.now,
       this.elderQuestionSource,
@@ -686,7 +684,6 @@ class _HomeDashboardState extends State<HomeDashboard>
         key: const ValueKey('home-header'),
         padding: const EdgeInsets.only(bottom: 24),
         child: HomeHeader(
-            leading: widget.headerLeading,
             actions: widget.headerActions,
             greeting: _greeting(context, name, status: quietGreeting)));
     final topBlocks = <Widget>[
@@ -828,7 +825,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             // The icons end at the page's edge, their touch area reaches past it.
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
-                  widget.headerLeading == null ? 20 : 8,
+                  20,
                   12,
                   widget.headerActions?.isEmpty ?? true ? 20 : 8,
                   0),

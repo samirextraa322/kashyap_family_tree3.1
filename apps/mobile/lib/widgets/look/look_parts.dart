@@ -186,3 +186,84 @@ class ButtonPair extends StatelessWidget {
         return tight;
       });
 }
+
+/// Rows of one kind under one short title, in one card.
+class RowsCard extends StatelessWidget {
+  const RowsCard({super.key, this.title, required this.children});
+
+  final String? title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 24),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Semantics(
+                  header: true,
+                  child: Text(title!,
+                      style: Theme.of(context).textTheme.titleLarge)),
+            ),
+          SoftCard(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: children))),
+        ]),
+      );
+}
+
+/// One way onward: an icon, the words and an arrow, never less than 56 high.
+class LinkRow extends StatelessWidget {
+  const LinkRow(
+      {super.key,
+      this.glyph,
+      this.icon,
+      required this.title,
+      this.subtitle,
+      required this.onTap,
+      this.trailing,
+      this.arrow = true});
+
+  final AppGlyph? glyph;
+
+  /// For a meaning the app has no drawing of its own for.
+  final IconData? icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final bool arrow;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final glyph = this.glyph, icon = this.icon;
+    return ListTile(
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      // Large words need the whole width; the icon makes way for them.
+      leading: large || (glyph == null && icon == null)
+          ? null
+          : glyph != null
+              ? AppIcon(glyph, size: 24, color: colors.text)
+              : Icon(icon, size: 24, color: colors.text),
+      title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.muted)),
+      trailing: trailing ??
+          (arrow
+              ? AppIcon(AppGlyph.next, size: 20, color: colors.muted)
+              : null),
+      onTap: onTap,
+    );
+  }
+}

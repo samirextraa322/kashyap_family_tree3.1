@@ -54,7 +54,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           leading: icon,
           title: Text(title),
-          trailing: Icon(Icons.chevron_right, color: context.colors.muted),
+          trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
           onTap: () => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => page())),
         );
@@ -84,7 +84,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
         ),
         if (widget.canInvite || personId != null)
           link(
-            Icon(Icons.person_add_alt, color: context.colors.text),
+            AppIcon(AppGlyph.addPerson, color: context.colors.text),
             copy(
                 ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
                 en: 'Invite family member'),

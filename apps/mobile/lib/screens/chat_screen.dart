@@ -452,7 +452,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               backgroundColor: AppTheme.sindoor,
               foregroundColor: Colors.white,
               onPressed: _busy ? null : _newMessage,
-              child: const Icon(Icons.edit_outlined),
+              child: const AppIcon(AppGlyph.edit),
             ),
       body: _access == SocialAccess.checking
           ? const LoadingRows.page()
@@ -523,10 +523,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 en: 'No matching conversations.',
                               ),
                       ),
-                    for (final conversation in matching) ...[
+                    for (final conversation in matching)
                       _conversationTile(conversation, locale),
-                      Divider(height: 1, color: context.colors.outline),
-                    ],
                   ],
                 ],
               ),
@@ -612,8 +610,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ne: 'समूह कुराकानी', en: 'Group conversation')
                 : context.launchText(
                     ne: 'निजी कुराकानी', en: 'Private conversation');
-    // Large text on a narrow phone: the time goes under the name, so that the
-    // name keeps the whole line.
+    // Large text on a narrow phone: name, then words, then time, each with the
+    // whole line.
     final stacked = MediaQuery.textScalerOf(context).scale(16) > 20 &&
         MediaQuery.sizeOf(context).width < 480;
     final time = date == null
@@ -640,6 +638,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               alignment: Alignment.center,
               child: Text(
                 locale.formatDecimal(unread),
+                // A badge, not reading text; the label says it aloud.
+                textScaler: TextScaler.noScaling,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13,
@@ -671,10 +671,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             children: [
               group
                   ? Container(
-                      width: 46,
-                      height: 46,
+                      width: 52,
+                      height: 52,
                       decoration: BoxDecoration(
-                        color: context.colors.stone,
+                        color: context.colors.field,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
@@ -697,7 +697,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     Text(
                       title,
                       style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: stacked ? 3 : 1,
+                      maxLines: stacked ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: stacked ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (stacked && (time != null || badge != null))
@@ -706,17 +713,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (time != null) time,
-                          if (badge != null)
-                            UnconstrainedBox(child: badge),
+                          if (badge != null) UnconstrainedBox(child: badge),
                         ],
                       ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: stacked ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
                   ],
                 ),
               ),
@@ -734,7 +733,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         child: badge,
                       )
                     else if (date == null)
-                      Icon(Icons.chevron_right, color: context.colors.muted),
+                      AppIcon(AppGlyph.next, color: context.colors.muted),
                   ],
                 ),
               ],
@@ -1403,7 +1402,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ),
                     ),
                     if (eventId != null && eventId.isNotEmpty)
-                      Icon(Icons.chevron_right,
+                      AppIcon(AppGlyph.next,
                           size: 20, color: context.colors.muted),
                   ],
                 ),
@@ -1941,7 +1940,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       constraints:
                           const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: () => _queuedAction(row, true),
-                      icon: Icon(Icons.close,
+                      icon: AppIcon(AppGlyph.close,
                           size: 20, color: context.colors.muted),
                     ),
                   ],
@@ -2045,7 +2044,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   disabledForegroundColor: context.colors.muted,
                   minimumSize: const Size(50, 50),
                 ),
-                icon: const Icon(Icons.send_rounded, size: 22),
+                icon: const AppIcon(AppGlyph.send, size: 22),
               ),
             ],
           ),
@@ -2132,7 +2131,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             tooltip:
                 copy(ne: 'भ्वाइस कल सुरु गर्नुहोस्', en: 'Start voice call'),
             onPressed: _callBusy ? null : () => _refreshCall('START', 'VOICE'),
-            icon: Icon(Icons.call, color: context.colors.text),
+            icon: AppIcon(AppGlyph.phone, color: context.colors.text),
           ),
           IconButton(
             tooltip:

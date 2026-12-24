@@ -1,10 +1,7 @@
-import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
-import '../../services/community_media_cache.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -281,8 +278,8 @@ class HomeComposerBar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(
-                      Icons.image_outlined,
+                    AppIcon(
+                      AppGlyph.photo,
                       size: 22,
                       color: context.colors.accent,
                     ),
@@ -350,100 +347,7 @@ class HomeDayHeading extends StatelessWidget {
   }
 }
 
-/// Lazy-loaded photo for a community post. Downloads only when built near the
-/// viewport by the lazy list; shows a quiet placeholder while loading or failed.
-class HomePostPhoto extends StatefulWidget {
-  const HomePostPhoto({
-    super.key,
-    required this.api,
-    required this.postId,
-    required this.assetId,
-  });
-
-  final GenealogyApiService api;
-  final String postId;
-  final String assetId;
-
-  @override
-  State<HomePostPhoto> createState() => _HomePostPhotoState();
-}
-
-class _HomePostPhotoState extends State<HomePostPhoto> {
-  Uint8List? _bytes;
-  bool _failed = false;
-  int _serial = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(HomePostPhoto oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.postId != widget.postId ||
-        oldWidget.assetId != widget.assetId ||
-        !identical(oldWidget.api, widget.api)) {
-      _load();
-    }
-  }
-
-  void _load() {
-    final serial = ++_serial;
-    final cache = CommunityPostMediaCache.of(widget.api);
-    final cached = cache.peek(widget.postId, widget.assetId);
-    if (cached != null) {
-      _bytes = cached;
-      _failed = false;
-      return;
-    }
-    _bytes = null;
-    _failed = false;
-    unawaited(cache.load(widget.postId, widget.assetId).then((bytes) {
-      if (!mounted || serial != _serial) return;
-      setState(() {
-        _bytes = bytes;
-        _failed = bytes == null;
-      });
-    }));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = _bytes;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: 16 / 10,
-        child: bytes != null
-            ? Image(
-                image: ResizeImage(
-                  MemoryImage(bytes),
-                  width: (380 * MediaQuery.devicePixelRatioOf(context)).round(),
-                ),
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-                errorBuilder: (_, __, ___) => _placeholder(context),
-              )
-            : _placeholder(context, failed: _failed),
-      ),
-    );
-  }
-
-  Widget _placeholder(BuildContext context, {bool failed = false}) => Container(
-        color: context.colors.stone,
-        alignment: Alignment.center,
-        child: Icon(
-          failed ? Icons.broken_image_outlined : Icons.image_outlined,
-          size: 32,
-          color: context.colors.muted,
-        ),
-      );
-}
-
-/// Wraps the existing [CommunityPostCard] unchanged and adds a lazy photo
-/// below its card frame when the post has media.
+/// The post as Community draws it, inside Home's own margin.
 class HomePostCard extends StatelessWidget {
   const HomePostCard({
     super.key,
@@ -464,39 +368,17 @@ class HomePostCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final media = post['media'];
-    final assetId = media is Map ? media['assetId'] : null;
-    final postId = post['id'] as String? ?? '';
-    final hasPhoto = assetId is String && assetId.isNotEmpty && postId.isNotEmpty;
-    return SoftCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: context.colors.background,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CommunityPostCard(
-            api: api,
-            post: post,
-            busy: busy,
-            showReels: false,
-            onLike: onLike,
-            onComments: onComments,
-            onMenuSelected: (_) {},
-            onPlayReel: () {},
-            now: now,
-          ),
-          if (hasPhoto)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: HomePostPhoto(
-                api: api,
-                postId: postId,
-                assetId: assetId,
-              ),
-            ),
-        ],
-      ),
+    return CommunityPostCard(
+      api: api,
+      post: post,
+      busy: busy,
+      showReels: false,
+      edge: 0,
+      onLike: onLike,
+      onComments: onComments,
+      onMenuSelected: (_) {},
+      onPlayReel: () {},
+      now: now,
     );
   }
 }
@@ -692,7 +574,7 @@ class HomeNoticeCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: context.colors.muted),
+              AppIcon(AppGlyph.next, color: context.colors.muted),
             ],
           ),
         ),

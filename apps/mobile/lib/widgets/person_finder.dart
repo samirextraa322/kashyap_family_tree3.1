@@ -8,6 +8,7 @@ import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import 'person_avatar.dart';
 import 'look/quiet_loading.dart';
+import 'look/app_icon.dart';
 
 /// Finds a relative by name as the member types, showing each face.
 class PersonFinder extends StatefulWidget {
@@ -118,7 +119,7 @@ class _PersonFinderState extends State<PersonFinder> {
           onSubmitted: (_) => _search(),
           decoration: InputDecoration(
             labelText: widget.label,
-            prefixIcon: const Icon(Icons.search),
+            prefixIcon: const AppIcon(AppGlyph.search),
           ),
         ),
         if (_searching)

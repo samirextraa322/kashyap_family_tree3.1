@@ -7,6 +7,7 @@ import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 import 'look/calendar_day.dart';
+import 'look/app_icon.dart';
 
 /// A real day. [bs] is set only when the day was chosen in the Nepali calendar.
 class PickedDay {
@@ -100,11 +101,11 @@ class FamilyDateField extends StatelessWidget {
                 suffixIcon: canClear
                     ? IconButton(
                         tooltip: copy(ne: 'हटाउनुहोस्', en: 'Clear'),
-                        icon: const Icon(Icons.close, size: 20),
+                        icon: const AppIcon(AppGlyph.close, size: 20),
                         onPressed: onClear,
                       )
-                    : Icon(
-                        Icons.calendar_today_outlined,
+                    : AppIcon(
+                        AppGlyph.event,
                         size: 20,
                         color: context.colors.muted,
                       ),
@@ -475,7 +476,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     onPressed: _view == _PickerView.days && canPrev
                         ? () => _moveMonth(-1)
                         : null,
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const AppIcon(AppGlyph.back),
                   ),
                   Expanded(
                     child: TextButton(
@@ -519,7 +520,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     onPressed: _view == _PickerView.days && canNext
                         ? () => _moveMonth(1)
                         : null,
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const AppIcon(AppGlyph.next),
                   ),
                 ],
               ),

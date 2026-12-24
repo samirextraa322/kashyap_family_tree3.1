@@ -458,7 +458,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       ),
                       trailing: MediaQuery.textScalerOf(context).scale(16) > 21
                           ? null
-                          : const Icon(Icons.chevron_right),
+                          : const AppIcon(AppGlyph.next),
                       onTap:
                           _opening || _recovering ? null : () => _open(claim),
                     ),

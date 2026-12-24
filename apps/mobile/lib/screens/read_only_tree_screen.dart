@@ -326,7 +326,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!node.nameOnly && widget.apiService.authToken != null) ...[
                 ListTile(
                   key: ValueKey('tree-add-relative-${node.id}'),
-                  leading: const Icon(Icons.person_add_alt),
+                  leading: const AppIcon(AppGlyph.addPerson),
                   title: Text(copy(
                       ne: 'अभिभावक, सन्तान वा जीवनसाथी थप्नुहोस्',
                       en: 'Add parent / child / spouse')),

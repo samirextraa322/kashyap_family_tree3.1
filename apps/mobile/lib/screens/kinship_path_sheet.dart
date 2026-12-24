@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 const _allowedKinshipSteps = {'parent', 'child', 'spouse'};
 
@@ -246,7 +247,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                 IconButton(
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const AppIcon(AppGlyph.close),
                 ),
               ],
             ),
@@ -347,7 +348,7 @@ class _ChainNodeCard extends StatelessWidget {
             if (hidden)
               SizedBox.square(
                 dimension: 44,
-                child: Icon(Icons.lock_outline,
+                child: AppIcon(AppGlyph.lock,
                     color: context.colors.muted, size: 20),
               )
             else if (shown != null)

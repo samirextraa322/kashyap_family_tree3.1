@@ -572,7 +572,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                             background: context.colors.raised),
                       ],
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const AppIcon(AppGlyph.next),
                     onTap: () {
                       _id = item['id'] as String;
                       _load();

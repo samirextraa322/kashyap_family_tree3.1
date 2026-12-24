@@ -240,7 +240,7 @@ class _NotificationSettingsScreenState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               trailing:
-                  Icon(Icons.chevron_right, color: context.colors.muted),
+                  AppIcon(AppGlyph.next, color: context.colors.muted),
               onTap: _busy ? null : _openOemChecklist,
             ),
           Divider(color: context.colors.outline),

@@ -335,7 +335,7 @@ class ChatReplyComposerBar extends StatelessWidget {
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: onCancel,
-                    icon: Icon(Icons.close,
+                    icon: AppIcon(AppGlyph.close,
                         size: 20, color: context.colors.muted),
                   ),
                 ),
@@ -497,7 +497,7 @@ Future<String?> showChatMuteSheet(
               Divider(height: 1, color: sheetContext.colors.outline),
               ListTile(
                 minTileHeight: 56,
-                leading: Icon(Icons.notifications_outlined,
+                leading: AppIcon(AppGlyph.bell,
                     color: sheetContext.colors.accent),
                 title: Text(
                   copy(

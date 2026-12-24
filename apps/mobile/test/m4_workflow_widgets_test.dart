@@ -115,7 +115,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('My requests'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('My requests'));
       await tester.pumpAndSettle();

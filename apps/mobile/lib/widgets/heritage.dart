@@ -3,7 +3,7 @@ import '../config/app_layout.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import 'look/app_icon.dart';
-import 'look/look_parts.dart';
+import 'look/arch_frame.dart';
 
 class HeritageHeading extends StatelessWidget {
   final String title;
@@ -126,7 +126,7 @@ class HeritageAvatar extends StatelessWidget {
     final initials = initialsFor(name);
     final fallback = Center(
         child: initials.isEmpty
-            ? Icon(Icons.person_outline, color: foreground, size: size * .52)
+            ? AppIcon(AppGlyph.user, color: foreground, size: size * .52)
             : Padding(
                 padding: const EdgeInsets.all(4),
                 child: FittedBox(
@@ -168,24 +168,31 @@ class HeritageAvatar extends StatelessWidget {
   }
 }
 
+/// Nothing here yet: an empty window, one friendly line and one thing to do.
+/// Without [icon], as after a search, only the words.
 class HeritageEmpty extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
   final String message;
   final Widget? action;
   const HeritageEmpty(
-      {super.key, required this.icon, required this.message, this.action});
+      {super.key, this.icon, required this.message, this.action});
   @override
-  Widget build(BuildContext context) => SoftCard(
-      child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(children: [
-            Icon(icon, size: 32, color: context.colors.muted),
-            const SizedBox(height: 12),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall),
-            if (action != null) action!
-          ])));
+  Widget build(BuildContext context) => Padding(
+      padding: EdgeInsets.symmetric(vertical: icon == null ? 16 : 24),
+      child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[
+          EmptyArch(icon: icon!),
+          const SizedBox(height: 16),
+        ],
+        Text(message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context)
+                .textTheme
+                .bodyLarge
+                ?.copyWith(color: context.colors.text)),
+        if (action != null) ...[const SizedBox(height: 16), action!],
+      ])));
 }
 
 /// The bottom bar, built from [visibleAppTabs] in `config/app_layout.dart`.

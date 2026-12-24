@@ -337,7 +337,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   leading: AppIcon(AppGlyph.event,
                       color: context.colors.accent),
                   title: Text(event.title),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const AppIcon(AppGlyph.next),
                   onTap: () => _open(CalendarEventDetailScreen(
                       api: widget.api, eventId: event.id)),
                 ),
@@ -361,7 +361,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           onPressed: previous == null
               ? null
               : () => _select(BsDay(previous.year, previous.month, 1)),
-          icon: const Icon(Icons.chevron_left),
+          icon: const AppIcon(AppGlyph.back),
         ),
         Expanded(
           child: TextButton(
@@ -384,7 +384,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         IconButton(
           tooltip: context.launchText(ne: 'अर्को महिना', en: 'Next month'),
           onPressed: next == null ? null : () => _select(next),
-          icon: const Icon(Icons.chevron_right),
+          icon: const AppIcon(AppGlyph.next),
         ),
       ]),
       Text(

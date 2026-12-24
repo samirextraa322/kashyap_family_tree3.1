@@ -13,6 +13,7 @@ import 'community_format.dart';
 import 'community_photo.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/look/app_icon.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -105,7 +106,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => ColoredBox(
                   color: context.colors.stone,
-                  child: const Icon(Icons.image_outlined, size: 40),
+                  child: const AppIcon(AppGlyph.photo, size: 40),
                 ),
               ),
             ),

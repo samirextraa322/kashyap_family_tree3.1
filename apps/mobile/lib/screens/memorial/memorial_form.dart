@@ -757,7 +757,7 @@ class _DatesStep extends StatelessWidget {
             suffixIcon: IconButton(
               key: const Key('memorial-birth-date-pick'),
               tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-              icon: const Icon(Icons.calendar_today_outlined),
+              icon: const AppIcon(AppGlyph.event),
               onPressed: enabled ? onPickBirth : null,
             ),
           ),
@@ -778,7 +778,7 @@ class _DatesStep extends StatelessWidget {
             suffixIcon: IconButton(
               key: const Key('memorial-death-date-pick'),
               tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-              icon: const Icon(Icons.calendar_today_outlined),
+              icon: const AppIcon(AppGlyph.event),
               onPressed: enabled ? onPickDeath : null,
             ),
           ),

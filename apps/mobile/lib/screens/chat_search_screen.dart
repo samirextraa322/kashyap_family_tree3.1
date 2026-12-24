@@ -212,7 +212,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                           _query.clear();
                           _onChanged('');
                         },
-                        icon: Icon(Icons.close, color: context.colors.muted),
+                        icon: AppIcon(AppGlyph.close, color: context.colors.muted),
                       ),
               ),
             ),

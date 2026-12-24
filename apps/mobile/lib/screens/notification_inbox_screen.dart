@@ -20,6 +20,7 @@ import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -128,8 +129,34 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     if (chosen == true && mounted) await _mark('/notifications/${notice['id']}/unread');
   }
 
-  /// One slim line of the inbox: unread is bold with a red dot; "Mark unread"
-  /// waits behind a long press.
+  /// Who or what the line is about: a face where a person is named, otherwise
+  /// a quiet tile with the kind of news.
+  Widget _tile(BuildContext context, Map notice, String? subject) {
+    final category = notice['category'];
+    if (subject != null && (category == 'CHAT' || category == 'REMEMBRANCE')) {
+      return HeritageAvatar(
+          name: subject, size: 44, deceased: category == 'REMEMBRANCE');
+    }
+    final glyph = switch (category) {
+      'EVENT' || 'BIRTHDAY' => AppGlyph.event,
+      'CHAT' => AppGlyph.chat,
+      'REMEMBRANCE' => AppGlyph.diyo,
+      'COMMUNITY' => AppGlyph.people,
+      'BROADCAST' => AppGlyph.bell,
+      _ => AppGlyph.user,
+    };
+    return Container(
+      width: 44,
+      height: 44,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+          color: context.colors.field, borderRadius: BorderRadius.circular(12)),
+      child: AppIcon(glyph, size: 24, color: context.colors.text),
+    );
+  }
+
+  /// One line of news. New ones carry a red dot; "Mark unread" waits behind a
+  /// long press.
   Widget _row(BuildContext context, Map notice) {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
@@ -138,7 +165,6 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final subject = rawSubject is String && rawSubject.trim().isNotEmpty ? rawSubject.trim() : null;
     final message = notificationMessage(notice, nepali: usesNepali);
     final text = Theme.of(context).textTheme;
-    final weight = unread ? FontWeight.w700 : FontWeight.w400;
     final unreadLabel = copy(ne: 'नपढिएको बनाउनुहोस्', en: 'Mark unread');
     return Semantics(
       customSemanticsActions: {
@@ -149,24 +175,25 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         onTap: _busy ? null : () => _open(notice),
         onLongPress: _busy || unread ? null : () => _unreadMenu(notice),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 20, 12),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(width: 20, child: unread
-              ? Padding(padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(16) * 0.75 - 5), child: Center(child: Container(
+            _tile(context, notice, subject),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (subject != null) Text(subject, style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+              Text(message, style: subject == null
+                ? text.bodyLarge?.copyWith(fontWeight: unread ? FontWeight.w600 : null)
+                : text.bodyLarge),
+              if (notice['createdAt'] is String)
+                Text(friendlyRelative(notice['createdAt'], nepali: usesNepali),
+                  style: text.bodySmall?.copyWith(color: context.colors.muted)),
+            ])),
+            SizedBox(width: 20, height: 28, child: unread
+              ? Align(alignment: AlignmentDirectional.centerEnd, child: Container(
                   key: ValueKey('unread-dot-${notice['id']}'), width: 8, height: 8,
                   decoration: BoxDecoration(color: context.colors.accent, shape: BoxShape.circle),
-                  child: Semantics(label: copy(ne: 'नयाँ', en: 'New')))))
+                  child: Semantics(label: copy(ne: 'नयाँ', en: 'New'))))
               : null),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (subject != null) Text(subject, style: text.bodyLarge?.copyWith(fontWeight: weight)),
-              Text(message, style: subject == null
-                ? text.bodyLarge?.copyWith(fontWeight: weight)
-                : text.bodyMedium?.copyWith(fontWeight: unread ? FontWeight.w600 : FontWeight.w400)),
-              if (notice['createdAt'] is String) Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(friendlyRelative(notice['createdAt'], nepali: usesNepali),
-                  style: text.bodySmall?.copyWith(color: context.colors.muted))),
-            ])),
           ]),
         ),
       ),
@@ -191,13 +218,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       ])
         if (rows.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 14, 20, 2),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Semantics(header: true, child: Text(title,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(color: context.colors.muted)))),
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 28, color: context.colors.outline),
-            _row(context, rows[i]),
-          ],
+          for (final row in rows) _row(context, row),
         ],
     ];
   }
@@ -207,12 +231,23 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final copy = context.launchText;
     final errorText = _errorText(context);
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'सूचनाहरू',en:'Notifications')),actions:[
-      IconButton(key:const ValueKey('notification-settings'),tooltip:copy(ne:'सूचना सेटिङ',en:'Notification settings'),onPressed:_openSettings,icon:const Icon(Icons.settings_outlined)),
+      PopupMenuButton<VoidCallback>(
+        key: const ValueKey('notification-menu'),
+        tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
+        icon: const AppIcon(AppGlyph.more, size: 24),
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          if (_items.any((n) => (n as Map)['readAt'] == null))
+            PopupMenuItem(value: () => _mark('/notifications/read-all'), enabled: !_busy,
+              child: Text(copy(ne: 'सबै पढियो', en: 'Mark all read'))),
+          PopupMenuItem(value: () => Navigator.push(context, MaterialPageRoute<void>(
+              builder: (_) => OfficialNoticesScreen(apiService: widget.apiService))),
+            child: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices'))),
+          PopupMenuItem(key: const ValueKey('notification-settings'), value: _openSettings,
+            child: Text(copy(ne: 'सूचना सेटिङ', en: 'Notification settings'))),
+        ]),
     ]),body:PullToRefresh(onRefresh:_load,label:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
       if(errorText!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:20),child:Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-      if(_items.any((n)=>(n as Map)['readAt']==null))
-        Align(alignment:AlignmentDirectional.centerEnd,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),
-          child:TextButton(onPressed:_busy?null:()=>_mark('/notifications/read-all'),child:Text(copy(ne:'सबै पढियो',en:'Mark all read'))))),
       if(_items.isEmpty&&!_loading&&_error==null)Padding(padding:const EdgeInsets.all(16),child:HeritageEmpty(icon:Icons.notifications_none,
         message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.'))),
       ..._grouped(context),

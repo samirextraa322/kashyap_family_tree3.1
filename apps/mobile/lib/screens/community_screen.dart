@@ -409,7 +409,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                     errorBuilder: (_, __, ___) => const SizedBox(
                       width: 56,
                       height: 56,
-                      child: Icon(Icons.image_outlined),
+                      child: AppIcon(AppGlyph.photo),
                     ),
                   ),
                 ),
@@ -976,27 +976,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                     ],
                                   ),
                                 ),
-                              if (admitted && !_queue && _posts.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                  ),
-                                  child: HeritageHeading(
-                                    _reels
-                                        ? copy(
-                                            ne: 'पारिवारिक भिडियो',
-                                            en: 'Family reels',
-                                          )
-                                        : copy(
-                                            ne: 'हाम्रो समुदाय',
-                                            en: 'Our community',
-                                          ),
-                                    subtitle: purpose,
-                                    icon: _reels
-                                        ? Icons.video_library_outlined
-                                        : Icons.groups_outlined,
-                                  ),
-                                ),
                               if (admitted && _posts.isEmpty && _error == null)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -1022,15 +1001,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                               ),
                                   ),
                                 ),
-                              for (var i = 0; i < _posts.length; i++) ...[
-                                if (i > 0)
-                                  ColoredBox(
-                                    color: context.colors.stone,
-                                    child: const SizedBox(
-                                      height: 8,
-                                      width: double.infinity,
-                                    ),
-                                  ),
+                              if (_posts.isNotEmpty) const SizedBox(height: 12),
+                              for (var i = 0; i < _posts.length; i++)
                                 CommunityPostCard(
                                   api: widget.apiService,
                                   photoCache: _photoCache,
@@ -1065,7 +1037,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                   onPlayReel: () => _playReel(
                                       (_posts[i] as Map)['id'] as String),
                                 ),
-                              ],
                             ],
                           ),
                         ),

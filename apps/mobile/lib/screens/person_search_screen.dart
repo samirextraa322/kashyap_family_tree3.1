@@ -27,7 +27,6 @@ import 'official_notices_screen.dart';
 import 'person_invitation_screen.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
-import '../widgets/app_menu.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -70,8 +69,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   String? _error;
   int _searchVersion = 0;
   AppTab _tab = AppTab.home;
-  final _menuOpen = ValueNotifier(false);
-  final _scaffold = GlobalKey<ScaffoldState>();
   int _unread = 0;
   int _unreadSession = -1;
   int _unreadRequest = 0;
@@ -277,7 +274,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   @override
   void dispose() {
-    _menuOpen.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     _searchController.dispose();
@@ -366,7 +362,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onSignOut: widget.onSignOut,
           onLanguageSelected: widget.onLanguageSelected,
           onEnablePush: widget.onEnablePush,
-          onDisablePush: widget.onDisablePush),
+          onDisablePush: widget.onDisablePush,
+          selectedPerson: _selectedPerson),
       // Home and the tree chooser live in this screen.
       AppTab.home || AppTab.tree => null,
     };
@@ -446,26 +443,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final chooser = _tab == AppTab.tree && _treeId == null;
-    // Back closes the menu, then returns to Home, and leaves the app only from
-    // there.
-    return ValueListenableBuilder(
-      valueListenable: _menuOpen,
-      builder: (context, menuOpen, page) => PopScope(
-      // Android asks beforehand whether Back may leave, so an open menu counts.
-      canPop: !menuOpen && (_tab == AppTab.home || !_shows(AppTab.home)),
+    // Back returns to Home, and leaves the app only from there.
+    return PopScope(
+      canPop: _tab == AppTab.home || !_shows(AppTab.home),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        final scaffold = _scaffold.currentState;
-        if (scaffold?.isDrawerOpen == true) {
-          scaffold!.closeDrawer();
-        } else if (_tab != AppTab.home && _shows(AppTab.home)) {
-          _selectTab(AppTab.home);
-        }
+        if (!didPop) _selectTab(AppTab.home);
       },
-      child: page!,
-      ),
       child: Scaffold(
-      key: _scaffold,
       appBar: chooser
           ? AppBar(
               title: Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
@@ -477,16 +461,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           : null,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
-      onDrawerChanged: (open) => _menuOpen.value = open,
-      drawer: AppMenu(
-          api: widget.apiService,
-          selectedPerson: _selectedPerson,
-          canFindFamily: _canFindFamily,
-          onFindFamily: _openFamilyDiscovery,
-          onLanguageSelected: widget.onLanguageSelected,
-          onSignOut: widget.onSignOut,
-          onEnablePush: widget.onEnablePush,
-          onDisablePush: widget.onDisablePush),
       body: _tab == AppTab.home ? _homeBody() : _tabBody(),
     ));
   }
@@ -653,13 +627,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         decoration: InputDecoration(
             hintText: context.launchText(
                 ne: 'परिवारका सदस्य खोज्नुहोस्…', en: 'Search family members…'),
-            prefixIcon: const Icon(Icons.search, size: 21),
+            prefixIcon: const AppIcon(AppGlyph.search, size: 21),
             suffixIcon: _searchController.text.isEmpty
                 ? null
                 : IconButton(
                     tooltip: context.launchText(
                         ne: 'खोज मेट्नुहोस्', en: 'Clear search'),
-                    icon: const Icon(Icons.close, size: 20),
+                    icon: const AppIcon(AppGlyph.close, size: 20),
                     onPressed: () {
                       _searchController.clear();
                       _performSearch('');
@@ -691,7 +665,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       if (searching && !_isLoading && _error == null) ...[
         if (_results.isEmpty)
           HeritageEmpty(
-              icon: Icons.person_search_outlined,
               message: context.launchText(
                   ne: 'मिल्दो नाम भेटिएन। अर्को हिज्जे वा आफन्तको नाम प्रयोग गर्नुहोस्।',
                   en: 'No matching records. Try another spelling or a relative’s name.'),
@@ -768,7 +741,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       // The name opens the person, this opens the tree with
                       // them in the middle.
                       trailing: discovery || person.askOnly
-                          ? const Icon(Icons.chevron_right, size: 18)
+                          ? const AppIcon(AppGlyph.next, size: 18)
                           : IconButton(
                               key: ValueKey('search-tree-${person.id}'),
                               tooltip: copy(
@@ -810,7 +783,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           searchField: searchField,
           searching: searching,
           searchResultWidgets: searchResultWidgets,
-          headerLeading: const DrawerButton(),
           headerActions: _topActions(),
           onSignIn: widget.onSignIn,
           onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,

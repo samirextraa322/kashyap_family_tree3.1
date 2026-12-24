@@ -334,7 +334,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             disabledForegroundColor: context.colors.muted,
                             minimumSize: const Size(50, 50),
                           ),
-                          icon: const Icon(Icons.send_rounded, size: 22),
+                          icon: const AppIcon(AppGlyph.send, size: 22),
                         ),
                       ],
                     ),

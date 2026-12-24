@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
@@ -42,7 +41,11 @@ class CommunityPostCard extends StatelessWidget {
     required this.onPlayReel,
     this.now,
     this.photoCache,
+    this.edge = 20,
   });
+
+  /// The page's own margin, or 0 where the page already has it.
+  final double edge;
 
   final GenealogyApiService api;
   final Map post;
@@ -149,6 +152,14 @@ class CommunityPostCard extends StatelessWidget {
     ];
   }
 
+  /// The icon stands at the edge of the words above it; the touch area is 48.
+  static ButtonStyle _quietButton(Color color) => TextButton.styleFrom(
+        foregroundColor: color,
+        minimumSize: const Size(56, 48),
+        alignment: AlignmentDirectional.centerStart,
+        padding: const EdgeInsetsDirectional.only(end: 8),
+      );
+
   @override
   Widget build(BuildContext context) {
     final usesNepali = context.usesNepali;
@@ -160,12 +171,10 @@ class CommunityPostCard extends StatelessWidget {
       memberName(post, 'authorName', nepali: usesNepali),
       nepali: usesNepali,
     );
-    final authorTime = communityAuthorAndTime(
-      authorName: memberName(post, 'authorName', nepali: usesNepali),
-      createdAt: post['createdAt'],
-      nepali: usesNepali,
-      now: now,
-    );
+    final time = communityRelativeTime(post['createdAt'],
+        nepali: usesNepali, now: now);
+    // White space, not a grey band, keeps two posts apart.
+    final text = Theme.of(context).textTheme;
     final liked = post['isLiked'] == true;
     final likesCount = (post['likesCount'] as num?)?.toInt() ?? 0;
     final commentsCount = (post['commentsCount'] as num?)?.toInt() ?? 0;
@@ -175,7 +184,7 @@ class CommunityPostCard extends StatelessWidget {
     return ColoredBox(
       color: context.colors.background,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+        padding: EdgeInsets.fromLTRB(edge, 0, edge, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -192,20 +201,11 @@ class CommunityPostCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        authorTime,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: context.colors.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                      ),
-                      if (communityShowsTitle(post)) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          post['title'].toString(),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ],
+                      Text(authorDisplay, style: text.titleMedium),
+                      if (time.isNotEmpty)
+                        Text(time,
+                            style: text.bodySmall
+                                ?.copyWith(color: context.colors.muted)),
                     ],
                   ),
                 ),
@@ -239,7 +239,13 @@ class CommunityPostCard extends StatelessWidget {
                   ),
                 ),
               ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            if (communityShowsTitle(post))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child:
+                    Text(post['title'].toString(), style: text.titleMedium),
+              ),
             Text(
               post['content']?.toString() ?? '',
               style: Theme.of(context).textTheme.bodyLarge,
@@ -389,10 +395,9 @@ class CommunityPostCard extends StatelessWidget {
                           ),
               ),
             if (isPublished) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Wrap(
-                spacing: 12,
-                runSpacing: 4,
+                spacing: 16,
                 children: [
                   Semantics(
                     button: true,
@@ -403,17 +408,20 @@ class CommunityPostCard extends StatelessWidget {
                     ),
                     child: TextButton.icon(
                       key: ValueKey('post-like-${post['id']}'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: liked
-                            ? context.colors.accent
-                            : context.colors.muted,
-                        minimumSize: const Size(48, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                      ),
-                      onPressed: busy ? null : onLike,
-                      icon: Icon(
-                        liked ? Icons.favorite : Icons.favorite_border,
-                        size: 21,
+                      style: _quietButton(
+                          liked ? context.colors.accent : context.colors.muted),
+                      onPressed: busy
+                          ? null
+                          : () {
+                              HapticFeedback.lightImpact();
+                              onLike();
+                            },
+                      icon: AppIcon(
+                        AppGlyph.heart,
+                        key: ValueKey(
+                            'post-${liked ? 'liked' : 'not-liked'}-${post['id']}'),
+                        size: 24,
+                        filled: liked,
                         color: liked
                             ? context.colors.accent
                             : context.colors.muted,
@@ -430,15 +438,11 @@ class CommunityPostCard extends StatelessWidget {
                       ),
                       child: TextButton.icon(
                         key: ValueKey('post-comments-${post['id']}'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: context.colors.muted,
-                          minimumSize: const Size(48, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
+                        style: _quietButton(context.colors.muted),
                         onPressed: onComments,
                         icon: AppIcon(
                           AppGlyph.chat,
-                          size: 21,
+                          size: 24,
                           color: context.colors.muted,
                         ),
                         label: Text(commentsText),

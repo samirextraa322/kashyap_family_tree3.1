@@ -78,7 +78,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
         appBar: AppBar(
           leading: IconButton(
             tooltip: chatGroupLabels(nepali: nepali)['close'],
-            icon: const Icon(Icons.close),
+            icon: const AppIcon(AppGlyph.close),
             onPressed: () => Navigator.pop(context),
           ),
           title: Text(copy(ne: 'नयाँ समूह', en: 'New group')),
