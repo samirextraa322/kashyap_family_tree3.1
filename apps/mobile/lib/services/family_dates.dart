@@ -12,6 +12,32 @@ enum FamilyDateKind { birthday, event }
 
 enum FamilyDateBucket { today, tomorrow, thisWeek, later }
 
+/// A close relative (verified parent, child, or current spouse) without an
+/// active account who still needs an RSVP reply for an event.
+class FamilyDateProxyInvite {
+  final String personId;
+  final String displayName;
+  final String displayNameNepali;
+  final String displayNameEnglish;
+
+  const FamilyDateProxyInvite({
+    required this.personId,
+    required this.displayName,
+    this.displayNameNepali = '',
+    this.displayNameEnglish = '',
+  });
+
+  String nameFor({required bool nepali}) {
+    final preferred = (nepali ? displayNameNepali : displayNameEnglish).trim();
+    if (preferred.isNotEmpty && preferred != 'Member') return preferred;
+    final fallback = (nepali ? displayNameEnglish : displayNameNepali).trim();
+    if (fallback.isNotEmpty && fallback != 'Member') return fallback;
+    final primary = displayName.trim();
+    if (primary.isNotEmpty && primary != 'Member') return primary;
+    return nepali ? 'सदस्य' : 'Member';
+  }
+}
+
 /// One upcoming birthday or visible calendar event on a Nepal-time date.
 /// Birthdays never carry an age or birth year.
 class FamilyDateItem {
@@ -29,6 +55,7 @@ class FamilyDateItem {
   final String? venue;
   final String? myRsvp;
   final bool isPrivate;
+  final List<FamilyDateProxyInvite> pendingProxyInvites;
   final Map<String, dynamic>? rawEvent;
 
   const FamilyDateItem({
@@ -45,10 +72,28 @@ class FamilyDateItem {
     this.venue,
     this.myRsvp,
     this.isPrivate = false,
+    this.pendingProxyInvites = const [],
     this.rawEvent,
   });
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
+
+  FamilyDateItem _in(int days) => FamilyDateItem(
+        kind: kind,
+        id: id,
+        title: title,
+        titleNe: titleNe,
+        titleEn: titleEn,
+        nepalDateYmd: nepalDateYmd,
+        daysAway: days,
+        startsAt: startsAt,
+        solarDate: solarDate,
+        isAllDay: isAllDay,
+        venue: venue,
+        myRsvp: myRsvp,
+        isPrivate: isPrivate,
+        rawEvent: rawEvent,
+      );
 
   FamilyDateBucket get bucket {
     if (daysAway <= 0) return FamilyDateBucket.today;
@@ -132,6 +177,23 @@ class FamilyDatesLoadResult {
   bool get bothFailed => eventsFailed && (birthdaysFailed || !birthdaysEnabled);
 
   bool get isEmpty => items.isEmpty;
+
+  /// The same list on the day it is now: "Tomorrow" becomes "Today", and what
+  /// is over leaves.
+  FamilyDatesLoadResult asOf(DateTime? now) {
+    final today = nepalTodayDate(now);
+    return FamilyDatesLoadResult(
+      items: [
+        for (final item in items)
+          if (parseIsoDateOnly(item.nepalDateYmd)?.difference(today).inDays
+              case final days? when days >= 0)
+            days == item.daysAway ? item : item._in(days),
+      ],
+      birthdaysEnabled: birthdaysEnabled,
+      birthdaysFailed: birthdaysFailed,
+      eventsFailed: eventsFailed,
+    );
+  }
 }
 
 /// Today's calendar date in Nepal Standard Time (UTC+05:45), as UTC midnight.
@@ -234,6 +296,32 @@ List<FamilyDateItem> parseUpcomingEvents(
     final location =
         raw['location'] is String ? (raw['location'] as String).trim() : '';
     final rsvp = raw['myRsvp'] is String ? raw['myRsvp'] as String : null;
+    final pendingProxyInvites = <FamilyDateProxyInvite>[];
+    final rawAnswerFor = raw['answerFor'];
+    if (rawAnswerFor is List) {
+      for (final entry in rawAnswerFor) {
+        if (entry is! Map) continue;
+        // Home only counts verified parent, child, or current spouse — never an organizer's whole list.
+        if (entry['isCloseRelative'] != true) continue;
+        if (entry['response'] != 'INVITED') continue;
+        final pid = entry['personId'];
+        if (pid is! String || pid.isEmpty) continue;
+        pendingProxyInvites.add(
+          FamilyDateProxyInvite(
+            personId: pid,
+            displayName: entry['displayName'] is String
+                ? (entry['displayName'] as String).trim()
+                : '',
+            displayNameNepali: entry['displayNameNepali'] is String
+                ? (entry['displayNameNepali'] as String).trim()
+                : '',
+            displayNameEnglish: entry['displayNameEnglish'] is String
+                ? (entry['displayNameEnglish'] as String).trim()
+                : '',
+          ),
+        );
+      }
+    }
     parsed.add(
       FamilyDateItem(
         kind: FamilyDateKind.event,
@@ -247,6 +335,7 @@ List<FamilyDateItem> parseUpcomingEvents(
         venue: location.isEmpty ? null : location,
         myRsvp: rsvp,
         isPrivate: raw['audienceScope'] == 'PRIVATE',
+        pendingProxyInvites: pendingProxyInvites,
         rawEvent: Map<String, dynamic>.from(raw),
       ),
     );

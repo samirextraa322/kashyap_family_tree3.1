@@ -66,7 +66,7 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: ClaimStatusScreen(claimId: 'claim', api: api)));
     await tester.pumpAndSettle();
-    final verified = find.textContaining('Your family link is verified');
+    final verified = find.textContaining('Your account is linked to your family');
     expect(find.textContaining('An independent reviewer'), findsOneWidget);
     expect(verified, findsNothing);
 
@@ -106,7 +106,7 @@ void main() {
       expect(find.text('Fictional rejection reason'), findsOneWidget);
       expect(find.text(claimLabels()['rejectedNext']!), findsOneWidget);
       expect(find.textContaining('private-'), findsNothing);
-      expect(find.widgetWithText(ElevatedButton, claimLabels()['resubmit']!),
+      expect(find.widgetWithText(FilledButton, claimLabels()['resubmit']!),
           findsNothing);
       api.setAuthToken('replacement');
       await tester.pumpAndSettle();
@@ -180,7 +180,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(claimStatusLabels()['APPROVED']!), findsOneWidget);
     await tester.tap(
-        find.widgetWithText(OutlinedButton, claimLabels()['statusRefresh']!));
+        find.text(claimLabels()['statusRefresh']!));
     await tester.pumpAndSettle();
     expect(find.text(claimStatusLabels()['APPROVED']!), findsNothing);
     expect(find.text(claimLabels()['statusUnavailable']!), findsOneWidget);
@@ -209,7 +209,7 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(find.text('Private old note'), findsNothing);
-    expect(find.byType(OutlinedButton), findsNothing);
+    expect(find.text(claimLabels()['statusRefresh']!), findsNothing);
     expect(find.text(claimLabels()['session']!), findsOneWidget);
     expect(reads, 1);
   });

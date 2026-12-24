@@ -237,6 +237,105 @@ void main() {
     }
   });
 
+  group('the day changes without opening the page again', () {
+    // 23:59 in Nepal on 24 Dec 2026.
+    final beforeMidnight = DateTime.utc(2026, 12, 24, 18, 14);
+    late DateTime clock;
+
+    _Backend backend() => _Backend()
+      ..events = [
+        _event('e1', 'Fictional gathering', '2026-12-25T06:00:00.000Z')
+      ];
+    Widget home(GenealogyApiService api) => _app(Scaffold(
+          body: SingleChildScrollView(
+            child: HomeDashboard(
+              api: api,
+              now: () => clock,
+              directory: const [],
+              onPerson: (_) {},
+              onTree: (_) {},
+              onCalendar: () {},
+              onNotices: () {},
+              onCulture: () {},
+              onProfile: () {},
+              onFindFamily: () {},
+              onViewVerification: () {},
+            ),
+          ),
+        ));
+    Finder words(String text) => find.textContaining(text, findRichText: true);
+
+    testWidgets('Home, coming back to the app while the server is silent',
+        (tester) async {
+      clock = beforeMidnight;
+      final server = backend();
+      await tester.pumpWidget(home(server.api()));
+      await tester.pumpAndSettle();
+      expect(words('Thu, 24 Dec 2026'), findsOneWidget);
+      expect(words('Tomorrow'), findsWidgets);
+      server.hold = Completer<void>();
+      clock = DateTime.utc(2026, 12, 25, 2);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(words('Fri, 25 Dec 2026'), findsOneWidget);
+      expect(words('Tomorrow'), findsNothing);
+      expect(words('Today'), findsWidgets);
+      server.hold!.complete();
+      await tester.pumpAndSettle();
+      await _finish(tester);
+    });
+
+    testWidgets('Events, left open over midnight', (tester) async {
+      clock = beforeMidnight;
+      final server = backend()
+        ..birthdays = [_birthday('p1', 'Fictional Hari', '2026-12-24')];
+      await tester.pumpWidget(
+          _app(FamilyEventsScreen(api: server.api(), now: () => clock)));
+      await tester.pumpAndSettle();
+      expect(find.text('Tomorrow'), findsWidgets);
+      expect(words('Fictional Hari'), findsWidgets);
+      server.hold = Completer<void>();
+      clock = clock.add(const Duration(minutes: 2));
+      await tester.pump(const Duration(minutes: 2));
+      expect(find.text('Tomorrow'), findsNothing);
+      expect(find.text('Today'), findsWidgets);
+      // Yesterday's birthday is over.
+      expect(words('Fictional Hari'), findsNothing);
+      server.hold!.complete();
+      await tester.pumpAndSettle();
+      await _finish(tester);
+    });
+
+    testWidgets('the calendar page moves on only from today', (tester) async {
+      clock = beforeMidnight;
+      final api = _Backend().api();
+      await tester.pumpWidget(
+          _app(NepaliCalendarScreen(api: api, now: () => clock)));
+      await tester.pumpAndSettle();
+      expect(find.text('9 Poush 2083 BS'), findsOneWidget);
+      clock = clock.add(const Duration(minutes: 2));
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('10 Poush 2083 BS'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('bs-calendar-day-2083-09-05')));
+      await tester.pumpAndSettle();
+      clock = clock.add(const Duration(days: 1));
+      await tester.pump(const Duration(days: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('5 Poush 2083 BS'), findsOneWidget);
+      await _finish(tester);
+    });
+  });
+
   testWidgets('tabs are in order and each opens its own page', (tester) async {
     final api = _Backend().api();
     await tester.pumpWidget(_app(PersonSearchScreen(apiService: api)));
@@ -325,7 +424,7 @@ void main() {
       await tester.tap(find.byTooltip('Messages'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       backend.unread = 5;
       await tester.pageBack();
       await tester.pumpAndSettle();

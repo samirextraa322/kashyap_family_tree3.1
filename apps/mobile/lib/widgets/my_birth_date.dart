@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../localization/bs_calendar_labels.dart';
+import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../screens/change_request_screen.dart';
 import '../services/genealogy_api_service.dart';
@@ -29,7 +29,14 @@ class MyBirthDateCard extends StatefulWidget {
   State<MyBirthDateCard> createState() => _MyBirthDateCardState();
 }
 
-enum _Result { saved, sentToRelatives, needsReview, alreadySet, invalid, failed }
+enum _Result {
+  saved,
+  sentToRelatives,
+  needsReview,
+  alreadySet,
+  invalid,
+  failed
+}
 
 class _MyBirthDateCardState extends State<MyBirthDateCard> {
   final _typed = TextEditingController();
@@ -98,7 +105,8 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
           method: 'POST',
           data: {'calendar': _bs ? 'BS' : 'AD', 'value': value});
       final sent = answer is Map ? answer['sentToRelatives'] : null;
-      result = sent is int && sent > 0 ? _Result.sentToRelatives : _Result.saved;
+      result =
+          sent is int && sent > 0 ? _Result.sentToRelatives : _Result.saved;
     } on ApiRequestException catch (error) {
       result = switch (error.errorCode) {
         'BIRTH_DATE_NEEDS_REVIEW' => _Result.needsReview,
@@ -121,10 +129,10 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
   }
 
   void _askToChange() {
-    final name = _person[
-                context.usesNepali ? 'primaryNameNepali' : 'primaryNameEnglish']
-            ?.toString() ??
-        '';
+    final name =
+        _person[context.usesNepali ? 'primaryNameNepali' : 'primaryNameEnglish']
+                ?.toString() ??
+            '';
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ChangeRequestScreen(
             personId: widget.profile['personId'] as String,
@@ -173,9 +181,10 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
         if (recorded != null) ...[
           Text(
             key: const Key('my-birth-date-recorded'),
-            _recordedBs
-                ? '${context.bsText(recorded)} ${copy(ne: 'वि.सं.', en: 'BS')}'
-                : '$recorded ${copy(ne: 'ई.सं.', en: 'AD')}',
+            birthDateWords(context,
+                    bs: _recordedBs ? recorded : null,
+                    ad: _recordedBs ? null : recorded) ??
+                recorded,
             style: theme.bodyLarge,
           ),
           Align(
@@ -183,8 +192,8 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
             child: TextButton(
               key: const Key('my-birth-date-change'),
               onPressed: _current ? _askToChange : null,
-              child:
-                  Text(copy(ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),
+              child: Text(
+                  copy(ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),
             ),
           ),
         ] else ...[
@@ -216,7 +225,8 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
               hintText: dateTypingHint(context, bs: _bs),
               hintMaxLines: 3,
               suffixIcon: IconButton(
-                tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from the calendar'),
+                tooltip: copy(
+                    ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from the calendar'),
                 icon: const Icon(Icons.calendar_today_outlined),
                 onPressed: _saving ? null : _pick,
               ),
@@ -249,8 +259,8 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
         if (_result == _Result.needsReview)
           TextButton(
             onPressed: _askToChange,
-            child:
-                Text(copy(ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Send it to an admin')),
+            child: Text(copy(
+                ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Send it to an admin')),
           ),
       ],
     );
@@ -273,8 +283,8 @@ class _MyBirthDateScreenState extends State<MyBirthDateScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-            title: Text(context.launchText(
-                ne: 'मेरो जन्म मिति', en: 'My birth date'))),
+            title: Text(
+                context.launchText(ne: 'मेरो जन्म मिति', en: 'My birth date'))),
         body: FutureBuilder(
           future: _profile,
           builder: (context, snapshot) {

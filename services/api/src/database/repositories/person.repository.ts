@@ -21,7 +21,7 @@ export interface PersonRecord {
   death_date_bs?: string;
   death_date_ad?: string;
   death_place?: string;
-  gotra: string;
+  gotra?: string | null;
   kuldevata?: string;
   mool_ghar?: string;
   current_address?: string;
@@ -155,7 +155,7 @@ export class PersonRepository {
           data.death_date_bs || null,
           data.death_date_ad || null,
           data.death_place || null,
-          data.gotra || 'कश्यप',
+          data.gotra?.trim() || null,
           data.kuldevata || null,
           data.mool_ghar || null,
           data.current_address || null,
@@ -241,7 +241,7 @@ export class PersonRepository {
         death_date_bs: data.death_date_bs,
         death_date_ad: data.death_date_ad,
         death_place: data.death_place,
-        gotra: data.gotra,
+        gotra: data.gotra === undefined ? undefined : data.gotra?.trim() || null,
         kuldevata: data.kuldevata,
         mool_ghar: data.mool_ghar,
         current_address: data.current_address,
@@ -419,6 +419,7 @@ export class PersonRepository {
         COALESCE(ne.full_name, en.full_name, 'अज्ञात') as primary_name_nepali,
         COALESCE(en.full_name, ne.full_name, 'Unknown') as primary_name_english,
         b.name_nepali as branch_name,
+        b.name_english as branch_name_english,
         ${searchScoreSql}
       FROM persons p
       -- A Person has one primary name overall in some records, so take each language's best name,
@@ -444,6 +445,7 @@ export class PersonRepository {
       generation: r.generation,
       branchId: r.branch_id || undefined,
       branchName: r.branch_name || undefined,
+      branchNameEnglish: r.branch_name_english || undefined,
       birthYearBs: r.birth_year_bs ? Number(r.birth_year_bs) : undefined,
       dobVisibility: r.dob_visibility, // Read and dropped by the privacy engine.
       deathYearBs: r.death_year_bs ? Number(r.death_year_bs) : undefined,

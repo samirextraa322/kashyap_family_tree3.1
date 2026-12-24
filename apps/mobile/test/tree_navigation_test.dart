@@ -52,7 +52,8 @@ Future<void> listView(WidgetTester tester) async {
 
 Future<void> tapNode(WidgetTester tester, String cardId, String key) async {
   final card = find.byKey(ValueKey('tree-node-$cardId'));
-  await tester.scrollUntilVisible(card, 180,
+  // Small steps: on a very short screen the list itself is only 64 high.
+  await tester.scrollUntilVisible(card, 60,
     scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
   // ensureVisible can jump the scroll position without laying out the next
   // frame. Complete that layout before deriving the control's tap position.
@@ -138,7 +139,7 @@ void main() {
     expect(find.textContaining('private source detail'), findsNothing);
     expect(api.calls.last.id, 'grandchild');
     failing = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('fresh-child'), findsOneWidget);
     await tester.tap(find.byTooltip('Previous focus'));
@@ -202,7 +203,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ReadOnlyTreeScreen(rootPersonId: 'me', myPersonId: 'me', apiService: api)));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tree-back-to-me')), findsNothing);
-    expect(find.text('+12 more'), findsOneWidget);
+    expect(find.text('+12 more children'), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-more-down-me')), findsNothing);
     final more = find.byKey(const ValueKey('tree-more-down-son'));
     await tester.ensureVisible(more);
@@ -210,10 +211,42 @@ void main() {
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'son');
+    // Every word is now counted from the son, so the page says so.
+    expect(find.textContaining('Seen from son'), findsOneWidget);
+    expect(find.text('You'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('tree-back-to-me')));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'me');
     expect(find.byKey(const ValueKey('tree-back-to-me')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('I am "You" wherever the tree is seen from, and the list says whose parent', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = TreeApi();
+    api.response = (id) async => id == 'me'
+        ? node('me', ancestors: [node('mother', ancestors: [node('grandfather')])], children: [node('son')])
+        : node('mother', ancestors: [node('grandfather')], children: [node('me')]);
+    await tester.pumpWidget(MaterialApp(home: ReadOnlyTreeScreen(rootPersonId: 'me', myPersonId: 'me', apiService: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('You'), findsOneWidget);
+    expect(find.text('Your family'), findsNothing);
+    expect(find.textContaining('Seen from'), findsNothing);
+    // Nothing runs off the right edge.
+    expect(tester.getBottomRight(find.byKey(const ValueKey('tree-depth'))).dx, lessThanOrEqualTo(320));
+    await listView(tester);
+    for (final heading in ['You', 'Your parent', 'Parent of mother', 'Your child']) {
+      expect(find.text(heading), findsOneWidget, reason: heading);
+    }
+    await tapNode(tester, 'mother', 'tree-focus-mother');
+    expect(find.textContaining('Seen from mother'), findsOneWidget);
+    expect(find.text('You · Child of mother'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tree view'));
+    await tester.pumpAndSettle();
+    expect(find.text('You'), findsOneWidget);
+    expect(find.text('Child'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

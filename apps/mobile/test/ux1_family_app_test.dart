@@ -710,11 +710,12 @@ void main() {
 
       for (final scale in [1.0, 1.5]) {
         await tester.pumpWidget(_localizedApp(
-          ReadOnlyTreeScreen(rootPersonId: 'root', apiService: api),
+          ReadOnlyTreeScreen(
+              rootPersonId: 'root', apiService: api, myPersonId: 'root'),
           textScale: scale,
         ));
         await tester.pumpAndSettle();
-        expect(find.text('Your family'), findsOneWidget);
+        expect(find.text('You'), findsOneWidget);
         expect(find.text('Focus person'), findsNothing);
         expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(15));
         expect(tester.widget<Text>(find.text('Generation 4')).style!.fontSize, greaterThanOrEqualTo(12));

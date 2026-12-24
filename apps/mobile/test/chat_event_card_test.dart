@@ -214,6 +214,7 @@ void main() {
             'myRole': 'OWNER',
             'version': 1,
             'memberCount': 3,
+            'leftOutCount': 2,
           }, 201);
         }
         return jsonResponse([]);
@@ -230,9 +231,17 @@ void main() {
     expect(button, findsOneWidget);
     await tester.ensureVisible(button);
     await tester.tap(button);
-    await tester.pumpAndSettle();
+    // The button behind the dialog keeps turning until the chat opens.
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(created, 1);
+    // The organizer hears that some are missing, in general words only.
+    expect(find.text('2 people are not in this chat'), findsOneWidget);
+    expect(find.textContaining('no birth date on their record'), findsOneWidget);
+    expect(find.textContaining('18'), findsNothing);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
     final screen = tester.widget<ChatConversationScreen>(
         find.byType(ChatConversationScreen));
     expect(screen.conversation['id'], 'group-evt-1');

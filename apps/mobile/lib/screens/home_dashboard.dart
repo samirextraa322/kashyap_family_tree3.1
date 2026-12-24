@@ -14,11 +14,13 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
+import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
+import 'community_screen.dart';
 import 'home/elder_question_source.dart';
 import 'home/home_feed_cards.dart';
 import 'home/home_feed_controller.dart';
@@ -99,10 +101,13 @@ class HomeDashboard extends StatefulWidget {
 }
 
 class _HomeDashboardState extends State<HomeDashboard>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, NepalDayWatcher {
   late final int _session;
   Map<String, dynamic>? _profile;
   FamilyDatesLoadResult? _dates;
+
+  /// What is coming, counted from today.
+  FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
   List<PersonSummary> _family = [];
 
   /// Null until the server has said whether a parent is recorded.
@@ -175,6 +180,14 @@ class _HomeDashboardState extends State<HomeDashboard>
     widget.api.sessionChanges.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
+
+  @override
+  void onNewNepalDay(DateTime previous) {
+    if (_current && widget.api.authToken != null) _loadDates();
   }
 
   @override
@@ -353,8 +366,26 @@ class _HomeDashboardState extends State<HomeDashboard>
       context,
       MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
     );
-    if (result == null || !_current) return;
-    await _feed.createPost(result);
+    if (result == null || !mounted || !_current) return;
+    // The news page sends it, photo and all, and keeps it if that fails.
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CommunityScreen(apiService: widget.api, draft: result),
+      ),
+    );
+    await _reloadFeed();
+  }
+
+  /// After writing something on another page.
+  Future<void> _reloadFeed() async {
+    if (!_current) return;
+    final id = _profile?['personId'];
+    await _feed.loadFeed(
+      linked: id is String && id.isNotEmpty,
+      myPersonId: id is String ? id : null,
+      userInitiated: true,
+    );
   }
 
   Future<void> _openPostComments(Map<String, dynamic> post) async {
@@ -364,6 +395,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         builder: (_) => CommunityCommentsScreen(api: widget.api, post: post),
       ),
     );
+    await _reloadFeed();
   }
 
   Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
@@ -388,6 +420,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   venue: entry.venue,
                   myRsvp: response,
                   isPrivate: entry.isPrivate,
+                  pendingProxyInvites: entry.pendingProxyInvites,
                   rawEvent: entry.rawEvent == null
                       ? null
                       : {...entry.rawEvent!, 'myRsvp': response},
@@ -406,6 +439,12 @@ class _HomeDashboardState extends State<HomeDashboard>
   void _openNeedsReplyItem(NeedsReplyItem item) {
     if (item.kind == NeedsReplyKind.eventInvite && item.event != null) {
       _openEvent(item.event!);
+    } else if (item.kind == NeedsReplyKind.proxyInvite && item.event != null) {
+      _openEvent(
+        item.event!,
+        openAnswerFor: true,
+        focusPersonId: item.proxyPersonId,
+      );
     } else {
       _openLinkRequestsAndRefresh();
     }
@@ -525,7 +564,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             _profile == null && !_profileFailed && _claimStatus == null);
     final unlinkedReady =
         authenticated && !linked && (_profile != null || _claimStatus != null);
-    final todayOrTomorrowFirst = _dates?.items
+    final todayOrTomorrowFirst = _upcoming?.items
         .where((item) => item.daysAway <= 1)
         .firstOrNull;
     final heroEventId = todayOrTomorrowFirst != null &&
@@ -534,7 +573,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         : null;
     final waiting = authenticated && linked
         ? _feed.needsReply(
-            upcomingDates: _dates?.items ?? const [],
+            upcomingDates: _upcoming?.items ?? const [],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: {if (heroEventId != null) heroEventId},
@@ -547,7 +586,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     };
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
-            upcomingDates: _dates?.items ?? const [],
+            upcomingDates: _upcoming?.items ?? const [],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: shownAboveEventIds,
@@ -799,7 +838,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   en: 'Your reviewer has asked for more information.'),
               (_, _, true) => context.launchText(
                   ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
-                  en: 'Your request to link a family record is under review.'),
+                  en: 'Your request to join the family tree is under review.'),
               _ when _checkingFamily && _profile == null => context.launchText(
                   ne: 'पारिवारिक स्थिति हेर्दै…',
                   en: 'Checking your family-link status…'),
@@ -895,13 +934,21 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
-  Future<void> _openEvent(FamilyDateItem item) async {
+  Future<void> _openEvent(
+    FamilyDateItem item, {
+    bool openAnswerFor = false,
+    String? focusPersonId,
+  }) async {
     if (!_current) return;
     await Navigator.push(
         context,
         MaterialPageRoute<void>(
-            builder: (_) =>
-                CalendarEventDetailScreen(api: widget.api, eventId: item.id)));
+            builder: (_) => CalendarEventDetailScreen(
+                  api: widget.api,
+                  eventId: item.id,
+                  openAnswerFor: openAnswerFor,
+                  focusPersonId: focusPersonId,
+                )));
     if (_current) await _loadDates();
   }
 
@@ -915,7 +962,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Widget _nextInFamily(BuildContext context, {required bool linked}) {
     final copy = context.launchText;
-    final dates = _dates;
+    final dates = _upcoming;
     if (dates == null) return const LinearProgressIndicator();
     final todayOrTomorrow =
         dates.items.where((item) => item.daysAway <= 1).toList();

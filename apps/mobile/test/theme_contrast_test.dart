@@ -87,4 +87,41 @@ void main() {
             dark.snackBarTheme.backgroundColor!),
         greaterThanOrEqualTo(4.5));
   });
+
+  test('disabled buttons remain readable and multi-line buttons keep rounded corners', () {
+    for (final (mode, theme) in [
+      ('light', AppTheme.light),
+      ('dark', AppTheme.dark),
+    ]) {
+      final style = theme.filledButtonTheme.style!;
+      final disabledBg = style.backgroundColor!.resolve({WidgetState.disabled})!;
+      final disabledFg = style.foregroundColor!.resolve({WidgetState.disabled})!;
+      expect(_contrast(disabledFg, disabledBg), greaterThanOrEqualTo(4.5),
+          reason: '$mode disabled FilledButton');
+      expect(style.shape!.resolve({}), isA<RoundedRectangleBorder>(),
+          reason: '$mode button shape avoids egg pills on wrapped text');
+    }
+  });
+
+  test('resting cards, secondary buttons, fields, and chips avoid wireframe borders', () {
+    for (final (mode, theme) in [
+      ('light', AppTheme.light),
+      ('dark', AppTheme.dark),
+    ]) {
+      final cardShape = theme.cardTheme.shape as RoundedRectangleBorder;
+      expect(cardShape.side, BorderSide.none, reason: '$mode card border');
+      final outlinedSide =
+          theme.outlinedButtonTheme.style!.side!.resolve({});
+      expect(outlinedSide, BorderSide.none, reason: '$mode OutlinedButton');
+      final enabledBorder =
+          theme.inputDecorationTheme.enabledBorder as OutlineInputBorder;
+      expect(enabledBorder.borderSide, BorderSide.none,
+          reason: '$mode resting input border');
+      final focusedBorder =
+          theme.inputDecorationTheme.focusedBorder as OutlineInputBorder;
+      expect(focusedBorder.borderSide.width, greaterThan(0),
+          reason: '$mode focused input keeps visible border');
+      expect(theme.chipTheme.side, BorderSide.none, reason: '$mode chip');
+    }
+  });
 }

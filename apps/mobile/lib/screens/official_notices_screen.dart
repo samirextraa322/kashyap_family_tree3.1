@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 
@@ -197,21 +198,18 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton(
                       onPressed: _busy ? null : _load,
-                      child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
+                      child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                     ),
                   ),
                 if (!_busy &&
                     errorMessage == null &&
                     _notices.isEmpty &&
                     _selected == null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      copy(
-                        ne: 'हाल कुनै प्रशासनिक सूचना उपलब्ध छैन।',
-                        en: 'No official notices available.',
-                      ),
-                      style: Theme.of(context).textTheme.bodySmall,
+                  HeritageEmpty(
+                    icon: Icons.campaign_outlined,
+                    message: copy(
+                      ne: 'अहिले कुनै सूचना छैन।',
+                      en: 'No official notices available.',
                     ),
                   ),
                 if (_notices.length == 50)

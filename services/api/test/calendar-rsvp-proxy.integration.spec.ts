@@ -98,6 +98,8 @@ describe('RSVP on behalf of an invited Person (PostgreSQL/HTTP)',()=>{
     kamalaAccount={...kamalaAccount,personId:kamala};
     const mine=(await request(app.getHttpServer()).get(`/calendar/events/${event.id}`).set(auth(kamalaAccount)).expect(200)).body;
     expect(mine.myRsvp).toBe('MAYBE');
+    expect(mine.myRsvpProxyBy).toBe(host.id);
+    expect(mine.myRsvpProxyByName).toBe('Fictional Host');
     await rsvp(kamalaAccount,{response:'GOING'}).expect(201);
     const row=await invitation();
     expect(row).toMatchObject({rsvp_status:'GOING',proxy_by:null});
@@ -107,7 +109,9 @@ describe('RSVP on behalf of an invited Person (PostgreSQL/HTTP)',()=>{
     expect(rows.filter((r:any)=>r.proxy_by===null)).toEqual([expect.objectContaining({rsvp_status:'GOING',invited_user_id:kamalaAccount.id,invited_person_id:kamala})]);
     const detail=(await request(app.getHttpServer()).get(`/calendar/events/${event.id}`).set(auth(host)).expect(200)).body;
     expect(detail.rsvpProxies).toEqual([]);
-    expect((await request(app.getHttpServer()).get(`/calendar/events/${event.id}`).set(auth(kamalaAccount)).expect(200)).body.myRsvp).toBe('GOING');
+    const afterMine=(await request(app.getHttpServer()).get(`/calendar/events/${event.id}`).set(auth(kamalaAccount)).expect(200)).body;
+    expect(afterMine.myRsvp).toBe('GOING');
+    expect(afterMine.myRsvpProxyBy).toBeUndefined();
     expect((await db.query("SELECT 1 FROM calendar_event_reminders WHERE event_id=$1 AND recipient_user_id=$2",[event.id,kamalaAccount.id])).rows.length).toBeGreaterThan(0);
   });
   it('refuses a proxy answer once the invitee uses the app, leaving their answer and reminders untouched',async()=>{
@@ -118,5 +122,77 @@ describe('RSVP on behalf of an invited Person (PostgreSQL/HTTP)',()=>{
     expect(await invitation()).toMatchObject({rsvp_status:'GOING',proxy_by:null});
     expect(await pending()).toBe(before);
     expect(await history()).toHaveLength(3);
+  });
+  it('ANSWER-FOR: returns answerFor only to eligible actors, excludes deceased and hidden people, and caps organizer list at 50',async()=>{
+    const laxmi=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,profile_visibility) VALUES('FEMALE','LIVING',1,$1,1982,false,'VERIFIED_COMMUNITY') RETURNING id",[branch])).rows[0].id;
+    await db.query("INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary) VALUES($1,'en','Fictional','Laxmi','Fictional Laxmi',true),($1,'ne','काल्पनिक','लक्ष्मी','काल्पनिक लक्ष्मी',true)",[laxmi]);
+    const deceased=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,death_year_bs,is_claimed,profile_visibility) VALUES('MALE','DECEASED',1,$1,1970,2060,false,'VERIFIED_COMMUNITY') RETURNING id",[branch])).rows[0].id;
+    const hidden=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,profile_visibility) VALUES('FEMALE','LIVING',2,$1,2000,false,'PRIVATE') RETURNING id",[branch])).rows[0].id;
+    await db.query("INSERT INTO spouse_links(person_id,spouse_id,status,confidence) VALUES($1,$2,'CURRENT','VERIFIED')",[hari.personId,laxmi]);
+    await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')",[laxmi,host.personId]);
+
+    const evt=await calendar.createEvent(host.id,{title:'Fictional answer-for event',eventType:'GENERAL_EVENT',audienceScope:EventAudienceScope.BRANCH,branchId:branch,
+      startsAt:new Date(Date.now()+86400000*4).toISOString(),reminderOffsets:[],invitedUserIds:[hari.id,anil.id]});
+    await db.query("INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status) VALUES($1,$2,'INVITED'),($1,$3,'INVITED'),($1,$4,'INVITED')",[evt.id,laxmi,deceased,hidden]);
+
+    const forHari=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}`).set(auth(hari)).expect(200)).body;
+    expect(forHari.answerFor).toEqual([
+      expect.objectContaining({
+        personId:laxmi,
+        displayNameEnglish:'Fictional Laxmi',
+        displayNameNepali:'काल्पनिक लक्ष्मी',
+        response:'INVITED',
+        proxyBy:null,
+        answeredByMe:false,
+        isCloseRelative:true,
+      }),
+    ]);
+    expect(['Fictional Laxmi','काल्पनिक लक्ष्मी']).toContain(forHari.answerFor[0].displayName);
+
+    const forAnil=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}`).set(auth(anil)).expect(200)).body;
+    expect(forAnil.answerFor).toEqual([]);
+
+    const forUnlinked=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}`).set(auth(unlinked)).expect(200)).body;
+    expect(forUnlinked.answerFor).toEqual([]);
+
+    // Roster for a non-host branch admin must not widen who may answer.
+    const adminRoster=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}/roster`).set(auth(unlinked)).expect(200)).body;
+    const laxmiAdminRow=adminRoster.people.find((p:any)=>p.personId===laxmi);
+    expect(laxmiAdminRow?.canAnswerFor).toBe(false);
+
+    // Two relatives answering at the same time serialize cleanly under the event lock.
+    const [r1,r2]=await Promise.all([
+      request(app.getHttpServer()).post(`/calendar/events/${evt.id}/rsvp`).set(auth(hari)).send({response:'GOING',onBehalfOfPersonId:laxmi}),
+      request(app.getHttpServer()).post(`/calendar/events/${evt.id}/rsvp`).set(auth(host)).send({response:'DECLINED',onBehalfOfPersonId:laxmi}),
+    ]);
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    const hist=(await db.query('SELECT * FROM event_rsvp_history WHERE event_id=$1 AND invited_person_id=$2',[evt.id,laxmi])).rows;
+    expect(hist).toHaveLength(2);
+
+    // Organizer list caps at 50 while roster exposes all with canAnswerFor.
+    // Link the 52 extra relatives into the host's family circle so circles permit seeing them;
+    // also invite one unlinked person outside the host's circles and assert they stay hidden.
+    const outside=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,profile_visibility) VALUES('MALE','LIVING',3,$1,2030,false,'VERIFIED_COMMUNITY') RETURNING id",[branch])).rows[0].id;
+    await db.query("INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status) VALUES($1,$2,'INVITED')",[evt.id,outside]);
+    for(let i=0;i<52;i++){
+      const pid=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed,profile_visibility) VALUES('MALE','LIVING',3,$1,2030,false,'VERIFIED_COMMUNITY') RETURNING id",[branch])).rows[0].id;
+      await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')",[bishnu,pid]);
+      await db.query("INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status) VALUES($1,$2,'INVITED')",[evt.id,pid]);
+    }
+    const forHost=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}`).set(auth(host)).expect(200)).body;
+    expect(forHost.answerFor).toHaveLength(50);
+    expect(forHost.answerForTotal).toBe(53);
+    expect(forHost.answerFor[0].personId).toBe(laxmi);
+    expect(forHost.answerFor.some((p:any)=>p.personId===outside)).toBe(false);
+
+    const hostRoster=(await request(app.getHttpServer()).get(`/calendar/events/${evt.id}/roster`).set(auth(host)).expect(200)).body;
+    expect(hostRoster.people.filter((p:any)=>p.canAnswerFor===true)).toHaveLength(53);
+    expect(hostRoster.people.find((p:any)=>p.personId===outside)?.canAnswerFor).toBe(false);
+
+    // List endpoint also returns answerFor with isCloseRelative so Home can count close family only.
+    const list=(await request(app.getHttpServer()).get('/calendar/events').set(auth(hari)).expect(200)).body;
+    const listed=list.find((item:any)=>item.id===evt.id);
+    expect(listed.answerFor).toEqual([expect.objectContaining({personId:laxmi,isCloseRelative:true})]);
   });
 });

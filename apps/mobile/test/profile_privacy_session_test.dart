@@ -82,11 +82,7 @@ void expectExpired(WidgetTester tester) {
   expect(find.byType(FamilyVisibilityChoice), findsNothing);
   expect(find.byType(ProfilePhotoEditor), findsNothing);
   expect(find.text(saveLabel), findsNothing);
-  expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('account-deletion-open')))
-          .onPressed,
-      isNull);
+  expect(find.byKey(const Key('account-deletion-open')), findsNothing);
 }
 
 void main() {
@@ -143,10 +139,6 @@ void main() {
     await tester.ensureVisible(scope);
     await tester.tap(scope);
     await tester.pumpAndSettle();
-    final save = find.byKey(const Key('profile-privacy-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
     expect(api.writes.single['privacy'],
         {'profileVisibility': 'IMMEDIATE_FAMILY'});
     await tester.pumpWidget(const SizedBox.shrink());
@@ -182,16 +174,12 @@ void main() {
     await tester.pumpAndSettle();
 
     final onlyMeY = tester.getTopLeft(find.text('Only me').last).dy;
-    final familyY = tester.getTopLeft(find.text('Close family only').last).dy;
+    final familyY = tester.getTopLeft(find.text('Parents, children, spouse').last).dy;
     final relativesY = tester.getTopLeft(find.text('My relatives').last).dy;
     expect(relativesY, lessThan(familyY));
     expect(familyY, lessThan(onlyMeY));
 
     await tester.tap(find.text('My relatives').last);
-    await tester.pumpAndSettle();
-    final save = find.byKey(const Key('profile-privacy-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(api.writes.single['privacy'], {'addressVisibility': 'RELATIVES'});
     await tester.pumpWidget(const SizedBox.shrink());
@@ -227,9 +215,6 @@ void main() {
     await tester.tap(find.text('My relatives').last);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
     expect(api.writes.last['privacy'], {'addressVisibility': 'RELATIVES'});
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -264,10 +249,6 @@ void main() {
     await tester.tap(find.text('Only me').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('no birthday reminder is sent'), findsOneWidget);
-    final save = find.byKey(const Key('profile-privacy-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
     expect(api.writes.single['privacy'], {'dobVisibility': 'PRIVATE'});
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -378,7 +359,7 @@ void main() {
               find.widgetWithText(ElevatedButton, saveLabel))
           .onPressed!;
       final staleDelete = tester
-          .widget<IconButton>(find.byKey(const Key('account-deletion-open')))
+          .widget<TextButton>(find.byKey(const Key('account-deletion-open')))
           .onPressed!;
       final staleChoice = tester
           .widget<FamilyVisibilityChoice>(find.byType(FamilyVisibilityChoice))
@@ -586,11 +567,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(option);
       await tester.pumpAndSettle();
-      final save = find.byKey(const Key('profile-privacy-save'));
-      await tester.ensureVisible(save);
-      await tester.pumpAndSettle();
-      await tester.tap(save);
-      await tester.pumpAndSettle();
     }
 
     // Only me and an open page are in the same list.
@@ -607,5 +583,119 @@ void main() {
         {'profileVisibility': 'VERIFIED_COMMUNITY'});
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('nothing chosen or typed is lost', () {
+    Map<String, dynamic> relatives() => privateProfile('A')
+      ..remove('avatarAssetId')
+      ..['privacy'] = {
+        'profileVisibility': 'VERIFIED_COMMUNITY',
+        'contactVisibility': 'PRIVATE',
+        'addressVisibility': 'PRIVATE',
+        'dobVisibility': 'RELATIVES',
+        'showInFamilyLine': false,
+      };
+    const result = Key('privacy-choice-result');
+    const undo = Key('privacy-choice-undo');
+    FamilyVisibility? shown(WidgetTester tester) => tester
+        .widget<FamilyVisibilityChoice>(find.byType(FamilyVisibilityChoice))
+        .value;
+
+    Future<SessionProfileApi> open(WidgetTester tester,
+        {bool editDetails = false}) async {
+      tester.view.physicalSize = const Size(400, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = SessionProfileApi(() async => relatives())
+        ..setAuthToken(accountToken('A'));
+      addTearDown(api.dispose);
+      await tester.pumpWidget(MaterialApp(
+          home: Builder(
+              builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ProfilePrivacyScreen(
+                          apiService: api, editDetails: editDetails))),
+                  child: const Text('open page')))));
+      await tester.tap(find.text('open page'));
+      await tester.pumpAndSettle();
+      return api;
+    }
+
+    Future<void> tap(WidgetTester tester, Finder what) async {
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a privacy choice is saved at once and one tap undoes it',
+        (tester) async {
+      final api = await open(tester);
+      await tap(tester, find.byKey(const ValueKey('family-visibility-me')));
+      expect(api.writes.single['privacy'], {'profileVisibility': 'PRIVATE'});
+      expect(api.writes.single['currentAddress'], isNull);
+      expect(find.text('Saved.'), findsOneWidget);
+      await tap(tester, find.byKey(undo));
+      expect(api.writes.last['privacy'],
+          {'profileVisibility': 'VERIFIED_COMMUNITY'});
+      expect(shown(tester), FamilyVisibility.relatives);
+      // Back does not ask about a choice that is already saved.
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('open page'), findsOneWidget);
+    });
+
+    testWidgets('a choice that could not be saved says so and shows the old one',
+        (tester) async {
+      final api = await open(tester);
+      api.finishSave = () async => throw Exception('offline');
+      await tap(tester, find.byKey(const ValueKey('family-visibility-line')));
+      expect(shown(tester), FamilyVisibility.relatives);
+      expect(tester.widget<Text>(find.byKey(result)).data,
+          startsWith('Could not save.'));
+      expect(find.byKey(undo), findsNothing);
+      await tap(tester, find.byKey(const ValueKey('dobVisibility')));
+      await tap(tester, find.text('Only me').last);
+      expect(find.byKey(result), findsOneWidget);
+      expect(find.textContaining('no birthday reminder is sent'), findsNothing);
+    });
+
+    testWidgets('typed details are kept while a choice is saved, and Back asks',
+        (tester) async {
+      final api = await open(tester);
+      final job = find.widgetWithText(TextField, 'Occupation');
+      await tester.enterText(job, 'Fictional baker');
+      await tap(tester, find.byKey(const ValueKey('family-visibility-close')));
+      expect(api.writes.single['occupation'], isNull);
+      expect(find.text('Fictional baker'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('Save what you wrote?'), findsOneWidget);
+      api.finishSave = () async => throw Exception('offline');
+      await tap(tester, find.byKey(const Key('profile-leave-save')));
+      expect(find.byType(ProfilePrivacyScreen), findsOneWidget);
+      expect(find.text('Fictional baker'), findsOneWidget);
+
+      api.finishSave = null;
+      await tap(tester, find.byTooltip('Back'));
+      await tap(tester, find.byKey(const Key('profile-leave-save')));
+      expect(api.writes.last['occupation'], 'Fictional baker');
+      expect(find.text('open page'), findsOneWidget);
+    });
+
+    testWidgets('Edit profile starts with the photo, name and details',
+        (tester) async {
+      final api = await open(tester, editDetails: true);
+      expect(find.text('Edit profile'), findsOneWidget);
+      expect(tester.getTopLeft(find.byType(ProfilePhotoEditor)).dy,
+          lessThan(tester.getTopLeft(find.text('Who can see what?')).dy));
+      // The last thing on the page, in words.
+      expect(tester.getTopLeft(find.text('Delete my account')).dy,
+          greaterThan(tester.getTopLeft(find.text('My birthday')).dy));
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Occupation'), 'Not kept');
+      await tester.pump();
+      await tap(tester, find.byTooltip('Back'));
+      await tap(tester, find.byKey(const Key('profile-leave-discard')));
+      expect(find.text('open page'), findsOneWidget);
+      expect(api.writes, isEmpty);
+    });
   });
 }

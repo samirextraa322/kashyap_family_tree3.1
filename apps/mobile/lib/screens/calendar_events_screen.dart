@@ -16,6 +16,7 @@ import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/nepal_day.dart';
 
 /// The last choice of who sees a new event, kept per account on this phone.
 /// Only "family or chosen people" and "private" are ever kept: "everyone" is
@@ -115,7 +116,7 @@ class CalendarEventsScreen extends StatefulWidget {
   State<CalendarEventsScreen> createState() => _CalendarEventsScreenState();
 }
 
-class _CalendarEventsScreenState extends State<CalendarEventsScreen> with CalendarSessionGuard<CalendarEventsScreen> {
+class _CalendarEventsScreenState extends State<CalendarEventsScreen> with CalendarSessionGuard<CalendarEventsScreen>, NepalDayWatcher {
   @override
   GenealogyApiService get calendarApi => widget.apiService;
   int _epoch = 0;

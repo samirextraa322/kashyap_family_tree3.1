@@ -339,7 +339,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-focus-${node.id}'),
                   leading: const AppIcon(AppGlyph.target),
                   title: Text(
-                    copy(ne: 'यहाँ केन्द्रित गर्नुहोस्', en: 'Centre here'),
+                    copy(ne: 'यहाँबाट हेर्नुहोस्', en: 'Centre here'),
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -447,7 +447,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!_expired)
                 TextButton(
                   onPressed: () => _loadTree(),
-                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                 ),
               if (_away) _backToMe(context),
             ],
@@ -464,16 +464,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 savedAt: _staleAt!,
                 onRetry: () => _refresh(_focusId, _request)),
           ),
+        if (_away) _seenFrom(context),
         _directionChips(context),
         Expanded(
           child: _listView
               ? ListView(
                   padding: const EdgeInsets.all(16),
-                  children: _listNodes(
-                    context,
-                    _treeRoot!,
-                    copy(ne: 'तपाईंको परिवार', en: 'Your family'),
-                  ),
+                  children: _listNodes(context, _treeRoot!, null),
                 )
               : _graph(context),
         ),
@@ -500,16 +497,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   ),
                 // The phone side that writes the file is Android only.
                 if (defaultTargetPlatform == TargetPlatform.android)
-                  TextButton.icon(
+                  TextButton(
                     key: const ValueKey('tree-book'),
                     onPressed: () => _open(FamilyBookScreen(
                         apiService: widget.apiService, focusId: _focusId)),
-                    icon: const Icon(Icons.menu_book_outlined),
-                    label: Text(
-                        copy(
-                            ne: 'वंशावली पुस्तक बनाउनुहोस्',
-                            en: 'Make a family book'),
-                        textAlign: TextAlign.center),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.menu_book_outlined),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            copy(
+                                ne: 'वंशावली पुस्तक बनाउनुहोस्',
+                                en: 'Make a family book'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
@@ -522,6 +528,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// Looking at someone else's part of the tree while we know where "me" is.
   bool get _away =>
       !_expired && widget.myPersonId != null && _focusId != widget.myPersonId;
+
+  bool _isMe(TreeNode node) =>
+      widget.myPersonId != null && node.id == widget.myPersonId;
+
+  /// "Parent", "Child" and the rest are counted from the person in the middle,
+  /// so say who that is whenever it is not the member.
+  Widget _seenFrom(BuildContext context) {
+    final name = _nodeName(context, _treeRoot!);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Text(
+        context.launchText(
+            ne: '$name बाट हेर्दा: अभिभावक, सन्तान भनेको $name को हो।',
+            en: 'Seen from $name: parent, child and so on mean $name’s.'),
+        key: const ValueKey('tree-seen-from'),
+        style: Theme.of(context).textTheme.bodyMedium,
+      ),
+    );
+  }
 
   Widget _backToMe(BuildContext context) => ActionChip(
         key: const ValueKey('tree-back-to-me'),
@@ -571,26 +596,30 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            if (_away)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: _backToMe(context),
-              ),
-            for (final direction in labels.keys)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(labels[direction]!),
-                  selected: _direction == direction,
-                  onSelected: (_) => setState(() => _direction = direction),
-                ),
-              ),
-            _depthChoice(context),
-          ],
+      // They go on to a second line rather than off the edge. With very large
+      // text the strip scrolls, so the tree keeps most of the screen.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height < 500
+                ? 48
+                : MediaQuery.sizeOf(context).height / 4),
+        child: SingleChildScrollView(
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              children: [
+                if (_away) _backToMe(context),
+                for (final direction in labels.keys)
+                  ChoiceChip(
+                    label: Text(labels[direction]!),
+                    selected: _direction == direction,
+                    onSelected: (_) => setState(() => _direction = direction),
+                  ),
+                _depthChoice(context),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -910,12 +939,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     );
   }
 
+  String _you(BuildContext context) =>
+      context.launchText(ne: 'तपाईं', en: 'You');
+
   /// Only what the server's structure says; neutral words, nothing guessed.
   String? _relation(BuildContext context, int? level) {
     final copy = context.launchText;
     return switch (level) {
       null => null,
-      0 => copy(ne: 'तपाईंको परिवार', en: 'Your family'),
+      0 => null,
       1 => copy(ne: 'अभिभावक', en: 'Parent'),
       2 => copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
       -1 => copy(ne: 'सन्तान', en: 'Child'),
@@ -935,9 +967,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }) {
     final focus = node.id == _treeRoot?.id;
     final deceased = node.livingStatus == LivingStatus.deceased;
-    final relation = spouse
-        ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
-        : _relation(context, level);
+    final relation = _isMe(node)
+        ? _you(context)
+        : spouse
+            ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
+            : _relation(context, level);
     final generation =
         focus || node.nameOnly ? _generationText(context, node) : null;
     final person = KeyedSubtree(
@@ -970,7 +1004,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return Column(mainAxisSize: MainAxisSize.min, children: [
       person,
       for (final chip in more)
-        Padding(padding: const EdgeInsets.only(top: 6), child: chip),
+        Padding(padding: const EdgeInsets.only(top: 12), child: chip),
     ]);
   }
 
@@ -1010,7 +1044,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ),
         onPressed: openThere,
         icon: Icon(up ? Icons.expand_less : Icons.expand_more, size: 20),
-        label: Text(copy(ne: '+$number थप', en: '+$count more')),
+        label: Text(up
+            ? copy(
+                ne: '+$number थप अभिभावक',
+                en: '+$count more ${count == 1 ? 'parent' : 'parents'}')
+            : copy(
+                ne: '+$number थप सन्तान',
+                en: '+$count more ${count == 1 ? 'child' : 'children'}')),
       ),
     );
   }
@@ -1037,7 +1077,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       if (other != null && other.trim().isNotEmpty && other != name) other,
       if (generation != null) generation,
       if (!node.nameOnly) _statusText(context, node),
-      if (focus) context.launchText(ne: 'तपाईंको परिवार', en: 'Your family'),
+      if (_isMe(node)) _you(context),
     ].join(', ');
   }
 
@@ -1050,31 +1090,44 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return context.launchText(ne: 'अज्ञात', en: 'Unknown');
   }
 
+  /// [relation] says whose parent, spouse or child [node] is; the person in
+  /// the middle has none.
   List<Widget> _listNodes(
-      BuildContext context, TreeNode node, String relation) {
+      BuildContext context, TreeNode node, String? relation) {
     final copy = context.launchText;
-    final labelName = _nodeName(context, node);
+    final name = _nodeName(context, node);
+    final me = _isMe(node);
+    final heading = [if (me) _you(context), if (relation != null) relation];
     return [
       Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text(relation, style: const TextStyle(fontSize: 14)),
+        child: heading.isEmpty
+            ? null
+            : Text(heading.join(' · '), style: const TextStyle(fontSize: 14)),
       ),
       _listRow(context, node),
-      ..._folded(context, node).map((more) =>
-          Align(alignment: AlignmentDirectional.centerStart, child: more)),
+      ..._folded(context, node).map((more) => Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child:
+                Align(alignment: AlignmentDirectional.centerStart, child: more),
+          )),
       if (_direction != 'Descendants')
         ...node.ancestors.expand(
           (ancestor) => _listNodes(
             context,
             ancestor,
-            '${copy(ne: 'पुर्खा', en: 'Ancestor')} · $labelName',
+            me
+                ? copy(ne: 'तपाईंका अभिभावक', en: 'Your parent')
+                : copy(ne: '$name का अभिभावक', en: 'Parent of $name'),
           ),
         ),
       ...node.spouses.expand(
         (spouse) => _listNodes(
           context,
           spouse,
-          '${copy(ne: 'जीवनसाथी', en: 'Spouse')} · $labelName',
+          me
+              ? copy(ne: 'तपाईंका जीवनसाथी', en: 'Your spouse')
+              : copy(ne: '$name का जीवनसाथी', en: 'Spouse of $name'),
         ),
       ),
       if (_direction != 'Ancestors')
@@ -1082,7 +1135,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           (child) => _listNodes(
             context,
             child,
-            '${copy(ne: 'सन्तान', en: 'Descendant')} · $labelName',
+            me
+                ? copy(ne: 'तपाईंका सन्तान', en: 'Your child')
+                : copy(ne: '$name का सन्तान', en: 'Child of $name'),
           ),
         ),
     ];

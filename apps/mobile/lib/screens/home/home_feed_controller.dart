@@ -57,7 +57,6 @@ class HomeFeedController extends ChangeNotifier {
   final Set<String> _busyPostLikes = {};
   final Set<String> _busyEventRsvps = {};
   String? _inlineError;
-  String? _postNoticeKey;
 
   // Buffered background update while user is scrolled down.
   List<Map<String, dynamic>>? _bufferedPosts;
@@ -66,6 +65,9 @@ class HomeFeedController extends ChangeNotifier {
   List<CultureArticle>? _bufferedCulture;
 
   int _requestEpoch = 0;
+
+  /// Its own count: a feed reload must not throw away the requests' answer.
+  int _linkEpoch = 0;
 
   bool get _current => !_disposed && api.pushSessionGeneration == _session;
   bool get feedLoading => _feedLoading;
@@ -77,7 +79,6 @@ class HomeFeedController extends ChangeNotifier {
   DateTime? get staleAt => _staleAt;
   bool get hasMoreOlderOnServer => _postsNextCursor != null;
   String? get inlineError => _inlineError;
-  String? get postNoticeKey => _postNoticeKey;
   List<CultureArticle> get cultureArticles => _cultureArticles;
   ElderQuestion? get elderQuestion => _elderQuestion;
 
@@ -89,13 +90,6 @@ class HomeFeedController extends ChangeNotifier {
 
   DateTime get _now => now?.call() ?? DateTime.now();
 
-  void clearPostNotice() {
-    if (_postNoticeKey != null) {
-      _postNoticeKey = null;
-      _notify();
-    }
-  }
-
   void clearInlineError() {
     if (_inlineError != null) {
       _inlineError = null;
@@ -106,6 +100,7 @@ class HomeFeedController extends ChangeNotifier {
   void _onSessionChanged() {
     if (_disposed || api.pushSessionGeneration == _session) return;
     _requestEpoch++;
+    _linkEpoch++;
     _incomingLinks = const [];
     _outgoingLinks = const [];
     _rawLinks = const {};
@@ -133,7 +128,7 @@ class HomeFeedController extends ChangeNotifier {
   /// Phase 1 (top): link requests for "Needs your reply". Tiny JSON call.
   Future<void> loadLinkRequests({bool force = false}) async {
     if (!_current || api.authToken == null) return;
-    final epoch = _requestEpoch;
+    final epoch = ++_linkEpoch;
     try {
       final asked = api.requestJson(
         '/genealogy/link-requests',
@@ -141,7 +136,7 @@ class HomeFeedController extends ChangeNotifier {
       )..ignore();
       if (_incomingLinks.isEmpty && _outgoingLinks.isEmpty) {
         final saved = await api.lastSeen.get('/genealogy/link-requests');
-        if (!_current || epoch != _requestEpoch) return;
+        if (!_current || epoch != _linkEpoch) return;
         if (saved != null) {
           final parsed = parseLinkRequestsResponse(saved.value);
           _incomingLinks = parsed.incoming;
@@ -151,16 +146,16 @@ class HomeFeedController extends ChangeNotifier {
         }
       }
       final raw = await asked;
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
       _incomingLinks = parsed.incoming;
       _outgoingLinks = parsed.outgoing;
       _rawLinks = parsed.rawById;
       _notify();
     } catch (_) {
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       final saved = await api.lastSeen.get('/genealogy/link-requests');
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       if (saved != null) {
         final parsed = parseLinkRequestsResponse(saved.value);
         _incomingLinks = parsed.incoming;
@@ -514,32 +509,6 @@ class HomeFeedController extends ChangeNotifier {
         _busyEventRsvps.remove(eventId);
         _notify();
       }
-    }
-  }
-
-  /// Creates a new post using the payload from `CommunityPostEditor`.
-  Future<bool> createPost(Map<String, dynamic> data) async {
-    if (!_current) return false;
-    _inlineError = null;
-    try {
-      final response = await api.requestJson(
-        '/community/posts',
-        method: 'POST',
-        data: data,
-        boundAccountId: api.chatAccountId,
-      );
-      if (!_current) return false;
-      final status = response is Map ? response['moderationStatus'] : null;
-      _postNoticeKey = status == 'PUBLISHED' ? 'posted' : 'sentForReview';
-      await _loadPostsPage(_requestEpoch, userInitiated: true);
-      _notify();
-      return true;
-    } catch (_) {
-      if (_current) {
-        _inlineError = 'post_failed';
-        _notify();
-      }
-      return false;
     }
   }
 

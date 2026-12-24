@@ -68,10 +68,14 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   String? _error;
   int _searchVersion = 0;
   AppTab _tab = AppTab.home;
+  final _menuOpen = ValueNotifier(false);
   final _scaffold = GlobalKey<ScaffoldState>();
   int _unread = 0;
   int _unreadSession = -1;
   int _unreadRequest = 0;
+  bool _unreadNotices = false;
+  int _noticeSession = -1;
+  int _noticeRequest = 0;
   String? _treeId;
   bool _familyLinkConfirmed = false;
   String? _myPersonId;
@@ -142,6 +146,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
     if (!widget.findFamilyOnOpen) _performSearch('');
     _loadUnread();
+    _loadUnreadNotices();
   }
 
   List<AppTabConfig> get _tabs => widget.tabs ?? visibleAppTabs;
@@ -154,7 +159,36 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadUnread();
+    if (state == AppLifecycleState.resumed) {
+      _loadUnread();
+      _loadUnreadNotices();
+    }
+  }
+
+  /// The bell's dot. Asked at the same moments as the Messages count.
+  Future<void> _loadUnreadNotices() async {
+    final api = widget.apiService;
+    if (api.authToken == null) return;
+    final session = api.pushSessionGeneration;
+    final request = ++_noticeRequest;
+    var waiting = false;
+    try {
+      final page = await api.requestJson('/notifications?limit=1',
+          boundAccountId: api.chatAccountId);
+      final count = page is Map ? page['unreadCount'] : null;
+      waiting = count is int && count > 0;
+    } catch (_) {
+      // No answer means no dot.
+    }
+    if (!mounted ||
+        request != _noticeRequest ||
+        session != api.pushSessionGeneration) {
+      return;
+    }
+    setState(() {
+      _unreadNotices = waiting;
+      _noticeSession = session;
+    });
   }
 
   /// Loaded on opening, on return from Messages and on resume; never polled.
@@ -241,6 +275,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   @override
   void dispose() {
+    _menuOpen.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     _searchController.dispose();
@@ -279,7 +314,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                             Navigator.pop(pageContext);
                             signIn();
                           }))));
-    if (mounted) await _loadUnread();
+    // Reading a chat also reads its notices.
+    if (mounted) await Future.wait([_loadUnread(), _loadUnreadNotices()]);
   }
 
   /// Switches to [tab]; a tab hidden in the layout opens as its own page.
@@ -343,18 +379,37 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget? _accountButton() {
     final copy = context.launchText;
     if (widget.apiService.authToken != null) {
+      final waiting = _unreadNotices &&
+          _noticeSession == widget.apiService.pushSessionGeneration;
       return IconButton(
-          tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
+          tooltip: waiting
+              ? copy(ne: 'नयाँ सूचनाहरू', en: 'New notifications')
+              : copy(ne: 'सूचनाहरू', en: 'Notifications'),
           style: roundIconStyle(context),
-          icon: AppIcon(AppGlyph.bell,
-              size: 24, color: context.colors.text),
-          onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                  builder: (_) => NotificationInboxScreen(
-                      apiService: widget.apiService,
-                      onEnablePush: widget.onEnablePush,
-                      onDisablePush: widget.onDisablePush))));
+          icon: Stack(clipBehavior: Clip.none, children: [
+            AppIcon(AppGlyph.bell, size: 24, color: context.colors.text),
+            if (waiting)
+              Positioned(
+                right: -1,
+                top: -1,
+                child: Container(
+                    key: const Key('notifications-dot'),
+                    width: 10,
+                    height: 10,
+                    decoration: const BoxDecoration(
+                        color: AppTheme.sindoor, shape: BoxShape.circle)),
+              ),
+          ]),
+          onPressed: () async {
+            await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => NotificationInboxScreen(
+                        apiService: widget.apiService,
+                        onEnablePush: widget.onEnablePush,
+                        onDisablePush: widget.onDisablePush)));
+            if (mounted) await _loadUnreadNotices();
+          });
     }
     if (widget.onSignIn == null) return null;
     return IconButton(
@@ -391,17 +446,22 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     final chooser = _tab == AppTab.tree && _treeId == null;
     // Back closes the menu, then returns to Home, and leaves the app only from
     // there.
-    return PopScope(
-      canPop: _tab == AppTab.home || !_shows(AppTab.home),
+    return ValueListenableBuilder(
+      valueListenable: _menuOpen,
+      builder: (context, menuOpen, page) => PopScope(
+      // Android asks beforehand whether Back may leave, so an open menu counts.
+      canPop: !menuOpen && (_tab == AppTab.home || !_shows(AppTab.home)),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final scaffold = _scaffold.currentState;
         if (scaffold?.isDrawerOpen == true) {
           scaffold!.closeDrawer();
-        } else {
+        } else if (_tab != AppTab.home && _shows(AppTab.home)) {
           _selectTab(AppTab.home);
         }
       },
+      child: page!,
+      ),
       child: Scaffold(
       key: _scaffold,
       appBar: chooser
@@ -415,6 +475,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           : null,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
+      onDrawerChanged: (open) => _menuOpen.value = open,
       drawer: AppMenu(
           api: widget.apiService,
           selectedPerson: _selectedPerson,
@@ -612,7 +673,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         Semantics(
             liveRegion: true,
             label: context.launchText(
-                ne: 'खोज हुँदैछ', en: 'Searching family records'),
+                ne: 'खोज हुँदैछ', en: 'Searching the family tree'),
             child: const LinearProgressIndicator()),
       // Home has its own line for a lost signal.
       if (_error != null && (!home || searching))
@@ -685,8 +746,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                 style:
                                     Theme.of(context).textTheme.bodySmall),
                           if ([
-                                if (person.branchName?.isNotEmpty == true)
-                                  person.branchName!,
+                                if (person.branchDisplayName(usesNepali)
+                                    case final branch?)
+                                  branch,
                                 if (person.generation case final generation?)
                                   copy(
                                       ne: 'पुस्ता ${context.bsNumber(generation)}',

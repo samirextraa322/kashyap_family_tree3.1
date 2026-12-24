@@ -12,6 +12,7 @@ import { DuplicateRepository } from '../../database/repositories/duplicate.repos
 import { personNameKeyColumns } from '../../database/repositories/name-keys';
 import { hasUsableName } from '../../common/matching/name-matcher';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { isoDay } from './life-dates';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import {
   ErrorCode,
@@ -129,7 +130,7 @@ export class DuplicateService {
 
     const names = await this.personRepo.findNamesByPersonId(personId, client);
     if (names.length === 0) return;
-    const adYear = person.birth_date_ad ? new Date(person.birth_date_ad).getUTCFullYear() : undefined;
+    const adYear = Number(isoDay(person.birth_date_ad)?.slice(0, 4)) || undefined;
     const matches = await this.duplicateRepo.findPotentialDuplicateMatches(
       names[0].full_name,
       person.branch_id,
@@ -811,11 +812,11 @@ export class DuplicateService {
       branchName: branchRes.rows[0]?.name_nepali || undefined,
       birthYearBs: person.birth_year_bs,
       birthDateBs: person.birth_date_bs,
-      birthDateAd: person.birth_date_ad,
+      birthDateAd: isoDay(person.birth_date_ad) ?? undefined,
       birthPlace: person.birth_place,
       deathYearBs: person.death_year_bs,
       deathDateBs: person.death_date_bs,
-      deathDateAd: person.death_date_ad,
+      deathDateAd: isoDay(person.death_date_ad) ?? undefined,
       deathPlace: person.death_place,
       gotra: person.gotra,
       kuldevata: person.kuldevata,

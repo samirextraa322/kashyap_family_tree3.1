@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 const _disputeLabelsNe = <String, String>{
   'title': 'गलत व्यक्ति जोडिएको',
@@ -13,10 +15,10 @@ const _disputeLabelsNe = <String, String>{
   'resolve': 'यो सन्देश हटाउनुहोस्',
   'closeConfirm':
       'यो नपठाई हटाउन चाहन्छु। पहिले नै पुगेको भए जाँच जारी रहन्छ।',
-  'refresh': 'ताजा गर्नुहोस्',
+  'refresh': 'फेरि लोड गर्नुहोस्',
   'older': 'पुराना हेर्नुहोस्',
   'unavailable':
-      'पुग्यो कि पुगेन थाहा भएन। फेरि पठाउनुहोस् वा ताजा गर्नुहोस्।',
+      'पुग्यो कि पुगेन थाहा भएन। फेरि पठाउनुहोस् वा फेरि लोड गर्नुहोस्।',
 };
 
 const _disputeLabelsEn = <String, String>{
@@ -161,15 +163,34 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
       'clan_record': copy(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
     };
     const gap = SizedBox(height: 16);
-    return Scaffold(appBar:AppBar(title:Text(labels['title']!)),
-    body:!_current?Center(child:Text(cLabels['session']!)):SingleChildScrollView(controller:_scroll,padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(_loading||_saving||_uploading)const Center(child:CircularProgressIndicator()),
-      if(errorMessage!=null)Semantics(liveRegion:true,child:Text(errorMessage)),
-      if(noticeMessage!=null)Semantics(liveRegion:true,child:Text(noticeMessage)),
+    return Scaffold(appBar:AppBar(
+      leading: Navigator.maybeOf(context)?.canPop() == true
+          ? IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.maybeOf(context)?.pop(),
+              icon: const AppIcon(AppGlyph.back, size: 24),
+            )
+          : null,
+      title:Text(labels['title']!),
+      actions: [
+        IconButton(
+          tooltip: labels['refresh'],
+          icon: const Icon(Icons.refresh),
+          onPressed: _loading || _saving || _uploading || !_current ? null : () => _load(),
+        ),
+      ],
+    ),
+    body:!_current?Center(child:Text(cLabels['session']!)):SingleChildScrollView(controller:_scroll,padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(_loading||_saving||_uploading)const Padding(padding:EdgeInsets.only(bottom:12),child:Center(child:CircularProgressIndicator())),
+      if(errorMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(14)),child:Semantics(liveRegion:true,child:Text(errorMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent)))),
+      if(noticeMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.green.withValues(alpha:0.1),borderRadius:BorderRadius.circular(14)),child:Semantics(liveRegion:true,child:Text(noticeMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.green)))),
       if(_api.hasPendingDispute)...[
-        ElevatedButton(onPressed:_saving||_loading||_uploading?null:_submit,child:Text(labels['retry']!)),
-        CheckboxListTile(key:const ValueKey('dispute-close-confirm'),value:_closeConfirmed,onChanged:_saving||_loading||_uploading?null:(value){if(_current)setState(()=>_closeConfirmed=value??false);},title:Text(labels['closeConfirm']!)),
+        FilledButton(onPressed:_saving||_loading||_uploading?null:_submit,child:Text(labels['retry']!)),
+        const SizedBox(height: 8),
+        CheckboxListTile(key:const ValueKey('dispute-close-confirm'),contentPadding:EdgeInsets.zero,value:_closeConfirmed,onChanged:_saving||_loading||_uploading?null:(value){if(_current)setState(()=>_closeConfirmed=value??false);},title:Text(labels['closeConfirm']!)),
+        const SizedBox(height: 8),
         OutlinedButton(onPressed:_closeConfirmed&&!_saving&&!_loading&&!_uploading?_resolve:null,child:Text(labels['resolve']!)),
+        gap,
       ],
       if(widget.personId!=null&&!_api.hasPendingDispute)...[
         Text(copy(ne:'यो प्रोफाइल गलत मानिसको खातामा जोडिएको छ?',en:'Is this profile linked to the wrong person?'),style:Theme.of(context).textTheme.titleLarge),
@@ -180,23 +201,28 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         gap,
         Text(copy(ne:'फोटो पठाउने (ऐच्छिक)',en:'Add a photo (optional)'),style:Theme.of(context).textTheme.titleMedium),
         const SizedBox(height:8),
-        Text(cLabels['notice']!),
-        CheckboxListTile(key:const ValueKey('dispute-evidence-notice'),value:_notice,onChanged:_editable?(value){if(_editable)setState(()=>_notice=value??false);}:null,title:Text(cLabels['noticeCheck']!)),
+        Text(cLabels['notice']!,style:Theme.of(context).textTheme.bodySmall),
+        CheckboxListTile(key:const ValueKey('dispute-evidence-notice'),contentPadding:EdgeInsets.zero,value:_notice,onChanged:_editable?(value){if(_editable)setState(()=>_notice=value??false);}:null,title:Text(cLabels['noticeCheck']!)),
+        const SizedBox(height: 8),
         DropdownButtonFormField<String>(isExpanded: true, initialValue:_type,decoration:InputDecoration(labelText:cLabels['evidenceCategory']),items:[
           for(final type in evidenceTypes.entries)DropdownMenuItem(value:type.key,child:Text(type.value)),
         ],onChanged:_editable?(value){if(_editable&&value!=null)setState(()=>_type=value);}:null),
         const SizedBox(height:12),
         OutlinedButton(onPressed:_editable&&_notice&&_evidence.length<5?_upload:null,child:Text(cLabels['upload']!)),
-        for(final item in _evidence)ListTile(title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
-        CheckboxListTile(key:const ValueKey('dispute-confirm'),value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
-        ElevatedButton(onPressed:_editable&&_confirm&&!_loading?_submit:null,child:Text(labels['submit']!)),
+        for(final item in _evidence)ListTile(contentPadding:EdgeInsets.zero,title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
+        const SizedBox(height: 8),
+        CheckboxListTile(key:const ValueKey('dispute-confirm'),contentPadding:EdgeInsets.zero,value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
+        const SizedBox(height: 12),
+        FilledButton(onPressed:_editable&&_confirm&&!_loading?_submit:null,child:Text(labels['submit']!)),
         gap,
       ],
-      OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(),child:Text(labels['refresh']!)),
-      for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(statuses[item['status']]!),Text(item['reason'] as String),if(item['resolutionNotes']!=null)Text(item['resolutionNotes'] as String),
+      for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(statuses[item['status']]!,style:Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height:4),
+        Text(item['reason'] as String),
+        if(item['resolutionNotes']!=null)...[const SizedBox(height:4),Text(item['resolutionNotes'] as String,style:Theme.of(context).textTheme.bodySmall)],
       ]))),
-      if(_cursor!=null)OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(_cursor),child:Text(labels['older']!)),
+      if(_cursor!=null)...[const SizedBox(height:12),OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(_cursor),child:Text(labels['older']!))],
     ])));
   }
 }

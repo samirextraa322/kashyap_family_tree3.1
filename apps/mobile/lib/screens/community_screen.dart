@@ -26,6 +26,7 @@ class CommunityScreen extends StatefulWidget {
     this.onFindFamily,
     this.onSignIn,
     this.messagesAction,
+    this.draft,
   });
 
   final GenealogyApiService apiService;
@@ -33,6 +34,9 @@ class CommunityScreen extends StatefulWidget {
   final VoidCallback? onFindFamily;
   final VoidCallback? onSignIn;
   final Widget? messagesAction;
+
+  /// A post written on another page, sent as soon as this one opens.
+  final Map<String, dynamic>? draft;
 
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
@@ -67,6 +71,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
     unawaited(_loadCapabilities());
     if (!widget.reelsOnly) unawaited(_loadRoles());
     _load();
+    final draft = widget.draft;
+    if (draft != null) unawaited(_send(draft));
   }
 
   Future<void> _loadCapabilities() async {
@@ -217,6 +223,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
       MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
     );
     if (result == null || !_current) return;
+    await _send(result);
+  }
+
+  Future<void> _send(Map<String, dynamic> result) async {
     final photo = result.remove('photo') as CommunityPickedPhoto?;
     final outgoing = _Outgoing(result, photo);
     setState(() {
@@ -224,6 +234,35 @@ class _CommunityScreenState extends State<CommunityScreen> {
       _outgoing.insert(0, outgoing);
     });
     await _deliver(outgoing);
+  }
+
+  Future<void> _leaveUnsent() async {
+    final copy = context.launchText;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+            copy(ne: 'पोस्ट अझै पठाइएको छैन', en: 'Your post is not sent yet')),
+        content: Text(copy(
+            ne: 'अहिले फर्केमा यो हराउन सक्छ।',
+            en: 'It may be lost if you go back now.')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'फर्कनुहोस्', en: 'Go back')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy(ne: 'यहीँ बस्नुहोस्', en: 'Stay')),
+          ),
+        ],
+      ),
+    );
+    if (leave != true || !_current) return;
+    setState(_outgoing.clear);
+    // The route learns that it may close on the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) Navigator.of(context).pop();
   }
 
   /// The post already on the server after a send whose answer never arrived.
@@ -701,7 +740,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
               child: IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                onPressed: () => Navigator.maybeOf(context)?.maybePop(),
                 icon: const AppIcon(AppGlyph.back, size: 24),
               ),
             ),
@@ -797,230 +836,243 @@ class _CommunityScreenState extends State<CommunityScreen> {
             en: 'See announcements, updates, and memories shared by family members.',
           );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            if (!widget.reelsOnly) const SizedBox(height: 4),
-            _buildHeader(context),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : PullToRefresh(
-                      onRefresh: _busy ? () async {} : _load,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.only(bottom: 120 + bottomInset),
-                        children: [
-                          if (showMembership)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                              child: SocialMembershipCard(
-                                api: widget.apiService,
-                                access: _access,
-                                purpose: purpose,
-                                onRefresh: _load,
-                                onFindFamily: widget.onFindFamily,
-                                onSignIn: widget.onSignIn,
-                              ),
-                            ),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                              child: HeritageEmpty(
-                                icon: Icons.info_outline,
-                                message: _error!,
-                                action: TextButton(
-                                  onPressed: _busy ? null : _load,
-                                  child: Text(
+    return PopScope(
+        // As a tab the page is kept; as a page of its own it would be lost.
+        canPop: widget.draft == null || _outgoing.isEmpty,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _leaveUnsent();
+        },
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                if (!widget.reelsOnly) const SizedBox(height: 4),
+                _buildHeader(context),
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : PullToRefresh(
+                          onRefresh: _busy ? () async {} : _load,
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.only(bottom: 120 + bottomInset),
+                            children: [
+                              if (showMembership)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                                  child: SocialMembershipCard(
+                                    api: widget.apiService,
+                                    access: _access,
+                                    purpose: purpose,
+                                    onRefresh: _load,
+                                    onFindFamily: widget.onFindFamily,
+                                    onSignIn: widget.onSignIn,
+                                  ),
+                                ),
+                              if (_error != null)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                                  child: HeritageEmpty(
+                                    icon: Icons.info_outline,
+                                    message: _error!,
+                                    action: TextButton(
+                                      onPressed: _busy ? null : _load,
+                                      child: Text(
+                                        _reels
+                                            ? copy(
+                                                ne: 'रिल्स फेरि लोड गर्नुहोस्',
+                                                en: 'Retry reels',
+                                              )
+                                            : copy(
+                                                ne: 'समुदाय फेरि लोड गर्नुहोस्',
+                                                en: 'Retry community',
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (admitted && _canCompose)
+                                _buildComposerPrompt(context, compose),
+                              if (admitted && noticeText != null)
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Container(
+                                    margin: const EdgeInsets.fromLTRB(
+                                      20,
+                                      0,
+                                      20,
+                                      12,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: context.colors.green.withValues(
+                                        alpha: 0.1,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Text(
+                                      noticeText,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: context.colors.green,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              // Kept on screen even when the page cannot load.
+                              if (!_queue && !_reels)
+                                for (final outgoing in _outgoing)
+                                  _buildOutgoing(context, outgoing),
+                              if (!widget.reelsOnly &&
+                                  // One choice alone is no choice.
+                                  (_reelsEnabled || _canModerate) &&
+                                  (admitted || (_reels && !showMembership)))
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      ChoiceChip(
+                                        label: Text(
+                                            copy(ne: 'समाचार', en: 'Feed')),
+                                        selected: !_queue && !_reels,
+                                        onSelected:
+                                            _busy ? null : (_) => _selectFeed(),
+                                      ),
+                                      if (_reelsEnabled)
+                                        ChoiceChip(
+                                          label: Text(
+                                            copy(ne: 'भिडियो', en: 'Reels'),
+                                          ),
+                                          selected: _reels,
+                                          onSelected: _busy
+                                              ? null
+                                              : (_) => _selectFeed(reels: true),
+                                        ),
+                                      if (_canModerate && _error == null)
+                                        ChoiceChip(
+                                          label: Text(
+                                            copy(
+                                                ne: 'समीक्षा',
+                                                en: 'Moderation'),
+                                          ),
+                                          selected: _queue,
+                                          onSelected: _busy
+                                              ? null
+                                              : (_) => _selectFeed(queue: true),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              if (admitted && !_queue && _posts.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                  ),
+                                  child: HeritageHeading(
                                     _reels
                                         ? copy(
-                                            ne: 'रिल्स फेरि लोड गर्नुहोस्',
-                                            en: 'Retry reels',
+                                            ne: 'पारिवारिक भिडियो',
+                                            en: 'Family reels',
                                           )
                                         : copy(
-                                            ne: 'समुदाय फेरि लोड गर्नुहोस्',
-                                            en: 'Retry community',
+                                            ne: 'हाम्रो समुदाय',
+                                            en: 'Our community',
                                           ),
+                                    subtitle: purpose,
+                                    icon: _reels
+                                        ? Icons.video_library_outlined
+                                        : Icons.groups_outlined,
                                   ),
                                 ),
-                              ),
-                            ),
-                          if (admitted && _canCompose)
-                            _buildComposerPrompt(context, compose),
-                          if (admitted && noticeText != null)
-                            Semantics(
-                              liveRegion: true,
-                              child: Container(
-                                margin: const EdgeInsets.fromLTRB(
-                                  20,
-                                  0,
-                                  20,
-                                  12,
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.colors.green.withValues(
-                                    alpha: 0.1,
+                              if (admitted && _posts.isEmpty && _error == null)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
                                   ),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Text(
-                                  noticeText,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        color: context.colors.green,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                ),
-                              ),
-                            ),
-                          if (admitted && !_queue && !_reels)
-                            for (final outgoing in _outgoing)
-                              _buildOutgoing(context, outgoing),
-                          if (!widget.reelsOnly &&
-                              // One choice alone is no choice.
-                              (_reelsEnabled || _canModerate) &&
-                              (admitted || (_reels && !showMembership)))
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  ChoiceChip(
-                                    label: Text(copy(ne: 'समाचार', en: 'Feed')),
-                                    selected: !_queue && !_reels,
-                                    onSelected:
-                                        _busy ? null : (_) => _selectFeed(),
-                                  ),
-                                  if (_reelsEnabled)
-                                    ChoiceChip(
-                                      label: Text(
-                                        copy(ne: 'भिडियो', en: 'Reels'),
-                                      ),
-                                      selected: _reels,
-                                      onSelected: _busy
-                                          ? null
-                                          : (_) => _selectFeed(reels: true),
-                                    ),
-                                  if (_canModerate && _error == null)
-                                    ChoiceChip(
-                                      label: Text(
-                                        copy(ne: 'समीक्षा', en: 'Moderation'),
-                                      ),
-                                      selected: _queue,
-                                      onSelected: _busy
-                                          ? null
-                                          : (_) => _selectFeed(queue: true),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          if (admitted && !_queue && _posts.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              child: HeritageHeading(
-                                _reels
-                                    ? copy(
-                                        ne: 'पारिवारिक भिडियो',
-                                        en: 'Family reels',
-                                      )
-                                    : copy(
-                                        ne: 'हाम्रो समुदाय',
-                                        en: 'Our community',
-                                      ),
-                                subtitle: purpose,
-                                icon: _reels
-                                    ? Icons.video_library_outlined
-                                    : Icons.groups_outlined,
-                              ),
-                            ),
-                          if (admitted && _posts.isEmpty && _error == null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              child: HeritageEmpty(
-                                icon: _reels
-                                    ? Icons.video_library_outlined
-                                    : Icons.forum_outlined,
-                                message: _reels
-                                    ? copy(
-                                        ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
-                                        en: 'No family reels to show yet. New videos go through moderation.',
-                                      )
-                                    : _queue
+                                  child: HeritageEmpty(
+                                    icon: _reels
+                                        ? Icons.video_library_outlined
+                                        : Icons.forum_outlined,
+                                    message: _reels
                                         ? copy(
-                                            ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।',
-                                            en: 'No posts awaiting review',
+                                            ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
+                                            en: 'No family reels to show yet. New videos go through moderation.',
                                           )
-                                        : copy(
-                                            ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
-                                            en: 'No posts yet. Share a family update to get started.',
-                                          ),
-                              ),
-                            ),
-                          for (var i = 0; i < _posts.length; i++) ...[
-                            if (i > 0)
-                              ColoredBox(
-                                color: context.colors.stone,
-                                child: const SizedBox(
-                                  height: 8,
-                                  width: double.infinity,
+                                        : _queue
+                                            ? copy(
+                                                ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।',
+                                                en: 'No posts awaiting review',
+                                              )
+                                            : copy(
+                                                ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
+                                                en: 'No posts yet. Share a family update to get started.',
+                                              ),
+                                  ),
                                 ),
-                              ),
-                            CommunityPostCard(
-                              api: widget.apiService,
-                              photoCache: _photoCache,
-                              post: _posts[i] as Map,
-                              busy: _busy,
-                              showReels: _reelsEnabled || widget.reelsOnly,
-                              onLike: () => _action(() async {
-                                final post = _posts[i] as Map;
-                                await widget.apiService.requestJson(
-                                  '/community/posts/${post['id']}/like',
-                                  method: 'PUT',
-                                  data: {'liked': post['isLiked'] != true},
-                                );
-                              }),
-                              onComments: () async {
-                                final post = _posts[i] as Map;
-                                await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => CommunityCommentsScreen(
-                                      api: widget.apiService,
-                                      post: post,
+                              for (var i = 0; i < _posts.length; i++) ...[
+                                if (i > 0)
+                                  ColoredBox(
+                                    color: context.colors.stone,
+                                    child: const SizedBox(
+                                      height: 8,
+                                      width: double.infinity,
                                     ),
                                   ),
-                                );
-                                if (mounted) {
-                                  await _load();
-                                }
-                              },
-                              onMenuSelected: (action) =>
-                                  _handleMenuAction(_posts[i] as Map, action),
-                              onPlayReel: () =>
-                                  _playReel((_posts[i] as Map)['id'] as String),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                                CommunityPostCard(
+                                  api: widget.apiService,
+                                  photoCache: _photoCache,
+                                  post: _posts[i] as Map,
+                                  busy: _busy,
+                                  showReels: _reelsEnabled || widget.reelsOnly,
+                                  onLike: () => _action(() async {
+                                    final post = _posts[i] as Map;
+                                    await widget.apiService.requestJson(
+                                      '/community/posts/${post['id']}/like',
+                                      method: 'PUT',
+                                      data: {'liked': post['isLiked'] != true},
+                                    );
+                                  }),
+                                  onComments: () async {
+                                    final post = _posts[i] as Map;
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => CommunityCommentsScreen(
+                                          api: widget.apiService,
+                                          post: post,
+                                        ),
+                                      ),
+                                    );
+                                    if (mounted) {
+                                      await _load();
+                                    }
+                                  },
+                                  onMenuSelected: (action) => _handleMenuAction(
+                                      _posts[i] as Map, action),
+                                  onPlayReel: () => _playReel(
+                                      (_posts[i] as Map)['id'] as String),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
 }
 

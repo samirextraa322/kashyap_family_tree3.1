@@ -112,17 +112,26 @@ class EventSummary extends StatelessWidget {
 
 /// The three replies, with the member's own answer ticked.
 class EventReplyButtons extends StatelessWidget {
-  const EventReplyButtons(
-      {super.key, required this.selected, required this.onSelected});
+  const EventReplyButtons({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    this.keyPrefix = 'detail-rsvp',
+    this.compact = false,
+  });
 
   final Object? selected;
   final ValueChanged<String>? onSelected;
+  final String keyPrefix;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final select = onSelected;
-    final style = Theme.of(context).textTheme.titleMedium;
+    final style = compact
+        ? Theme.of(context).textTheme.bodyMedium
+        : Theme.of(context).textTheme.titleMedium;
     return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final option in {
         'GOING': copy(ne: 'जानेछु', en: 'Going'),
@@ -130,7 +139,7 @@ class EventReplyButtons extends StatelessWidget {
         'DECLINED': copy(ne: 'जान सक्दिन', en: 'Can’t go'),
       }.entries)
         ChoiceChip(
-          key: ValueKey('detail-rsvp-${option.key}'),
+          key: ValueKey('$keyPrefix-${option.key}'),
           label: Text(option.value),
           labelStyle: style?.copyWith(
               color: selected == option.key
@@ -141,7 +150,9 @@ class EventReplyButtons extends StatelessWidget {
                   ? context.colors.accent
                   : context.colors.outline,
               width: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+              : const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           showCheckmark: true,
           checkmarkColor: context.colors.accent,
           selected: selected == option.key,

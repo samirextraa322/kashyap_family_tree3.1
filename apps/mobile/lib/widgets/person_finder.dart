@@ -17,6 +17,8 @@ class PersonFinder extends StatefulWidget {
     required this.onTap,
     required this.trailing,
     this.enabled = true,
+    this.note,
+    this.clearOnTap = false,
   });
 
   final GenealogyApiService api;
@@ -24,6 +26,12 @@ class PersonFinder extends StatefulWidget {
   final ValueChanged<PersonSummary> onTap;
   final Widget Function(PersonSummary person) trailing;
   final bool enabled;
+
+  /// Why this person cannot be chosen, in the app's language; null when they can.
+  final String? Function(PersonSummary person)? note;
+
+  /// Empties the box after a choice, ready for the next name.
+  final bool clearOnTap;
 
   @override
   State<PersonFinder> createState() => _PersonFinderState();
@@ -85,6 +93,13 @@ class _PersonFinderState extends State<PersonFinder> {
     }
   }
 
+  void _choose(PersonSummary person) {
+    widget.onTap(person);
+    if (!widget.clearOnTap) return;
+    _query.clear();
+    _search();
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -137,8 +152,15 @@ class _PersonFinderState extends State<PersonFinder> {
               deceased: person.livingStatus == LivingStatus.deceased,
             ),
             title: Text(person.displayName(nepali)),
-            trailing: widget.trailing(person),
-            onTap: widget.enabled ? () => widget.onTap(person) : null,
+            subtitle: widget.note?.call(person) == null
+                ? null
+                : Text(widget.note!(person)!),
+            trailing: widget.note?.call(person) == null
+                ? widget.trailing(person)
+                : null,
+            onTap: widget.enabled && widget.note?.call(person) == null
+                ? () => _choose(person)
+                : null,
           ),
       ],
     );

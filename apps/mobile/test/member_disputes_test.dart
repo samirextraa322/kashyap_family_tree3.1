@@ -30,7 +30,7 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api,personId:person)));await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Original synthetic reason');
   await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pump();
-  final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
+  final submit=find.widgetWithText(FilledButton,disputeLabels()['submit']!);
   await tester.ensureVisible(submit);await tester.tap(submit);await tester.pump();await tester.pump();
   final confirmation=find.byKey(const ValueKey('dispute-close-confirm'));
   final recovery=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
@@ -63,14 +63,14 @@ void main(){
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
-  final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
+  final submit=find.widgetWithText(FilledButton,disputeLabels()['submit']!);
   // The button is below the lazily built part of this short screen.
   await tester.scrollUntilVisible(submit,150,scrollable:find.byType(Scrollable).first);
   await tester.ensureVisible(submit);await tester.pumpAndSettle();
   await tester.tap(submit);await tester.pumpAndSettle();
   expect(api.hasPendingDispute,isTrue);
   expect(find.text(disputeLabels()['unavailable']!).hitTestable(),findsOneWidget);
-  expect(find.widgetWithText(ElevatedButton,disputeLabels()['retry']!).hitTestable(),findsOneWidget);
+  expect(find.widgetWithText(FilledButton,disputeLabels()['retry']!).hitTestable(),findsOneWidget);
   expect(find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!),findsOneWidget);
  });
 
@@ -175,7 +175,7 @@ void main(){
  testWidgets('failed history refresh clears old private case and hides raw diagnostic',(tester)async{
   var reads=0;final api=GenealogyApiService(client:MockClient((_)async=>++reads==1?jsonResponse({'items':[{'id':dispute,'status':'OPEN','reason':'Old private case'}],'nextCursor':null}):http.Response('{"message":"Private SQL diagnostic"}',403)))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api)));await tester.pumpAndSettle();
-  await tester.tap(find.text(disputeLabels()['refresh']!));await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip(disputeLabels()['refresh']!));await tester.pumpAndSettle();
   expect(find.text('Old private case'),findsNothing);expect(find.textContaining('Private SQL'),findsNothing);
  });
 }

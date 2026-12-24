@@ -46,7 +46,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Event history'));
     await tester.pumpAndSettle();
-    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
+    expect(find.text('Update 3 · Cancelled'), findsOneWidget);
   });
   testWidgets('organizer cancellation sends current version and disables RSVP after reload', (tester) async {
     var cancelled = false;

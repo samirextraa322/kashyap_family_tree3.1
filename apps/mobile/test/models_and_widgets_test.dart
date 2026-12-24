@@ -8,6 +8,20 @@ import 'native_session_test.dart' show MemorySessionStore;
 
 void main() {
   group('Genealogy Mobile Models Contract Test Suite', () {
+    test('a branch is named in the chosen language, and in Nepali when there is no English name', () {
+      PersonSummary person(String? english) => PersonSummary.fromJson({
+            'id': 'p-1',
+            'primaryNameNepali': 'माया (परीक्षण)',
+            'gender': 'FEMALE',
+            'livingStatus': 'LIVING',
+            'branchName': 'कास्की शाखा',
+            'branchNameEnglish': english,
+          });
+      expect(person('Kaski branch').branchDisplayName(false), 'Kaski branch');
+      expect(person('Kaski branch').branchDisplayName(true), 'कास्की शाखा');
+      expect(person(null).branchDisplayName(false), 'कास्की शाखा');
+    });
+
     test('PersonSummary.fromJson correctly deserializes contracts/genealogy.ts payload', () {
       final json = {
         'id': 'p-101',

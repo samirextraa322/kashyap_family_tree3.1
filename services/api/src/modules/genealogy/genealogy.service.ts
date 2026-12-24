@@ -1,5 +1,5 @@
 import { isLivingMinor } from '../../common/privacy/known-minor';
-import { assertLifeDates } from './life-dates';
+import { assertLifeDates, isoDay } from './life-dates';
 import {
   Injectable,
   NotFoundException,
@@ -616,7 +616,7 @@ export class GenealogyService {
             death_date_bs: dto.deathDateBs,
             death_date_ad: dto.deathDateAd,
             death_place: dto.deathPlace,
-            gotra: dto.gotra || 'कश्यप',
+            gotra: dto.gotra,
             kuldevata: dto.kuldevata,
             mool_ghar: dto.moolGhar,
             current_address: dto.currentAddress,
@@ -1016,13 +1016,13 @@ export class GenealogyService {
         branchNameEnglish,
         birthYearBs: person.birth_year_bs,
         birthDateBs: person.birth_date_bs,
-        birthDateAd: person.birth_date_ad,
+        birthDateAd: isoDay(person.birth_date_ad) ?? undefined,
         birthDateBsOnly: !!bsOnlyLabel(person.birth_date_bs, person.birth_date_ad),
         birthDateLabel: bsOnlyLabel(person.birth_date_bs, person.birth_date_ad) ?? undefined,
         birthPlace: person.birth_place,
         deathYearBs: person.death_year_bs,
         deathDateBs: person.death_date_bs,
-        deathDateAd: person.death_date_ad,
+        deathDateAd: isoDay(person.death_date_ad) ?? undefined,
         deathDateBsOnly: !!bsOnlyLabel(person.death_date_bs, person.death_date_ad),
         deathDateLabel: bsOnlyLabel(person.death_date_bs, person.death_date_ad) ?? undefined,
         deathPlace: person.death_place,

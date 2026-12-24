@@ -459,4 +459,26 @@ describe('FAMILY-IMPORT-2 full rules (BS dates, minor protection, spouse links, 
       .send({ sourceHash: singleAdminBatch.sourceHash })
       .expect(201);
   });
+
+  it('lets an admin correct two SAME answers that were given the wrong way round, in one save', async () => {
+    const seed = async (): Promise<string> =>
+      (await db.query("INSERT INTO persons(branch_id,generation,gender,living_status) VALUES($1,2,'MALE','LIVING') RETURNING id", [branchA])).rows[0].id;
+    const [first, second] = [await seed(), await seed()];
+    const { batch } = await stageAndCheck('V2_SWAP', branchA, {
+      persons: [makePerson('R-1', 'काल्पनिक दाजु'), makePerson('R-2', 'काल्पनिक भाइ')],
+    });
+    const save = (decisions: unknown[]) =>
+      request(app.getHttpServer()).post(`${base}/${batch.id}/match-decisions`).set(auth(admin1)).send({ sourceHash: batch.sourceHash, decisions });
+    const same = (sourceId: string, targetPersonId: string) => ({ sourceId, decision: 'SAME', targetPersonId });
+    await save([same('R-1', first), same('R-2', second)]).expect(201);
+
+    const swapped = await save([same('R-1', second), same('R-2', first)]).expect(201);
+    const targets = (body: { decisions: Array<{ sourceId: string; targetPersonId: string | null }> }) =>
+      Object.fromEntries(body.decisions.map((d) => [d.sourceId, d.targetPersonId]));
+    expect(targets(swapped.body)).toEqual({ 'R-1': second, 'R-2': first });
+
+    // One row lets go of the person that the other row takes.
+    const handedOver = await save([same('R-1', first), { sourceId: 'R-2', decision: 'DIFFERENT' }]).expect(201);
+    expect(targets(handedOver.body)).toEqual({ 'R-1': first, 'R-2': null });
+  });
 });

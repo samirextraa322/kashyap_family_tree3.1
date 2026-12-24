@@ -8,7 +8,7 @@
  * Composition (10 persons): 2 grandparents, 3 children, 2 spouses, 3 grandchildren.
  * The brief's "3 children with spouses" would be 11 people, so one child is unmarried
  * to keep the stated total of 10. No dates, Tithi values or gotra are invented: dates
- * stay unset and the repository's default gotra is used.
+ * and gotra stay unset.
  *
  * Guards: refuses unless NODE_ENV === "development" and DATABASE_URL is set.
  *

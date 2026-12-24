@@ -646,7 +646,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   String _relativeDescription(BuildContext context, PersonSummary person) => [
         if (person.secondaryName(context.usesNepali) case final other?) other,
-        if (person.branchName?.isNotEmpty == true) person.branchName!,
+        if (person.branchDisplayName(context.usesNepali) case final branch?) branch,
         if (person.generation != null)
           context.launchText(
               ne: 'पुस्ता ${localDigits('${person.generation}', nepali: true)}',

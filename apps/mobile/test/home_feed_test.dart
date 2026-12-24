@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +11,7 @@ import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_builder.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_controller.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_models.dart';
 import 'package:kashyap_mobile/screens/home/tree_gap_store.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
@@ -191,6 +192,9 @@ class _FakeBackend {
   Map<String, dynamic>? tree;
   final List<String> requestedPaths = [];
   final List<String> mediaRequests = [];
+  int createPostStatus = 201;
+  final List<Map> createdPosts = [];
+  final List<Map> uploadedPhotos = [];
   int rsvpStatus = 200;
   int postLikeStatus = 200;
   final List<String> rsvpCalls = [];
@@ -200,6 +204,17 @@ class _FakeBackend {
         ? request.url.path
         : '${request.url.path}?${request.url.query}';
     requestedPaths.add('${request.method} $full');
+
+    if (request.method == 'POST' && request.url.path == '/community/posts') {
+      if (createPostStatus != 201) return jsonResponse({}, createPostStatus);
+      createdPosts.add(jsonDecode(request.body) as Map);
+      return jsonResponse(
+          {'id': 'new-post', 'version': 1, 'moderationStatus': 'PUBLISHED'}, 201);
+    }
+    if (request.url.path == '/community/posts/new-post/media') {
+      uploadedPhotos.add(jsonDecode(request.body) as Map);
+      return jsonResponse({'assetId': 'asset-new', 'version': 2}, 201);
+    }
 
     if (request.url.path.contains('/media/')) {
       mediaRequests.add(request.url.path);
@@ -261,6 +276,10 @@ class _FakeBackend {
       case '/cultural/content/published':
         return jsonResponse(culture);
       case '/community/posts':
+        // Without a page size the server answers with a plain list.
+        if (!request.url.queryParameters.containsKey('limit')) {
+          return jsonResponse(postsPage1);
+        }
         if (request.url.queryParameters['cursor'] != null) {
           return jsonResponse({'items': postsPage2, 'nextCursor': null});
         }
@@ -746,12 +765,12 @@ void main() {
       expect(find.byKey(const ValueKey('home-needs-reply-see-all')), findsOneWidget);
       // Audience disclosure on writing box.
       await tester.scrollUntilVisible(
-        find.text('Everyone in your family branch will see this.'),
+        find.text('All members of the app will see this.'),
         200,
         scrollable: verticalScroll,
       );
       expect(
-        find.text('Everyone in your family branch will see this.'),
+        find.text('All members of the app will see this.'),
         findsOneWidget,
       );
       // No culture articles, no elder question invented.
@@ -778,6 +797,100 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('feed-event-e-3')), findsNothing);
       expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
+    });
+
+    testWidgets('pulling to refresh brings in a new family request', (tester) async {
+      final backend = _FakeBackend();
+      final api = backend.api();
+      addTearDown(api.dispose);
+      final controller = HomeFeedController(
+          api: api,
+          elderQuestionSource: _FakeElderQuestionSource(null),
+          treeGapStore: MemoryTreeGapDismissalStore(),
+          now: () => _now);
+      addTearDown(controller.dispose);
+      await controller.loadLinkRequests();
+      expect(controller.incomingLinks, isEmpty);
+      backend.linkRequests = {
+        'incoming': [
+          {
+            'id': 'r-1',
+            'parentPersonId': 'p-hari',
+            'childPersonId': 'p-maya',
+            'viewerSide': 'child',
+            'parentRole': 'FATHER',
+            'status': 'parent_pending',
+            'parentNames': {'en': 'Hari Adhikari'},
+          },
+        ],
+        'outgoing': <Map<String, dynamic>>[],
+      };
+      // Home asks for both at once.
+      await Future.wait([
+        controller.loadLinkRequests(force: true),
+        controller.loadFeed(linked: false, userInitiated: true),
+      ]);
+      expect(controller.incomingLinks, hasLength(1));
+    });
+
+    testWidgets('a post written on Home keeps its words and photo until they are sent', (tester) async {
+      const channel = MethodChannel('kashyap/chat_attachments');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async =>
+          {'mimeType': 'image/png', 'dataBase64': base64Encode(_tinyPng)});
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final backend = _FakeBackend()..createPostStatus = 500;
+      final api = backend.api();
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+      final composer = find.byKey(const ValueKey('home-composer'));
+      await tester.scrollUntilVisible(composer, 200,
+          scrollable: find
+              .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable))
+              .first);
+      await tester.ensureVisible(composer);
+      await tester.pumpAndSettle();
+      await tester.tap(composer);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('new-post-content')), 'Words worth keeping');
+      final addPhoto = find.byKey(const ValueKey('new-post-add-photo'));
+      await tester.ensureVisible(addPhoto);
+      await tester.tap(addPhoto);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-post-send')));
+      await tester.pumpAndSettle();
+      // Not sent: the words are still there, and Back asks first.
+      expect(find.text('Words worth keeping'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Your post is not sent yet'), findsOneWidget);
+      await tester.tap(find.text('Stay'));
+      await tester.pumpAndSettle();
+      backend.createPostStatus = 201;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(backend.createdPosts.single['content'], 'Words worth keeping');
+      // Without a branch the server shows a post to every member; Home says so.
+      expect(backend.createdPosts.single.containsKey('branchId'), isFalse);
+      expect(backend.uploadedPhotos.single['dataBase64'], base64Encode(_tinyPng));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeDashboard), findsOneWidget);
     });
 
     testWidgets('unlinked user never requests /community/posts and asks only to find yourself, with culture', (tester) async {

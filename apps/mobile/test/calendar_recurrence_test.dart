@@ -12,6 +12,7 @@ Map<String,dynamic> rule(String state) => {'id':'rule-1','version':state == 'WIT
 Future<void> tap(WidgetTester tester, String text) async {
   final finder=find.text(text);
   await tester.scrollUntilVisible(finder,200,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
+  await tester.ensureVisible(finder);await tester.pumpAndSettle();
   await tester.tap(finder);await tester.pumpAndSettle();
 }
 void main() {
@@ -24,9 +25,9 @@ void main() {
   }))..setAuthToken(token('owner'));
   addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarRecurrenceScreen(api:api)));await tester.pumpAndSettle();
-  await tester.enterText(find.widgetWithText(TextField,'Preview year (AD 2000–2090)'),'2027');
+  await tester.enterText(find.widgetWithText(TextField,'Preview year (2000–2090)'),'2027');
   await tap(tester,'Preview');expect(find.byKey(const ValueKey('recurrence-preview')),findsOneWidget);
-  await tester.enterText(find.widgetWithText(TextField,'Decision or withdrawal reason'),'Fictional consent withdrawal');
+  await tester.enterText(find.widgetWithText(TextField,'Reason'),'Fictional consent withdrawal');
   await tap(tester,'Withdraw');expect(find.textContaining('· Withdrawn ·'),findsOneWidget);expect(find.text('Withdraw'),findsNothing);
   await tester.pumpWidget(const SizedBox());
  });

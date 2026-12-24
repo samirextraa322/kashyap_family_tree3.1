@@ -424,6 +424,19 @@ export class ChatService {
     );
    }
 
+   const leftOut = (
+    await client.query<{ count: number }>(
+     `SELECT count(DISTINCT COALESCE(p.id,i.invited_user_id))::int AS count
+        FROM event_invitations i
+        LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
+        LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
+       WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.rsvp_status IN ('GOING','MAYBE','ATTENDING')
+         AND NOT EXISTS(SELECT 1 FROM chat_participants m JOIN user_accounts u ON u.id=m.user_id
+           WHERE m.conversation_id=$2 AND (u.id=i.invited_user_id OR u.person_id=p.id OR u.id=p.claimed_user_id))`,
+     [id, createdRow.id],
+    )
+   ).rows[0];
+
    await this.audit.recordAuditIntent(
     {
      action: 'CHAT_GROUP_CREATED',
@@ -447,6 +460,7 @@ export class ChatService {
      myRole: 'OWNER',
      version: createdRow.version,
      memberCount: 1 + memberIds.length,
+     leftOutCount: leftOut.count,
     },
    };
   });
@@ -645,7 +659,11 @@ export class ChatService {
     SELECT m.id,$2 FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=$2
     WHERE m.conversation_id=$1 AND m.sequence<=$3 AND m.sequence>p.history_from_sequence
     ON CONFLICT(message_id,user_id) DO NOTHING`,[id,user.id,sequence]);
-   await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,sequence]);return {success:true};
+   await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,sequence]);
+   // Reading the chat also reads its notices.
+   await client.query(`UPDATE notification_inbox SET read_at=now() WHERE recipient_user_id=$2 AND read_at IS NULL AND category='CHAT'
+    AND chat_message_id IN (SELECT id FROM chat_messages WHERE conversation_id=$1 AND sequence<=$3)`,[id,user.id,sequence]);
+   return {success:true};
   });
  }
  async removeMessage(id:string,messageId:string,user:AuthenticatedUser){
@@ -777,7 +795,11 @@ export class ChatService {
   const role=myState.group_role;
   const members=(await this.db.query(`SELECT p.user_id AS "userId",p.group_role AS role,
    CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND
-    (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name
+    (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name,
+   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN
+    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='ne' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameNepali",
+   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN
+    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='en' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameEnglish"
    FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id LEFT JOIN persons person ON person.id=u.person_id
    LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=person.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
    WHERE p.conversation_id=$1 AND p.left_at IS NULL AND p.removed_at IS NULL

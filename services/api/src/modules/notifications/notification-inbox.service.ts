@@ -79,6 +79,17 @@ export function formatRsvpNoticeTexts(
   return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
 }
 
+/**
+ * One line stands for a whole chat: how many messages wait, never what they say.
+ * The sender or group name goes beside it as the subject.
+ */
+export function chatLineTexts(unread: number, voice: boolean): { message: string; messageNe: string; messageEn: string } {
+  const digits = String(unread).replace(/\d/g, (d) => '०१२३४५६७८९'[Number(d)]);
+  const messageNe = unread === 0 ? 'सन्देशहरू' : unread === 1 && voice ? 'नयाँ आवाज सन्देश' : `${digits} नयाँ सन्देश`;
+  const messageEn = unread === 0 ? 'Messages' : unread === 1 ? (voice ? 'New voice message' : '1 new message') : `${unread} new messages`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+
 /** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
 export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
   const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
@@ -156,9 +167,13 @@ export class NotificationInboxService {
   async record(outbox: {id: string; action: string; entity_id?: string; new_value?: Record<string, unknown> | null}, recipientId: string, prefs: any): Promise<void> {
     const kind = this.classify(outbox.action, outbox.new_value);
     if (!kind || prefs.in_app_enabled === false || !notificationCategoryEnabled(outbox.action, prefs)) return;
+    // A message already read on screen before its notice arrived stays read.
     await this.db.query(`INSERT INTO notification_inbox
-      (outbox_id,recipient_user_id,category,action,message,destination,chat_message_id)
-      SELECT $1,u.id,$3,$4,$5,$6,$7 FROM user_accounts u
+      (outbox_id,recipient_user_id,category,action,message,destination,chat_message_id,read_at)
+      SELECT $1,u.id,$3,$4,$5,$6,$7,
+        (SELECT now() FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=u.id
+          WHERE m.id=$7::uuid AND p.last_read_sequence>=m.sequence)
+      FROM user_accounts u
       WHERE u.id=$2 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
       [outbox.id,recipientId,kind.category,outbox.action,kind.message,kind.destination,
@@ -225,8 +240,18 @@ export class NotificationInboxService {
         SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
         JOIN user_accounts u ON u.id=n.recipient_user_id
         WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()}
-      ) END AS subject
-      FROM notification_inbox n JOIN user_accounts u ON u.id=n.recipient_user_id
+      ) END AS subject,
+      n.chat_conversation_id,n.chat_sender_id,n.chat_unread,
+      (SELECT json_build_object('type',c.conversation_type,'title',c.title) FROM chat_conversations c
+        WHERE c.id=n.chat_conversation_id) AS chat
+      FROM (
+        -- A chat is one line: its newest notice, with the number still unread.
+        SELECT n.*,m.conversation_id AS chat_conversation_id,m.sender_id AS chat_sender_id,
+          (count(*) FILTER (WHERE n.read_at IS NULL) OVER (PARTITION BY COALESCE(m.conversation_id,n.id)))::int AS chat_unread,
+          row_number() OVER (PARTITION BY COALESCE(m.conversation_id,n.id) ORDER BY n.created_at DESC,n.id DESC) AS line
+        FROM notification_inbox n LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
+        WHERE n.recipient_user_id=$1 AND ${this.visible('$5')}
+      ) n JOIN user_accounts u ON u.id=n.recipient_user_id
       LEFT JOIN LATERAL (
         SELECT e.id AS calendar_event_id,
                e.title AS calendar_event_title,
@@ -239,9 +264,10 @@ export class NotificationInboxService {
         LIMIT 1
       ) ev ON TRUE
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND ${this.visible('$5')} AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
+      AND n.line=1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]),
-    this.db.query(`SELECT count(*)::int AS count FROM notification_inbox n
+    this.db.query(`SELECT count(DISTINCT COALESCE(m.conversation_id,n.id))::int AS count FROM notification_inbox n
+      LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
       JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
       AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND n.read_at IS NULL AND ${this.visible('$2')}`,[userId,directIds])]);
@@ -250,14 +276,24 @@ export class NotificationInboxService {
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
       .map(r => r.rsvp_actor_id as string);
     const rsvpNames = rsvpActorIds.length ? await memberNames(this.db, rsvpActorIds, userId) : new Map<string, MemberName>();
+    const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
+    const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
     const items = pageRows.map(r=>{
+      // The group's title, or in a private chat the sender's name when it may be shown.
+      const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
+      const subjectNe = r.chat ? (r.chat.type==='DIRECT' ? sender?.nepali ?? sender?.name : r.chat.title) : null;
+      const subjectEn = r.chat ? (r.chat.type==='DIRECT' ? sender?.english ?? sender?.name : r.chat.title) : null;
+      const chatTexts = r.chat ? chatLineTexts(r.chat_unread as number, String(r.message).includes('voice')) : null;
       const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
         ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
         : null;
-      const texts = rsvpTexts ?? { message: r.message, ...inboxTexts(r.message) };
+      const texts = chatTexts ?? rsvpTexts ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
-        ...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
+        ...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,
+        readAt:r.chat&&r.chat_unread>0 ? null : r.read_at,
+        ...(r.chat ? {conversationId:r.chat_conversation_id,messageCount:r.chat_unread} : {}),
+        ...(subjectEn ? {subject:subjectEn,subjectNe,subjectEn} : {}),
         ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
         ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
         // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
@@ -279,6 +315,12 @@ export class NotificationInboxService {
       FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds]);
     if(!updated.rows.length)throw new NotFoundException();
     const row=updated.rows[0];
+    // One line stands for the whole chat, so opening it reads all of that chat's notices.
+    await this.db.query(`UPDATE notification_inbox n SET read_at=NOW()
+      WHERE n.recipient_user_id=$2 AND n.read_at IS NULL AND n.category='CHAT' AND n.chat_message_id IN (
+        SELECT s.id FROM notification_inbox x JOIN chat_messages t ON t.id=x.chat_message_id
+        JOIN chat_messages s ON s.conversation_id=t.conversation_id
+        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3')}`,[id,userId,directIds]);
     if(row.prev_read_at===null){
       this.analytics?.record(AnalyticsEventName.PUSH_OPENED,userId,{kind:classifyPushKind(row.action)});
     }

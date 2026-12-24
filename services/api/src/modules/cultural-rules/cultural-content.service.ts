@@ -322,7 +322,8 @@ export class CulturalContentService {
         `SELECT action, reason FROM cultural_revision_events WHERE document_id=$1 AND action IN ('RETURN','SUBMIT')
          ORDER BY sequence DESC LIMIT 1`, [id])).rows[0];
       const chosen = d.designated_approver_id ? (await c.query<{ name: string | null }>(
-        `SELECT p.primary_name_nepali AS name FROM user_accounts u LEFT JOIN persons p ON p.id=u.person_id WHERE u.id=$1`,
+        `SELECT n.full_name AS name FROM user_accounts u JOIN person_names n ON n.person_id=u.person_id
+         WHERE u.id=$1 ORDER BY (n.language='ne') DESC, n.is_primary DESC, n.id LIMIT 1`,
         [d.designated_approver_id])).rows[0] : undefined;
       return {
         id: d.id,

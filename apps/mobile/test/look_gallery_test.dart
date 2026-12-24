@@ -24,9 +24,12 @@ import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/chat_search_screen.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
+import 'package:kashyap_mobile/screens/claim_status_screen.dart';
+import 'package:kashyap_mobile/screens/comment_cases_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_editors.dart';
+import 'package:kashyap_mobile/screens/events/calendar_event_history_screen.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
 import 'package:kashyap_mobile/screens/device_sessions_screen.dart';
@@ -479,15 +482,22 @@ void main() {
           locale: locale,
         ));
         await _precacheAssets(tester, const ['assets/heritage/window.jpg']);
-        await tester.tap(find.byKey(const Key('sign-in-forgot')));
+        final forgot = find.byKey(const Key('sign-in-forgot'));
+        await tester.ensureVisible(forgot);
+        await tester.tap(forgot);
         await tester.pumpAndSettle();
-        await tester.enterText(
-            find.byKey(const Key('sign-in-email')), 'maya@example.com');
-        await tester.tap(find.byKey(const Key('sign-in-submit')));
+        final email = find.byKey(const Key('sign-in-email'));
+        await tester.ensureVisible(email);
+        await tester.enterText(email, 'maya@example.com');
+        final submit = find.byKey(const Key('sign-in-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
         await tester.pumpAndSettle();
-        await tester.enterText(
-            find.byKey(const Key('sign-in-code')), '123456');
-        await tester.tap(find.byKey(const Key('sign-in-submit')));
+        final codeField = find.byKey(const Key('sign-in-code'));
+        await tester.ensureVisible(codeField);
+        await tester.enterText(codeField, '123456');
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
         await tester.pumpAndSettle();
       },
     );
@@ -511,11 +521,14 @@ void main() {
         await tester.pumpAndSettle();
         final emailMethod = find.byKey(const Key('sign-in-email-method'));
         if (emailMethod.evaluate().isNotEmpty) {
+          await tester.ensureVisible(emailMethod);
           await tester.tap(emailMethod);
           await tester.pumpAndSettle();
         }
+        final email = find.byKey(const Key('sign-in-email'));
+        await tester.ensureVisible(email);
         await tester.enterText(
-          find.byKey(const Key('sign-in-email')),
+          email,
           'maya.adhikari@example.com',
         );
         final submit = find.byKey(const Key('sign-in-submit'));
@@ -726,16 +739,23 @@ void main() {
         await tester.pumpWidget(_galleryShell(CalendarAudiencePicker(api: api),
             locale: locale));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('audience-PEOPLE')));
+        final audiencePeople = find.byKey(const ValueKey('audience-PEOPLE'));
+        await tester.ensureVisible(audiencePeople);
+        await tester.tap(audiencePeople);
         await tester.pumpAndSettle();
-        await tester.enterText(
-            find.byKey(const Key('person-finder')), 'Adhikari');
+        final finder = find.byKey(const Key('person-finder'));
+        await tester.ensureVisible(finder);
+        await tester.enterText(finder, 'Adhikari');
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pumpAndSettle();
-        await tester.tap(find
+        final firstPerson = find
             .descendant(
                 of: find.byType(PersonFinder), matching: find.byType(ListTile))
-            .first);
+            .first;
+        await Scrollable.ensureVisible(tester.element(firstPerson),
+            alignment: 0.2);
+        await tester.pumpAndSettle();
+        await tester.tap(firstPerson);
         await tester.pumpAndSettle();
       },
     );
@@ -949,6 +969,14 @@ void main() {
       '56-family-step': (_, api) =>
           FamilyStep(api: api, canAddChild: true, onDone: () {}),
       '57-policies': (_, api) => PolicyAcknowledgementsScreen(api: api),
+      '80-claim-status': (_, api) =>
+          ClaimStatusScreen(claimId: 'claim-corr-1', api: api),
+      '81-comment-cases': (_, api) =>
+          CommentCasesScreen(api: api, postId: 'post-1'),
+      '82-event-history': (_, api) => CalendarEventHistoryScreen(
+          api: api, eventId: GalleryFixture.gatheringEventId),
+      '83-chat-group-info': (_, api) => ChatGroupManagementScreen(
+          api: api, conversationId: GalleryFixture.groupConversationId),
     };
     for (final entry in more.entries) {
       _registerShot(

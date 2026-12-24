@@ -949,6 +949,12 @@ export class GenealogyImportService {
         }
       }
 
+      // Every row lets go of its person first, so two rows can trade theirs. The batch row is locked.
+      await tx.query('UPDATE genealogy_import_match_decisions SET decision=$3, target_person_id=NULL WHERE batch_id=$1 AND source_id=ANY($2::text[])', [
+        id,
+        parsedDecisions.map((d) => d.sourceId),
+        'DIFFERENT',
+      ]);
       await tx.query(
         `INSERT INTO genealogy_import_match_decisions(batch_id, source_id, decision, target_person_id, decided_by, decided_at)
          SELECT $1, d."sourceId", d.decision, d."targetPersonId", $2, clock_timestamp()

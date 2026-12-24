@@ -219,7 +219,6 @@ class HomeFeedTopBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final noticeKey = controller.postNoticeKey;
     final inlineError = controller.inlineError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,45 +240,13 @@ class HomeFeedTopBlock extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 backgroundColor: context.colors.softPeach,
                 foregroundColor: context.colors.accent,
-                side: BorderSide(color: context.colors.accent, width: 1.2),
+                side: BorderSide.none,
               ),
               onPressed: controller.applyPendingUpdates,
               icon: const Icon(Icons.arrow_upward, size: 18),
               label: Text(
                 copy(ne: 'नयाँ समाचार देखाउनुहोस्', en: 'Show new family news'),
               ),
-            ),
-          ),
-        ],
-        if (noticeKey != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: context.colors.softPeach,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    noticeKey == 'posted'
-                        ? copy(ne: 'पोस्ट भयो।', en: 'Posted.')
-                        : copy(
-                            ne: 'समीक्षामा पठाइयो। स्वीकृत भएपछि देखिनेछ।',
-                            en: 'Sent for review. It will appear once approved.',
-                          ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: context.colors.accent,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: copy(ne: 'बन्द गर्नुहोस्', en: 'Dismiss'),
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: controller.clearPostNotice,
-                ),
-              ],
             ),
           ),
         ],
@@ -302,10 +269,6 @@ class HomeFeedTopBlock extends StatelessWidget {
                   'like_failed' => copy(
                       ne: 'मन पर्‍यो सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
                       en: 'Could not update like. Please try again.',
-                    ),
-                  'post_failed' => copy(
-                      ne: 'पोस्ट पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
-                      en: 'Could not share your post. Please try again.',
                     ),
                   _ => copy(
                       ne: 'अहिले लोड हुन सकेन। फेरि प्रयास गर्नुहोस्।',

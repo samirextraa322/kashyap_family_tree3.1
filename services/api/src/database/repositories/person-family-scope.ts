@@ -18,7 +18,9 @@ export function nameMatchCondition(query: string, params: unknown[]): string {
  */
 export function familyScopeCondition(ids: string[], query: string, params: unknown[], now: Date = new Date()): string {
   const today = new Date(now.getTime() + NPT_OFFSET_MS).toISOString().slice(0, 10);
-  const adultBorn = `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`;
+  // 29 February has no counterpart 18 years earlier; 28 February is one day stricter, as in known-minor.
+  const monthDay = today.slice(4) === '-02-29' ? '-02-28' : today.slice(4);
+  const adultBorn = `${Number(today.slice(0, 4)) - 18}${monthDay}`;
   const bs = getCurrentBsDate(now);
   // A birth year alone is adult only when the difference is more than 18; unknown calendar: none.
   const minorFromBsYear = bs ? bs.year - 18 : 0;

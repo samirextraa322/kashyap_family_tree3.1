@@ -1475,4 +1475,35 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       }
     });
   });
+
+  describe('What nobody recorded stays unknown, and a day stays that day', () => {
+    const add = (extra: Record<string, unknown>) => request(app.getHttpServer())
+      .post('/genealogy/people').set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        names: [{ language: 'en', firstName: 'Fictional', lastName: `Person${Date.now()}`, fullName: `Fictional Person${Date.now()}`, isPrimary: true }],
+        gender: Gender.FEMALE, livingStatus: LivingStatus.LIVING, branchId: branch1Id, generation: 4,
+        allowDuplicateOverride: true, justificationReason: 'Added for a fictional family', ...extra,
+      });
+    const read = (id: string) => request(app.getHttpServer())
+      .get(`/genealogy/people/${id}`).set('Authorization', `Bearer ${superAdminToken}`);
+
+    it('nobody is given a gotra that was not entered, and an admin can enter or clear it', async () => {
+      const created = await add({}).expect(201);
+      expect(created.body.gotra ?? null).toBeNull();
+      expect((await db.query('SELECT gotra FROM persons WHERE id = $1', [created.body.id])).rows[0].gotra).toBeNull();
+      const patch = (version: number, gotra: string | null) => request(app.getHttpServer())
+        .patch(`/genealogy/people/${created.body.id}`).set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ version, gotra, justificationReason: 'The family told us the gotra' });
+      const entered = await patch(created.body.version, 'वशिष्ठ').expect(200);
+      expect(entered.body.gotra).toBe('वशिष्ठ');
+      const cleared = await patch(entered.body.version, ' ').expect(200);
+      expect(cleared.body.gotra ?? null).toBeNull();
+    });
+
+    it('a birth and death date go out as the day that was entered', async () => {
+      const created = await add({ livingStatus: LivingStatus.DECEASED, birthDateAd: '1950-01-01', deathDateAd: '2001-03-04' }).expect(201);
+      const body = (await read(created.body.id).expect(200)).body;
+      expect([body.birthDateAd, body.deathDateAd]).toEqual(['1950-01-01', '2001-03-04']);
+    });
+  });
 });

@@ -506,6 +506,7 @@ export class PrivacyEngineService {
       generation: item.generation,
       branchId: item.branchId,
       branchName: item.branchName,
+      branchNameEnglish: item.branchNameEnglish,
       birthYearBs: this.seesBirthYear(viewer, item.id, item.branchId, item.dobVisibility) ? item.birthYearBs : undefined,
       deathYearBs: item.deathYearBs,
       moolGhar: isMinor && !isAdmin ? undefined : item.moolGhar,

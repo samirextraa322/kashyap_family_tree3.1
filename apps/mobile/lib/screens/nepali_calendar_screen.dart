@@ -10,6 +10,7 @@ import 'calendar_session_guard.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/stale_notice.dart';
+import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class NepaliCalendarScreen extends StatefulWidget {
     this.showBackButton = true,
     this.messagesAction,
     this.header,
+    this.now,
   });
   final GenealogyApiService api;
   final bool showBackButton;
@@ -27,6 +29,9 @@ class NepaliCalendarScreen extends StatefulWidget {
   /// Shown above the month, inside the same scroll view.
   final Widget? header;
 
+  /// Clock override for tests.
+  final DateTime Function()? now;
+
   @override
   State<NepaliCalendarScreen> createState() => _NepaliCalendarScreenState();
 }
@@ -34,7 +39,7 @@ class NepaliCalendarScreen extends StatefulWidget {
 typedef _AgendaEvent = ({String id, String title});
 
 class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
-    with CalendarSessionGuard<NepaliCalendarScreen> {
+    with CalendarSessionGuard<NepaliCalendarScreen>, NepalDayWatcher {
   late BsDay _day;
   var _request = 0;
   var _loading = true;
@@ -50,11 +55,21 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   @override
   void initState() {
     super.initState();
-    _day = BsDay.today() ??
-        (DateTime.now().isBefore(BsDay.first.ad!) ? BsDay.first : BsDay.last);
+    _day = BsDay.today(nepalNow()) ??
+        (nepalNow().isBefore(BsDay.first.ad!) ? BsDay.first : BsDay.last);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
     });
+  }
+
+  @override
+  DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
+
+  /// A page left on "today" moves on with the day; a chosen day stays.
+  @override
+  void onNewNepalDay(DateTime previous) {
+    final today = BsDay.today(nepalNow());
+    if (today != null && _day.ad == previous) _select(today);
   }
 
   @override
@@ -220,7 +235,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
 
   @override
   Widget build(BuildContext context) {
-    final today = BsDay.today();
+    final today = BsDay.today(nepalNow());
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.showBackButton,
