@@ -204,10 +204,17 @@ export class FamilyCodesService {
       )).rows[0];
       // One's own code opens nothing new.
       if (!row || row.issuer_person_id === personId) throw invalidCode();
-      // Used before: the time does not start again, but the use now belongs to where the account stands today.
-      const already = await tx.query(
-        'UPDATE family_code_uses SET account_person_id = $3 WHERE code_id = $1 AND account_id = $2', [row.id, actor.id, personId]);
-      if (already.rowCount) return;
+      // Used before: an ended code cannot be reused; otherwise the time does not start again.
+      const existing = (await tx.query<{ ended_at: Date | null }>(
+        'SELECT ended_at FROM family_code_uses WHERE code_id = $1 AND account_id = $2 FOR UPDATE',
+        [row.id, actor.id],
+      )).rows[0];
+      if (existing) {
+        if (existing.ended_at) throw invalidCode();
+        await tx.query('UPDATE family_code_uses SET account_person_id = $3 WHERE code_id = $1 AND account_id = $2',
+          [row.id, actor.id, personId]);
+        return;
+      }
       if (row.use_count >= row.max_uses) throw invalidCode();
       await tx.query('UPDATE family_codes SET use_count = use_count + 1 WHERE id = $1', [row.id]);
       await tx.query(
