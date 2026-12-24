@@ -45,6 +45,9 @@ const genderWord = (gender: Gender | undefined, male: string, female: string, ne
 
 type PersonTab = 'overview' | 'family' | 'invitation' | 'history';
 
+const namesKey = (form: { firstNameNepali: string; lastNameNepali: string; firstNameEnglish: string; lastNameEnglish: string }) =>
+  JSON.stringify([form.firstNameNepali, form.lastNameNepali, form.firstNameEnglish, form.lastNameEnglish]);
+
 export default function PersonProfilePage() {
   const params = useParams();
   const router = useRouter();
@@ -74,8 +77,11 @@ export default function PersonProfilePage() {
     deathDateBs: '',
     birthPlace: '',
     moolGhar: '',
+    gotra: '',
     justificationReason: '',
   });
+  /** The names as the form first showed them; unchanged names are not sent back. */
+  const loadedNames = useRef('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -98,7 +104,7 @@ export default function PersonProfilePage() {
       const neName = data.names.find((n) => n.language === 'ne');
       const enName = data.names.find((n) => n.language === 'en');
 
-      setEditForm({
+      const form = {
         firstNameNepali: neName?.firstName || data.primaryNameNepali,
         lastNameNepali: neName?.lastName || DEFAULT_LAST_NAME_NE,
         firstNameEnglish: enName?.firstName || data.primaryNameEnglish || '',
@@ -109,8 +115,11 @@ export default function PersonProfilePage() {
         deathDateBs: data.deathDateBs || '',
         birthPlace: data.birthPlace || '',
         moolGhar: data.moolGhar || '',
+        gotra: data.gotra || '',
         justificationReason: '',
-      });
+      };
+      loadedNames.current = namesKey(form);
+      setEditForm(form);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load person details');
     } finally {
@@ -136,12 +145,14 @@ export default function PersonProfilePage() {
       await ApiClient.updatePerson(
         person.id,
         {
-          names: [
+          // Sending names replaces them all, so only send them when one was edited.
+          names: namesKey(editForm) === loadedNames.current ? undefined : [
             {
               language: 'ne',
               firstName: editForm.firstNameNepali,
+              middleName: person.names.find((n) => n.language === 'ne')?.middleName,
               lastName: editForm.lastNameNepali,
-              fullName: `${editForm.firstNameNepali} ${editForm.lastNameNepali}`.trim(),
+              fullName: [editForm.firstNameNepali, person.names.find((n) => n.language === 'ne')?.middleName, editForm.lastNameNepali].filter(Boolean).join(' '),
               isPrimary: true,
             },
             ...(editForm.firstNameEnglish
@@ -149,8 +160,9 @@ export default function PersonProfilePage() {
                   {
                     language: 'en' as const,
                     firstName: editForm.firstNameEnglish,
+                    middleName: person.names.find((n) => n.language === 'en')?.middleName,
                     lastName: editForm.lastNameEnglish,
-                    fullName: `${editForm.firstNameEnglish} ${editForm.lastNameEnglish}`.trim(),
+                    fullName: [editForm.firstNameEnglish, person.names.find((n) => n.language === 'en')?.middleName, editForm.lastNameEnglish].filter(Boolean).join(' '),
                     isPrimary: false,
                   },
                 ]
@@ -171,6 +183,7 @@ export default function PersonProfilePage() {
               : {}),
           birthPlace: editForm.birthPlace || (person.birthPlace ? '' : undefined),
           moolGhar: editForm.moolGhar || (person.moolGhar ? '' : undefined),
+          ...(editForm.gotra.trim() !== (person.gotra || '') ? { gotra: editForm.gotra.trim() || null } : {}),
           justificationReason: editForm.justificationReason.trim(),
           version: person.version || 1,
         },
@@ -322,7 +335,7 @@ export default function PersonProfilePage() {
             <Badge variant="maroon">
               {person.generation ? formatGeneration(person.generation) : 'Generation unavailable'}
             </Badge>
-            {person.branchName && <Badge variant="neutral">{person.branchName}</Badge>}
+            {person.branchName && <Badge variant="neutral">{person.branchNameEnglish || person.branchName}</Badge>}
             {person.isArchived && <Badge variant="danger">Archived</Badge>}
             {person.isClaimed && <Badge variant="info">Claimed by account</Badge>}
           </div>
@@ -368,7 +381,7 @@ export default function PersonProfilePage() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Branch</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {person.branchName || 'Not recorded'}
+                    {person.branchNameEnglish || person.branchName || 'Not recorded'}
                   </dd>
                 </div>
                 <div>
@@ -399,6 +412,12 @@ export default function PersonProfilePage() {
                   <dt className="text-xs font-medium text-slate-500">Birthplace</dt>
                   <dd className="mt-1 font-medium text-slate-900">
                     {person.birthPlace || 'Not recorded'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-slate-500">Gotra</dt>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {person.gotra || 'Not recorded'}
                   </dd>
                 </div>
                 <div>
@@ -769,6 +788,14 @@ export default function PersonProfilePage() {
                 id="edit-birthplace"
                 value={editForm.birthPlace}
                 onChange={(e) => setEditForm({ ...editForm, birthPlace: e.target.value })}
+              />
+            </Field>
+            <Field label="Gotra" htmlFor="edit-gotra" hint="Leave empty if nobody knows it.">
+              <Input
+                id="edit-gotra"
+                value={editForm.gotra}
+                maxLength={100}
+                onChange={(e) => setEditForm({ ...editForm, gotra: e.target.value })}
               />
             </Field>
             <Field label="Ancestral home (Mool ghar)" htmlFor="edit-mool-ghar">

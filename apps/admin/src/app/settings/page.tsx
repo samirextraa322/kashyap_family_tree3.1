@@ -258,7 +258,7 @@ export default function SettingsPage() {
   if (!permitted) {
     return (
       <PageContainer width="reading">
-        <Alert variant="warning">Super Admin authority required.</Alert>
+        <Alert variant="info">Only a Super Admin can see or change these settings.</Alert>
       </PageContainer>
     );
   }

@@ -98,6 +98,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       await page.locator('textarea').fill('Independent final approval of fictional acceptance record.');
       const tier2Response = page.waitForResponse(r => r.url().endsWith(`/claims/${claim.id}/tier2-review`) && r.request().method() === 'POST');
       await page.getByRole('button', { name: /Approve and link/ }).click();
+      await page.getByRole('button', { name: 'Yes, link them' }).click();
       expect((await tier2Response).ok()).toBeTruthy();
       await expect(page.getByText('Final approval decision recorded: Approved')).toBeVisible();
       const finalClaim = await checkedJson(await api.get(`${API_BASE}/claims/${claim.id}`, { headers: auth(member.accessToken) }));

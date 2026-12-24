@@ -78,6 +78,8 @@ async function serve() {
     THROTTLE_LIMIT: '100000',
     // Off on the test server until it is decided; on here so that it is tried.
     BIRTHDAY_NOTIFICATIONS_ENABLED: 'true',
+    // For trying something this computer's settings leave off, e.g. {"IMPORT_PROMOTION_ENABLED":"true"}.
+    ...JSON.parse(process.env.RJ_EXTRA_ENV || '{}'),
     NOTIFICATION_IDLE_INTERVAL_MS: '1000',
     JWT_SECRET: secret(), EMAIL_OTP_HASH_KEY: secret(), ACCESS_INVITE_HASH_KEY: secret(),
     MEDIA_HMAC_SECRET: secret(), MFA_ENCRYPTION_KEY: secret(),

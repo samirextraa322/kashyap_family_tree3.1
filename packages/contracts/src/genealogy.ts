@@ -569,3 +569,12 @@ export interface KinshipPathResponseDto {
   /** Present only for an authorised admin who asked for `alternates=true`. */
   alternates?: KinshipPathDto[];
 }
+
+/** People whose stored gotra may only be the old default, within the admin's branches. */
+export interface GotraToCheckDto {
+  items: Array<{ id: string; name: string | null; generation: number | null; branchName: string | null }>;
+  total: number;
+}
+
+/** Living grown-ups in the tree without an account, within the admin's branches. */
+export type NotJoinedDto = GotraToCheckDto;

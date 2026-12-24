@@ -189,7 +189,7 @@ export default function MembersPage() {
                     {item.status !== 'ACTIVE' && <Badge variant="danger">{STATUS[item.status]}</Badge>}
                   </span>
                   <span className="mt-1 block break-all text-xs text-slate-600">
-                    {[item.email, item.phone].filter(Boolean).join(' · ')}
+                    {[item.email, item.phone].filter((value) => value && value !== shownName(item)).join(' · ')}
                   </span>
                   <span className="mt-1 block text-xs text-slate-500">
                     {item.roles.map((r) => roleLabel(r.role)).join(', ') || 'No role'}

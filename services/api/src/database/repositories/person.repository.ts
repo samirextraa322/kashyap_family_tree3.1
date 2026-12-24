@@ -267,6 +267,14 @@ export class PersonRepository {
         }
       }
 
+      // A gotra somebody changes by hand is no longer the old default waiting to be checked.
+      // (In SET, the column name on the right still means the value before this update.)
+      if (data.gotra !== undefined) {
+        updateFields.push(`gotra_checked_at = CASE WHEN gotra IS DISTINCT FROM $${paramIdx} THEN CURRENT_TIMESTAMP ELSE gotra_checked_at END`);
+        values.push(data.gotra?.trim() || null);
+        paramIdx++;
+      }
+
       updateFields.push(`version = version + 1`);
       updateFields.push(`updated_at = CURRENT_TIMESTAMP`);
       values.push(id);

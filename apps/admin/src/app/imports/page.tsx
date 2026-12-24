@@ -96,7 +96,7 @@ function downloadCsv(filename: string, contents: string) {
 function actorLabel(actorId: string | null | undefined, currentUserId: string | undefined): string {
   if (!actorId) return 'Not yet';
   if (currentUserId && actorId === currentUserId) return 'You';
-  return `Account ${actorId.slice(0, 8)}`;
+  return 'Another admin';
 }
 
 function checkRunLabel(

@@ -323,6 +323,10 @@ export default function PeoplePage() {
     setPage(1);
   };
 
+  // People come with the Nepali branch name only; the portal is in English.
+  const branchLabel = (person: { branchId?: string; branchName?: string }) =>
+    branches.find((b) => b.id === person.branchId)?.nameEnglish || person.branchName || 'Unavailable';
+
   const activeFilters: Array<{ key: string; label: string; onRemove: () => void }> = [];
   if (query.trim()) {
     activeFilters.push({
@@ -571,7 +575,7 @@ export default function PeoplePage() {
                     </Badge>
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                    <span>Branch: {person.branchName || 'Unavailable'}</span>
+                    <span>Branch: {branchLabel(person)}</span>
                     <span>
                       {person.generation ? formatGeneration(person.generation) : 'Generation unavailable'}
                     </span>
@@ -629,7 +633,7 @@ export default function PeoplePage() {
                       </Link>
                     </TableCell>
                     <TableCell className="text-slate-700">
-                      {person.branchName || 'Unavailable'}
+                      {branchLabel(person)}
                     </TableCell>
                     <TableCell className="text-slate-700">
                       {person.generation ? formatGeneration(person.generation) : 'Unavailable'}
@@ -730,7 +734,7 @@ export default function PeoplePage() {
                       ({m.person?.primaryNameEnglish || 'No English name'})
                     </span>
                     <div className="text-[11px] text-slate-600">
-                      Branch: {m.person?.branchName || 'Unavailable'} ·{' '}
+                      Branch: {m.person ? branchLabel(m.person) : 'Unavailable'} ·{' '}
                       {m.person?.generation
                         ? formatGeneration(m.person.generation)
                         : 'Generation unavailable'}
