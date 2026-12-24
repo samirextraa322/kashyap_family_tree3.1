@@ -15,8 +15,14 @@ import { directParticipantsEligible, eligibleDirectConversationIds } from './dir
 import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
 import { ChatMessageRecord, renderEventCard, VisibleEventCardRow } from './chat-event-card';
 import {
+  CHAT_SEARCH_PAGE_SIZE,
   ChatMuteState,
+  ChatSearchResponse,
+  ChatSearchResultItem,
+  escapeLikePattern,
   formatMuteState,
+  parseChatSearchPage,
+  parseChatSearchQuery,
   parseMuteDuration,
   renderReplyQuote,
   ReplyQuoteRow,
@@ -462,11 +468,12 @@ export class ChatService {
    return {success:true};
   });
  }
- async messages(id:string,user:AuthenticatedUser,after=0,before=0):Promise<ChatMessageRecord[]> {
+ async messages(id:string,user:AuthenticatedUser,after=0,before=0,around=0):Promise<ChatMessageRecord[]> {
   await this.access(id,user);
-  if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||(after>0&&before>0))throw new BadRequestException('Invalid message cursor');
+  const cursors=[after>0,before>0,around>0].filter(Boolean).length;
+  if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||!Number.isSafeInteger(around)||around<0||cursors>1)throw new BadRequestException('Invalid message cursor');
   type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null};
-  const rows=(await this.db.query<ChatMessageQueryRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
+  const selectCols=`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted",m.created_at AS "createdAt",
    CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name,'durationSeconds',(SELECT u.duration_seconds FROM chat_attachment_uploads u WHERE u.asset_id=a.id))) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
    CASE WHEN m.deleted_at IS NULL THEN m.event_id ELSE NULL END AS "_eventId",
@@ -475,10 +482,43 @@ export class ChatService {
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id
     AND p.left_at IS NULL AND p.removed_at IS NULL AND m.sequence>p.history_from_sequence
     AND (p.last_read_sequence>=m.sequence OR EXISTS(SELECT 1 FROM chat_message_deliveries receipt WHERE receipt.message_id=m.id AND receipt.user_id=p.user_id))) AS "deliveredToUserIds"
-   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=$4
-   WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND ($2::bigint=0 OR m.sequence>$2) AND ($3::bigint=0 OR m.sequence<$3) ORDER BY m.sequence ${after>0?'ASC':'DESC'} LIMIT 100`,[id,after,before,user.id])).rows;
-  const ordered=after>0?rows:rows.reverse();
+   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=`;
+  let ordered:ChatMessageQueryRow[];
+  if(around>0){
+   const beforeRows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$3 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND m.sequence<=$2 ORDER BY m.sequence DESC LIMIT 50`,[id,around,user.id])).rows.reverse();
+   const afterRows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$3 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND m.sequence>$2 ORDER BY m.sequence ASC LIMIT 50`,[id,around,user.id])).rows;
+   ordered=[...beforeRows,...afterRows];
+  }else{
+   const rows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$4 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND ($2::bigint=0 OR m.sequence>$2) AND ($3::bigint=0 OR m.sequence<$3) ORDER BY m.sequence ${after>0?'ASC':'DESC'} LIMIT 100`,[id,after,before,user.id])).rows;
+   ordered=after>0?rows:rows.reverse();
+  }
   return this.hydrateMessages(id,user,ordered);
+ }
+ async searchMessages(id:string,user:AuthenticatedUser,rawQuery:unknown,rawPage:unknown):Promise<ChatSearchResponse>{
+  await this.access(id,user);
+  const query=parseChatSearchQuery(rawQuery);
+  const page=parseChatSearchPage(rawPage);
+  const pattern=`%${escapeLikePattern(query)}%`;
+  const offset=(page-1)*CHAT_SEARCH_PAGE_SIZE;
+  type SearchRow=Omit<ChatSearchResultItem,'senderName'|'senderNameNepali'|'senderNameEnglish'>;
+  const rows=(await this.db.query<SearchRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
+   left(m.message_text,240) AS content,m.created_at AS "createdAt",
+   CASE WHEN m.event_id IS NOT NULL THEN 'EVENT' ELSE coalesce((SELECT CASE WHEN a.mime_type='audio/mp4' THEN 'VOICE' WHEN a.mime_type LIKE 'image/%' THEN 'PHOTO' ELSE 'FILE' END
+     FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN' LIMIT 1),'TEXT') END AS kind
+   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=$2
+   WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL
+     AND m.deleted_at IS NULL AND m.sequence>viewer.history_from_sequence
+     AND m.message_text ILIKE $3 ESCAPE '\\'
+   ORDER BY m.sequence DESC
+   LIMIT $4 OFFSET $5`,[id,user.id,pattern,CHAT_SEARCH_PAGE_SIZE+1,offset])).rows;
+  const hasMore=rows.length>CHAT_SEARCH_PAGE_SIZE;
+  const pageRows=hasMore?rows.slice(0,CHAT_SEARCH_PAGE_SIZE):rows;
+  const names=await memberNames(this.db,pageRows.map(r=>r.senderUserId),user.id);
+  return {
+   items:pageRows.map(row=>({...row,...senderFields(names,row.senderUserId)})),
+   page,
+   hasMore,
+  };
  }
  private async hydrateMessages(id:string,user:AuthenticatedUser,ordered:Array<Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null}>):Promise<ChatMessageRecord[]>{
   const eventIds=[...new Set(ordered.map(r=>r._eventId).filter((v):v is string=>typeof v==='string'))];

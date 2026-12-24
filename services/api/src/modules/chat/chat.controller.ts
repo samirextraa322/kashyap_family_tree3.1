@@ -35,7 +35,8 @@ export class ChatController {
  @Header('Cache-Control','private, no-store')
  eventGroup(@Param('eventId') id:string,@CurrentUser() user:AuthenticatedUser,@Body() body?:unknown){return this.chat.createEventGroup(id,user,body);}
  @Post('conversations/:id/join') join(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.join(id,u);}
- @Get('conversations/:id/messages') messages(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Query('after') after?:string,@Query('before') before?:string){return this.chat.messages(id,u,after===undefined?0:Number(after),before===undefined?0:Number(before));}
+ @Get('conversations/:id/messages/search') @Header('Cache-Control','private, no-store') searchMessages(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Query('q') q?:string,@Query('page') page?:string){return this.chat.searchMessages(id,u,q,page);}
+ @Get('conversations/:id/messages') messages(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Query('after') after?:string,@Query('before') before?:string,@Query('around') around?:string){return this.chat.messages(id,u,after===undefined?0:Number(after),before===undefined?0:Number(before),around===undefined?0:Number(around));}
  @Post('conversations/:id/messages') send(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.send(id,u,b);}
  @Post('conversations/:id/delivered') delivered(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.delivered(id,u,b);}
  @Post('conversations/:id/read') read(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){allowedFields(b,['sequence']);return this.chat.read(id,u,b.sequence);}
