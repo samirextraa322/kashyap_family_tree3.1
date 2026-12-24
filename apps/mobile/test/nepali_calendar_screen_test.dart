@@ -54,6 +54,13 @@ void main() {
     expect(find.text('No family events for this day.'), findsOneWidget);
     expect(find.text('Fictional family gathering'), findsNothing);
 
+    // Every Nepali day also shows its English date.
+    for (var number = 1; number <= today.daysInMonth!; number++) {
+      final day = BsDay(today.year, today.month, number);
+      expect(tester.widget<Text>(find.byKey(ValueKey('ad-day-${day.iso}'))).data,
+          '${day.ad!.day}');
+    }
+
     final cell = find.byKey(ValueKey('bs-calendar-day-${other.iso}'));
     expect(tester.widget<Semantics>(cell).properties.label,
         contains('Has family events'));

@@ -401,20 +401,47 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(context.bsNumber(number),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight:
-                                isToday || selected ? FontWeight.bold : null,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            height: 1.2,
+                            fontWeight: isToday || selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                             color: selected
                                 ? colors.onPrimaryContainer
                                 : colors.onSurface,
                           )),
                     ),
-                    const SizedBox(height: 3),
-                    SizedBox(
-                        height: 6,
-                        child: hasEvents
-                            ? Icon(Icons.circle, size: 6, color: colors.primary)
-                            : null),
+                    // The English date, small and always in English digits so
+                    // the two dates are never mixed up. The event dot sits
+                    // opposite it.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          SizedBox.square(
+                              dimension: 6,
+                              child: hasEvents
+                                  ? Icon(Icons.circle,
+                                      size: 6, color: colors.primary)
+                                  : null),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('${day.ad!.day}',
+                                  key: ValueKey('ad-day-${day.iso}'),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11,
+                                    height: 1.2,
+                                    color: selected
+                                        ? colors.onPrimaryContainer
+                                        : AppTheme.textMuted,
+                                  )),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
