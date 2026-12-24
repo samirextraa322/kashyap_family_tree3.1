@@ -266,7 +266,8 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     Widget choice(String key, String label, bool picked, VoidCallback pick) =>
         ChoiceChip(
             key: Key(key),
-            label: Text(label),
+            // A chip keeps one line by default, which cuts long words off.
+            label: Text(label, softWrap: true, maxLines: 3),
             selected: picked,
             onSelected: _busy ? null : (_) => setState(pick));
     return Scaffold(
@@ -298,7 +299,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       en: 'Find a relative who uses the app. You are connected once they confirm.'),
                   style: Theme.of(context).textTheme.bodyLarge),
               const SizedBox(height: 20),
-              Wrap(spacing: 8, children: [
+              Wrap(spacing: 8, runSpacing: 4, children: [
                 choice(
                     'link-relation-parent',
                     copy(ne: 'मेरो अभिभावक', en: 'My parent'),
