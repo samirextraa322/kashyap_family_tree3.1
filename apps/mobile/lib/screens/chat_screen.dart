@@ -371,6 +371,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final compose = context.launchText(ne: 'नयाँ सन्देश', en: 'New message');
     return Scaffold(
       appBar: AppBar(
+        leading: chatBackButton(context),
         title: Text(
           context.launchText(ne: 'सन्देशहरू', en: 'Messages'),
           style: Theme.of(context).textTheme.headlineSmall,
@@ -811,6 +812,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       setState((){_isAtBottom=atBottom;if(atBottom)_newWhileScrolledUp=0;});
     }
   }
+  /// The list's length is only an estimate until it is drawn, and the keyboard
+  /// or a waiting message makes it shorter: someone at the newest stays there.
+  bool _keepAtNewest(ScrollMetricsNotification notice){
+    if(!_isAtBottom||_jumping||_pendingInitialTarget)return false;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!_isAtBottom||_jumping||!_scrollController.hasClients)return;
+      final position=_scrollController.position;
+      if(position.isScrollingNotifier.value)return;
+      if(position.maxScrollExtent-position.pixels>0.5)position.jumpTo(position.maxScrollExtent);
+    });
+    return false;
+  }
   void _scrollToBottom({bool animate=true}){
     if(_newWhileScrolledUp>0||!_isAtBottom){
       setState((){_isAtBottom=true;_newWhileScrolledUp=0;});
@@ -895,6 +908,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         return;
       }
       await _reveal(messageId);
+      if(mounted)_onScroll();
     }catch(e){
       if(mounted){setState(()=>_error=friendlyError(e,nepali:context.usesNepali));}
     }finally{
@@ -1141,6 +1155,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
           if(shouldAutoScroll){_scrollToBottom(animate:false);}
           if(_pendingInitialTarget){
+            _isAtBottom=false;
             _pendingInitialTarget=false;
             unawaited(_jumpToMessage(widget.initialTargetMessageId!,widget.initialTargetSequence));
           }
@@ -1471,8 +1486,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       final endsRun = i == rows.length - 1 ||
           rows[i + 1]['senderUserId'] != sender ||
           (days[i + 1] != null && days[i + 1] != shownDay);
+      final showMeta = endsRun ||
+          _metaLine(context, rows[i]) != _metaLine(context, rows[i + 1]);
       children.add(_buildMessageTile(context, rows[i],
-          startsRun: startsRun, endsRun: endsRun));
+          startsRun: startsRun, endsRun: endsRun, showMeta: showMeta));
     }
     return children;
   }
@@ -1661,10 +1678,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   /// The bubble and its small time line. A long press opens the actions, which
   /// screen readers also get as custom actions.
   Widget _buildBubble(BuildContext context, Map<dynamic, dynamic> m,
-      {required bool endsRun, required String? spokenName}) {
+      {required bool endsRun,
+      required bool showMeta,
+      required String? spokenName}) {
     final own = m['senderUserId'] == widget.userId;
     final actions = _messageActions(context, m);
     void openActions() {
+      // Closing the sheet must not bring the keyboard up over the messages.
+      FocusManager.instance.primaryFocus?.unfocus();
       HapticFeedback.mediumImpact();
       showChatMessageActions(context, actions);
     }
@@ -1717,7 +1738,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 child: _buildBubbleContent(context, m),
               ),
             ),
-            if (meta.isNotEmpty)
+            if (showMeta && meta.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: Text(meta, style: Theme.of(context).textTheme.bodySmall),
@@ -1729,7 +1750,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
 
   Widget _buildMessageTile(BuildContext context, Map<dynamic, dynamic> m,
-      {required bool startsRun, required bool endsRun}) {
+      {required bool startsRun,
+      required bool endsRun,
+      required bool showMeta}) {
     final copy = context.launchText;
     final own = m['senderUserId'] == widget.userId;
     final group = widget.conversation['type'] != 'DIRECT';
@@ -1782,7 +1805,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ),
                   // A screen reader hears who wrote it even without the name.
                   _buildBubble(context, m,
-                      endsRun: endsRun, spokenName: showName ? null : who),
+                      endsRun: endsRun,
+                      showMeta: showMeta,
+                      spokenName: showName ? null : who),
                 ],
               ),
             ),
@@ -2237,7 +2262,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           Expanded(
             child: Stack(
               children: [
-                ListView(
+                NotificationListener<ScrollMetricsNotification>(
+                  onNotification: _keepAtNewest,
+                  child: ListView(
                   controller: _scrollController,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   children: [
@@ -2253,7 +2280,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ),
                     ..._buildMessages(context),
                   ],
-                ),
+                )),
+                if (_hasFirstSnapshot && _messages.isEmpty && _pending.isEmpty)
+                  Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        copy(
+                          ne: 'अहिलेसम्म कुनै सन्देश छैन। पहिलो नमस्ते भन्नुहोस्।',
+                          en: 'No messages yet. Say namaste.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
                 if (!_isAtBottom)
                   Positioned(
                     right: 14,

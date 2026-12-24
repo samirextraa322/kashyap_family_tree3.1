@@ -7,6 +7,7 @@ import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
+import '../widgets/chat_parts.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
@@ -30,6 +31,18 @@ String _name(PersonSummary p, {required bool nepali}) {
 String _memberLabel(Map member, {required bool nepali}) {
   final name = memberName(member, 'name', nepali: nepali) ?? '';
   return nepali && name == 'Member' ? 'सदस्य' : name;
+}
+
+/// Someone who has passed away or has no account cannot be in a chat. A name-only
+/// relative says nothing about either, so no mark is made up for them.
+String? _cannotJoin(PersonSummary person, {required bool nepali}) {
+  if (person.livingStatus == LivingStatus.deceased) {
+    return nepali ? 'दिवंगत' : 'Passed away';
+  }
+  if (!person.isClaimed && !person.nameOnly) {
+    return nepali ? 'अहिलेसम्म एपमा छैनन्' : 'Not on the app yet';
+  }
+  return null;
 }
 
 class PrivateChatGroupDialog extends StatefulWidget {
@@ -71,7 +84,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
           ),
           title: Text(copy(ne: 'नयाँ समूह', en: 'New group')),
         ),
-        body: SafeArea(
+        body: SoftFields(child: SafeArea(
           child: Column(children: [
             Expanded(
               child: ListView(
@@ -112,6 +125,8 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
                         ne: 'नामबाट आफन्त थप्नुहोस्',
                         en: 'Add relatives by name'),
                     onTap: _toggle,
+                    clearOnTap: true,
+                    note: (person) => _cannotJoin(person, nepali: nepali),
                     trailing: (person) => _selected.containsKey(person.id)
                         ? const Icon(Icons.check_circle)
                         : const Icon(Icons.add_circle_outline),
@@ -148,7 +163,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
               ),
             ),
           ]),
-        ),
+        )),
       ),
     );
   }
@@ -165,7 +180,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
   final _title=TextEditingController(),_description=TextEditingController(),_query=TextEditingController();
   Map<String,dynamic>? _info;
   List<PersonSummary> _people=[];
-  bool _busy=false;
+  bool _busy=false,_nobody=false;
   String? _error;
   String get _path=>'/chat/conversations/${widget.conversationId}';
   @override
@@ -186,11 +201,13 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     setState((){_busy=true;_error=null;});
     try{await widget.api.requestJson('$_path$path',method:method,data:{...data,'version':_info!['version']});}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
+    // The next name starts from an empty box.
+    if(mounted&&path=='/members'&&method=='POST'&&_error==null){setState((){_query.clear();_people=[];});}
     await _reload();if(mounted){setState(()=>_busy=false);}
   }
   Future<void> _search()async{
-    setState((){_busy=true;_error=null;});
-    try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState(()=>_people=people);}}
+    setState((){_busy=true;_error=null;_nobody=false;});
+    try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState((){_people=people;_nobody=people.isEmpty;});}}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
@@ -210,7 +227,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             : null,
         title: Text(labels['info']!),
       ),
-      body: PullToRefresh(
+      body: SoftFields(child: PullToRefresh(
         onRefresh: () async { if (!_busy) await _reload(); },
         label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
@@ -308,14 +325,24 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                 ),
                 onChanged: (_) => setState(() {}),
               ),
+              if (_nobody)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(context.launchText(
+                      ne: 'यो नामको कोही भेटिएन। अर्को हिज्जेले खोज्नुहोस्।',
+                      en: 'No one found with this name. Try another spelling.')),
+                ),
               for (final p in _people)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
-                    onPressed: _busy
+                    onPressed: _busy || _cannotJoin(p, nepali: usesNepali) != null
                         ? null
                         : () => _change('/members', 'POST', {'personId': p.id}),
-                    child: Text('${labels['add']}: ${_name(p, nepali: usesNepali)}'),
+                    child: Text(switch (_cannotJoin(p, nepali: usesNepali)) {
+                      null => '${labels['add']}: ${_name(p, nepali: usesNepali)}',
+                      final why => '${_name(p, nepali: usesNepali)} · $why',
+                    }),
                   ),
                 ),
             ],
@@ -409,7 +436,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ),
           ],
         ],
-      )),
+      ))),
     );
   }
 }

@@ -394,7 +394,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     key: const Key('notifications-dot'),
                     width: 10,
                     height: 10,
-                    decoration: BoxDecoration(
+                    decoration: const BoxDecoration(
                         color: AppTheme.sindoor, shape: BoxShape.circle)),
               ),
           ]),
