@@ -66,6 +66,9 @@ class HomeFeedController extends ChangeNotifier {
   List<CultureArticle>? _bufferedCulture;
 
   int _requestEpoch = 0;
+  /// Its own count: a feed reload must not throw away the requests' answer.
+  int _linkEpoch = 0;
+
 
   bool get _current => !_disposed && api.pushSessionGeneration == _session;
   bool get feedLoading => _feedLoading;
@@ -97,6 +100,7 @@ class HomeFeedController extends ChangeNotifier {
   }
 
   void clearInlineError() {
+    _linkEpoch++;
     if (_inlineError != null) {
       _inlineError = null;
       _notify();
@@ -133,7 +137,7 @@ class HomeFeedController extends ChangeNotifier {
   /// Phase 1 (top): link requests for "Needs your reply". Tiny JSON call.
   Future<void> loadLinkRequests({bool force = false}) async {
     if (!_current || api.authToken == null) return;
-    final epoch = _requestEpoch;
+    final epoch = ++_linkEpoch;
     try {
       final asked = api.requestJson(
         '/genealogy/link-requests',
@@ -141,7 +145,7 @@ class HomeFeedController extends ChangeNotifier {
       )..ignore();
       if (_incomingLinks.isEmpty && _outgoingLinks.isEmpty) {
         final saved = await api.lastSeen.get('/genealogy/link-requests');
-        if (!_current || epoch != _requestEpoch) return;
+        if (!_current || epoch != _linkEpoch) return;
         if (saved != null) {
           final parsed = parseLinkRequestsResponse(saved.value);
           _incomingLinks = parsed.incoming;
@@ -151,16 +155,16 @@ class HomeFeedController extends ChangeNotifier {
         }
       }
       final raw = await asked;
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
       _incomingLinks = parsed.incoming;
       _outgoingLinks = parsed.outgoing;
       _rawLinks = parsed.rawById;
       _notify();
     } catch (_) {
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       final saved = await api.lastSeen.get('/genealogy/link-requests');
-      if (!_current || epoch != _requestEpoch) return;
+      if (!_current || epoch != _linkEpoch) return;
       if (saved != null) {
         final parsed = parseLinkRequestsResponse(saved.value);
         _incomingLinks = parsed.incoming;
