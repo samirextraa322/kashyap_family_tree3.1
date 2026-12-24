@@ -134,9 +134,10 @@ class _NeedsReplyRow extends StatelessWidget {
                       230;
               final actionButton = OutlinedButton(
                 style: OutlinedButton.styleFrom(
+                  backgroundColor: context.colors.softPeach,
                   foregroundColor: context.colors.accent,
-                  side: BorderSide(color: context.colors.accent, width: 1.4),
-                  minimumSize: const Size(48, 44),
+                  side: BorderSide.none,
+                  minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 8,
@@ -597,7 +598,10 @@ class HomeNewEventCard extends StatelessWidget {
                 OutlinedButton.icon(
                   key: ValueKey('feed-rsvp-going-${item.id}'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 44),
+                    backgroundColor: context.colors.raised,
+                    foregroundColor: context.colors.text,
+                    side: BorderSide.none,
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 8,
@@ -610,7 +614,10 @@ class HomeNewEventCard extends StatelessWidget {
                 OutlinedButton(
                   key: ValueKey('feed-rsvp-maybe-${item.id}'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 44),
+                    backgroundColor: context.colors.raised,
+                    foregroundColor: context.colors.text,
+                    side: BorderSide.none,
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 8,
@@ -622,7 +629,10 @@ class HomeNewEventCard extends StatelessWidget {
                 OutlinedButton(
                   key: ValueKey('feed-rsvp-declined-${item.id}'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 44),
+                    backgroundColor: context.colors.raised,
+                    foregroundColor: context.colors.text,
+                    side: BorderSide.none,
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 8,
@@ -749,9 +759,10 @@ class HomeConfirmedLinkCard extends StatelessWidget {
               ),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
+                  backgroundColor: context.colors.softPeach,
                   foregroundColor: context.colors.accent,
-                  side: BorderSide(color: context.colors.accent, width: 1.4),
-                  minimumSize: const Size(48, 44),
+                  side: BorderSide.none,
+                  minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
                 onPressed: onSeeInTree,
@@ -840,9 +851,10 @@ class HomeTreeGapCard extends StatelessWidget {
                 OutlinedButton(
                   key: ValueKey('feed-tree-gap-add-${gap.gapId}'),
                   style: OutlinedButton.styleFrom(
+                    backgroundColor: context.colors.softPeach,
                     foregroundColor: context.colors.accent,
-                    side: BorderSide(color: context.colors.accent, width: 1.4),
-                    minimumSize: const Size(48, 44),
+                    side: BorderSide.none,
+                    minimumSize: const Size(48, 48),
                   ),
                   onPressed: onAdd,
                   child: Text(copy(ne: 'थप्नुहोस्', en: 'Add')),
@@ -1070,9 +1082,9 @@ class HomeElderQuestionCard extends StatelessWidget {
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: context.colors.accent,
-                side: BorderSide(color: context.colors.accent, width: 1.4),
-                backgroundColor: context.colors.surface,
-                minimumSize: const Size(48, 44),
+                side: BorderSide.none,
+                backgroundColor: context.colors.raised,
+                minimumSize: const Size(48, 48),
               ),
               onPressed: onAsk,
               icon: AppIcon(
@@ -1430,9 +1442,10 @@ class _UnlinkedActionCard extends StatelessWidget {
                 box.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 230;
             final button = OutlinedButton(
               style: OutlinedButton.styleFrom(
+                backgroundColor: context.colors.softPeach,
                 foregroundColor: context.colors.accent,
-                side: BorderSide(color: context.colors.accent, width: 1.4),
-                minimumSize: const Size(48, 44),
+                side: BorderSide.none,
+                minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 8,

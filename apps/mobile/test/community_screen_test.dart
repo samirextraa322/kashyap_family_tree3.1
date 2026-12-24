@@ -251,9 +251,9 @@ void main() {
     service.setAuthToken('case-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommentCasesScreen(api:service,postId:'post-id')));await tester.pumpAndSettle();
     await tester.tap(find.text('Keep comment'));await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Submit review')).onPressed,isNull);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Send review')).onPressed,isNull);
     await tester.enterText(find.byType(TextField),'Independent review notes');await tester.pump();
-    await tester.tap(find.text('Submit review'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Send review'));await tester.pumpAndSettle();
     expect(submitted,{'decision':'KEEP','notes':'Independent review notes'});expect(find.text('Kept · Independent review notes'),findsOneWidget);
   });
   testWidgets('Restoration submits the viewed comment version and required reason', (tester) async {
@@ -269,11 +269,11 @@ void main() {
     service.setAuthToken('restore-session');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommentCasesScreen(api:service,postId:'post-id')));await tester.pumpAndSettle();
     await tester.tap(find.text('Restore comment'));await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm restoration')).onPressed,isNull);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Restore comment')).onPressed,isNull);
     await tester.enterText(find.byType(TextField),'Correct removal after independent review');await tester.pump();
-    await tester.tap(find.text('Confirm restoration'));await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton,'Restore comment'));await tester.pumpAndSettle();
     expect(submitted,{'version':2,'reason':'Correct removal after independent review'});
-    expect(find.widgetWithText(TextButton,'Restore comment'),findsNothing);expect(find.text('Fictional retained comment'),findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton,'Restore comment'),findsNothing);expect(find.text('Fictional retained comment'),findsOneWidget);
   });
   testWidgets('Mocked community HTTP flow submits session-bound content and reloads reaction state', (tester) async {
     var liked = false;

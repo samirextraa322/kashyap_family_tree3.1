@@ -77,17 +77,17 @@ class _NotificationSettingsScreenState
     final copy = context.launchText;
     return switch (_pushStatusKey) {
       'enabled' =>
-        copy(ne: 'उपकरण सूचना सक्रिय भयो', en: 'Device notifications enabled'),
+        copy(ne: 'यो फोनमा सूचना सुरु भयो।', en: 'Notifications on this phone are turned on.'),
       'notEnabled' => copy(
-          ne: 'अहिले सक्रिय भएन। उपकरणको अनुमति जाँच गर्नुहोस् वा पछि फेरि प्रयास गर्नुहोस्।',
-          en: 'Not enabled yet. Check device permission or try again later.',
+          ne: 'अहिले सुरु भएन। फोनको सूचना अनुमति जाँचेर फेरि प्रयास गर्नुहोस्।',
+          en: 'Not turned on yet. Check your phone permission and try again.',
         ),
       'unavailable' => copy(
-          ne: 'उपकरण सूचना उपलब्ध छैन', en: 'Device notifications unavailable'),
+          ne: 'यो फोनमा सूचना अहिले उपलब्ध छैन।', en: 'Notifications on this phone are unavailable right now.'),
       'disabled' =>
-        copy(ne: 'उपकरण सूचना बन्द भयो', en: 'Device notifications disabled'),
+        copy(ne: 'यो फोनमा सूचना बन्द भयो।', en: 'Notifications on this phone are turned off.'),
       'removeFailed' => copy(
-          ne: 'बन्द भएको पुष्टि हुन सकेन', en: 'Could not confirm removal'),
+          ne: 'बन्द भएको पक्का भएन। फेरि प्रयास गर्नुहोस्।', en: 'Could not confirm it was turned off. Please try again.'),
       _ => null,
     };
   }
@@ -252,8 +252,8 @@ class _NotificationSettingsScreenState
             const SizedBox(height: 8),
             Text(
               copy(
-                ne: 'प्राथमिकता लोड वा सुरक्षित हुन सकेन।',
-                en: 'Preferences could not be loaded or saved.',
+                ne: 'तपाईंको छनौट खोल्न वा सेभ गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                en: 'Your choices could not be loaded or saved. Please try again.',
               ),
               style: Theme.of(context)
                   .textTheme
@@ -264,7 +264,7 @@ class _NotificationSettingsScreenState
               alignment: Alignment.centerLeft,
               child: TextButton(
                 onPressed: _load,
-                child: Text(copy(ne: 'पुनः प्रयास', en: 'Retry')),
+                child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
               ),
             ),
           ],

@@ -429,8 +429,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 key: shareKey,
                 tooltip: shareLabel,
                 style: IconButton.styleFrom(
+                    backgroundColor: context.colors.stone,
                     minimumSize: const Size(52, 52),
-                    side: BorderSide(color: context.colors.outline, width: 1.5)),
+                    side: BorderSide.none),
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],
@@ -462,7 +463,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       TextButton.icon(
           onPressed: _busy ? null : _load,
           icon: const Icon(Icons.refresh),
-          label: Text(context.launchText(ne: 'पुनः प्रयास', en: 'Retry'))),
+          label: Text(context.launchText(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
     ];
   }
 

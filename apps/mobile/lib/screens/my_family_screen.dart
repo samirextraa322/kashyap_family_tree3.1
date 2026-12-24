@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 import 'access_invite_screen.dart';
 import 'follow_manager_screen.dart';
 import 'link_requests_screen.dart';
@@ -48,40 +49,49 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
     final copy = context.launchText;
     final api = widget.api;
     final personId = _personId;
-    Widget link(IconData icon, String title, Widget Function() page) => ListTile(
+    Widget link(Widget icon, String title, Widget Function() page) => ListTile(
           minTileHeight: 64,
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          leading: Icon(icon, color: context.colors.text),
+          leading: icon,
           title: Text(title),
           trailing: Icon(Icons.chevron_right, color: context.colors.muted),
           onTap: () => Navigator.push(
               context, MaterialPageRoute<void>(builder: (_) => page())),
         );
     return Scaffold(
-      appBar: AppBar(title: Text(copy(ne: 'मेरो परिवार', en: 'My family'))),
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'मेरो परिवार', en: 'My family')),
+      ),
       body: ListView(children: [
         if (personId != null)
           link(
-            Icons.account_tree_outlined,
+            AppIcon(AppGlyph.tree, color: context.colors.text),
             copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
             () => ReadOnlyTreeScreen(
                 rootPersonId: personId, apiService: api, myPersonId: personId),
           ),
         link(
-          Icons.family_restroom,
+          AppIcon(AppGlyph.people, color: context.colors.text),
           copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
           () => LinkRequestsScreen(api: api),
         ),
         if (widget.canInvite || personId != null)
           link(
-            Icons.person_add_alt,
+            Icon(Icons.person_add_alt, color: context.colors.text),
             copy(
                 ne: 'परिवारको सदस्यलाई निम्तो दिनुहोस्',
                 en: 'Invite family member'),
             () => AccessInviteScreen(api: api),
           ),
         link(
-          Icons.people_outline,
+          AppIcon(AppGlyph.bell, color: context.colors.text),
           copy(ne: 'अनुसरण', en: 'Following'),
           () => FollowManagerScreen(apiService: api),
         ),

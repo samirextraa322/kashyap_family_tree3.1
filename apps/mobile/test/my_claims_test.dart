@@ -86,7 +86,7 @@ void main() {
     addTearDown(api.dispose);
     await expectLater(api.createProfileClaim({'targetPersonId':'target','relationshipDescription':'Original relation','statementOfTruth':true}),throwsException);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));await tester.pumpAndSettle();
-    final retry = tester.widget<ElevatedButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
+    final retry = tester.widget<FilledButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
     final resolve = tester.widget<OutlinedButton>(find.byKey(const ValueKey('resolve-pending-claim'))).onPressed!;
     await openResolution(tester);
     final confirm = tester.widget<TextButton>(find.byKey(const ValueKey('confirm-claim-resolution'))).onPressed!;
@@ -134,7 +134,7 @@ void main() {
     expect(find.byKey(const ValueKey('my-claim-old-claim')),findsOneWidget);
     expect(find.byKey(const ValueKey('my-claim-claim-0')),findsNothing);
     expect(older,findsNothing); // Terminal older page.
-    final latest = find.widgetWithText(OutlinedButton,myClaimLabels()['reload']!);
+    final latest = find.byTooltip(myClaimLabels()['reload']!);
     await Scrollable.ensureVisible(tester.element(latest),alignment:0.5);
     await tester.pumpAndSettle();await tester.tap(latest);await tester.pumpAndSettle();
     expect(queries.last,{'paged':'true'});
@@ -236,7 +236,7 @@ void main() {
       'relationshipDescription':'Original relation','statementOfTruth':true}),throwsException);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
-    final callback = tester.widget<ElevatedButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
+    final callback = tester.widget<FilledButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
     callback();callback();await tester.pump();expect(posts,2);
     pending.complete(http.Response('{"message":"Private diagnostic"}',503));
     await tester.pumpAndSettle();
@@ -244,7 +244,7 @@ void main() {
     expect(find.text(myClaimLabels()['recoveryUnconfirmed']!),findsOneWidget);
     expect(find.textContaining('Private diagnostic'),findsNothing);
     expect(find.byType(ClaimStatusScreen),findsNothing);
-    expect(tester.widget<ElevatedButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed,isNotNull);
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed,isNotNull);
   });
 
   testWidgets('session replacement during recovery cannot navigate or retry old claim', (tester) async {
@@ -262,7 +262,7 @@ void main() {
       'relationshipDescription':'Original relation','statementOfTruth':true}),throwsException);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
-    final callback = tester.widget<ElevatedButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
+    final callback = tester.widget<FilledButton>(find.byKey(const ValueKey('recover-pending-claim'))).onPressed!;
     callback();await tester.pump();expect(posts,2);
     api.setAuthToken('replacement');callback();
     pending.complete(jsonResponse({'id':'old-claim','targetPersonId':'target'}));
@@ -312,7 +312,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
     final retained = tester.widget<ListTile>(find.byKey(const ValueKey('my-claim-owned-claim'))).onTap!;
-    await tester.tap(find.widgetWithText(OutlinedButton,myClaimLabels()['reload']!));
+    await tester.tap(find.byTooltip(myClaimLabels()['reload']!));
     await tester.pumpAndSettle();
     retained();
     await tester.pumpAndSettle();

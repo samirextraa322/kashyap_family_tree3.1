@@ -12,6 +12,7 @@ import '../screens/settings_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'language_choice.dart';
+import 'look/app_icon.dart';
 
 /// Side menu. The bottom bar already holds Home, Events, Tree, Community and
 /// Profile, and Messages is the chat icon at the top, so those are not repeated
@@ -84,9 +85,9 @@ class AppMenu extends StatelessWidget {
     final copy = context.launchText;
     final signedIn = api.authToken != null;
     final select = onLanguageSelected;
-    Widget entry(IconData icon, String title, VoidCallback onTap, {Key? key}) =>
-        ListTile(key: key, leading: Icon(icon), title: Text(title), onTap: onTap);
-    Widget page(IconData icon, String title, Widget Function() build) =>
+    Widget entry(Widget icon, String title, VoidCallback onTap, {Key? key}) =>
+        ListTile(key: key, leading: icon, title: Text(title), onTap: onTap);
+    Widget page(Widget icon, String title, Widget Function() build) =>
         entry(icon, title, () {
           final navigator = Navigator.of(context);
           navigator.pop();
@@ -112,33 +113,34 @@ class AppMenu extends StatelessWidget {
                 ]),
           ),
           if (canFindFamily && onFindFamily != null)
-            entry(Icons.link,
+            entry(const Icon(Icons.link),
                 copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'), () {
               Navigator.pop(context);
               onFindFamily!();
             }),
-          page(Icons.calendar_month_outlined, copy(ne: 'पात्रो', en: 'Calendar'),
+          page(const AppIcon(AppGlyph.event, size: 24),
+              copy(ne: 'पात्रो', en: 'Calendar'),
               () => NepaliCalendarScreen(api: api)),
           if (signedIn)
             page(
-                Icons.family_restroom,
+                const AppIcon(AppGlyph.people, size: 24),
                 copy(ne: 'मेरो परिवार', en: 'My family'),
                 () => MyFamilyScreen(api: api, canInvite: !canFindFamily)),
           page(
-              Icons.assignment_outlined,
+              const Icon(Icons.assignment_outlined),
               copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
               () => MyRequestsScreen(
                   api: api, selectedPerson: selectedPerson)),
           if (signedIn) ...[
             page(
-                Icons.notifications_outlined,
+                const AppIcon(AppGlyph.bell, size: 24),
                 copy(ne: 'सूचनाहरू', en: 'Notifications'),
                 () => NotificationInboxScreen(
                     apiService: api,
                     onEnablePush: onEnablePush,
                     onDisablePush: onDisablePush)),
             page(
-                Icons.campaign_outlined,
+                const Icon(Icons.campaign_outlined),
                 copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices'),
                 () => OfficialNoticesScreen(apiService: api)),
             FutureBuilder<bool>(
@@ -146,7 +148,7 @@ class AppMenu extends StatelessWidget {
               initialData: api.cultureStoriesSeen,
               builder: (context, snapshot) => snapshot.data == true
                   ? page(
-                      Icons.menu_book_outlined,
+                      const Icon(Icons.menu_book_outlined),
                       copy(ne: 'संस्कृति', en: 'Culture'),
                       () => CulturalContentScreen(apiService: api))
                   : const SizedBox.shrink(),
@@ -154,7 +156,7 @@ class AppMenu extends StatelessWidget {
           ],
           if (signedIn)
             page(
-                Icons.settings_outlined,
+                const Icon(Icons.settings_outlined),
                 copy(ne: 'सेटिङ', en: 'Settings'),
                 () => SettingsScreen(
                     api: api,
@@ -162,7 +164,8 @@ class AppMenu extends StatelessWidget {
                     onEnablePush: onEnablePush,
                     onDisablePush: onDisablePush)),
           if (signedIn && onSignOut != null)
-            entry(Icons.logout, copy(ne: 'साइन आउट', en: 'Log out'),
+            entry(const Icon(Icons.logout),
+                copy(ne: 'साइन आउट', en: 'Log out'),
                 () => _logOut(context),
                 key: const ValueKey('menu-logout')),
         ]),

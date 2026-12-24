@@ -165,8 +165,12 @@ class AppTheme {
         fontWeight: FontWeight.w600,
         fontSize: 16);
     const pill = StadiumBorder();
+    final buttonShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26));
     const buttonSize = Size(48, 48);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 10);
+    final disabledBg = isDark ? colors.stone : colors.outline;
+    final disabledFg = isDark ? colors.muted : colors.muted;
     final field = BorderRadius.circular(16);
     final typography = Typography.material2021();
     final text = (isDark ? typography.white : typography.black).apply(
@@ -232,13 +236,13 @@ class AppTheme {
           centerTitle: false,
           titleTextStyle: editorial.copyWith(fontSize: 21)),
       cardTheme: CardThemeData(
-          color: colors.surface,
+          color: isDark ? colors.surface : colors.stone,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           margin: const EdgeInsets.symmetric(vertical: 6),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: colors.outline))),
+              side: BorderSide.none)),
       dividerTheme:
           DividerThemeData(color: colors.outline, thickness: 1, space: 24),
       iconTheme: IconThemeData(color: colors.text, size: 24),
@@ -246,29 +250,34 @@ class AppTheme {
           style: FilledButton.styleFrom(
               backgroundColor: sindoor,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: disabledBg,
+              disabledForegroundColor: disabledFg,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText)),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: sindoor,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: disabledBg,
+              disabledForegroundColor: disabledFg,
               elevation: 0,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
+              backgroundColor: colors.stone,
               foregroundColor: colors.text,
+              disabledBackgroundColor: disabledBg,
+              disabledForegroundColor: disabledFg,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText,
-              side: BorderSide(
-                  color: isDark ? colors.fieldOutline : colors.outline,
-                  width: 1.5))),
+              side: BorderSide.none)),
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
               foregroundColor: colors.accent,
@@ -282,24 +291,23 @@ class AppTheme {
           shape: pill),
       inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: colors.surface,
+          fillColor: colors.stone,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           labelStyle: TextStyle(color: colors.muted, fontSize: 16),
           hintStyle: TextStyle(color: colors.muted, fontSize: 16),
-          border: OutlineInputBorder(borderRadius: field),
+          border: OutlineInputBorder(
+              borderRadius: field, borderSide: BorderSide.none),
           enabledBorder: OutlineInputBorder(
-              borderRadius: field,
-              borderSide: BorderSide(color: colors.fieldOutline, width: 1.4)),
+              borderRadius: field, borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(
               borderRadius: field,
               borderSide: BorderSide(color: colors.accent, width: 1.8))),
       chipTheme: ChipThemeData(
-          backgroundColor: colors.surface,
+          backgroundColor: colors.stone,
           selectedColor: colors.softPeach,
           showCheckmark: false,
-          side: BorderSide(
-              color: isDark ? colors.fieldOutline : colors.outline),
+          side: BorderSide.none,
           shape: pill,
           labelStyle: TextStyle(
               fontFamily: _family,

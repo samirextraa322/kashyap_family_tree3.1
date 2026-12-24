@@ -306,7 +306,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scaled = MediaQuery.textScalerOf(context).scale(16) > 21;
+        final scaled = MediaQuery.textScalerOf(context).scale(16) > 19;
         if (scaled || constraints.maxWidth < 320) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

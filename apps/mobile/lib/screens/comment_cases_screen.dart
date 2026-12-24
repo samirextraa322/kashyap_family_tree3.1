@@ -3,6 +3,9 @@ import 'community/community_format.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 
 class CommentCasesScreen extends StatefulWidget {
  final GenealogyApiService api; final String postId;
@@ -39,12 +42,115 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
  @override
  Widget build(BuildContext context){
   final copy = context.launchText;
-  return Scaffold(appBar:AppBar(title:Text(copy(ne:'टिप्पणी रिपोर्ट प्रकरणहरू',en:'Comment report cases'))),body:ListView(padding:const EdgeInsets.all(16),children:[
-  if(_error!=null)Text(_error!),
-  ...((_page?['items'] as List?) ?? []).map<Widget>((c)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(c['content']),Text('${communityReportText(c['category'],nepali:context.usesNepali)} · ${c['reason']}'),Text([communityStatusText(c['status'],nepali:context.usesNepali),if(c['reviewNotes']!=null)'${c['reviewNotes']}'].join(' · ')),if(c['removed']==true)Text(copy(ne:'यो टिप्पणी हटाइएको छ',en:'This comment has been removed')),if(c['canRestore']==true)TextButton(onPressed:_busy?null:()=>_restore(c as Map),child:Text(copy(ne:'टिप्पणी पुनर्स्थापना',en:'Restore comment'))),if(c['status']=='OPEN'&&c['removed']!=true)Wrap(children:[TextButton(onPressed:_busy?null:()=>_review(c as Map,'KEEP'),child:Text(copy(ne:'टिप्पणी राख्नुहोस्',en:'Keep comment'))),TextButton(onPressed:_busy?null:()=>_review(c as Map,'REMOVE'),child:Text(copy(ne:'रिपोर्ट गरिएको टिप्पणी हटाउनुहोस्',en:'Remove reported comment')))])])))),
-  TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'पछिल्ला टिप्पणी प्रकरणहरू',en:'Latest comment cases'))),
-  TextButton(onPressed:_busy||_page?['nextBefore']==null?null:()=>_load(_page!['nextBefore'] as String),child:Text(copy(ne:'पुराना टिप्पणी प्रकरणहरू',en:'Older comment cases'))),
- ]));
+  final items = (_page?['items'] as List?) ?? const [];
+  return Scaffold(
+    appBar: AppBar(
+      leading: Navigator.maybeOf(context)?.canPop() == true
+          ? IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.maybeOf(context)?.pop(),
+              icon: const AppIcon(AppGlyph.back, size: 24),
+            )
+          : null,
+      title: Text(copy(ne: 'रिपोर्ट गरिएका टिप्पणी', en: 'Reported comments')),
+      actions: [
+        IconButton(
+          tooltip: copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Refresh'),
+          icon: const Icon(Icons.refresh),
+          onPressed: _busy ? null : () => _load(),
+        ),
+      ],
+    ),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+      if (_error != null)
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.colors.softPeach,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            _error!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
+          ),
+        ),
+      if (!_busy && _error == null && _page != null && items.isEmpty)
+        HeritageEmpty(
+          icon: Icons.chat_bubble_outline,
+          message: copy(
+            ne: 'अहिले कुनै रिपोर्ट गरिएको टिप्पणी छैन।',
+            en: 'There are no reported comments right now.',
+          ),
+        ),
+      for (final c in items)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (c['content'] != null)
+                  Text('${c['content']}', style: Theme.of(context).textTheme.bodyLarge),
+                const SizedBox(height: 6),
+                Text(
+                  '${communityReportText(c['category'], nepali: context.usesNepali)} · ${c['reason'] ?? ''}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    communityStatusText(c['status'], nepali: context.usesNepali),
+                    if (c['reviewNotes'] != null) '${c['reviewNotes']}',
+                  ].join(' · '),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (c['removed'] == true) ...[
+                  const SizedBox(height: 6),
+                  Text(copy(ne: 'यो टिप्पणी हटाइएको छ', en: 'This comment has been removed')),
+                ],
+                if (c['canRestore'] == true || (c['status'] == 'OPEN' && c['removed'] != true)) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (c['canRestore'] == true)
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              backgroundColor: context.colors.raised),
+                          onPressed: _busy ? null : () => _restore(c as Map),
+                          child: Text(copy(ne: 'फेरि राख्नुहोस्', en: 'Restore comment')),
+                        ),
+                      if (c['status'] == 'OPEN' && c['removed'] != true) ...[
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              backgroundColor: context.colors.raised),
+                          onPressed: _busy ? null : () => _review(c as Map, 'KEEP'),
+                          child: Text(copy(ne: 'टिप्पणी राख्नुहोस्', en: 'Keep comment')),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : () => _review(c as Map, 'REMOVE'),
+                          child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove comment')),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      if (_page?['nextBefore'] != null) ...[
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: _busy ? null : () => _load(_page!['nextBefore'] as String),
+          child: Text(copy(ne: 'पुराना हेर्नुहोस्', en: 'Show older')),
+        ),
+      ],
+    ]),
+  );
  }
 }
 class CommentReportEditor extends StatefulWidget {
@@ -60,10 +166,62 @@ class _CommentReportEditorState extends State<CommentReportEditor>{
  @override
  Widget build(BuildContext context){
   final copy = context.launchText;
-  return Scaffold(appBar:AppBar(title:Text(widget.restoration?copy(ne:'टिप्पणी पुनर्स्थापना',en:'Restore comment'):widget.review?copy(ne:'टिप्पणी प्रकरण समीक्षा',en:'Review comment case'):copy(ne:'टिप्पणी रिपोर्ट',en:'Report comment'))),body:ListView(padding:const EdgeInsets.all(16),children:[
-  if(!widget.review&&!widget.restoration)DropdownButtonFormField<String>(isExpanded: true, initialValue:_category,decoration:InputDecoration(labelText:copy(ne:'रिपोर्ट प्रकार',en:'Report category')),items:['ABUSE','PRIVACY','SPAM','OTHER'].map((c)=>DropdownMenuItem(value:c,child:Text(communityReportText(c,nepali:context.usesNepali)))).toList(),onChanged:(v)=>setState(()=>_category=v!)),
-  TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:widget.restoration?copy(ne:'पुनर्स्थापनाको कारण',en:'Restoration reason'):widget.review?copy(ne:'समीक्षा टिप्पणी',en:'Review notes'):copy(ne:'रिपोर्टको कारण',en:'Comment report reason'))),
-  FilledButton(onPressed:_reason.text.trim().length<5?null:()=>Navigator.pop(context,{'reason':_reason.text.trim(),if(!widget.review&&!widget.restoration)'category':_category}),child:Text(widget.restoration?copy(ne:'पुनर्स्थापना पुष्टि',en:'Confirm restoration'):widget.review?copy(ne:'समीक्षा पठाउनुहोस्',en:'Submit review'):copy(ne:'रिपोर्ट पठाउनुहोस्',en:'Submit comment report'))),
- ]));
+  return Scaffold(
+    appBar: AppBar(
+      leading: Navigator.maybeOf(context)?.canPop() == true
+          ? IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.maybeOf(context)?.pop(),
+              icon: const AppIcon(AppGlyph.back, size: 24),
+            )
+          : null,
+      title: Text(widget.restoration
+          ? copy(ne: 'टिप्पणी फेरि राख्नुहोस्', en: 'Restore comment')
+          : widget.review
+              ? copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')
+              : copy(ne: 'टिप्पणी रिपोर्ट गर्नुहोस्', en: 'Report comment')),
+    ),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      if (!widget.review && !widget.restoration) ...[
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _category,
+          decoration: InputDecoration(labelText: copy(ne: 'किन रिपोर्ट गर्दै हुनुहुन्छ?', en: 'Reason type')),
+          items: ['ABUSE', 'PRIVACY', 'SPAM', 'OTHER']
+              .map((c) => DropdownMenuItem(value: c, child: Text(communityReportText(c, nepali: context.usesNepali))))
+              .toList(),
+          onChanged: (v) => setState(() => _category = v!),
+        ),
+        const SizedBox(height: 14),
+      ],
+      TextField(
+        controller: _reason,
+        maxLength: 1000,
+        maxLines: 3,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          labelText: widget.restoration
+              ? copy(ne: 'फेरि राख्नुको कारण', en: 'Why restore this comment?')
+              : widget.review
+                  ? copy(ne: 'समीक्षा टिप्पणी', en: 'Review notes')
+                  : copy(ne: 'छोटो कारण लेख्नुहोस्', en: 'Short reason'),
+        ),
+      ),
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: _reason.text.trim().length < 5
+            ? null
+            : () => Navigator.pop(context, {
+                  'reason': _reason.text.trim(),
+                  if (!widget.review && !widget.restoration) 'category': _category,
+                }),
+        child: Text(widget.restoration
+            ? copy(ne: 'फेरि राख्नुहोस्', en: 'Restore comment')
+            : widget.review
+                ? copy(ne: 'समीक्षा पठाउनुहोस्', en: 'Send review')
+                : copy(ne: 'रिपोर्ट पठाउनुहोस्', en: 'Send report')),
+      ),
+    ]),
+  );
  }
 }

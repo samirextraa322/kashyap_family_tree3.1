@@ -339,7 +339,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-focus-${node.id}'),
                   leading: const AppIcon(AppGlyph.target),
                   title: Text(
-                    copy(ne: 'यहाँ केन्द्रित गर्नुहोस्', en: 'Centre here'),
+                    copy(ne: 'यहाँबाट हेर्नुहोस्', en: 'Centre here'),
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -447,7 +447,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               if (!_expired)
                 TextButton(
                   onPressed: () => _loadTree(),
-                  child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
+                  child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
                 ),
               if (_away) _backToMe(context),
             ],
@@ -500,16 +500,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   ),
                 // The phone side that writes the file is Android only.
                 if (defaultTargetPlatform == TargetPlatform.android)
-                  TextButton.icon(
+                  TextButton(
                     key: const ValueKey('tree-book'),
                     onPressed: () => _open(FamilyBookScreen(
                         apiService: widget.apiService, focusId: _focusId)),
-                    icon: const Icon(Icons.menu_book_outlined),
-                    label: Text(
-                        copy(
-                            ne: 'वंशावली पुस्तक बनाउनुहोस्',
-                            en: 'Make a family book'),
-                        textAlign: TextAlign.center),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.menu_book_outlined),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            copy(
+                                ne: 'वंशावली पुस्तक बनाउनुहोस्',
+                                en: 'Make a family book'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),

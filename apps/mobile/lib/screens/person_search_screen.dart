@@ -612,7 +612,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         Semantics(
             liveRegion: true,
             label: context.launchText(
-                ne: 'खोज हुँदैछ', en: 'Searching family records'),
+                ne: 'खोज हुँदैछ', en: 'Searching the family tree'),
             child: const LinearProgressIndicator()),
       // Home has its own line for a lost signal.
       if (_error != null && (!home || searching))
