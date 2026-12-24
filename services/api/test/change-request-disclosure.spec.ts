@@ -28,7 +28,7 @@ function harness(asset?: any, related = false) {
   const audit = {recordAuditIntent: jest.fn()};
   const service = new ChangeRequestsService(db as any, {findById: jest.fn().mockResolvedValue({branch_id: 'branch'})} as any,
     {} as any, {} as any, audit as any, new DiffService(), {} as any,
-    {canSeePerson: jest.fn().mockResolvedValue(true)} as any);
+    {canSeePerson: jest.fn().mockResolvedValue(true)} as any, {} as never);
   return {service, query, audit, snapshot, record: () => record};
 }
 const body = {targetPersonId: PERSON, type: ChangeRequestType.EDIT_PERSON,

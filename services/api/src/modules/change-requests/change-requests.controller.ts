@@ -19,6 +19,7 @@ import {
   Role,
 } from '@kashyap/contracts';
 import { ChangeRequestsService } from './change-requests.service';
+import { FamilyAddService } from './family-add.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -31,6 +32,7 @@ export class ChangeRequestsController {
   constructor(
     private readonly changeRequestsService: ChangeRequestsService,
     private readonly storage: MediaStorageService,
+    private readonly familyAdd: FamilyAddService,
   ) {}
 
   @Post()
@@ -48,6 +50,22 @@ export class ChangeRequestsController {
     @Query('branchId') branchId?: string,
   ): Promise<ChangeRequestDetailDto[]> {
     return this.changeRequestsService.listRequests(user, { status, branchId });
+  }
+
+  @Get('to-confirm')
+  @Header('Cache-Control', 'private, no-store')
+  async toConfirm(@CurrentUser() user: AuthenticatedUser) {
+    return this.familyAdd.toConfirm(user.id);
+  }
+
+  @Post(':id/confirm')
+  async confirm(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.familyAdd.confirm(id, user.id);
+  }
+
+  @Post(':id/object')
+  async object(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.familyAdd.object(id, user.id);
   }
 
   @Get(':id')

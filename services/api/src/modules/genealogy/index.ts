@@ -11,3 +11,4 @@ export type { MemorialPayload } from './memorial';
 export { accountBirthRange } from './link-eligibility';
 export { isBsOnlyDate } from './bs-only-date';
 export { assertLifeDates, isoDay } from './life-dates';
+export { DuplicateService } from './duplicate.service';

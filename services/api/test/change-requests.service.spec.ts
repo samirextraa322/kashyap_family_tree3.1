@@ -159,7 +159,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
       mockAuditOutboxRepo,
       diffService,
       mockDuplicateService,
-      { canSeePerson: jest.fn(async () => true) } as never,
+      { canSeePerson: jest.fn(async () => true) } as never, {} as never,
     );
   });
 
@@ -227,7 +227,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
         mockAuditOutboxRepo,
         diffService,
         { evaluateProposedPerson: evaluateSpy, mergePersons: jest.fn(async () => ({})) } as never,
-        { canSeePerson: jest.fn(async () => true) } as never,
+        { canSeePerson: jest.fn(async () => true) } as never, {} as never,
       );
     });
 

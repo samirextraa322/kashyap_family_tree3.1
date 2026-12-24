@@ -4,12 +4,13 @@ import { GenealogyModule } from '../genealogy/genealogy.module';
 import { ChangeRequestsService } from './change-requests.service';
 import { ChangeRequestsController } from './change-requests.controller';
 import { DiffService } from './diff.service';
+import { FamilyAddService } from './family-add.service';
 import { MediaStorageModule } from '../../media/media-storage.module';
 
 @Module({
   imports: [DatabaseModule, MediaStorageModule, forwardRef(() => GenealogyModule)],
   controllers: [ChangeRequestsController],
-  providers: [ChangeRequestsService, DiffService],
+  providers: [ChangeRequestsService, DiffService, FamilyAddService],
   exports: [ChangeRequestsService, DiffService],
 })
 export class ChangeRequestsModule {}

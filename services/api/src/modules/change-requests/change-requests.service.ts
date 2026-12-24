@@ -38,6 +38,8 @@ import {
   isoDay,
 } from '../genealogy';
 import { isAddRelativeType, validateProposal } from './proposal-validation';
+import { applyAddition, finalizeApproval } from './apply-addition';
+import { FamilyAddService } from './family-add.service';
 import { canReviewEvidenceContext } from '../../media/evidence-access.policy';
 
 export interface ChangeRequestRecord {
@@ -53,6 +55,8 @@ export interface ChangeRequestRecord {
   current_snapshot?: any;
   reason: string;
   correction_notes?: string | null;
+  relative_state?: string | null;
+  relative_expires_at?: string | null;
   resubmission_count: number;
   review_notes?: string | null;
   reviewed_by?: string | null;
@@ -74,6 +78,7 @@ export class ChangeRequestsService {
     private readonly duplicateService: DuplicateService,
     @Inject(forwardRef(() => LinkService))
     private readonly linkService: LinkService,
+    private readonly familyAdd: FamilyAddService,
   ) {}
 
   async submitRequest(
@@ -110,6 +115,7 @@ export class ChangeRequestsService {
             message: 'Join the family tree before adding a relative',
           });
         }
+        await this.familyAdd.assertUnderLimit(client, requesterUserId);
       }
       await this.validateEvidenceAssets(client, requesterUserId, dto.evidenceAssetIds);
       if (memorialPayload) {
@@ -221,7 +227,20 @@ export class ChangeRequestsService {
         client,
       );
 
-      return this.mapToDetailDto(req, branchId);
+      const detail = await this.mapToDetailDto(req, branchId);
+      if (!isAddRelativeType(dto.type)) return detail;
+      const route = await this.familyAdd.route(client, {
+        id: req.id,
+        type: dto.type,
+        requesterUserId,
+        targetPersonId: dto.targetPersonId ?? null,
+        changes,
+      });
+      return {
+        ...detail,
+        confirmation: route.confirmation,
+        ...(route.similarPersonExists ? { similarPersonExists: true } : {}),
+      };
     });
   }
 
@@ -389,6 +408,7 @@ export class ChangeRequestsService {
              current_snapshot = $2,
              base_version = $3,
              resubmission_count = resubmission_count + 1,
+             relative_state = CASE WHEN relative_state IS NULL THEN NULL ELSE 'ADMIN' END,
              version = version + 1,
              reason = COALESCE($4, reason),
              reviewed_by = NULL,
@@ -807,228 +827,10 @@ export class ChangeRequestsService {
            WHERE id = $3`,
           [changes.deathDateBs || null, changes.deathYearBs || null, targetPerson.id],
         );
-      } else if (requestType === 'ADD_CHILD' || (requestType === 'ADD_PARENT_LINK' && changes.isChild)) {
-        let childId = changes.childPersonId;
-        if (!childId) {
-          // Create child person
-          const newChildRes = await client.query(
-            `INSERT INTO persons (gender, living_status, branch_id, generation, version)
-             VALUES ($1, $2, $3, $4, 1) RETURNING *`,
-            [
-              changes.gender || Gender.UNKNOWN,
-              changes.livingStatus || 'LIVING',
-              targetPerson.branch_id,
-              targetPerson.generation + 1,
-            ],
-          );
-          const newChild = newChildRes.rows[0];
-          childId = newChild.id;
-
-          if (changes.primaryNameNepali) {
-            const parts = changes.primaryNameNepali.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-              [childId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
-            );
-          }
-          if (changes.primaryNameEnglish) {
-            const parts = changes.primaryNameEnglish.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-              [childId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
-            );
-          }
-        }
-
-        // Prevent self-link
-        if (targetPerson.id === childId) {
-          throw new BadRequestException({ errorCode: ErrorCode.SELF_LINK_PROHIBITED, message: 'Self-link prohibited' });
-        }
-
-        // Cycle detection check via M3 GenealogyLinkRepository
-        const wouldCycle = await this.linkRepo.checkWouldCreateCycle(targetPerson.id, childId, client);
-        if (wouldCycle) {
-          throw new BadRequestException({
-            errorCode: ErrorCode.CYCLE_DETECTED,
-            message: 'Adding this parent-child link would create a directed cycle in the family tree graph',
-          });
-        }
-
-        // Cross-branch link dual authority check
-        const childBranchRes = await client.query('SELECT branch_id FROM persons WHERE id = $1', [childId]);
-        const childBranchId = childBranchRes.rows[0]?.branch_id;
-        if (targetPerson.branch_id && childBranchId && targetPerson.branch_id !== childBranchId) {
-          if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-            const reviewerBranches = (reviewer.roleAssignments || [])
-              .filter((ra) => ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER)
-              .map((ra) => ra.branchId);
-            if (!reviewerBranches.includes(targetPerson.branch_id) || !reviewerBranches.includes(childBranchId)) {
-              throw new ForbiddenException({
-                errorCode: ErrorCode.BRANCH_MISMATCH,
-                message: 'Cross-branch relationship links require administrative authority for both branches',
-              });
-            }
-          }
-        }
-
-        // Insert parent_links
-        await client.query(
-          `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by)
-           VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3)
-           ON CONFLICT (parent_id, child_id) DO NOTHING`,
-          [targetPerson.id, childId, reviewer.id],
-        );
-
-        await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
-      } else if (requestType === 'ADD_PARENT' || requestType === 'ADD_PARENT_LINK') {
-        let parentId = changes.parentPersonId || changes.parentId;
-        if (!parentId) {
-          // Create parent person
-          const newParentRes = await client.query(
-            `INSERT INTO persons (gender, living_status, branch_id, generation, version)
-             VALUES ($1, $2, $3, $4, 1) RETURNING *`,
-            [
-              changes.gender || Gender.UNKNOWN,
-              changes.livingStatus || 'LIVING',
-              targetPerson.branch_id,
-              Math.max(1, targetPerson.generation - 1),
-            ],
-          );
-          const newParent = newParentRes.rows[0];
-          parentId = newParent.id;
-
-          if (changes.primaryNameNepali) {
-            const parts = changes.primaryNameNepali.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-              [parentId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
-            );
-          }
-          if (changes.primaryNameEnglish) {
-            const parts = changes.primaryNameEnglish.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-              [parentId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
-            );
-          }
-        }
-
-        if (targetPerson.id === parentId) {
-          throw new BadRequestException({ errorCode: ErrorCode.SELF_LINK_PROHIBITED, message: 'Self-link prohibited' });
-        }
-
-        // Cycle detection check via M3 GenealogyLinkRepository
-        const wouldCycleParent = await this.linkRepo.checkWouldCreateCycle(parentId, targetPerson.id, client);
-        if (wouldCycleParent) {
-          throw new BadRequestException({
-            errorCode: ErrorCode.CYCLE_DETECTED,
-            message: 'Adding this parent-child link would create a directed cycle in the family tree graph',
-          });
-        }
-
-        // Cross-branch link dual authority check
-        const parentBranchRes = await client.query('SELECT branch_id FROM persons WHERE id = $1', [parentId]);
-        const parentBranchId = parentBranchRes.rows[0]?.branch_id;
-        if (targetPerson.branch_id && parentBranchId && targetPerson.branch_id !== parentBranchId) {
-          if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-            const reviewerBranches = (reviewer.roleAssignments || [])
-              .filter((ra) => ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER)
-              .map((ra) => ra.branchId);
-            if (!reviewerBranches.includes(targetPerson.branch_id) || !reviewerBranches.includes(parentBranchId)) {
-              throw new ForbiddenException({
-                errorCode: ErrorCode.BRANCH_MISMATCH,
-                message: 'Cross-branch relationship links require administrative authority for both branches',
-              });
-            }
-          }
-        }
-
-        await client.query(
-          `INSERT INTO parent_links (parent_id, child_id, parent_type, confidence, created_by)
-           VALUES ($1, $2, 'BIOLOGICAL', 'VERIFIED', $3)
-           ON CONFLICT (parent_id, child_id) DO NOTHING`,
-          [parentId, targetPerson.id, reviewer.id],
-        );
-
-        await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
-      } else if (requestType === 'ADD_SPOUSE' || requestType === 'ADD_SPOUSE_LINK') {
-        let spouseId = changes.spousePersonId || changes.spouseId;
-        if (!spouseId) {
-          const newSpouseRes = await client.query(
-            `INSERT INTO persons (gender, living_status, branch_id, generation, version)
-             VALUES ($1, $2, $3, $4, 1) RETURNING *`,
-            [
-              changes.gender || Gender.UNKNOWN,
-              changes.livingStatus || 'LIVING',
-              targetPerson.branch_id,
-              targetPerson.generation,
-            ],
-          );
-          const newSpouse = newSpouseRes.rows[0];
-          spouseId = newSpouse.id;
-
-          if (changes.primaryNameNepali) {
-            const parts = changes.primaryNameNepali.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-              [spouseId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
-            );
-          }
-          if (changes.primaryNameEnglish) {
-            const parts = changes.primaryNameEnglish.trim().split(/\s+/);
-            await client.query(
-              `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
-               VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-              [spouseId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
-            );
-          }
-        }
-
-        if (targetPerson.id === spouseId) {
-          throw new BadRequestException({ errorCode: ErrorCode.SELF_LINK_PROHIBITED, message: 'Self-link prohibited' });
-        }
-
-        // Enforce dual-branch authorization if existing spouse belongs to a different branch
-        const spouseRes = await client.query('SELECT * FROM persons WHERE id = $1', [spouseId]);
-        const spousePerson = spouseRes.rows[0];
-        if (spousePerson && spousePerson.branch_id && spousePerson.branch_id !== targetPerson.branch_id) {
-          if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-            const reviewerBranches = (reviewer.roleAssignments || [])
-              .filter((ra) => ra.role === Role.BRANCH_ADMIN)
-              .map((ra) => ra.branchId);
-
-            const hasSource = reviewerBranches.includes(targetPerson.branch_id);
-            const hasSpouseBranch = reviewerBranches.includes(spousePerson.branch_id);
-
-            if (!hasSource || !hasSpouseBranch) {
-              throw new ForbiddenException({
-                errorCode: ErrorCode.BRANCH_MISMATCH,
-                message: 'Cross-branch spouse linking requires administrative authority over both branches',
-              });
-            }
-          }
-        }
-
-        const spouseProvenance = {
-          changeRequestId: id,
-          approvedBy: reviewer.id,
-          approvedAt: new Date().toISOString(),
-          notes: dto.reviewNotes || 'Approved via governed genealogy change request',
-        };
-
-        await client.query(
-          `INSERT INTO spouse_links (person_id, spouse_id, status, created_by, confidence, provenance)
-           VALUES ($1, $2, 'CURRENT', $3, 'VERIFIED', $4)
-           ON CONFLICT (person_id, spouse_id) DO UPDATE SET confidence = 'VERIFIED', provenance = EXCLUDED.provenance`,
-          [targetPerson.id, spouseId, reviewer.id, JSON.stringify(spouseProvenance)],
-        );
-
-        await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
+      } else if (isAddRelativeType(requestType)) {
+        await applyAddition(client, this.linkRepo, {
+          requestType, changes, targetPerson, changeRequestId: id, actor: reviewer, notes: dto.reviewNotes,
+        });
       } else if (requestType === 'REMOVE_PARENT_LINK') {
         const parentId = changes.parentPersonId || changes.parentId;
         if (parentId) {
@@ -1113,43 +915,12 @@ export class ChangeRequestsService {
         }
       }
 
-      // Finalize Change Request Record
-      const updatedRes = await client.query<ChangeRequestRecord>(
-        `UPDATE genealogy_change_requests 
-         SET status = 'APPROVED',
-             reviewed_by = $1,
-             reviewed_at = NOW(),
-             review_notes = $2,
-             version = version + 1,
-             updated_at = NOW()
-         WHERE id = $3 RETURNING *`,
-        [reviewer.id, dto.reviewNotes || null, id],
-      );
-      const updated = updatedRes.rows[0];
-
-      await client.query(
-        `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-         VALUES ('CHANGE_REQUEST', $1, $2, 'APPROVED', $3, $4)`,
-        [id, gcr.status, reviewer.id, dto.reviewNotes || 'Approved and merged into tree graph'],
-      );
-
-      await this.auditOutboxRepo.recordAuditIntent(
-        {
-          action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
-          entityType: 'CHANGE_REQUEST',
-          entityId: id,
-          actorId: reviewer.id,
-          actorRole: reviewer.roles[0] || 'BRANCH_ADMIN',
-          oldValue: { status: gcr.status, baseVersion: gcr.base_version },
-          newValue: {
-            status: 'APPROVED',
-            requestType,
-            targetPersonId: gcr.target_person_id,
-            reviewNotes: dto.reviewNotes,
-          },
-        },
-        client,
-      );
+      const updated = await finalizeApproval(client, this.auditOutboxRepo, {
+        gcr, requestType, reviewerId: reviewer.id, actorId: reviewer.id,
+        actorRole: reviewer.roles[0] || 'BRANCH_ADMIN', reviewNotes: dto.reviewNotes,
+        transitionNote: dto.reviewNotes || 'Approved and merged into tree graph',
+        action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
+      });
 
       return { status: 'APPROVED', gcr: updated };
     });
@@ -1402,6 +1173,13 @@ export class ChangeRequestsService {
       reviewedAt: req.reviewed_at || undefined,
       createdAt: req.created_at,
       updatedAt: req.updated_at,
+      ...(!includeReviewSnapshot && req.status === ChangeRequestStatus.PENDING && req.relative_state
+        ? {
+            confirmation: req.relative_state === 'OPEN' && new Date(req.relative_expires_at!) > new Date()
+              ? ('RELATIVE' as const)
+              : ('ADMIN' as const),
+          }
+        : {}),
     };
   }
 
