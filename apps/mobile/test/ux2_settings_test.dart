@@ -83,7 +83,11 @@ void main() {
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.text(nepali ? 'नयाँ कार्यक्रम' : 'New event'),
           findsOneWidget);
-      expect(find.text(nepali ? 'नयाँ' : 'New'), findsOneWidget);
+      // Unread is a red dot and bold words, not a label or an envelope.
+      expect(find.byKey(const ValueKey('unread-dot-a')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unread-dot-b')), findsNothing);
+      expect(find.byIcon(Icons.mark_email_unread), findsNothing);
+      expect(find.text(nepali ? 'पहिलेका' : 'Earlier'), findsOneWidget);
       expect(find.textContaining('2026-10-13T'), findsNothing);
       await tester.scrollUntilVisible(
           find.text(nepali ? 'काल्पनिक सूचना' : 'Fictional notice'), 100,

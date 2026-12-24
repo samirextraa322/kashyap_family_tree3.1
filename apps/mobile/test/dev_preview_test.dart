@@ -124,8 +124,10 @@ void main() {
     expect(api.repository.inbox.single['readAt'], isNotNull);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Mark unread'), findsOneWidget);
-    await tester.tap(find.byTooltip('Mark unread'));
+    expect(find.text('Mark unread'), findsNothing);
+    await tester.longPress(notice);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark unread'));
     await tester.pumpAndSettle();
     expect(api.repository.inbox.single['readAt'], isNull);
     await tester.pumpWidget(const SizedBox.shrink());

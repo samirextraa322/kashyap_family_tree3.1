@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import '../services/calendar_time.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../services/friendly_time.dart';
@@ -15,7 +17,6 @@ import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
-import '../widgets/look/app_icon.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -95,27 +96,87 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     };
   }
 
-  Widget _card(BuildContext context, Map notice) {
+  Future<void> _unreadMenu(Map notice) async {
+    final label = context.launchText(ne: 'नपढिएको बनाउनुहोस्', en: 'Mark unread');
+    final chosen = await showModalBottomSheet<bool>(context: context, builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(label), minTileHeight: 56, onTap: () => Navigator.pop(sheet, true)),
+      ])));
+    if (chosen == true && mounted) await _mark('/notifications/${notice['id']}/unread');
+  }
+
+  /// One slim line of the inbox: unread is bold with a red dot; "Mark unread"
+  /// waits behind a long press.
+  Widget _row(BuildContext context, Map notice) {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
-    final unread = notice['readAt']==null;
-    final subject = notice['subject'];
+    final unread = notice['readAt'] == null;
+    final rawSubject = notice['subject'];
+    final subject = rawSubject is String && rawSubject.trim().isNotEmpty ? rawSubject.trim() : null;
     final message = notificationMessage(notice, nepali: usesNepali);
-    return Card(color:unread?context.colors.softPeach:context.colors.surface,child:ListTile(
-      contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
-      leading:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:unread?context.colors.surface:context.colors.stone,borderRadius:BorderRadius.circular(15)),
-        child:AppIcon(AppGlyph.bell,color:unread?context.colors.accent:context.colors.muted,filled:unread)),
-      title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        if(subject is String && subject.trim().isNotEmpty) Text(subject.trim(),style:const TextStyle(fontWeight:FontWeight.bold)),
-        Text(message,style:TextStyle(fontWeight:unread?FontWeight.w600:FontWeight.normal)),
-      ]),
-      subtitle:Padding(padding:const EdgeInsets.only(top:8),child:Wrap(spacing:8,children:[
-        if(unread) Text(copy(ne:'नयाँ',en:'New'),style:const TextStyle(fontWeight:FontWeight.bold)),
-        if(notice['createdAt'] is String) Text(friendlyRelative(notice['createdAt'],nepali:usesNepali)),
-      ])),
-      trailing:unread?null:IconButton(tooltip:copy(ne:'नपढिएको बनाउनुहोस्',en:'Mark unread'),icon:const Icon(Icons.mark_email_unread),
-        onPressed:_busy?null:()=>_mark('/notifications/${notice['id']}/unread')),
-      onTap:_busy?null:()=>_open(notice),));
+    final text = Theme.of(context).textTheme;
+    final weight = unread ? FontWeight.w700 : FontWeight.w400;
+    final unreadLabel = copy(ne: 'नपढिएको बनाउनुहोस्', en: 'Mark unread');
+    return Semantics(
+      customSemanticsActions: {
+        if (!unread) CustomSemanticsAction(label: unreadLabel): () => _mark('/notifications/${notice['id']}/unread'),
+      },
+      child: InkWell(
+        key: ValueKey('notice-${notice['id']}'),
+        onTap: _busy ? null : () => _open(notice),
+        onLongPress: _busy || unread ? null : () => _unreadMenu(notice),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 20, 12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 20, child: unread
+              ? Padding(padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(16) * 0.75 - 5), child: Center(child: Container(
+                  key: ValueKey('unread-dot-${notice['id']}'), width: 8, height: 8,
+                  decoration: BoxDecoration(color: context.colors.accent, shape: BoxShape.circle),
+                  child: Semantics(label: copy(ne: 'नयाँ', en: 'New')))))
+              : null),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (subject != null) Text(subject, style: text.bodyLarge?.copyWith(fontWeight: weight)),
+              Text(message, style: subject == null
+                ? text.bodyLarge?.copyWith(fontWeight: weight)
+                : text.bodyMedium?.copyWith(fontWeight: unread ? FontWeight.w600 : FontWeight.w400)),
+              if (notice['createdAt'] is String) Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(friendlyRelative(notice['createdAt'], nepali: usesNepali),
+                  style: text.bodySmall?.copyWith(color: context.colors.muted))),
+            ])),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Rows under "Today" and "Earlier", by the date in Nepal.
+  List<Widget> _grouped(BuildContext context) {
+    final copy = context.launchText;
+    final now = nepalWallClock(DateTime.now().toUtc());
+    bool isToday(Map notice) {
+      final at = DateTime.tryParse('${notice['createdAt']}');
+      if (at == null) return false;
+      final wall = nepalWallClock(at.toUtc());
+      return wall.year == now.year && wall.month == now.month && wall.day == now.day;
+    }
+    final notices = _items.cast<Map>();
+    return [
+      for (final (title, rows) in [
+        (copy(ne: 'आज', en: 'Today'), notices.where(isToday).toList()),
+        (copy(ne: 'पहिलेका', en: 'Earlier'), notices.where((n) => !isToday(n)).toList()),
+      ])
+        if (rows.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 14, 20, 2),
+            child: Semantics(header: true, child: Text(title,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(color: context.colors.muted)))),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 28, color: context.colors.outline),
+            _row(context, rows[i]),
+          ],
+        ],
+    ];
   }
 
   @override
@@ -125,13 +186,14 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'सूचनाहरू',en:'Notifications')),actions:[
       IconButton(tooltip:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh)),
       IconButton(key:const ValueKey('notification-settings'),tooltip:copy(ne:'सूचना सेटिङ',en:'Notification settings'),onPressed:_openSettings,icon:const Icon(Icons.settings_outlined)),
-    ]),body:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
-      if(errorText!=null)Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    ]),body:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
+      if(errorText!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:20),child:Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(_items.any((n)=>(n as Map)['readAt']==null))
-        TextButton(onPressed:_busy?null:()=>_mark('/notifications/read-all'),child:Text(copy(ne:'सबै पढियो',en:'Mark all read'))),
-      if(_items.isEmpty&&!_loading&&_error==null)HeritageEmpty(icon:Icons.notifications_none,
-        message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.')),
-      ..._items.map((raw)=>_card(context,raw as Map)),
+        Align(alignment:AlignmentDirectional.centerEnd,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),
+          child:TextButton(onPressed:_busy?null:()=>_mark('/notifications/read-all'),child:Text(copy(ne:'सबै पढियो',en:'Mark all read'))))),
+      if(_items.isEmpty&&!_loading&&_error==null)Padding(padding:const EdgeInsets.all(16),child:HeritageEmpty(icon:Icons.notifications_none,
+        message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.'))),
+      ..._grouped(context),
       if(_cursor!=null)TextButton(onPressed:_loading||_busy?null:()=>_load(older:true),child:Text(copy(ne:'पुराना सूचनाहरू',en:'Load older'))),
       if(_loading)const Center(child:CircularProgressIndicator()),
     ])));
