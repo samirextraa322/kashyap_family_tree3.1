@@ -10,6 +10,8 @@ import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
+import '../widgets/stale_notice.dart';
+import '../services/friendly_error.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
   const NepaliCalendarScreen({
@@ -41,6 +43,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   var _events = <_AgendaEvent>[];
   var _eventDays = <String>{};
   String? _loadedMonth;
+  DateTime? _staleAt;
 
   @override
   GenealogyApiService get calendarApi => widget.api;
@@ -61,6 +64,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     _events = [];
     _eventDays = {};
     _loadedMonth = null;
+    _staleAt = null;
     _loading = false;
     _failed = false;
   }
@@ -76,6 +80,26 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
 
   String _adIso(DateTime date) => date.toIso8601String().substring(0, 10);
 
+  /// What was last seen of [month]: its marked days and the days opened in it.
+  Future<({Set<String> days, Map<String, dynamic> agendas, DateTime at})?>
+      _savedMonth(String month) async {
+    final saved = await widget.api.lastSeen.get('calendar/$month');
+    final value = saved?.value;
+    if (saved == null || value is! Map) return null;
+    return (
+      days: {...(value['days'] as List).cast<String>()},
+      agendas: Map<String, dynamic>.from(value['agendas'] as Map),
+      at: saved.at
+    );
+  }
+
+  static List<_AgendaEvent>? _agendaOf(Object? rows) => rows is List
+      ? [
+          for (final row in rows.whereType<Map>())
+            (id: row['id'] as String, title: row['title'] as String)
+        ]
+      : null;
+
   Future<void> _load({bool refreshMonth = false}) async {
     if (!checkCalendarSession()) return;
     final day = _day;
@@ -87,12 +111,26 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     setState(() {
       _loading = true;
       _failed = false;
+      _staleAt = null;
       _events = [];
       if (loadMonth) {
         _eventDays = {};
         _loadedMonth = null;
       }
     });
+    bool latest() => mounted && request == _request && calendarSessionCurrent;
+    final saved = await _savedMonth(first.iso);
+    if (!latest()) return;
+    final agenda = _agendaOf(saved?.agendas[day.iso]);
+    if (saved != null) {
+      setState(() {
+        if (loadMonth) _eventDays = saved.days;
+        if (agenda != null) {
+          _events = agenda;
+          _loading = false;
+        }
+      });
+    }
     try {
       final results = await Future.wait([
         _period('BS', 'DAY', day.iso),
@@ -136,13 +174,35 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         }
         _loading = false;
       });
-    } catch (_) {
-      if (mounted && request == _request && calendarSessionCurrent) {
-        setState(() {
-          _failed = true;
-          _loading = false;
-        });
+      final latestDays = _eventDays;
+      await widget.api.lastSeen.put('calendar/${first.iso}', {
+        'days': latestDays.toList(),
+        'agendas': {
+          ...?saved?.agendas,
+          day.iso: [
+            for (final event in events.values)
+              {'id': event.id, 'title': event.title}
+          ],
+        },
+      });
+    } catch (error) {
+      if (const {403, 404}.contains(failureStatus(error))) {
+        await widget.api.lastSeen.remove('calendar/${first.iso}');
       }
+      final kept = await _savedMonth(first.iso);
+      if (!latest()) return;
+      final keptAgenda = _agendaOf(kept?.agendas[day.iso]);
+      setState(() {
+        _loading = false;
+        if (kept != null && keptAgenda != null) {
+          _events = keptAgenda;
+          _staleAt = kept.at;
+        } else {
+          _events = [];
+          if (kept == null) _eventDays = {};
+          _failed = true;
+        }
+      });
     }
   }
 
@@ -186,6 +246,10 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
           if (widget.header != null) widget.header!,
+          if (_staleAt != null)
+            StaleNotice(
+                savedAt: _staleAt!,
+                onRetry: () => _load(refreshMonth: true)),
           _month(context, today),
           const SizedBox(height: 16),
           _agenda(context),

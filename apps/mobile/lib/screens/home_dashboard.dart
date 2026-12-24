@@ -13,6 +13,8 @@ import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/stale_notice.dart';
+import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'home_cards.dart';
@@ -72,6 +74,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   List<dynamic>? _notices;
   List<PersonSummary> _family = [];
   bool _profileFailed = false, _noticesFailed = false;
+  /// When the profile and the dates on screen came from the server.
+  DateTime? _profileAt, _datesAt;
+  bool _profileStale = false, _datesStale = false;
   bool _wishing = false;
   bool _familyLoaded = false;
   int _datesRequest = 0;
@@ -108,6 +113,8 @@ class _HomeDashboardState extends State<HomeDashboard>
         _family = [];
         _familyLoaded = false;
         _claimStatus = null;
+        _profileStale = false;
+        _datesStale = false;
       });
     }
   }
@@ -129,6 +136,33 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
+  /// Draws the last-seen profile and close family while the server answers.
+  Future<void> _showSavedProfile() async {
+    final saved = await widget.api.lastSeen.get('/profile/me');
+    if (!_current || saved == null || _profile != null) return;
+    final profile = Map<String, dynamic>.from(saved.value as Map);
+    final id = profile['personId'];
+    final linked = id is String && id.isNotEmpty;
+    final family = linked ? await _savedFamily(id) : null;
+    if (!_current || _profile != null) return;
+    setState(() {
+      _profile = profile;
+      _profileAt = saved.at;
+      if (family != null) {
+        _family = family;
+        _familyLoaded = true;
+      }
+    });
+    widget.onMyPersonId?.call(linked ? id : null);
+  }
+
+  Future<List<PersonSummary>?> _savedFamily(String id) async {
+    final saved = await widget.api.lastSeen.get('/genealogy/people/$id');
+    if (saved == null) return null;
+    return closeFamilyOf(PersonDetail.fromJson(
+        Map<String, dynamic>.from(saved.value as Map)));
+  }
+
   Future<void> _loadProfile() async {
     if (!_current || _checkingFamily) return;
     setState(() {
@@ -136,7 +170,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       _profileFailed = false;
     });
     try {
-      final profile = await widget.api.getMyProfile();
+      // Ask at once; the copy is drawn while the answer travels.
+      final asked = widget.api.getMyProfile()..ignore();
+      if (_profile == null) await _showSavedProfile();
+      final profile = await asked;
       if (!_current) return;
       setState(() => _profile = profile);
       final id = profile['personId'];
@@ -148,8 +185,14 @@ class _HomeDashboardState extends State<HomeDashboard>
         setState(() {
           _family = family;
           _familyLoaded = true;
+          _profileAt = DateTime.now();
+          _profileStale = false;
         });
       } else {
+        setState(() {
+          _profileAt = DateTime.now();
+          _profileStale = false;
+        });
         setState(() => _family = []);
         final response = await widget.api.requestJson('/claims/mine?paged=true',
             boundAccountId: widget.api.chatAccountId);
@@ -164,8 +207,27 @@ class _HomeDashboardState extends State<HomeDashboard>
         final active = statuses.where(_openClaims.contains);
         setState(() => _claimStatus = active.firstOrNull);
       }
-    } catch (_) {
-      if (_current) setState(() => _profileFailed = true);
+    } catch (error) {
+      final saved = await widget.api.lastSeen.get('/profile/me');
+      if (!_current) return;
+      final refused = const {403, 404}.contains(failureStatus(error));
+      final id = _profile?['personId'];
+      // A relative the server no longer shows has left the copy already.
+      final family = id is String && saved != null
+          ? await _savedFamily(id)
+          : null;
+      if (!_current) return;
+      setState(() {
+        if (refused) {
+          _profile = null;
+          _family = [];
+          _familyLoaded = false;
+        } else if (saved != null) {
+          _family = family ?? (_familyLoaded ? <PersonSummary>[] : _family);
+        }
+        _profileStale = !refused && saved != null && _profile != null;
+        _profileFailed = !_profileStale;
+      });
     } finally {
       if (_current) setState(() => _checkingFamily = false);
     }
@@ -179,9 +241,41 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Future<void> _loadDates() async {
     final request = ++_datesRequest;
-    final result =
-        await loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
-    if (_current && request == _datesRequest) setState(() => _dates = result);
+    bool latest() => _current && request == _datesRequest;
+    final asked =
+        loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
+    if (_dates == null) {
+      final saved =
+          await loadSavedFamilyDates(widget.api, now: widget.now?.call());
+      if (!latest()) return;
+      if (saved != null) {
+        setState(() {
+          _dates = saved.result;
+          _datesAt = saved.at;
+        });
+      }
+    }
+    final result = await asked;
+    if (!latest()) return;
+    final kept = result.eventsFailed
+        ? await loadSavedFamilyDates(widget.api, now: widget.now?.call())
+        : null;
+    if (!latest()) return;
+    setState(() {
+      _dates = kept?.result ?? result;
+      _datesAt = kept?.at ?? DateTime.now();
+      _datesStale = kept != null;
+    });
+  }
+
+  /// The older of the two copies still on screen.
+  DateTime? get _staleAt {
+    final times = [
+      if (_profileStale) _profileAt,
+      if (_datesStale) _datesAt,
+    ].whereType<DateTime>().toList()
+      ..sort();
+    return times.firstOrNull;
   }
 
   Future<void> _loadNotices() async {
@@ -238,7 +332,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           widget.onViewVerification,
           context.launchText(ne: 'समीक्षा स्थिति', en: 'View review status')
         ),
-      _ when _checkingFamily => (null, ''),
+      _ when _checkingFamily && _profile == null => (null, ''),
       _ when widget.onFindFamily != null => (
           widget.onFindFamily,
           context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family')
@@ -262,6 +356,12 @@ class _HomeDashboardState extends State<HomeDashboard>
               leading: widget.headerLeading,
               actions: widget.headerActions,
               greeting: _greeting(context, name, status: quietGreeting))),
+      if (authenticated && _staleAt != null && !widget.searching)
+        Padding(
+            key: const ValueKey('home-stale'),
+            padding: const EdgeInsets.only(bottom: 12),
+            child: StaleNotice(
+                savedAt: _staleAt!, onRetry: _refreshDashboard)),
     ];
     for (final entry in homeSections) {
       if (!entry.visible) continue;
@@ -320,7 +420,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               (_, _, true) => context.launchText(
                   ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
                   en: 'Your request to link a family record is under review.'),
-              _ when _checkingFamily => context.launchText(
+              _ when _checkingFamily && _profile == null => context.launchText(
                   ne: 'पारिवारिक स्थिति हेर्दै…',
                   en: 'Checking your family-link status…'),
               _ => context.launchText(
@@ -524,7 +624,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// Home already knows.
   Widget _quietCard(BuildContext context, {required bool linked}) {
     final copy = context.launchText;
-    if (_checkingFamily) return const LinearProgressIndicator();
+    if (_checkingFamily && _profile == null) {
+      return const LinearProgressIndicator();
+    }
     final profile = _profile;
     final (title, button) = profile != null && profile['avatarAssetId'] == null
         ? (

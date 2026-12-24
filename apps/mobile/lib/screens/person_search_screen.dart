@@ -102,7 +102,20 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         }
       });
     } catch (_) {
-      // Fall back to person chooser on the Tree tab.
+      // Without a signal the saved profile still says which tree is theirs;
+      // otherwise the Tree tab falls back to the person chooser.
+      final saved = await widget.apiService.lastSeen.get('/profile/me');
+      final id = saved?.value['personId'];
+      if (mounted &&
+          widget.apiService.pushSessionGeneration == session &&
+          id is String &&
+          id.isNotEmpty) {
+        setState(() {
+          _myPersonSession = session;
+          _myPersonId = id;
+          if (_tab == AppTab.tree && !_canFindFamily) _treeId ??= id;
+        });
+      }
     } finally {
       _loadingMyPersonId = false;
     }
@@ -632,7 +645,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 label: context.launchText(
                     ne: 'खोज हुँदैछ', en: 'Searching family records'),
                 child: const LinearProgressIndicator()),
-          if (_error != null)
+          // Home has its own line for a lost signal.
+          if (_error != null && (!home || searching))
             HeritageEmpty(
                 icon: Icons.cloud_off_outlined,
                 message: context.launchText(

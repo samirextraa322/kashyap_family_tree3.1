@@ -17,8 +17,15 @@ bool get firebasePushConfigured => !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) &&
     _apiKey.isNotEmpty && _appId.isNotEmpty && _senderId.isNotEmpty && _projectId.isNotEmpty;
 
-class FirebasePushSource implements PushTokenSource, PushInboxEventSource {
+class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushKindSource {
   Future<void>? _initialization;
+  PushKind _opened = PushKind.other;
+  PushKind _arrived = PushKind.other;
+
+  @override
+  PushKind get openedKind => _opened;
+  @override
+  PushKind get arrivedKind => _arrived;
 
   Future<void> _initialize() async {
     if (!firebasePushConfigured) { throw StateError('Push is not configured'); }
@@ -57,15 +64,23 @@ class FirebasePushSource implements PushTokenSource, PushInboxEventSource {
   @override
   Future<bool> initialOpen() async {
     await _initialize();
-    return await FirebaseMessaging.instance.getInitialMessage() != null;
+    final message = await FirebaseMessaging.instance.getInitialMessage();
+    if (message == null) { return false; }
+    _opened = pushKindOf(message.notification?.body);
+    return true;
   }
 
-  // Strip data, title, body and any identifiers at the SDK boundary.
+  // Reduce to the kind of update at the SDK boundary: no data, title, body or
+  // identifier goes further.
   @override
-  Stream<void> get opened => FirebaseMessaging.onMessageOpenedApp.map<void>((_) {});
+  Stream<void> get opened => FirebaseMessaging.onMessageOpenedApp.map<void>((message) {
+    _opened = pushKindOf(message.notification?.body);
+  });
 
   @override
-  Stream<void> get foreground => FirebaseMessaging.onMessage.map<void>((_) {});
+  Stream<void> get foreground => FirebaseMessaging.onMessage.map<void>((message) {
+    _arrived = pushKindOf(message.notification?.body);
+  });
 
   @override
   Future<void> stop() async {

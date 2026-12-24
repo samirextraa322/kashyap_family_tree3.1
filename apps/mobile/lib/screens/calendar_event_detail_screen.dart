@@ -8,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
+import '../widgets/stale_notice.dart';
+import '../services/friendly_error.dart';
 import 'calendar_event_card.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
@@ -38,6 +40,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   @override
   GenealogyApiService get calendarApi => widget.api;
   Map<String, dynamic>? _event;
+  DateTime? _staleAt;
   bool _busy = false;
   String? _errorKey;
   int? _eventGroupErrorStatus;
@@ -62,6 +65,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           ne: 'उपस्थिति सुरक्षित भएन। फेरि लोड गर्नुहोस्।',
           en: 'We could not save your reply. Refresh, then try again.',
         ),
+      'offline' => offlineMessage(nepali: context.usesNepali),
       'actionFailed' => copy(
           ne: 'कार्य पुष्टि भएन। पुनः लोड गर्नुहोस्।',
           en: 'That may not have worked. Refresh to check.',
@@ -88,6 +92,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   void clearCalendarSession() {
     _epoch++;
     _event = null;
+    _staleAt = null;
     _clearRoster();
     _errorKey = 'sessionChanged';
     _eventGroupErrorStatus = null;
@@ -97,25 +102,44 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   Future<void> _load() async {
     if (!checkCalendarSession()) return;
     final epoch = ++_epoch;
+    final key = '/calendar/events/${Uri.encodeComponent(widget.eventId)}';
     setState(() {
       _busy = true;
-      _event = null;
-      _clearRoster();
       _errorKey = null;
       _eventGroupErrorStatus = null;
-      _pastPhoto = false;
     });
     try {
+      if (_event == null) {
+        final saved = await widget.api.lastSeen.get(key);
+        if (!checkCalendarSession() || epoch != _epoch) return;
+        if (saved != null) {
+          setState(() => _event = Map<String, dynamic>.from(saved.value as Map));
+        }
+      }
       final event = await widget.api.getCalendarEvent(widget.eventId);
       if (!checkCalendarSession() || epoch != _epoch) return;
-      setState(() => _event = event);
+      setState(() {
+        _event = event;
+        _staleAt = null;
+      });
       // The server says who manages the event; yearly events have no list.
       if (event['canManage'] == true && event['recurrenceRuleId'] == null) {
         unawaited(_loadRoster());
       }
     } catch (_) {
+      final saved = await widget.api.lastSeen.get(key);
       if (checkCalendarSession() && epoch == _epoch) {
-        setState(() => _errorKey = 'eventUnavailable');
+        setState(() {
+          if (saved != null && _event != null) {
+            _staleAt = saved.at;
+          } else {
+            _event = null;
+            _staleAt = null;
+            _clearRoster();
+            _pastPhoto = false;
+            _errorKey = 'eventUnavailable';
+          }
+        });
       }
     } finally {
       if (checkCalendarSession() && epoch == _epoch) {
@@ -169,10 +193,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     try {
       await widget.api.rsvpEvent(widget.eventId, response);
       if (checkCalendarSession()) await _load();
-    } catch (_) {
+    } catch (error) {
       if (checkCalendarSession()) {
         setState(() {
-          _errorKey = 'rsvpFailed';
+          _errorKey = isConnectionProblem(error) ? 'offline' : 'rsvpFailed';
           _busy = false;
         });
       }
@@ -184,7 +208,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (_busy || _event == null || !checkCalendarSession()) return;
     setState(() => _busy = true);
     try { await action(_event!); if (checkCalendarSession()) await _load(); }
-    catch (_) { if (checkCalendarSession()) setState(() { _busy=false; _errorKey='actionFailed'; }); }
+    catch (error) { if (checkCalendarSession()) setState(() { _busy=false; _errorKey=isConnectionProblem(error) ? 'offline' : 'actionFailed'; }); }
   }
 
   Future<void> _messageOrganizer() async {
@@ -475,7 +499,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final showRoster = _rosterAsked &&
         !(scope == 'PRIVATE' && (_roster == null || _roster!.total == 0));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_busy) const LinearProgressIndicator(),
+      // A saved copy is already something to read, so no bar over it.
+      if (_busy && _staleAt == null) const LinearProgressIndicator(),
+      if (_staleAt != null)
+        StaleNotice(
+            savedAt: _staleAt!,
+            onRetry: () async {
+              if (!_busy) await _load();
+            }),
       EventSummary(event: event),
       if (!cancelled && scope != 'PRIVATE' && !calendarEventIsOver(event)) ...[
         const SizedBox(height: 18),

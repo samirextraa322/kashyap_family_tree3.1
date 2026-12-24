@@ -11,6 +11,7 @@ import 'chat_connection.dart';
 import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
+import 'last_seen.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message, {this.errorCode});
@@ -33,6 +34,10 @@ class GenealogyApiService {
   final SessionStore _sessionStore;
   final ChatOutboxStore _chatOutboxStore;
   ChatOutbox? _chatOutbox;
+  final LastSeenStore _lastSeenStore;
+  /// The copy of what was last on screen; see [LastSeenCache].
+  late final LastSeenCache lastSeen = LastSeenCache(
+      store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
   Future<bool>? _refreshing;
   int _sessionGeneration = 0;
   final ValueNotifier<int> _sessionChanges = ValueNotifier<int>(0);
@@ -54,7 +59,10 @@ class GenealogyApiService {
     http.Client? client,
     SessionStore? sessionStore,
     ChatOutboxStore? chatOutboxStore,
-  }) : _client = client ?? http.Client(),
+    LastSeenStore? lastSeenStore,
+  }) : _lastSeenStore = lastSeenStore ??
+           (client == null ? SecureLastSeenStore() : MemoryLastSeenStore()),
+       _client = client ?? http.Client(),
        _sessionStore = sessionStore ?? SecureSessionStore(),
        _chatOutboxStore = chatOutboxStore ?? SecureChatOutboxStore() {
     if (!isUsableApiEndpoint(baseUrl)) {
@@ -205,7 +213,11 @@ class GenealogyApiService {
       if (generation != _sessionGeneration) { throw StateError('Session changed during storage'); }
       // Requests may have begun with the prior access token while sign-in was
       // pending. Activation is a second boundary, separate from token rotation.
-      if (replacement) { _advanceSessionGeneration(); _pushRemovalPending = false; }
+      if (replacement) {
+        await lastSeen.clear();
+        if (generation != _sessionGeneration) { throw StateError('Session changed during storage'); }
+        _advanceSessionGeneration(); _pushRemovalPending = false;
+      }
       _authToken = access;
       _refreshToken = refresh;
       _nextRefreshToken = null;
@@ -273,6 +285,12 @@ class GenealogyApiService {
         _validateDisputeBody(pending['body'] as Map<String,dynamic>);
         _pendingDispute = pending;
       }
+      // With something to show, the app opens now and the sleeping server is
+      // asked in the background. A refusal still wipes everything.
+      if (await lastSeen.get('/profile/me') != null && _refreshToken != null) {
+        unawaited(_refreshSession().then<void>((_) {}, onError: (Object _) {}));
+        return true;
+      }
       return await _refreshSession();
     } on FormatException {
       await _clearSession();
@@ -287,7 +305,8 @@ class GenealogyApiService {
     _refreshToken = null;
     _nextRefreshToken = null;
     _pushRemovalPending = false;
-    try { await _serializeSessionStorage(() => _sessionStore.clear()); }
+    final wiped = lastSeen.clear();
+    try { await _serializeSessionStorage(() => _sessionStore.clear()); await wiped; }
     finally {
       if (generation == _sessionGeneration) {
         try { await chatOutbox.clear(); }
@@ -370,7 +389,44 @@ class GenealogyApiService {
         if (value is Map && value['errorCode'] == 'MFA_REQUIRED') { onMfaRequired?.call(); }
       } on FormatException { /* Non-JSON denials remain ordinary errors. */ }
     }
+    if (authenticated) {
+      final generation = _sessionGeneration;
+      await _remember(method, uri, response);
+      if (generation != _sessionGeneration) { throw StateError('Session changed during request'); }
+    }
     return response;
+  }
+
+  /// Keeps the answers a screen can draw again later, and drops at once what
+  /// the server now refuses.
+  Future<void> _remember(String method, Uri uri, http.Response response) async {
+    final full = uri.toString();
+    if (!full.startsWith(baseUrl)) { return; }
+    // An empty query leaves a bare '?' behind.
+    final path = full.substring(baseUrl.length).replaceFirst(RegExp(r'\?$'), '');
+    try {
+      final status = response.statusCode;
+      if (status == 403 || status == 404) {
+        final refused = response.body.isEmpty ? null : _errorCode(response.body);
+        if (refused == 'MFA_REQUIRED') { await lastSeen.remove('/auth/mfa/status'); return; }
+        final subject = lastSeenSubject(path);
+        if (subject != null) { await lastSeen.forget(subject); }
+        else if (method == 'GET' && keepsLastSeen(path)) { await lastSeen.remove(path); }
+      } else if (method == 'GET' && status == 200 && keepsLastSeen(path)) {
+        final copy = lastSeenCopy(path, json.decode(response.body));
+        if (copy == null) { await lastSeen.remove(path); }
+        else { await lastSeen.put(path, copy); }
+      }
+    } catch (_) { /* The copy is a convenience, never a reason to fail. */ }
+  }
+
+  String? _errorCode(String body) {
+    try {
+      final value = json.decode(body);
+      return value is Map && value['errorCode'] is String ? value['errorCode'] as String : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Deletion is confirmed only by a valid response for this exact session.

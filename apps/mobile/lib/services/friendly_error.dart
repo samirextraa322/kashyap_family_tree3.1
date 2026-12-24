@@ -52,3 +52,9 @@ int? failureStatus(Object error) {
   final match = RegExp(r'\((\d{3})\)$').firstMatch(error.toString());
   return match == null ? null : int.parse(match[1]!);
 }
+
+/// Said when an answer or a change could not leave the phone. What was typed
+/// stays on the screen.
+String offlineMessage({required bool nepali}) => nepali
+    ? 'तपाईं अफलाइन हुनुहुन्छ। इन्टरनेट आएपछि फेरि प्रयास गर्नुहोस्।'
+    : 'You are offline. Try again when you have internet.';

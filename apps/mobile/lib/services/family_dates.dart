@@ -315,6 +315,36 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
   );
 }
 
+/// The upcoming list from the last-seen copy, or null when there is none.
+Future<({FamilyDatesLoadResult result, DateTime at})?> loadSavedFamilyDates(
+  GenealogyApiService api, {
+  int days = 30,
+  DateTime? now,
+}) async {
+  final events = await api.lastSeen.get('/calendar/events');
+  if (events == null || events.value is! List) return null;
+  final birthdays =
+      await api.lastSeen.get('/life/birthdays/upcoming?days=$days');
+  var people = (items: const <FamilyDateItem>[], enabled: false);
+  try {
+    if (birthdays != null) {
+      people = parseUpcomingBirthdays(birthdays.value, days: days, now: now);
+    }
+    return (
+      result: FamilyDatesLoadResult(
+        items: mergeAndSortFamilyDates(people.items,
+            parseUpcomingEvents(events.value as List, days: days, now: now)),
+        birthdaysEnabled: people.enabled,
+        birthdaysFailed: false,
+        eventsFailed: false,
+      ),
+      at: events.at,
+    );
+  } on FormatException {
+    return null;
+  }
+}
+
 /// Returns the plain-language RSVP label for an event row.
 String rsvpStatusLabel(BuildContext context, String? rsvp) {
   final copy = context.launchText;

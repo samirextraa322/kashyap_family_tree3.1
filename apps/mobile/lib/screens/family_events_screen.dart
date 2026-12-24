@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
+import '../widgets/stale_notice.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_date_tile.dart';
@@ -40,6 +41,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     with WidgetsBindingObserver {
   late int _session;
   FamilyDatesLoadResult? _dates;
+  /// Set while the list is the saved copy and the server could not be reached.
+  DateTime? _staleAt;
   int _request = 0;
   bool _calendar = false;
   bool _wishing = false;
@@ -70,6 +73,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     setState(() {
       _session = widget.api.pushSessionGeneration;
       _dates = null;
+      _staleAt = null;
       _wishing = false;
     });
     _load();
@@ -79,14 +83,28 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final request = ++_request;
     if (widget.api.authToken == null) return;
     final session = widget.api.pushSessionGeneration;
-    final result =
-        await loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
-    if (!mounted ||
-        request != _request ||
-        widget.api.pushSessionGeneration != session) {
-      return;
+    bool current() =>
+        mounted &&
+        request == _request &&
+        widget.api.pushSessionGeneration == session;
+    final asked =
+        loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
+    if (_dates == null) {
+      final saved =
+          await loadSavedFamilyDates(widget.api, now: widget.now?.call());
+      if (!current()) return;
+      if (saved != null) setState(() => _dates = saved.result);
     }
-    setState(() => _dates = result);
+    final result = await asked;
+    if (!current()) return;
+    final kept = result.eventsFailed
+        ? await loadSavedFamilyDates(widget.api, now: widget.now?.call())
+        : null;
+    if (!current()) return;
+    setState(() {
+      _dates = kept?.result ?? result;
+      _staleAt = kept?.at;
+    });
   }
 
   Future<void> _open(Widget screen) async {
@@ -126,14 +144,34 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final style = Theme.of(context).textTheme.titleMedium;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
+      child: LayoutBuilder(builder: (context, box) {
+        final labels = [
+          copy(ne: 'आउँदा', en: 'Upcoming'),
+          copy(ne: 'पात्रो', en: 'Calendar'),
+        ];
+        // Side by side only while each word fits its half on one line.
+        final stacked = labels.any((label) {
+          final painter = TextPainter(
+              text: TextSpan(
+                  text: label,
+                  style: style?.copyWith(fontWeight: FontWeight.w700)),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context))
+            ..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width + 40 > box.maxWidth / 2;
+        });
+        return Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
             color: context.colors.stone, borderRadius: BorderRadius.circular(32)),
         child: SegmentedButton<bool>(
           key: const ValueKey('events-view-switch'),
+          direction: stacked ? Axis.vertical : Axis.horizontal,
           showSelectedIcon: false,
-          expandedInsets: EdgeInsets.zero,
+          // Stacked, each choice takes its own height and width.
+          expandedInsets: stacked ? null : EdgeInsets.zero,
           style: ButtonStyle(
             minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
             side: const WidgetStatePropertyAll(BorderSide.none),
@@ -152,11 +190,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                     : style?.copyWith(fontWeight: FontWeight.w500)),
           ),
           segments: [
-            ButtonSegment(
-                value: false,
-                label: Text(copy(ne: 'आउँदा', en: 'Upcoming'))),
-            ButtonSegment(
-                value: true, label: Text(copy(ne: 'पात्रो', en: 'Calendar'))),
+            ButtonSegment(value: false, label: Text(labels[0])),
+            ButtonSegment(value: true, label: Text(labels[1])),
           ],
           selected: {_calendar},
           onSelectionChanged: (selection) {
@@ -164,7 +199,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             if (!_calendar) _load();
           },
         ),
-      ),
+      );
+      }),
     );
   }
 
@@ -226,6 +262,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
             _switch(context),
+            if (signedIn && _staleAt != null)
+              StaleNotice(savedAt: _staleAt!, onRetry: _load),
             if (!signedIn)
               HeritageEmpty(
                 icon: Icons.lock_outline,
