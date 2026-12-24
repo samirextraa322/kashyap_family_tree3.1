@@ -28,7 +28,11 @@ class ChangeRequestScreen extends StatefulWidget {
     required this.personName,
     required this.apiService,
     this.initialType = 'EDIT_PERSON',
+    this.existingRelative = false,
   });
+
+  /// Start on "they are already in the tree".
+  final bool existingRelative;
 
   /// What the member came to do, such as `ADD_CHILD`.
   final String initialType;
@@ -123,7 +127,45 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     _targetPersonId = widget.personId;
     _session = _api.pushSessionGeneration;
     _api.sessionChanges.addListener(_sessionChanged);
+    _parentSelection.existing = widget.existingRelative;
+    _spouseSelection.existing = widget.existingRelative;
+    // Only once a correction is being written: it is what "now → new" needs.
+    for (final c in [
+      _editNepali,
+      _editEnglish,
+      _editBirth,
+      _birthPlaceController,
+      _occupationController,
+    ]) {
+      c.addListener(() {
+        if (c.text.isNotEmpty && _changeType == 'EDIT_PERSON') _loadPerson();
+      });
+    }
   }
+
+  /// Shown beside each correction as "now". Without it the form still works.
+  Future<void> _loadPerson() async {
+    if (_loadingPerson || _person != null) return;
+    _loadingPerson = true;
+    try {
+      final person = await _api.getPerson(_targetPersonId);
+      if (_current) setState(() => _person = person);
+    } catch (_) {
+      // The member may not see the record; corrections still go to review.
+    } finally {
+      _loadingPerson = false;
+    }
+  }
+
+  PersonDetail? _person;
+  bool _loadingPerson = false;
+  final _editNepali = TextEditingController(),
+      _editEnglish = TextEditingController(),
+      _editBirth = TextEditingController();
+  String? _editGender;
+  String _editCalendar = 'BS';
+  String? _sentRoute;
+  bool _sentSimilar = false;
 
   @override
   void didUpdateWidget(covariant ChangeRequestScreen oldWidget) {
@@ -150,9 +192,14 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           _spouseEnglishName,
           _parentNepaliName,
           _parentEnglishName,
+          _editNepali,
+          _editEnglish,
+          _editBirth,
         ]) {
           c.clear();
         }
+        _person = null;
+        _editGender = null;
         _parentSelection.clear();
         _spouseSelection.clear();
         _childGender = null;
@@ -184,6 +231,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _spouseEnglishName,
       _parentNepaliName,
       _parentEnglishName,
+      _editNepali,
+      _editEnglish,
+      _editBirth,
     ]) {
       c.dispose();
     }
@@ -333,14 +383,32 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           if (year.isNotEmpty) 'deathYearBs': int.parse(year),
         };
       } else {
+        final birth = _editBirth.text.trim();
+        if (birth.isNotEmpty && !_validBirth(birth, _editCalendar)) {
+          throw FormatException(copy(
+            ne: 'पूरा जन्म मिति लेख्नुहोस्: साल महिना दिन।',
+            en: 'Write the whole birth date: year, month and day.',
+          ));
+        }
+        final nepali = _editNepali.text.trim(),
+            english = _editEnglish.text.trim();
         if (_birthPlaceController.text.trim().isEmpty &&
-            _occupationController.text.trim().isEmpty) {
+            _occupationController.text.trim().isEmpty &&
+            nepali.isEmpty &&
+            english.isEmpty &&
+            birth.isEmpty &&
+            _editGender == null) {
           throw FormatException(copy(
             ne: 'सच्याउनुपर्ने विवरण लेख्नुहोस्।',
             en: 'Write what should be changed.',
           ));
         }
         proposedChanges = {
+          if (nepali.isNotEmpty) 'primaryNameNepali': nepali,
+          if (english.isNotEmpty) 'primaryNameEnglish': english,
+          if (_editGender != null) 'gender': _editGender,
+          if (birth.isNotEmpty)
+            _editCalendar == 'BS' ? 'birthDateBs' : 'birthDateAd': birth,
           if (_birthPlaceController.text.trim().isNotEmpty)
             'birthPlace': _birthPlaceController.text.trim(),
           if (_occupationController.text.trim().isNotEmpty)
@@ -348,7 +416,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         };
       }
 
-      await widget.apiService.submitChangeRequest(
+      final sent = await widget.apiService.submitChangeRequest(
         targetPersonId: widget.personId,
         type: _changeType,
         proposedChanges: proposedChanges,
@@ -365,6 +433,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       }
       setState(() {
         _isSuccess = true;
+        _sentRoute = sent['confirmation'] as String?;
+        _sentSimilar = sent['similarPersonExists'] == true;
         _message = null;
       });
     } catch (e) {
@@ -680,6 +750,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           _spouseEnglishName,
           _parentNepaliName,
           _parentEnglishName,
+          _editNepali,
+          _editEnglish,
+          _editBirth,
           _birthPlaceController,
           _occupationController,
           _reasonController,
@@ -694,6 +767,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _spouseGender = null;
         _spouseLivingStatus = null;
         _evidence.clear();
+        _editGender = null;
         _isSuccess = false;
       });
 
@@ -713,10 +787,17 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          copy(
-            ne: 'परिवारका समीक्षकले हेरेपछि यो वंशवृक्षमा देखिनेछ।',
-            en: 'It will show in the tree after a family reviewer checks it.',
-          ),
+          _sentSimilar
+              ? copy(
+                  ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। त्यसैले यो व्यवस्थापकले जाँच्नेछन्।',
+                  en: 'A similar person is already in the tree, so an admin will check this first.')
+              : _sentRoute == 'RELATIVE'
+                  ? copy(
+                      ne: 'नजिकका नातेदार वा व्यवस्थापकले यसलाई पुष्टि गर्नेछन्।',
+                      en: 'A close relative or an admin will confirm it.')
+                  : copy(
+                      ne: 'परिवारका समीक्षकले हेरेपछि यो वंशवृक्षमा देखिनेछ।',
+                      en: 'It will show in the tree after a family reviewer checks it.'),
           textAlign: TextAlign.center,
           style: theme.bodyLarge,
         ),
@@ -749,7 +830,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   Widget _field(String? key, TextEditingController controller, String label,
           {Widget? suffix, TextInputType? keyboard, String? hint,
-          List<TextInputFormatter>? formatters}) =>
+          List<TextInputFormatter>? formatters, bool bs = true}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: TextField(
@@ -764,7 +845,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
               hintText: hint,
               helper: formatters == null
                   ? null
-                  : TypedDateWords(controller, bs: true),
+                  : TypedDateWords(controller, bs: bs),
               suffixIcon: suffix),
         ),
       );
@@ -841,6 +922,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             copy(ne: 'जन्मस्थान', en: 'Birthplace')),
                         _field(null, _occupationController,
                             copy(ne: 'पेशा', en: 'Occupation')),
+                        ..._personFields(context, enabled),
                       ],
                       if (_changeType == 'ADD_CHILD') ...[
                         _field(
@@ -931,6 +1013,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           ),
                         ),
                       ],
+                      if (_changeType == 'EDIT_PERSON') _changeSummary(context),
                       const SizedBox(height: 20),
                       FilledButton(
                         key: const ValueKey('new-proposal-submit'),
@@ -951,6 +1034,120 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                     ],
                   ),
                 ),
+    );
+  }
+
+  static bool _validBirth(String value, String calendar) {
+    final parts = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
+    if (parts == null) return false;
+    final month = int.parse(parts[2]!), day = int.parse(parts[3]!);
+    if (month < 1 || month > 12 || day < 1 || day > 32) return false;
+    if (calendar == 'BS') return true;
+    final date = DateTime.utc(int.parse(parts[1]!), month, day);
+    return date.month == month && date.day == day;
+  }
+
+  List<Widget> _personFields(BuildContext context, bool enabled) {
+    final copy = context.launchText;
+    final bs = _editCalendar == 'BS';
+    return [
+      _field('edit-nepali-name', _editNepali,
+          copy(ne: 'नेपालीमा सही नाम', en: 'Correct name in Nepali')),
+      _field('edit-english-name', _editEnglish,
+          copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
+      FamilyChoice<String>(
+        key: const ValueKey('edit-gender'),
+        label: copy(ne: 'लिङ्ग', en: 'Gender'),
+        options: _genders(context, unknown: false),
+        value: _editGender,
+        onChanged: enabled
+            ? (value) {
+                setState(() => _editGender = value);
+                _loadPerson();
+              }
+            : null,
+      ),
+      FamilyChoice<String>(
+        key: const ValueKey('edit-calendar'),
+        label: copy(ne: 'जन्म मिति कुन पात्रोमा?', en: 'Birth date in which calendar?'),
+        options: {
+          'BS': copy(ne: 'वि.सं.', en: 'Nepali (BS)'),
+          'AD': copy(ne: 'ई.सं.', en: 'English (AD)'),
+        },
+        value: _editCalendar,
+        onChanged: enabled
+            ? (value) => setState(() => _editCalendar = value)
+            : null,
+      ),
+      _field(
+        'edit-birth-date',
+        _editBirth,
+        bs
+            ? copy(ne: 'जन्म मिति (वि.सं.)', en: 'Birth date (BS)')
+            : copy(ne: 'जन्म मिति (ई.सं.)', en: 'Birth date (AD)'),
+        hint: dateTypingHint(context, bs: bs),
+        keyboard: TextInputType.number,
+        formatters: dateTyping,
+        bs: bs,
+      ),
+    ];
+  }
+
+  /// "now → new" for everything the member has written.
+  Widget _changeSummary(BuildContext context) {
+    final copy = context.launchText;
+    final person = _person;
+    final unknown = copy(ne: 'लेखिएको छैन', en: 'not recorded');
+    String? name(String language) {
+      final value = language == 'ne'
+          ? person?.primaryNameNepali
+          : person?.primaryNameEnglish;
+      return value == null || value.trim().isEmpty ? null : value;
+    }
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _editNepali,
+        _editEnglish,
+        _editBirth,
+        _birthPlaceController,
+        _occupationController,
+      ]),
+      builder: (context, _) {
+        final genders = _genders(context);
+        final birthNow = _editCalendar == 'BS'
+            ? person?.birthDateBs
+            : person?.birthDateAd;
+        final rows = <(String, String?, String)>[
+          (copy(ne: 'नेपाली नाम', en: 'Nepali name'), name('ne'), _editNepali.text.trim()),
+          (copy(ne: 'अंग्रेजी नाम', en: 'English name'), name('en'), _editEnglish.text.trim()),
+          (
+            copy(ne: 'लिङ्ग', en: 'Gender'),
+            person == null ? null : genders[person.gender.name.toUpperCase()],
+            genders[_editGender] ?? ''
+          ),
+          (
+            copy(ne: 'जन्म मिति', en: 'Birth date'),
+            birthNow != null && birthNow.length >= 10 ? birthNow.substring(0, 10) : birthNow,
+            _editBirth.text.trim()
+          ),
+          (copy(ne: 'जन्मस्थान', en: 'Birthplace'), person?.birthPlace, _birthPlaceController.text.trim()),
+          (copy(ne: 'पेशा', en: 'Occupation'), person?.occupation, _occupationController.text.trim()),
+        ];
+        final changed = rows.where((row) => row.$3.isNotEmpty).toList();
+        if (changed.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          key: const ValueKey('edit-summary'),
+          padding: const EdgeInsets.only(top: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, now, next) in changed)
+                Text('$label: ${now?.isNotEmpty == true ? now : unknown} → $next'),
+            ],
+          ),
+        );
+      },
     );
   }
 

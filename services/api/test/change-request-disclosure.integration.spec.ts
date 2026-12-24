@@ -49,7 +49,10 @@ describe('Change request privacy projection and private attachment admission (Po
         {secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM})};
     }
     owner = await user('+9779847555631'); other = await user('+9779847555632'); reviewer = await user('+9779847555633', Role.SUPER_ADMIN);
-    person = (await db.query("INSERT INTO persons(gender,living_status,generation,current_address,birth_date_bs,profile_visibility,address_visibility,dob_visibility) VALUES('OTHER','LIVING',3,$1,'2040-01-01','PRIVATE','PRIVATE','PRIVATE') RETURNING id", [secret])).rows[0].id;
+    // ADD_* proposals come from a member who is in the tree.
+    const ownPerson = (await db.query("INSERT INTO persons(gender,living_status,generation,is_claimed,claimed_user_id) VALUES('OTHER','LIVING',3,TRUE,$1) RETURNING id", [owner.id])).rows[0].id;
+    await db.query('UPDATE user_accounts SET person_id=$1 WHERE id=$2', [ownPerson, owner.id]);
+    person = (await db.query("INSERT INTO persons(gender,living_status,generation,current_address,birth_date_bs,profile_visibility,address_visibility,dob_visibility) VALUES('OTHER','LIVING',3,$1,'2040-01-01','PUBLIC','PRIVATE','PRIVATE') RETURNING id", [secret])).rows[0].id;
     clean = await asset(owner.id);
   }, 60000);
   afterAll(async () => { if (app) await app.close(); if (iso) await iso.drop(); });
@@ -94,7 +97,7 @@ describe('Change request privacy projection and private attachment admission (Po
   });
 
   it('keeps internal review snapshots while minimizing requester submit/get/list/resubmit responses', async () => {
-    await request(app.getHttpServer()).get(`/genealogy/people/${person}`).set(auth(owner)).expect(403);
+    expect(JSON.stringify((await request(app.getHttpServer()).get(`/genealogy/people/${person}`).set(auth(owner)).expect(200)).body)).not.toContain(secret);
     claim = (await request(app.getHttpServer()).post('/change-requests').set(auth(owner)).send({...body(), evidenceAssetIds: [clean]}).expect(201)).body;
     assertMinimized(claim);
     const internal = (await db.query('SELECT current_snapshot FROM genealogy_change_requests WHERE id=$1', [claim.id])).rows[0].current_snapshot;

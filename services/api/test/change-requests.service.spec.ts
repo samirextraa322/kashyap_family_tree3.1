@@ -94,7 +94,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
             return {
               rows: [{
                 id: params[0],
-                target_person_id: 'p-401',
+                target_person_id: '44444444-4444-4444-8444-444444444444',
                 requester_user_id: 'u-401',
                 type: ChangeRequestType.EDIT_PERSON,
                 base_version: 1,
@@ -112,7 +112,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
             return {
               rows: [{
                 id: params[params.length - 1],
-                target_person_id: 'p-401',
+                target_person_id: '44444444-4444-4444-8444-444444444444',
                 requester_user_id: 'u-401',
                 type: ChangeRequestType.EDIT_PERSON,
                 base_version: 1,
@@ -159,12 +159,13 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
       mockAuditOutboxRepo,
       diffService,
       mockDuplicateService,
+      { canSeePerson: jest.fn(async () => true) } as never,
     );
   });
 
   it('should submit a genealogy change request with proposed diffs', async () => {
     const req = await changeRequestsService.submitRequest('u-401', {
-      targetPersonId: 'p-401',
+      targetPersonId: '44444444-4444-4444-8444-444444444444',
       type: ChangeRequestType.EDIT_PERSON,
       proposedChanges: {
         birthPlace: 'कास्कीकोट, पोखरा',
@@ -226,6 +227,7 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
         mockAuditOutboxRepo,
         diffService,
         { evaluateProposedPerson: evaluateSpy, mergePersons: jest.fn(async () => ({})) } as never,
+        { canSeePerson: jest.fn(async () => true) } as never,
       );
     });
 

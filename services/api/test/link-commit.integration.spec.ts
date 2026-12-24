@@ -726,6 +726,12 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
       .send({ value: ['*'], version: updatedBranchesSetting.version, reason: 'Re-enable all branches' })
       .expect(200);
 
+    // A request waiting for review blocks a second one until its sender takes it back.
+    await request(app.getHttpServer())
+      .post(`/genealogy/link-requests/${reqBranch.body.id}/withdraw`)
+      .set('Authorization', `Bearer ${parent2Token}`)
+      .expect(200);
+
     // 2) Valid linked<->linked commit
     const reqLinked = await request(app.getHttpServer())
       .post('/genealogy/link-requests')

@@ -7,6 +7,7 @@ const FIELD_METADATA: Record<string, { labelNe: string; labelEn: string }> = {
   gender: { labelNe: 'लिङ्ग', labelEn: 'Gender' },
   livingStatus: { labelNe: 'स्थिति', labelEn: 'Living Status' },
   branchId: { labelNe: 'शाखा', labelEn: 'Branch' },
+  birthDateAd: { labelNe: 'जन्म मिति (ई.सं.)', labelEn: 'Birth Date (AD)' },
   birthDateBs: { labelNe: 'जन्म मिति (वि.सं.)', labelEn: 'Birth Date (BS)' },
   birthYearBs: { labelNe: 'जन्म वर्ष (वि.सं.)', labelEn: 'Birth Year (BS)' },
   deathDateBs: { labelNe: 'मृत्यु मिति (वि.सं.)', labelEn: 'Death Date (BS)' },

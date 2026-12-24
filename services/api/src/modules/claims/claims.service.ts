@@ -207,6 +207,7 @@ export class ClaimsService {
     }
 
     if(typeof dto.relationshipDescription!=='string'||!dto.relationshipDescription.trim()||dto.relationshipDescription.trim().length>2000)throw new BadRequestException('Relationship description must contain 1–2000 characters');
+    uuid(dto.targetPersonId, 'Target person');
     let isNewClaim = false;
     const claimDetail = await this.db.transaction(async (client) => {
       // 1. Check if claimant account is already linked
@@ -251,6 +252,12 @@ export class ClaimsService {
         throw new ConflictException({
           errorCode: ErrorCode.PERSON_ALREADY_CLAIMED,
           message: 'Target person profile has already been claimed and verified by a user',
+        });
+      }
+      if (person.living_status === 'DECEASED') {
+        throw new ConflictException({
+          errorCode: 'PERSON_DECEASED',
+          message: 'A record of a person who has died cannot be claimed',
         });
       }
 

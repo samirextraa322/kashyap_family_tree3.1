@@ -103,6 +103,14 @@ export class ChangeRequestsController {
     return this.changeRequestsService.resubmit(id, user.id, dto);
   }
 
+  @Post(':id/withdraw')
+  async withdraw(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ChangeRequestDetailDto> {
+    return this.changeRequestsService.withdraw(id, user.id);
+  }
+
   @Post(':id/escalate')
   @Roles(Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER, Role.SUPER_ADMIN)
   async escalate(
