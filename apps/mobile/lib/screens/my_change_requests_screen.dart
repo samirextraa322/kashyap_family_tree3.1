@@ -8,6 +8,8 @@ import '../models/person.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
 
@@ -489,6 +491,13 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     return Scaffold(
         appBar: AppBar(
+            leading: Navigator.maybeOf(context)?.canPop() == true
+                ? IconButton(
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                    onPressed: () => Navigator.maybeOf(context)?.pop(),
+                    icon: const AppIcon(AppGlyph.back, size: 24),
+                  )
+                : null,
             title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
               if (_id != null)
@@ -510,9 +519,37 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(20), children: [
           if (_busy) const LinearProgressIndicator(),
-          if (errorMessage != null) Text(errorMessage),
+          if (errorMessage != null)
+            Container(
+              margin: const EdgeInsets.only(top: 8, bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: context.colors.softPeach,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                errorMessage,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: context.colors.accent),
+              ),
+            ),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
-            Text(copy(ne: 'तपाईंले अहिलेसम्म कुनै सच्याउने अनुरोध पठाउनुभएको छैन।', en: 'You have not asked for any correction yet.')),
+            HeritageEmpty(
+              icon: Icons.edit_note,
+              message: copy(
+                ne: 'तपाईंले अहिलेसम्म कुनै सच्याउने अनुरोध पठाउनुभएको छैन।',
+                en: 'You have not asked for any change yet.',
+              ),
+              action: Text(
+                copy(
+                  ne: 'विवरण सच्याउन वंशवृक्षमा त्यो व्यक्ति खोल्नुहोस्।',
+                  en: 'Open a person in the family tree to suggest a change.',
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
           for (final item in _items)
             Card(
                 child: ListTile(
@@ -567,6 +604,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                               : _spouseProposal(row['type'])
                                   ? copy(ne: 'जीवनसाथीको नेपाली नाम', en: 'Spouse name in Nepali')
                                   : copy(ne: 'बच्चाको नेपाली नाम', en: 'Child name in Nepali'))),
+                  const SizedBox(height: 12),
                   TextField(
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-english'),
@@ -578,6 +616,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                               : _spouseProposal(row['type'])
                                   ? copy(ne: 'जीवनसाथीको अंग्रेजी नाम', en: 'Spouse name in English')
                                   : copy(ne: 'बच्चाको अंग्रेजी नाम', en: 'Child name in English'))),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                       isExpanded: true,
                       key: ValueKey(
@@ -648,6 +687,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     decoration:
                         InputDecoration(labelText: copy(ne: 'पेशा', en: 'Occupation'))),
               ],
+              const SizedBox(height: 12),
               TextField(
                   key: const ValueKey('proposal-reason'),
                   controller: _reason,
@@ -655,27 +695,36 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   maxLines: 3,
                   decoration:
                       InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason'))),
+              const SizedBox(height: 16),
               FilledButton(
                   key: const ValueKey('proposal-resubmit'),
                   onPressed: _busy ? null : _resubmit,
-                  child: Text(copy(ne: 'पुनः पेश गर्नुहोस्', en: 'Resubmit'))),
+                  child: Text(copy(ne: 'फेरि पठाउनुहोस्', en: 'Send again'))),
             ] else if (_hasNote(row))
               Text(row['reason'].toString()),
             if (_parentProposal(row['type']) && !_supportedParentShape(row))
-              Text(copy(
-                  ne: 'यो सम्बन्ध प्रस्तावको प्रकार यहाँ संशोधन गर्न मिल्दैन। प्रशासनसँग समन्वय गर्नुहोस्।',
-                  en: 'This request cannot be corrected here. Please ask your family admin.')),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(copy(
+                    ne: 'यो अनुरोध यहाँबाट सच्याउन मिल्दैन। आफ्नो परिवारको व्यवस्थापकसँग कुरा गर्नुहोस्।',
+                    en: 'This request cannot be corrected here. Please ask your family admin.')),
+              ),
             if (!_correctableTypes.contains(row['type']) &&
                 {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}
                     .contains(row['status']))
-              Text(copy(
-                  ne: 'यो प्रस्ताव प्रकारको संशोधन प्रशासनिक पोर्टलमा समन्वय गर्नुहोस्।',
-                  en: 'This kind of request cannot be corrected here. Please ask your family admin.')),
-            if (_withdrawable.contains(row['status']))
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(copy(
+                    ne: 'यो अनुरोध यहाँबाट सच्याउन मिल्दैन। आफ्नो परिवारको व्यवस्थापकसँग कुरा गर्नुहोस्।',
+                    en: 'This kind of request cannot be corrected here. Please ask your family admin.')),
+              ),
+            if (_withdrawable.contains(row['status'])) ...[
+              const SizedBox(height: 8),
               TextButton(
                   key: const ValueKey('proposal-withdraw'),
                   onPressed: _busy ? null : _withdraw,
                   child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'))),
+            ],
           ],
         ])));
   }

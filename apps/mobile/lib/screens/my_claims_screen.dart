@@ -3,7 +3,9 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/pull_to_refresh.dart';
 import '../localization/my_claim_labels.dart';
 import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
@@ -284,27 +286,92 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     final labels = myClaimLabels(nepali: usesNepali);
     final statuses = claimStatusLabels(nepali: usesNepali);
     return Scaffold(
-        appBar: AppBar(title: Text(labels['title']!), actions: [
-          IconButton(
-              tooltip: copy(
-                  ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
-              icon: const Icon(Icons.flag_outlined),
-              onPressed: _current
-                  ? () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => MemberDisputesScreen(api: _api)))
-                  : null)
-        ]),
+        appBar: AppBar(
+          leading: Navigator.maybeOf(context)?.canPop() == true
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybeOf(context)?.pop(),
+                  icon: const AppIcon(AppGlyph.back, size: 24),
+                )
+              : null,
+          title: Text(labels['title']!),
+          actions: [
+            IconButton(
+                tooltip: labels['reload'],
+                icon: const Icon(Icons.refresh),
+                onPressed: _current && !_loading && !_opening && !_recovering
+                    ? _reload
+                    : null),
+            IconButton(
+                tooltip: copy(
+                    ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
+                icon: const Icon(Icons.flag_outlined),
+                onPressed: _current
+                    ? () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => MemberDisputesScreen(api: _api)))
+                    : null)
+          ],
+        ),
         body: !_current
             ? Center(child: Text(labels['session']!))
-            : ListView(padding: const EdgeInsets.all(16), children: [
+            : PullToRefresh(
+                onRefresh: () async {
+                  if (_current && !_loading && !_opening && !_recovering) {
+                    await _reload();
+                  }
+                },
+                label: labels['reload']!,
+                child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(20),
+                    children: [
                 if (_loading || (_recovering && !_confirming))
-                  const Center(child: CircularProgressIndicator()),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
                 if (_errorKey != null)
-                  Semantics(liveRegion: true, child: Text(labels[_errorKey]!)),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.colors.softPeach,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        labels[_errorKey]!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: context.colors.accent),
+                      ),
+                    ),
+                  ),
                 if (_noticeKey != null)
-                  Semantics(liveRegion: true, child: Text(labels[_noticeKey]!)),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.colors.green.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        labels[_noticeKey]!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: context.colors.green),
+                      ),
+                    ),
+                  ),
                 if (_api.hasPendingProfileClaim) ...[
                   HeritageHeading(
                     copy(
@@ -315,17 +382,21 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         ne: 'पहिलेको अनुरोध दर्ता भयो कि जाँच्नुहोस्। अर्को अनुरोध पठाउन हतार नगर्नुहोस्।',
                         en: 'Check whether your earlier request was received before sending another.'),
                   ),
-                  ElevatedButton(
+                  FilledButton(
                       key: const ValueKey('recover-pending-claim'),
                       onPressed:
                           _loading || _opening || _recovering ? null : _recover,
                       child: Text(labels['recover']!)),
-                  Text(labels['resolveExplanation']!),
+                  const SizedBox(height: 10),
+                  Text(labels['resolveExplanation']!,
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 10),
                   OutlinedButton(
                       key: const ValueKey('resolve-pending-claim'),
                       onPressed:
                           _loading || _opening || _recovering ? null : _resolve,
                       child: Text(labels['resolve']!)),
+                  const SizedBox(height: 16),
                 ],
                 if (!_loading &&
                     !_recovering &&
@@ -335,39 +406,60 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                   HeritageEmpty(
                     icon: Icons.fact_check_outlined,
                     message: labels['empty']!,
-                    action: Text(copy(
-                        ne: 'सम्भावित अभिलेख खोज्न परिवार खोजीमा फर्कनुहोस्।',
-                        en: 'Return to Find my family to look for a matching record.')),
+                    action: Text(
+                      copy(
+                          ne: 'आफ्नो नाम खोज्न परिवार खोजीमा जानुहोस्।',
+                          en: 'Open the family tree to look for your name.'),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 if (_claims.isNotEmpty)
-                  Text(labels[_olderPage ? 'olderPage' : 'limit']!),
-                if (_nextCursor != null)
-                  OutlinedButton(
-                      key: const ValueKey('older-claims'),
-                      onPressed: _loading || _opening || _recovering
-                          ? null
-                          : _loadOlder,
-                      child: Text(labels['older']!)),
-                OutlinedButton(
-                    onPressed:
-                        _loading || _opening || _recovering ? null : _reload,
-                    child: Text(labels['reload']!)),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          labels[_olderPage ? 'olderPage' : 'limit']!,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (_nextCursor != null)
+                          OutlinedButton(
+                              key: const ValueKey('older-claims'),
+                              onPressed: _loading || _opening || _recovering
+                                  ? null
+                                  : _loadOlder,
+                              child: Text(labels['older']!)),
+                      ],
+                    ),
+                  ),
                 for (final claim in _claims)
-                  ListTile(
+                  Card(
+                    child: ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       leading: Icon(claimStatusIcon(claim.status),
                           color: context.colors.accent),
                       title: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SoftPill(statuses[claim.status]!,
                               background: context.colors.stone)),
-                      subtitle:
-                          Text(
-                          '${labels['reference']} ${claim.id.split('-').first}'),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                            '${labels['reference']} ${claim.id.split('-').first}'),
+                      ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap:
-                          _opening || _recovering ? null : () => _open(claim)),
+                          _opening || _recovering ? null : () => _open(claim),
+                    ),
+                  ),
               ]),
+            ),
       );
   }
 }

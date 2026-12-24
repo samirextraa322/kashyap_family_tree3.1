@@ -690,7 +690,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                   key: const Key('link-add'),
                   onPressed: _loaded && !_busy ? () => _add() : null,
                   icon: const Icon(Icons.person_add_alt),
-                  label: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
+                  label: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add a relative'))),
               if (_loaded && _personId != null)
                 FamilyCodeButton(
                     api: widget.api,
