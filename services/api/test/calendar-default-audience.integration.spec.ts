@@ -715,6 +715,51 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     await addSpouse(gita.personId!, gitaSpouse.personId!, SpouseStatus.CURRENT);
   });
 
+  it('picked people: only they see the event, hidden relatives are refused, and one who later hides leaves the others invited', async () => {
+    const pick = (personIds: string[]) =>
+      request(app.getHttpServer())
+        .post('/calendar/events/preview')
+        .set(auth(anil))
+        .send({ audienceScope: EventAudienceScope.INVITED_ONLY, audienceSelection: { type: 'PEOPLE', personIds } });
+
+    // The same visibility rules as every other choice: private and protected relatives cannot be named.
+    await pick([gita.personId!, hiddenCousin.personId!]).expect(403);
+    await pick([gita.personId!, minorSister.personId!]).expect(403);
+    await pick([]).expect(400);
+
+    // A cousin, a friend of the family outside the default audience, and a relative without the app.
+    const preview = (await pick([gita.personId!, bikash.personId!, kamalaPersonId, anil.personId!]).expect(201)).body;
+    expect(preview.recipients.map((r: { userId: string }) => r.userId).sort()).toEqual([gita.id, bikash.id].sort());
+    expect(preview.unclaimedPersonIds).toEqual([kamalaPersonId]);
+
+    const created = (
+      await request(app.getHttpServer())
+        .post('/calendar/events')
+        .set(auth(anil))
+        .send({
+          title: 'Fictional small dinner',
+          eventType: EventType.GENERAL_EVENT,
+          audienceScope: EventAudienceScope.INVITED_ONLY,
+          startsAt: futureIso(6),
+          audienceSelection: preview.selection,
+          audiencePreviewId: preview.previewId,
+        })
+        .expect(201)
+    ).body;
+    const status = async (u: FixtureUser) =>
+      (await request(app.getHttpServer()).get(`/calendar/events/${created.id}`).set(auth(u))).status;
+    expect(await status(gita)).toBe(200);
+    expect(await status(bikash)).toBe(200);
+    expect(await status(shyam)).toBe(404);
+
+    await db.query(`UPDATE persons SET profile_visibility = 'PRIVATE' WHERE id = $1`, [bikash.personId]);
+    await db.query(`INSERT INTO calendar_audience_reresolve_jobs(event_id) VALUES($1) ON CONFLICT DO NOTHING`, [created.id]);
+    await reresolve.processPendingReresolutions();
+    expect(await status(gita)).toBe(200);
+    expect(await status(bikash)).toBe(404);
+    await db.query(`UPDATE persons SET profile_visibility = 'VERIFIED_COMMUNITY' WHERE id = $1`, [bikash.personId]);
+  });
+
   it('Analytics: records GENEALOGY_DEFAULT and GENEALOGY_BOTH_FAMILIES audience_preset values', async () => {
     expect(
       validateAnalyticsEvent(AnalyticsEventName.EVENT_PUBLISHED, {

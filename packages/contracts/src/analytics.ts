@@ -24,6 +24,7 @@ export type AnalyticsAudiencePreset =
   | 'GENEALOGY_BRANCH'
   | 'GENEALOGY_GENERATION'
   | 'GENEALOGY_DESCENDANTS'
+  | 'GENEALOGY_PEOPLE'
   | 'GENEALOGY_DEFAULT'
   | 'GENEALOGY_BOTH_FAMILIES';
 export type AnalyticsRecipientBucket = '0' | '1-10' | '11-50' | '51+';

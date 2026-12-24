@@ -8,6 +8,8 @@ export type GenealogyAudienceSelection =
   | { type: 'BRANCH'; branchId: string }
   | { type: 'GENERATION'; branchId: string; generation: number }
   | { type: 'DESCENDANTS'; ancestorPersonId: string }
+  /** Relatives the organizer picked one by one. */
+  | { type: 'PEOPLE'; personIds: string[] }
   | {
       type: 'DEFAULT';
       includePersonIds?: string[];

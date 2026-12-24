@@ -411,8 +411,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       errorText: locationError,
                                       errorMaxLines: 3,
                                       border: const OutlineInputBorder()))),
-                          const SizedBox(height: 8),
-                          Text(labels['detailsAudience']!),
                           const SizedBox(height: 16),
                           Text(
                               key: audienceField,
@@ -427,8 +425,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                   ne: 'समुदायका सबै',
                                   en: 'Everyone in the community'),
                               subtitle: copy(
-                                  ne: 'समुदायमा कार्यक्रम हेर्न अनुमति पाएका सदस्यहरूले यो देख्न सक्छन्।',
-                                  en: 'Community members with calendar access can see this event.'),
+                                  ne: 'एप चलाउने सबै सदस्यले देख्छन्',
+                                  en: 'All members of the app can see it'),
                               selected: !privateEvent && audience == null,
                               onTap: busy || submitted
                                   ? null
@@ -445,39 +443,16 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       }
                                     }),
                           CalendarAudienceOption(
-                              key: const ValueKey('calendar-private-event'),
-                              title: copy(
-                                  ne: 'निजी · तपाईं मात्र',
-                                  en: 'Private · only you'),
-                              subtitle: copy(
-                                  ne: 'अरू कसैले देख्दैनन् र जवाफ मागिँदैन।',
-                                  en: 'Nobody else sees it and no replies are collected.'),
-                              selected: privateEvent,
-                              onTap: busy || submitted
-                                  ? null
-                                  : () {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          !submitted) {
-                                        update(() {
-                                          privateEvent = true;
-                                          audience = null;
-                                          audienceError = null;
-                                        });
-                                      }
-                                    }),
-                          CalendarAudienceOption(
                               key:
                                   const ValueKey('calendar-audience-invited'),
                               title: copy(
-                                  ne: 'केही मानिस मात्र',
-                                  en: 'Only some people'),
+                                  ne: 'परिवार वा छानिएका मानिस',
+                                  en: 'Family or chosen people'),
                               subtitle: audience == null
                                   ? copy(
-                                      ne: 'शाखा, पुस्ता वा वंशज मात्र',
-                                      en: 'Only a branch, generation or descendants')
-                                  : '${copy(ne: 'आमन्त्रित खाताहरू', en: 'Recipient accounts')}: ${audience!['recipientCount']}\n${copy(ne: 'छानिएको समूहका खाताहरू मात्र कार्यक्रम हेर्न सक्छन्।', en: 'Only invited accounts can view this event.')}',
+                                      ne: 'नजिकको परिवार वा तपाईंले छानेका मानिस',
+                                      en: 'Your close family, or people you choose')
+                                  : _guestCount(dialogContext, audience!),
                               selected: audience != null,
                               onTap: busy || submitted
                                   ? null
@@ -506,6 +481,29 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         });
                                       }
                                     }),
+                          CalendarAudienceOption(
+                              key: const ValueKey('calendar-private-event'),
+                              title: copy(
+                                  ne: 'निजी · तपाईं मात्र',
+                                  en: 'Private · only you'),
+                              subtitle: copy(
+                                  ne: 'अरू कसैले देख्दैनन्',
+                                  en: 'Nobody else can see it'),
+                              selected: privateEvent,
+                              onTap: busy || submitted
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() {
+                                          privateEvent = true;
+                                          audience = null;
+                                          audienceError = null;
+                                        });
+                                      }
+                                    }),
                           if (audienceError != null)
                             Text(audienceError!,
                                 style: TextStyle(
@@ -527,8 +525,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         }
                                       },
                                 child: Text(copy(
-                                    ne: 'समूह हटाउनुहोस्',
-                                    en: 'Clear audience'))),
+                                    ne: 'यो सूची हटाउनुहोस्',
+                                    en: 'Remove this list'))),
                           const SizedBox(height: 8),
                           Align(
                               alignment: AlignmentDirectional.centerStart,
@@ -930,6 +928,22 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       _activeDialog=null; _clearDialogDraft=null;
       title.dispose(); description.dispose(); location.dispose(); start.dispose();
     }
+  }
+
+  String _guestCount(BuildContext context, Map<String, dynamic> audience) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final count = (audience['recipientCount'] as num).toInt();
+    final waiting = (audience['unclaimedPersonCount'] as num?)?.toInt() ?? 0;
+    final people = localDigits('$count', nepali: nepali);
+    final extra = localDigits('$waiting', nepali: nepali);
+    return [
+      copy(ne: '$people जना आमन्त्रित', en: '$people invited'),
+      if (waiting > 0)
+        copy(ne: '$extra जनासँग एप छैन', en: '$extra without the app'),
+      copy(
+          ne: 'उहाँहरूले मात्र देख्नुहुन्छ', en: 'only they can see this event'),
+    ].join(' · ');
   }
 
   void _openPage(Widget page) {

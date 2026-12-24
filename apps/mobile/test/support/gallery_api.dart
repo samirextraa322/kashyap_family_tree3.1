@@ -1238,6 +1238,23 @@ class GalleryApi extends GenealogyApiService {
     if (path == '/calendar/events') {
       return _json(fixture.calendarEvents);
     }
+    if (path == '/calendar/events/preview') {
+      return _json({
+        'previewId': 'preview',
+        'selection': {'type': 'DEFAULT'},
+        'expiresAt': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 10))
+            .toIso8601String(),
+        'recipientCount': 3,
+        'unclaimedPersonCount': 2,
+        'recipients': [
+          {'userId': 'u1', 'personId': 'p-hari', 'name': 'हरि अधिकारी'},
+          {'userId': 'u2', 'personId': 'p-gita', 'name': 'गीता अधिकारी'},
+          {'userId': 'u3', 'personId': 'p-ram', 'name': 'राम अधिकारी'},
+        ],
+      });
+    }
     if (path == '/calendar/period') {
       return _json(fixture.calendarPeriod(request.url));
     }

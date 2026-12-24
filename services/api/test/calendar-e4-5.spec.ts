@@ -28,6 +28,15 @@ describe('E4-5 Default audience & Both Families preset selection validation (uni
     expect(() => service.selection({ type: 'DEFAULT', includePersonIds: ['not-a-uuid'] })).toThrow(BadRequestException);
   });
 
+  it('accepts picked people, removes repeats, and rejects empty lists and extra fields', () => {
+    const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222';
+    expect(service.selection({ type: 'PEOPLE', personIds: [b, a, a.toUpperCase()] })).toEqual({ type: 'PEOPLE', personIds: [a, b] });
+    expect(() => service.selection({ type: 'PEOPLE', personIds: [] })).toThrow('Choose at least one person');
+    expect(() => service.selection({ type: 'PEOPLE' })).toThrow('Choose at least one person');
+    expect(() => service.selection({ type: 'PEOPLE', personIds: ['x'] })).toThrow();
+    expect(() => service.selection({ type: 'PEOPLE', personIds: [a], includeUserIds: [b] })).toThrow();
+  });
+
   it('AC-EVT-13-1: accepts BOTH_FAMILIES preset and enforces distinct partners / second partner or custom include', () => {
     const partnerA = randomUUID().toUpperCase();
     const partnerB = randomUUID().toUpperCase();

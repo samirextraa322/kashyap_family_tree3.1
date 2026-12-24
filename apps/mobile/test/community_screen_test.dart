@@ -228,7 +228,7 @@ void main() {
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Submit review')).onPressed,isNull);
     await tester.enterText(find.byType(TextField),'Independent review notes');await tester.pump();
     await tester.tap(find.text('Submit review'));await tester.pumpAndSettle();
-    expect(submitted,{'decision':'KEEP','notes':'Independent review notes'});expect(find.text('KEPT · Independent review notes'),findsOneWidget);
+    expect(submitted,{'decision':'KEEP','notes':'Independent review notes'});expect(find.text('Kept · Independent review notes'),findsOneWidget);
   });
   testWidgets('Restoration submits the viewed comment version and required reason', (tester) async {
     tester.view.physicalSize=const Size(1200,1800);tester.view.devicePixelRatio=1;
@@ -327,8 +327,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
     await _openPostMenu(tester, 'post-id', 'Moderation history');
     expect(find.text('Fictional review reason'),findsOneWidget);
-    expect(find.text('Appeal: RESOLVED'),findsOneWidget);
+    expect(find.text('Appeal: Reviewed'),findsOneWidget);
     expect(find.text('Fictional appeal explanation'),findsOneWidget);
+    expect(find.textContaining('2026-10-05T'),findsNothing);expect(find.textContaining('REJECTED'),findsNothing);
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Older decisions')).onPressed,isNull);
   });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'community/community_format.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
@@ -40,7 +41,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   final copy = context.launchText;
   return Scaffold(appBar:AppBar(title:Text(copy(ne:'टिप्पणी रिपोर्ट प्रकरणहरू',en:'Comment report cases'))),body:ListView(padding:const EdgeInsets.all(16),children:[
   if(_error!=null)Text(_error!),
-  ...((_page?['items'] as List?) ?? []).map<Widget>((c)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(c['content']),Text('${c['category']} · ${c['reason']}'),Text('${c['status']} · ${c['reviewNotes']??''}'),if(c['removed']==true)Text('${copy(ne:'हटाइयो',en:'Removal')}: ${c['removalKind']} · ${copy(ne:'संस्करण',en:'version')} ${c['moderationVersion']}'),if(c['canRestore']==true)TextButton(onPressed:_busy?null:()=>_restore(c as Map),child:Text(copy(ne:'टिप्पणी पुनर्स्थापना',en:'Restore comment'))),if(c['status']=='OPEN'&&c['removed']!=true)Wrap(children:[TextButton(onPressed:_busy?null:()=>_review(c as Map,'KEEP'),child:Text(copy(ne:'टिप्पणी राख्नुहोस्',en:'Keep comment'))),TextButton(onPressed:_busy?null:()=>_review(c as Map,'REMOVE'),child:Text(copy(ne:'रिपोर्ट गरिएको टिप्पणी हटाउनुहोस्',en:'Remove reported comment')))])])))),
+  ...((_page?['items'] as List?) ?? []).map<Widget>((c)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(c['content']),Text('${communityReportText(c['category'],nepali:context.usesNepali)} · ${c['reason']}'),Text([communityStatusText(c['status'],nepali:context.usesNepali),if(c['reviewNotes']!=null)'${c['reviewNotes']}'].join(' · ')),if(c['removed']==true)Text(copy(ne:'यो टिप्पणी हटाइएको छ',en:'This comment has been removed')),if(c['canRestore']==true)TextButton(onPressed:_busy?null:()=>_restore(c as Map),child:Text(copy(ne:'टिप्पणी पुनर्स्थापना',en:'Restore comment'))),if(c['status']=='OPEN'&&c['removed']!=true)Wrap(children:[TextButton(onPressed:_busy?null:()=>_review(c as Map,'KEEP'),child:Text(copy(ne:'टिप्पणी राख्नुहोस्',en:'Keep comment'))),TextButton(onPressed:_busy?null:()=>_review(c as Map,'REMOVE'),child:Text(copy(ne:'रिपोर्ट गरिएको टिप्पणी हटाउनुहोस्',en:'Remove reported comment')))])])))),
   TextButton(onPressed:_busy?null:()=>_load(),child:Text(copy(ne:'पछिल्ला टिप्पणी प्रकरणहरू',en:'Latest comment cases'))),
   TextButton(onPressed:_busy||_page?['nextBefore']==null?null:()=>_load(_page!['nextBefore'] as String),child:Text(copy(ne:'पुराना टिप्पणी प्रकरणहरू',en:'Older comment cases'))),
  ]));
@@ -60,7 +61,7 @@ class _CommentReportEditorState extends State<CommentReportEditor>{
  Widget build(BuildContext context){
   final copy = context.launchText;
   return Scaffold(appBar:AppBar(title:Text(widget.restoration?copy(ne:'टिप्पणी पुनर्स्थापना',en:'Restore comment'):widget.review?copy(ne:'टिप्पणी प्रकरण समीक्षा',en:'Review comment case'):copy(ne:'टिप्पणी रिपोर्ट',en:'Report comment'))),body:ListView(padding:const EdgeInsets.all(16),children:[
-  if(!widget.review&&!widget.restoration)DropdownButtonFormField<String>(isExpanded: true, initialValue:_category,decoration:InputDecoration(labelText:copy(ne:'रिपोर्ट प्रकार',en:'Report category')),items:['ABUSE','PRIVACY','SPAM','OTHER'].map((c)=>DropdownMenuItem(value:c,child:Text(c))).toList(),onChanged:(v)=>setState(()=>_category=v!)),
+  if(!widget.review&&!widget.restoration)DropdownButtonFormField<String>(isExpanded: true, initialValue:_category,decoration:InputDecoration(labelText:copy(ne:'रिपोर्ट प्रकार',en:'Report category')),items:['ABUSE','PRIVACY','SPAM','OTHER'].map((c)=>DropdownMenuItem(value:c,child:Text(communityReportText(c,nepali:context.usesNepali)))).toList(),onChanged:(v)=>setState(()=>_category=v!)),
   TextField(controller:_reason,maxLength:1000,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:widget.restoration?copy(ne:'पुनर्स्थापनाको कारण',en:'Restoration reason'):widget.review?copy(ne:'समीक्षा टिप्पणी',en:'Review notes'):copy(ne:'रिपोर्टको कारण',en:'Comment report reason'))),
   FilledButton(onPressed:_reason.text.trim().length<5?null:()=>Navigator.pop(context,{'reason':_reason.text.trim(),if(!widget.review&&!widget.restoration)'category':_category}),child:Text(widget.restoration?copy(ne:'पुनर्स्थापना पुष्टि',en:'Confirm restoration'):widget.review?copy(ne:'समीक्षा पठाउनुहोस्',en:'Submit review'):copy(ne:'रिपोर्ट पठाउनुहोस्',en:'Submit comment report'))),
  ]));

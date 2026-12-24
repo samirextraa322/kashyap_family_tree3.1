@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
@@ -47,6 +48,7 @@ import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
+import 'package:kashyap_mobile/widgets/person_finder.dart';
 
 import 'support/gallery_api.dart';
 
@@ -399,6 +401,39 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('calendar-add')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '58-invite',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(CalendarAudiencePicker(api: api),
+            locale: locale));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('audience-check')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '59-invite-people',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(CalendarAudiencePicker(api: api),
+            locale: locale));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('audience-PEOPLE')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('person-finder')), 'Adhikari');
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        await tester.tap(find
+            .descendant(
+                of: find.byType(PersonFinder), matching: find.byType(ListTile))
+            .first);
         await tester.pumpAndSettle();
       },
     );

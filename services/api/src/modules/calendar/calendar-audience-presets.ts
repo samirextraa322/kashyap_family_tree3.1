@@ -54,6 +54,7 @@ export interface PresetRecipientRow {
 }
 
 export type DefaultAudienceSelection = Extract<GenealogyAudienceSelection, { type: 'DEFAULT' }>;
+export type PeopleAudienceSelection = Extract<GenealogyAudienceSelection, { type: 'PEOPLE' }>;
 export type BothFamiliesAudienceSelection = Extract<GenealogyAudienceSelection, { type: 'BOTH_FAMILIES' }>;
 
 const MAX_EDIT_IDS = 200;
@@ -132,6 +133,13 @@ export function parseDefaultOrBothFamiliesSelection(
     ...(includeUserIds ? { includeUserIds } : {}),
     ...(excludeUserIds ? { excludeUserIds } : {}),
   };
+}
+
+export function parsePeopleSelection(input: Record<string, unknown>): PeopleAudienceSelection {
+  allowedFields(input, ['type', 'personIds']);
+  const personIds = normalizeUuidList(input.personIds, 'person');
+  if (!personIds) throw new BadRequestException('Choose at least one person');
+  return { type: 'PEOPLE', personIds };
 }
 
 export function stripClaimedUserForBasis(node: PresetPersonRow): PresetBasisNode {

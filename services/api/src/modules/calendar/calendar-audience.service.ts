@@ -13,6 +13,7 @@ import {
   buildViewerContext,
   formatRelativesWithoutAppLabel,
   parseDefaultOrBothFamiliesSelection,
+  parsePeopleSelection,
   PresetBasisEdge,
   PresetBasisNode,
   PresetPersonRow,
@@ -34,6 +35,7 @@ export class CalendarAudienceService {
   if(input.type==='DEFAULT'||input.type==='BOTH_FAMILIES'){
    return parseDefaultOrBothFamiliesSelection(input as Record<string,unknown>);
   }
+  if(input.type==='PEOPLE')return parsePeopleSelection(input as Record<string,unknown>);
   allowedFields(input,['type','branchId','generation','ancestorPersonId']);
   if(input.type==='BRANCH'){
    allowedFields(input,['type','branchId']);return {type:'BRANCH',branchId:uuid(input.branchId,'branch').toLowerCase()};
@@ -86,7 +88,7 @@ export class CalendarAudienceService {
   if(audienceScope==='BRANCH'){
    if(!branchId)throw new BadRequestException('Branch visibility requires a branch');await this.scope(userId,branchId,tx);
   }
-  if(selection.type==='DEFAULT'||selection.type==='BOTH_FAMILIES'){
+  if(selection.type==='DEFAULT'||selection.type==='BOTH_FAMILIES'||selection.type==='PEOPLE'){
    return this.resolvePreset(userId,actor,selection,audienceScope,branchId,policy,tx);
   }
   let nodes:any[],edges:any[]=[];
@@ -140,7 +142,7 @@ export class CalendarAudienceService {
  private async resolvePreset(
   userId:string,
   actor:{person_id:string|null;linked_person_id:string|null;roles:string[];role_assignments:string[]},
-  selection:Extract<GenealogyAudienceSelection,{type:'DEFAULT'|'BOTH_FAMILIES'}>,
+  selection:Extract<GenealogyAudienceSelection,{type:'DEFAULT'|'BOTH_FAMILIES'|'PEOPLE'}>,
   audienceScope:string,
   branchId:string|null,
   policy:{maxInvitees:number;maxPersons:number;maxEdges:number;previewTtlMinutes:number;versions:Record<string,number>},
@@ -157,7 +159,7 @@ export class CalendarAudienceService {
    const sub=await resolveDefaultFamilySubgraph({tx,anchorPersonId:actorPersonId,actorPersonId,visibleSql:visible,maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
    for(const n of sub.basisNodes)basisMap.set(n.id,n);
    partnerAPersonIds=sub.memberPersonIds;
-  }else{
+  }else if(selection.type==='BOTH_FAMILIES'){
    const partnerAId=selection.partnerAPersonId??actorPersonId;
    const partnerBId=selection.partnerBPersonId??null;
    const subA=await resolveDefaultFamilySubgraph({tx,anchorPersonId:partnerAId,actorPersonId,visibleSql:visible,maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
@@ -174,21 +176,23 @@ export class CalendarAudienceService {
    partnerBPersonIds=subB?.memberPersonIds??new Set<string>();
   }
 
-  const includePersonIds=selection.includePersonIds??[];
+  // Hand-picked people pass exactly the same visibility checks as a preset's custom include.
+  const includePersonIds=(selection.type==='PEOPLE'?selection.personIds:selection.includePersonIds)??[];
   if(includePersonIds.length>0){
    const incRows=(await tx.query<PresetPersonRow>(
     `SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived,p.claimed_user_id
      FROM persons p WHERE p.id=ANY($1::uuid[]) AND ${visible}`,[includePersonIds])).rows;
    const visibleInc=incRows.filter(p=>this.privacy.isRecordVisible(p,viewer));
-   if(visibleInc.length!==includePersonIds.length)throw new ForbiddenException('One or more selected persons are unavailable');
+   // Picked people are checked in preview(): one relative who later hides must not cancel everyone else's invitation.
+   if(selection.type!=='PEOPLE'&&visibleInc.length!==includePersonIds.length)throw new ForbiddenException('One or more selected persons are unavailable');
    for(const n of visibleInc)basisMap.set(n.id,n);
    if(basisMap.size>policy.maxPersons)throw new BadRequestException(`Selection exceeds ${policy.maxPersons} visible Persons; select a narrower audience`);
   }
 
-  const excludePersonSet=new Set<string>(selection.excludePersonIds??[]);
-  const excludeUserSet=new Set<string>(selection.excludeUserIds??[]);
+  const excludePersonSet=new Set<string>(selection.type==='PEOPLE'?[]:selection.excludePersonIds??[]);
+  const excludeUserSet=new Set<string>(selection.type==='PEOPLE'?[]:selection.excludeUserIds??[]);
 
-  const candidatePersonIds=new Set<string>([...partnerAPersonIds,...partnerBPersonIds,...includePersonIds]);
+  const candidatePersonIds=new Set<string>([...partnerAPersonIds,...partnerBPersonIds,...includePersonIds.filter(id=>basisMap.has(id))]);
   candidatePersonIds.delete(actorPersonId);
   for(const exId of excludePersonSet)candidatePersonIds.delete(exId);
   const recipientPersonIdList=[...candidatePersonIds].sort();
@@ -206,7 +210,7 @@ export class CalendarAudienceService {
      ORDER BY u.id LIMIT $4`,[recipientPersonIdList,audienceScope,branchId,policy.maxInvitees+1])).rows
    :[];
 
-  const includeUserIds=selection.includeUserIds??[];
+  const includeUserIds=selection.type==='PEOPLE'?[]:selection.includeUserIds??[];
   interface IncludedUserRow extends PresetRecipientRow {
    p_id:string|null;p_branch_id:string|null;p_profile_visibility:PrivacyVisibility|null;p_is_archived:boolean|null;p_claimed_user_id:string|null;
   }
@@ -292,6 +296,7 @@ export class CalendarAudienceService {
    if(Number((await tx.query('SELECT count(*) FROM calendar_audience_previews WHERE actor_id=$1 AND consumed_at IS NULL AND expires_at>NOW()',[userId])).rows[0].count)>=20)
     throw new BadRequestException('Too many active previews; wait for an earlier preview to expire');
    const resolved=await this.resolve(userId,selection,scope,branch,tx);
+   if(selection.type==='PEOPLE'&&resolved.basis.nodes.length!==selection.personIds.length)throw new ForbiddenException('One or more selected persons are unavailable');
    const row=(await tx.query(`INSERT INTO calendar_audience_previews(actor_id,selection,audience_scope,branch_id,basis,fingerprint,preview_context,expires_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+($8::int*INTERVAL '1 minute')) RETURNING id,expires_at`,[userId,JSON.stringify(selection),scope,branch,JSON.stringify(resolved.basis),resolved.fingerprint,JSON.stringify(await this.context(tx)),resolved.policy.previewTtlMinutes])).rows[0];
    await this.audit.recordAuditIntent({action:'CALENDAR_AUDIENCE_PREVIEWED',entityType:'CALENDAR_AUDIENCE',entityId:row.id,actorId:userId,newValue:{type:selection.type,recipientCount:resolved.recipients.length,unclaimedPersonCount:resolved.unclaimedPersonIds.length}},tx);
@@ -316,7 +321,7 @@ export class CalendarAudienceService {
  }
  async historyAccess(userId:string,basis:any,tx:any){
   await this.member(userId,tx);const selection=this.selection(basis.selection);
-  if(selection.type==='DEFAULT'||selection.type==='BOTH_FAMILIES'){
+  if(selection.type==='DEFAULT'||selection.type==='BOTH_FAMILIES'||selection.type==='PEOPLE'){
    const anchorIds=[
     typeof basis.anchorPersonId==='string'?basis.anchorPersonId:null,
     selection.type==='BOTH_FAMILIES'?selection.partnerAPersonId??null:null,

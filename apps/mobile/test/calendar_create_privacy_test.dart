@@ -10,20 +10,23 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, titleKey;
 import 'native_session_test.dart' show jsonResponse;
 
-const audienceButton = 'Only some people';
-const clearButton = 'Clear audience';
+const audienceButton = 'Family or chosen people';
+const clearButton = 'Remove this list';
 const selection = {'type': 'BRANCH', 'branchId': 'branch-1'};
 
 Future<void> selectAudience(WidgetTester tester) async {
   await tapButton(tester, audienceButton);
-  await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+  await tester.tap(find.byKey(const Key('audience-more')));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Fictional branch').last);
+  await tester.tap(find.byKey(const ValueKey('audience-BRANCH')));
   await tester.pumpAndSettle();
-  final preview = find.text('Preview audience');
-  await tester.ensureVisible(preview); await tester.tap(preview); await tester.pumpAndSettle();
-  final use = find.text('Use audience');
-  await tester.ensureVisible(use); await tester.tap(use); await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Fictional branch'));
+  await tester.tap(find.text('Fictional branch'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('audience-check')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('audience-use')));
+  await tester.pumpAndSettle();
 }
 
 void main() {

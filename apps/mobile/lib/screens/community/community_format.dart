@@ -188,3 +188,29 @@ String communityAuthorAndTime({
   final time = communityRelativeTime(createdAt, nepali: nepali, now: now);
   return time.isEmpty ? author : '$author · $time';
 }
+
+/// Review states in words. A code this app does not know is never shown raw.
+String communityStatusText(Object? code, {required bool nepali}) {
+  String say(String ne, String en) => nepali ? ne : en;
+  return switch (code) {
+    'PUBLISHED' => say('प्रकाशित', 'Published'),
+    'REJECTED' => say('अस्वीकृत', 'Not approved'),
+    'OPEN' => say('समीक्षा बाँकी', 'Waiting for review'),
+    'RESOLVED' => say('समीक्षा भयो', 'Reviewed'),
+    'WITHDRAWN' => say('फिर्ता लिइयो', 'Taken back'),
+    'KEPT' => say('राखियो', 'Kept'),
+    'REMOVED' => say('हटाइयो', 'Removed'),
+    'DISCUSSION' => say('छलफल', 'Discussion'),
+    'ANNOUNCEMENT' => say('सूचना', 'Announcement'),
+    _ => say('अवस्था उपलब्ध छैन', 'Status unavailable'),
+  };
+}
+
+/// Why a comment was reported, in words.
+String communityReportText(Object? code, {required bool nepali}) =>
+    switch (code) {
+      'ABUSE' => nepali ? 'दुर्व्यवहार' : 'Abuse',
+      'PRIVACY' => nepali ? 'गोपनीयता' : 'Privacy',
+      'SPAM' => nepali ? 'अनावश्यक सन्देश' : 'Spam',
+      _ => nepali ? 'अन्य' : 'Other',
+    };

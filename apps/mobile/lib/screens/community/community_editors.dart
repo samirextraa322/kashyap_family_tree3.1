@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/friendly_error.dart';
+import '../../services/friendly_time.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import 'community_format.dart';
@@ -408,8 +409,8 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
         children: [
           Text(
             copy(
-              ne: 'समीक्षाका लागि सामग्रीका संस्करणहरू सुरक्षित राखिन्छन्। इतिहास सुरु हुनुअघिका पुराना सम्पादनहरू उपलब्ध छैनन्।',
-              en: 'Content versions are retained for review. Older edits before history was enabled are unavailable.',
+              ne: 'समीक्षाका लागि यो पोस्टका सबै परिवर्तन यहाँ राखिन्छन्।',
+              en: 'Every change to this post is kept here so it can be reviewed.',
             ),
           ),
           if (_error != null)
@@ -431,9 +432,9 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
                         "${copy(ne: 'संस्करण', en: 'Version')} ${r['version']} · ${r['title']}",
                       ),
                       Text(r['content'] as String),
-                      Text(r['category'] as String),
+                      Text(communityStatusText(r['category'], nepali: context.usesNepali)),
                       Text("${copy(ne: 'कारण', en: 'Reason')}: ${r['reason']}"),
-                      Text(r['createdAt'].toString()),
+                      Text(friendlyDateTime(r['createdAt'], nepali: context.usesNepali)),
                       if (r['locality'] != null)
                         Text(
                           "${copy(ne: 'स्थान', en: 'Locality')}: ${r['locality']['district']} · ${r['locality']['municipality']} · ${r['localityVisibility']}",
@@ -571,18 +572,18 @@ class _CommunityModerationHistoryScreenState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "${copy(ne: 'संस्करण', en: 'Version')} ${d['version']} · ${d['decision']}",
+                              "${copy(ne: 'संस्करण', en: 'Version')} ${d['version']} · ${communityStatusText(d['decision'], nepali: context.usesNepali)}",
                             ),
                             Text(d['notes'] as String),
-                            Text(d['createdAt'] as String),
+                            Text(friendlyDateTime(d['createdAt'], nepali: context.usesNepali)),
                             if (d['appeal'] != null) ...[
                               Text(
-                                "${copy(ne: 'अपिल', en: 'Appeal')}: ${d['appeal']['status']}",
+                                "${copy(ne: 'अपिल', en: 'Appeal')}: ${communityStatusText(d['appeal']['status'], nepali: context.usesNepali)}",
                               ),
                               Text(d['appeal']['reason'] as String),
-                              Text(d['appeal']['createdAt'] as String),
+                              Text(friendlyDateTime(d['appeal']['createdAt'], nepali: context.usesNepali)),
                               if (d['appeal']['resolvedAt'] != null)
-                                Text(d['appeal']['resolvedAt'] as String),
+                                Text(friendlyDateTime(d['appeal']['resolvedAt'], nepali: context.usesNepali)),
                             ],
                           ],
                         ),
@@ -1013,10 +1014,10 @@ class _CommunityReportEvidenceScreenState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "${r['status']} · ${copy(ne: 'रिपोर्ट संस्करण', en: 'Reported version')}: ${r['reportedVersion'] ?? copy(ne: 'उपलब्ध छैन', en: 'Unavailable for historical report')}",
+                              "${communityStatusText(r['status'], nepali: context.usesNepali)} · ${copy(ne: 'रिपोर्ट संस्करण', en: 'Reported version')}: ${r['reportedVersion'] ?? copy(ne: 'उपलब्ध छैन', en: 'Unavailable for historical report')}",
                             ),
                             Text(r['reason'] as String),
-                            Text(r['createdAt'] as String),
+                            Text(friendlyDateTime(r['createdAt'], nepali: context.usesNepali)),
                             if (r['reviewNotes'] != null)
                               Text(
                                 "${copy(ne: 'निर्णय', en: 'Resolution')}: ${r['reviewNotes']}",
@@ -1051,10 +1052,10 @@ class _CommunityReportEvidenceScreenState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "${r['status']} · ${copy(ne: 'पेश संस्करण', en: 'Submitted version')}: ${r['submittedVersion']}",
+                              "${communityStatusText(r['status'], nepali: context.usesNepali)} · ${copy(ne: 'पेश संस्करण', en: 'Submitted version')}: ${r['submittedVersion']}",
                             ),
                             Text(r['reason'] as String),
-                            Text(r['createdAt'] as String),
+                            Text(friendlyDateTime(r['createdAt'], nepali: context.usesNepali)),
                           ],
                         ),
                       ),
