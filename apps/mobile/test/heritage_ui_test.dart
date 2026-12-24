@@ -59,6 +59,7 @@ Future<void> loadHeritageFonts() async {
 void main() {
   testWidgets('a name in the bottom bar stays on one line at large text',
       (tester) async {
+    await tester.runAsync(loadHeritageFonts);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 640);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -69,13 +70,13 @@ void main() {
         theme: AppTheme.theme,
         home: Scaffold(
             bottomNavigationBar: HeritageNavigation(
-                selected: AppTab.community, onSelect: (_) {}))));
+                selected: AppTab.home, onSelect: (_) {}))));
     await tester.pumpAndSettle();
-    final names = [
-      for (final name in ['Home', 'Community'])
-        tester.getSize(find.text(name)).height
-    ];
-    expect(names.last, names.first);
+    // The app's own letters, so the widths are the real ones.
+    final line = tester.getSize(find.text('Home')).height;
+    for (final name in ['Events', 'Community', 'Profile']) {
+      expect(tester.getSize(find.text(name)).height, line, reason: name);
+    }
   });
 
   setUpAll(loadHeritageFonts);

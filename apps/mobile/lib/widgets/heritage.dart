@@ -231,7 +231,7 @@ class HeritageNavigation extends StatelessWidget {
       label.dispose();
     }
     final place = MediaQuery.sizeOf(context).width / shown.length - 4;
-    return (place / widest).clamp(1.0, 1.3);
+    return (place / widest).clamp(.85, 1.3);
   }
 
   Widget _bar(BuildContext context, List<AppTabConfig> shown, int position) {
