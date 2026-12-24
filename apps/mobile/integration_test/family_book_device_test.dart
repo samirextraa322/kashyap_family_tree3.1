@@ -44,8 +44,9 @@ void main() {
 
     final started = DateTime.now();
     await press(tester, find.byKey(const ValueKey('book-share')));
+    // Dart's own temporary folder may be cache or code_cache; both are siblings.
     final books = Directory(
-        '${Directory.systemTemp.path}/shared_cards/book');
+        '${Directory.systemTemp.parent.path}/cache/shared_cards/book');
     File? book;
     final deadline = started.add(const Duration(seconds: 60));
     while (book == null && DateTime.now().isBefore(deadline)) {
