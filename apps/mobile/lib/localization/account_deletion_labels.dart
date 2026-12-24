@@ -4,10 +4,10 @@ const _accountDeletionLabelsNe = <String, String>{
       'कोड पुष्टि गरेपछि तपाईं सबै फोनबाट तुरुन्तै साइन आउट हुनुहुनेछ र सूचनाहरू रोकिनेछन्। ३० दिनसम्म खाता पर्खाइमा रहन्छ; ३० दिनभित्र फेरि साइन इन गरेमा यो अनुरोध रद्द हुन्छ।',
   'deletedHeading': '३० दिनपछि हट्ने विवरण',
   'deletedBody':
-      '• साइन-इन इमेल वा फोन, यन्त्र र सत्रहरू, सूचना छनौट र तपाईंले रोकेका व्यक्तिको सूची।\n• नक्सामा राखेको ठेगाना र प्रयोग तथ्याङ्क।\n• तपाईंले पठाएका फाइल र तस्बिरहरू (विवादित दावीको प्रमाण बाहेक)।\n• तपाईंले पठाएका सन्देशका अक्षरहरू मेटिन्छन् र समूहबाट निस्किन्छ। दुई जनाले नै मेटाएपछि वा समूह बन्द भएको ९० दिनपछि पूरा कुराकानी हट्छ।',
+      '• साइन-इन इमेल वा फोन, यन्त्र र सत्रहरू, सूचना छनौट र तपाईंले रोकेका व्यक्तिको सूची।\n• नक्सामा राखेको ठेगाना र प्रयोग तथ्याङ्क।\n• तपाईंको प्रोफाइल तस्बिर, कार्यक्रमका तस्बिरहरू र अन्य फाइलहरू (विवादित दावीको प्रमाण र प्रकाशित संस्कृति कथाका तस्बिर बाहेक)।\n• तपाईंले पठाएका सन्देशका अक्षरहरू मेटिन्छन् र समूहबाट निस्किन्छ। दुई जनाले नै मेटाएपछि वा समूह बन्द भएको ९० दिनपछि पूरा कुराकानी हट्छ।',
   'keptHeading': 'के रहन्छ र कति समयसम्म',
   'keptBody':
-      '• वंशवृक्षमा तपाईंको नाम र स्थान रहन्छ, ताकि आफन्तले नगुमाऊन् (तपाईंको खाताबाट छुट्टिन्छ)।\n• समुदायका पोस्ट र टिप्पणीहरू तुरुन्तै हटाइएका देखिन्छन्। जवाफ वा उजुरी नभएका १८० दिनपछि हट्छन्; उजुरी वा पुनरावलोकन भएका २ वर्षसम्म राखिन्छन्।\n• बन्द भएका दावी, परिवर्तन र जोडिने अनुरोधका व्यक्तिगत विवरण २ वर्षपछि मेटिन्छन्; उजुरीकर्ताको नाम पनि २ वर्षपछि हटाइन्छ।\n• विवादमा परेको दावीको प्रमाण ३ वर्ष (१०९५ दिन) सम्म राखिन्छ।\n• सुरक्षा र जाँच (अडिट) अभिलेखहरू राखिन्छन्।',
+      '• वंशवृक्षमा तपाईंको नाम र स्थान रहन्छ, ताकि आफन्तले नगुमाऊन् (तपाईंको खाताबाट छुट्टिन्छ)।\n• प्रकाशित संस्कृति कथाका लागि तपाईंले राख्नुभएका तस्बिर कथासँगै रहन्छन्, तपाईंको नाम देखाइँदैन। तपाईंको आफ्नै तस्बिर सधैँ हट्छ।\n• समुदायका पोस्ट र टिप्पणीहरू तुरुन्तै हटाइएका देखिन्छन्। जवाफ वा उजुरी नभएका १८० दिनपछि हट्छन्; उजुरी वा पुनरावलोकन भएका २ वर्षसम्म राखिन्छन्।\n• बन्द भएका दावी, परिवर्तन र जोडिने अनुरोधका व्यक्तिगत विवरण २ वर्षपछि मेटिन्छन्; उजुरीकर्ताको नाम पनि २ वर्षपछि हटाइन्छ।\n• विवादमा परेको दावीको प्रमाण ३ वर्ष (१०९५ दिन) सम्म राखिन्छ।\n• सुरक्षा र जाँच (अडिट) अभिलेखहरू राखिन्छन्।',
   'helpHeading': 'सहायता चाहियो?',
   'helpMissing': 'सहायता इमेल अहिले सेट गरिएको छैन।',
   'helpPrefix': 'सहायताका लागि इमेल गर्नुहोस्:',
@@ -28,10 +28,10 @@ const _accountDeletionLabelsEn = <String, String>{
       'Once you confirm with a code, you are signed out everywhere and reminders stop right away. Your account waits 30 days before deletion finishes. Signing in again within 30 days cancels this request.',
   'deletedHeading': 'What is deleted after 30 days',
   'deletedBody':
-      '• Your sign-in email or phone, sessions, devices, reminder choices, and block list.\n• Any map location you shared and your usage counts.\n• Your uploaded photos and files (except disputed-claim evidence).\n• The text of your chat messages is cleared and you leave every chat. A full chat is deleted only after everyone in it deletes it, or 90 days after a group closes.',
+      '• Your sign-in email or phone, sessions, devices, reminder choices, and block list.\n• Any map location you shared and your usage counts.\n• Your profile photo, event photos, and other uploaded files (except disputed-claim evidence and pictures on published culture stories).\n• The text of your chat messages is cleared and you leave every chat. A full chat is deleted only after everyone in it deletes it, or 90 days after a group closes.',
   'keptHeading': 'What stays, and for how long',
   'keptBody':
-      '• Your place in the family tree stays (unlinked from your account) so relatives do not lose it.\n• Your community posts and comments are marked removed at once. Removed items with no replies or reports are purged after 180 days; items with a report or review are held for up to 2 years.\n• Personal notes on closed claim, change, and link requests are cleared after 2 years; resolved report links to your account are cleared after 2 years.\n• Evidence attached to a disputed claim is held for 3 years (1,095 days).\n• Security audit records stay.',
+      '• Your place in the family tree stays (unlinked from your account) so relatives do not lose it.\n• Pictures you uploaded for published culture stories stay with the story, with your name no longer shown. Pictures of yourself are always deleted.\n• Your community posts and comments are marked removed at once. Removed items with no replies or reports are purged after 180 days; items with a report or review are held for up to 2 years.\n• Personal notes on closed claim, change, and link requests are cleared after 2 years; resolved report links to your account are cleared after 2 years.\n• Evidence attached to a disputed claim is held for 3 years (1,095 days).\n• Security audit records stay.',
   'helpHeading': 'Need help?',
   'helpMissing': 'Help email is not set up yet.',
   'helpPrefix': 'Write to:',
