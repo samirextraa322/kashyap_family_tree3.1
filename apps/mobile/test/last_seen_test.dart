@@ -363,7 +363,7 @@ void main() {
       // Refused later: the copy goes and nothing of the event stays on screen.
       backend.offline = false;
       backend.refuse['/calendar/events/e-1'] = 404;
-      await tester.tap(find.byIcon(Icons.refresh).first);
+      tester.widget<Semantics>(find.byKey(const ValueKey('refresh-action'))).properties.onTap!();
       await tester.pumpAndSettle();
       expect(find.text('Fictional gathering'), findsNothing);
       expect(store.value, isNot(contains('Fictional gathering')));

@@ -5,6 +5,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -153,23 +154,6 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
               )
             : null,
         title: Text(copy(ne: 'प्रशासनिक सूचनाहरू', en: 'Official notices')),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              tooltip: copy(
-                ne: 'सूचनाहरू पुनः लोड गर्नुहोस्',
-                en: 'Refresh official notices',
-              ),
-              style: IconButton.styleFrom(
-                backgroundColor: context.colors.stone,
-                minimumSize: const Size(48, 48),
-              ),
-              onPressed: _busy || !_sameSession ? null : _load,
-              icon: Icon(Icons.refresh, color: context.colors.text),
-            ),
-          ),
-        ],
       ),
       body: !_sameSession
           ? Center(
@@ -178,7 +162,10 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                 child: Text(_errorMessage(context, 'signIn')),
               ),
             )
-          : ListView(
+          : PullToRefresh(
+              onRefresh: () async { if (!_busy && _sameSession) await _load(); },
+              label: copy(ne: 'सूचनाहरू पुनः लोड गर्नुहोस्', en: 'Refresh official notices'),
+              child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
@@ -283,7 +270,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                   Divider(height: 1, color: context.colors.outline),
                 ],
               ],
-            ),
+            )),
     );
   }
 }

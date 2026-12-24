@@ -17,6 +17,7 @@ import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -184,9 +185,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final copy = context.launchText;
     final errorText = _errorText(context);
     return Scaffold(appBar:AppBar(title:Text(copy(ne:'सूचनाहरू',en:'Notifications')),actions:[
-      IconButton(tooltip:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh)),
       IconButton(key:const ValueKey('notification-settings'),tooltip:copy(ne:'सूचना सेटिङ',en:'Notification settings'),onPressed:_openSettings,icon:const Icon(Icons.settings_outlined)),
-    ]),body:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
+    ]),body:PullToRefresh(onRefresh:_load,label:copy(ne:'सूचनाहरू पुनः लोड गर्नुहोस्',en:'Refresh notifications'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),children:[
       if(errorText!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:20),child:Text(errorText,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(_items.any((n)=>(n as Map)['readAt']==null))
         Align(alignment:AlignmentDirectional.centerEnd,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),

@@ -17,6 +17,7 @@ import 'community/community_format.dart';
 import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
 import 'social_membership.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class CommunityScreen extends StatefulWidget {
   const CommunityScreen({
@@ -715,16 +716,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          IconButton(
-            tooltip:
-                MaterialLocalizations.of(context).refreshIndicatorSemanticLabel,
-            onPressed: _busy || _loading ? null : _load,
-            style: IconButton.styleFrom(
-              backgroundColor: context.colors.stone,
-              minimumSize: const Size(48, 48),
-            ),
-            icon: Icon(Icons.refresh, color: context.colors.text),
-          ),
           if (widget.messagesAction != null) ...[
             const SizedBox(width: 6),
             widget.messagesAction!,
@@ -817,7 +808,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : RefreshIndicator(
+                  : PullToRefresh(
                       onRefresh: _busy ? () async {} : _load,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),

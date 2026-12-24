@@ -184,14 +184,20 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                   constraints: const BoxConstraints(minHeight: 48),
                   alignment: Alignment.center,
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: style?.copyWith(
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color:
-                          selected ? context.colors.text : context.colors.muted,
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  // Never split: a long word shrinks to its pill instead.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: style?.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? context.colors.text
+                            : context.colors.muted,
+                      ),
                     ),
                   ),
                 ),
