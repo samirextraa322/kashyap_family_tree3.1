@@ -108,6 +108,8 @@ services:
         value: "true"
       - key: BIRTHDAY_NOTIFICATIONS_ENABLED
         value: "false"
+      - key: SHRADDHA_REMINDERS_ENABLED
+        value: "false"
       - key: RETENTION_PURGE_ENABLED
         value: "false"
       - key: IMPORT_PROMOTION_ENABLED
