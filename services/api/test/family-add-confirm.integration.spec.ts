@@ -237,6 +237,17 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     expect(await people('Yamuna Old')).toHaveLength(0);
   });
 
+  it('refuses the same person asked for twice while the first is waiting', async () => {
+    const { son, father } = await family();
+    const first = await submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
+    await expect(submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: ' twice  TEST ' }))
+      .rejects.toMatchObject({ status: 409, response: { errorCode: 'ADDITION_ALREADY_WAITING' } });
+    // Someone else's request, another relation, and asking again after withdrawing all still work.
+    await submit(father, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
+    await cr.withdraw(first.id, son.userId);
+    await submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
+  });
+
   it('keeps at most 20 open additions for one member', async () => {
     const { son } = await family();
     for (let i = 0; i < 20; i++) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
@@ -489,11 +490,18 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                         alignment: Alignment.center,
                         children: [
                           if (hasEvents)
-                            Icon(Icons.circle, size: 6, color: colors.primary),
+                            Align(
+                                // Beside "Jan 1", under its day otherwise.
+                                alignment: day.ad!.day == 1
+                                    ? Alignment.centerLeft
+                                    : Alignment.center,
+                                heightFactor: 1,
+                                child: Icon(Icons.circle,
+                                    size: 6, color: colors.primary)),
                           Align(
                             alignment: Alignment.centerRight,
                             heightFactor: 1,
-                            child: Text('${day.ad!.day}',
+                            child: Text(adCellDay(day.ad!),
                                 key: ValueKey('ad-day-${day.iso}'),
                                 maxLines: 1,
                                 // The full date is in the label and below the

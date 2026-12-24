@@ -66,6 +66,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   String? _error;
   int _searchVersion = 0;
   AppTab _tab = AppTab.home;
+  final _scaffold = GlobalKey<ScaffoldState>();
   int _unread = 0;
   int _unreadSession = -1;
   int _unreadRequest = 0;
@@ -390,7 +391,21 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final chooser = _tab == AppTab.tree && _treeId == null;
-    return Scaffold(
+    // Back closes the menu, then returns to Home, and leaves the app only from
+    // there.
+    return PopScope(
+      canPop: _tab == AppTab.home || !_shows(AppTab.home),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final scaffold = _scaffold.currentState;
+        if (scaffold?.isDrawerOpen == true) {
+          scaffold!.closeDrawer();
+        } else {
+          _selectTab(AppTab.home);
+        }
+      },
+      child: Scaffold(
+      key: _scaffold,
       appBar: chooser
           ? AppBar(
               toolbarHeight: ribbonBarHeight,
@@ -416,7 +431,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onEnablePush: widget.onEnablePush,
           onDisablePush: widget.onDisablePush),
       body: _tab == AppTab.home ? _homeBody() : _tabBody(),
-    );
+    ));
   }
 
   /// The tree view owns its app bar, so room for the Messages icon is reserved

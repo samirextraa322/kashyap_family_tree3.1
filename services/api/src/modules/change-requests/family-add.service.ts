@@ -110,6 +110,30 @@ export class FamilyAddService {
     }
   }
 
+  /** The same person asked for twice would be added twice. Runs under the lock taken by assertUnderLimit. */
+  async assertNotWaiting(
+    client: PoolClient, requesterUserId: string, type: string, targetPersonId: string | undefined, changes: Record<string, unknown>,
+  ): Promise<void> {
+    const name = (key: string) => String(changes[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const wanted = [name('primaryNameNepali'), name('primaryNameEnglish')];
+    if (!wanted.some(Boolean)) return;
+    const waiting = await client.query(
+      `SELECT proposed_changes FROM genealogy_change_requests
+        WHERE requester_user_id = $1 AND request_type = $2 AND target_person_id = $3
+          AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')`,
+      [requesterUserId, type, targetPersonId],
+    );
+    const same = waiting.rows.some(({ proposed_changes: old }) =>
+      ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
+        String(old?.[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wanted[index]));
+    if (same) {
+      throw new ConflictException({
+        errorCode: 'ADDITION_ALREADY_WAITING',
+        message: 'You already asked to add this person. It is waiting to be confirmed.',
+      });
+    }
+  }
+
   /**
    * Decides who can finish a new request, and tells the relatives who can.
    * A similar person the requester cannot see is never mentioned here; it is checked at confirmation.

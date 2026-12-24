@@ -14,6 +14,11 @@ String friendlyError(Object error, {required bool nepali}) {
         'No connection. Check your internet and try again.');
   }
   if (error is ApiRequestException &&
+      error.errorCode == 'ADDITION_ALREADY_WAITING') {
+    return say('यो व्यक्ति थप्न तपाईंले पहिले नै अनुरोध गर्नुभएको छ। पुष्टि हुन बाँकी छ।',
+        'You already asked to add this person. It is waiting to be confirmed.');
+  }
+  if (error is ApiRequestException &&
       error.errorCode == 'TOO_MANY_OPEN_ADDITIONS') {
     return say(
         'धेरै अनुरोध पुष्टि हुन बाँकी छन्। केही पुष्टि भएपछि फेरि थप्नुहोस्।',
