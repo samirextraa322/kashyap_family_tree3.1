@@ -9,8 +9,9 @@ import { BS_CALENDAR_DATASET_VERSION, bsToAdApproved, getBsYearConfidence, isVal
 import { Injectable, Optional, BadRequestException, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
-import { AnalyticsAudiencePreset, AnalyticsEventName, AnalyticsRecipientBucket, AnalyticsRsvpFirstOrChange, AnalyticsRsvpVia, CreateCalendarEventDto, ResolveCalendarCreationDto, CalendarCreationResolutionDto, CalendarEventDetailDto, CalendarEventRosterDto, CalendarEventRsvpDto, EventAudienceScope, ErrorCode, Role, EventType } from '@kashyap/contracts';
+import { AnalyticsAudiencePreset, AnalyticsEventName, AnalyticsRecipientBucket, AnalyticsRsvpFirstOrChange, AnalyticsRsvpVia, CreateCalendarEventDto, ResolveCalendarCreationDto, CalendarCreationResolutionDto, CalendarEventDetailDto, CalendarEventRosterDto, CalendarEventRsvpDto, EventAudienceScope, ErrorCode, LivingStatus, PrivacyVisibility, Role, EventType } from '@kashyap/contracts';
 import { AnalyticsService, recipientBucket } from '../analytics';
+import { FamilyCirclesService, PrivacyEngineService } from '../genealogy';
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
@@ -20,6 +21,18 @@ import {
 } from './calendar-eligibility';
 import { SqlQueryExecutor } from './calendar-late-claimer';
 import { assertMemberForWideScope, assertOrganizerLinkedForFamilyScope, isFamilyAudienceScope } from './calendar-organizer-policy';
+import {
+  LoadedEventProxyContext,
+  activeAccountExistsSql,
+  canProxyForInviteeSql,
+  checkProxyAllowed,
+  extractProxyActorRow,
+  isPersonVisibleForProxy,
+  loadDualNamesMap,
+  loadProxyTargetsForEvents,
+  loadProxyViewerContext,
+  notDeceasedSql,
+} from './calendar-proxy';
 import { buildCalendarEventRoster, CalendarRosterRow } from './calendar-roster';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
@@ -29,7 +42,8 @@ interface InviteeRow {id:string;userId:string;personId:string;name:string;invite
 
 @Injectable()
 export class CalendarService {
-  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService){}
+  private readonly privacy = new PrivacyEngineService();
+  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly circles?:FamilyCirclesService){}
   private validateBsYear(year?:number|null){
     if(year!==undefined&&year!==null&&(!Number.isInteger(year)||year<2000||year>2090))
       throw new BadRequestException(`Bikram Sambat year ${year} is outside supported range (BS 2000 - BS 2090)`);
@@ -450,11 +464,41 @@ export class CalendarService {
       const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1',[eventId])).rows[0];
       if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event roster unavailable');
       await this.actor(actor.id,client);
-      const rows=(await client.query<CalendarRosterRow>(
+      interface RosterQueryRow extends CalendarRosterRow {
+        p_id: string | null;
+        p_branch_id: string | null;
+        p_living_status: LivingStatus | null;
+        p_birth_date_ad: string | Date | null;
+        p_birth_date_bs: string | null;
+        p_birth_year_bs: number | null;
+        p_is_minor_protected: boolean | null;
+        p_is_archived: boolean | null;
+        p_profile_visibility: PrivacyVisibility | null;
+        p_claimed_user_id: string | null;
+        pp_id: string | null;
+        pp_branch_id: string | null;
+        pp_living_status: LivingStatus | null;
+        pp_birth_date_ad: string | Date | null;
+        pp_birth_date_bs: string | null;
+        pp_birth_year_bs: number | null;
+        pp_is_minor_protected: boolean | null;
+        pp_is_archived: boolean | null;
+        pp_profile_visibility: PrivacyVisibility | null;
+        pp_claimed_user_id: string | null;
+        proxyByPersonId: string | null;
+        nameVisible: boolean;
+        proxyRuleAllowed: boolean;
+        notDeceased: boolean;
+      }
+      const rows=(await client.query<RosterQueryRow>(
         `SELECT
            i.id AS "invitationId",
            COALESCE(i.invited_person_id,iu.person_id) AS "personId",
            au.id AS "userId",
+           (p.id IS NOT NULL
+             AND p.is_archived=FALSE
+             AND p.is_minor_protected=FALSE
+             AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR au.id=$2)) AS "nameVisible",
            CASE
              WHEN p.id IS NOT NULL
                AND p.is_archived=FALSE
@@ -466,6 +510,7 @@ export class CalendarService {
            i.rsvp_status AS "response",
            (au.id IS NOT NULL) AS "hasApp",
            i.proxy_by AS "proxyBy",
+           pu.person_id AS "proxyByPersonId",
            CASE
              WHEN i.proxy_by IS NOT NULL
                AND pp.id IS NOT NULL
@@ -476,8 +521,37 @@ export class CalendarService {
              WHEN i.proxy_by IS NOT NULL THEN 'Member'
              ELSE NULL
            END AS "proxyByName",
-           i.responded_at AS "respondedAt"
-         FROM event_invitations i
+           i.responded_at AS "respondedAt",
+           p.id AS "p_id",
+           p.branch_id AS "p_branch_id",
+           p.living_status AS "p_living_status",
+           p.birth_date_ad AS "p_birth_date_ad",
+           p.birth_date_bs AS "p_birth_date_bs",
+           p.birth_year_bs AS "p_birth_year_bs",
+           p.is_minor_protected AS "p_is_minor_protected",
+           p.is_archived AS "p_is_archived",
+           p.profile_visibility AS "p_profile_visibility",
+           p.claimed_user_id AS "p_claimed_user_id",
+           pp.id AS "pp_id",
+           pp.branch_id AS "pp_branch_id",
+           pp.living_status AS "pp_living_status",
+           pp.birth_date_ad AS "pp_birth_date_ad",
+           pp.birth_date_bs AS "pp_birth_date_bs",
+           pp.birth_year_bs AS "pp_birth_year_bs",
+           pp.is_minor_protected AS "pp_is_minor_protected",
+           pp.is_archived AS "pp_is_archived",
+           pp.profile_visibility AS "pp_profile_visibility",
+           pp.claimed_user_id AS "pp_claimed_user_id",
+           (p.id IS NOT NULL AND ${canProxyForInviteeSql({
+             eventAlias: 'e',
+             actorIdParam: 'actor_u.id',
+             actorPersonParam: 'actor_u.person_id',
+             personExpr: 'p.id',
+           })}) AS "proxyRuleAllowed",
+           (p.id IS NOT NULL AND ${notDeceasedSql('p')}) AS "notDeceased"
+         FROM calendar_events e
+         JOIN user_accounts actor_u ON actor_u.id=$2
+         JOIN event_invitations i ON i.event_id=e.id AND i.revoked_at IS NULL
          LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
          LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
          LEFT JOIN LATERAL(
@@ -509,10 +583,64 @@ export class CalendarService {
            ORDER BY is_primary DESC,id
            LIMIT 1
          ) ppn ON TRUE
-         WHERE i.event_id=$1 AND i.revoked_at IS NULL`,
+         WHERE e.id=$1`,
         [eventId,actor.id],
       )).rows;
-      return buildCalendarEventRoster(e.id,rows);
+      const needsViewer = e.lifecycle_state === 'ACTIVE' && rows.some((r) => !r.hasApp && r.p_id !== null && r.proxyRuleAllowed && r.notDeceased);
+      const viewer = needsViewer ? await loadProxyViewerContext(this.db, actor.id, this.circles, client) : undefined;
+      const nameIds = new Set<string>();
+      for (const r of rows) {
+        if (r.nameVisible && r.personId) nameIds.add(r.personId);
+        if (r.proxyBy && r.proxyBy !== actor.id && r.proxyByPersonId && r.proxyByName && r.proxyByName !== 'Member') {
+          nameIds.add(r.proxyByPersonId);
+        }
+      }
+      const namesMap = await loadDualNamesMap(this.db, nameIds, client);
+      const enrichedRows: CalendarRosterRow[] = rows.map((r) => {
+        const pRow = extractProxyActorRow({
+          pp_id: r.p_id,
+          pp_branch_id: r.p_branch_id,
+          pp_living_status: r.p_living_status,
+          pp_birth_date_ad: r.p_birth_date_ad,
+          pp_birth_date_bs: r.p_birth_date_bs,
+          pp_birth_year_bs: r.p_birth_year_bs,
+          pp_is_minor_protected: r.p_is_minor_protected,
+          pp_is_archived: r.p_is_archived,
+          pp_profile_visibility: r.p_profile_visibility,
+          pp_claimed_user_id: r.p_claimed_user_id,
+        });
+        const canAnswerFor = Boolean(
+          e.lifecycle_state === 'ACTIVE'
+          && !r.hasApp
+          && r.proxyRuleAllowed
+          && r.notDeceased
+          && pRow !== null
+          && isPersonVisibleForProxy(this.privacy, viewer, pRow),
+        );
+        const personNames = r.nameVisible && r.personId ? namesMap.get(r.personId) : undefined;
+        const proxyNames = r.proxyBy && r.proxyBy !== actor.id && r.proxyByPersonId && r.proxyByName && r.proxyByName !== 'Member'
+          ? namesMap.get(r.proxyByPersonId)
+          : undefined;
+        return {
+          invitationId: r.invitationId,
+          personId: r.personId,
+          userId: r.userId,
+          displayName: r.displayName,
+          displayNameNepali: personNames?.displayNameNepali ?? null,
+          displayNameEnglish: personNames?.displayNameEnglish ?? null,
+          photoVersion: null,
+          response: r.response,
+          hasApp: r.hasApp,
+          proxyBy: r.proxyBy,
+          proxyByName: r.proxyByName,
+          proxyByNameNepali: proxyNames?.displayNameNepali ?? null,
+          proxyByNameEnglish: proxyNames?.displayNameEnglish ?? null,
+          answeredByMe: Boolean(r.proxyBy && r.proxyBy === actor.id),
+          canAnswerFor,
+          respondedAt: r.respondedAt,
+        };
+      });
+      return buildCalendarEventRoster(e.id, enrichedRows);
     });
   }
   async listEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;tz?:string}):Promise<CalendarEventDetailDto[]>{
@@ -532,7 +660,8 @@ export class CalendarService {
       AND ($5::text IS NULL OR e.audience_scope=$5)
       ORDER BY COALESCE(e.starts_at::text,e.date_bs,e.created_at::text),e.id LIMIT 100`,
       [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
-    return Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id),viewerTz)));
+    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,privacy:this.privacy,circles:this.circles});
+    return Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz)));
   }
   async browseEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;before?:string;q?:string}){
     const before=options?.before;
@@ -555,7 +684,9 @@ export class CalendarService {
       AND ($7::text IS NULL OR e.title ILIKE $7 ESCAPE '\\' OR e.description ILIKE $7 ESCAPE '\\')
       ORDER BY e.browse_sequence DESC LIMIT 51`,
       [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,before??null,pattern,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
-    return {items:await Promise.all(rows.slice(0,50).map(e=>this.detail(e,actor.id))),nextBefore:rows.length>50?String(rows[49].browse_sequence):null};
+    const page=rows.slice(0,50);
+    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:page,userId:actor.id,privacy:this.privacy,circles:this.circles});
+    return {items:await Promise.all(page.map(e=>this.detail(e,actor.id,undefined,proxyContext))),nextBefore:rows.length>50?String(rows[49].browse_sequence):null};
   }
   async periodEvents(actor:AuthenticatedUser,options:{source?:string;view?:string;date?:string;before?:string}){
     const period=calendarPeriod(options.source,options.view,options.date),cursor=periodCursor(options.before,period);
@@ -576,8 +707,10 @@ export class CalendarService {
     const days=(period.view==='DAY'?[period.day]:Array.from({length:period.daysInMonth},(_,i)=>i+1)).map(day=>{
       const date=`${period.prefix}-${String(day).padStart(2,'0')}`;return {date,count:counts.find(r=>r.display_date===date)?.count??0};
     });
+    const page=rows.slice(0,50);
+    const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:page,userId:actor.id,privacy:this.privacy,circles:this.circles});
     return {period,days,undatedCount:counts.find(r=>r.display_date===null)?.count??0,
-      items:await Promise.all(rows.slice(0,50).map(async e=>({...await this.detail(e,actor.id),displayDate:e.display_date}))),
+      items:await Promise.all(page.map(async e=>({...await this.detail(e,actor.id,undefined,proxyContext),displayDate:e.display_date}))),
       nextBefore:rows.length>50?`${rows[49].display_date??'UNDATED'}|${rows[49].browse_sequence}`:null};
   }
   async getEventById(id:string,actor:AuthenticatedUser,tz?:string){return withDeviceLocal(await this.getEvent(id,actor),validateViewerTimeZone(tz));}
@@ -622,7 +755,7 @@ export class CalendarService {
         if(!target)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Person is not invited to this event'});
         // EVT-12 covers invitees without the app. Someone with an active account answers for themselves;
         // a proxy answer would otherwise change their reminders without telling them.
-        const claimed=(await client.query('SELECT id FROM user_accounts WHERE person_id=$1 AND is_active=TRUE AND is_suspended=FALSE AND deleted_at IS NULL LIMIT 1',[onBehalf])).rows[0];
+        const claimed=(await client.query(`SELECT p.id FROM persons p WHERE p.id=$1 AND ${activeAccountExistsSql('p')} LIMIT 1`,[onBehalf])).rows[0];
         if(claimed)throw new ConflictException('This person uses the app and answers for themselves');
         await client.query(`UPDATE event_invitations SET rsvp_status=$2,notes=$3,proxy_by=$4,
           invited_person_id=COALESCE(invited_person_id,$5),
@@ -695,16 +828,15 @@ export class CalendarService {
     return result;
   }
   private async assertProxyAllowed(e:any,actor:any,inviteePersonId:string,client:any){
-    if(e.host_user_id===actor.id)return;
-    if(!actor.person_id)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer or a verified-linked relative can answer for another invitee'});
-    if(actor.person_id===inviteePersonId)throw new BadRequestException('Answer for yourself without onBehalfOfPersonId');
-    const linked=(await client.query(`SELECT 1 FROM parent_links WHERE confidence='VERIFIED'
-        AND ((parent_id=$1 AND child_id=$2) OR (parent_id=$2 AND child_id=$1))
-      UNION ALL
-      SELECT 1 FROM spouse_links WHERE confidence='VERIFIED' AND status='CURRENT'
-        AND ((person_id=$1 AND spouse_id=$2) OR (person_id=$2 AND spouse_id=$1))
-      LIMIT 1`,[actor.person_id,inviteePersonId])).rows.length>0;
-    if(!linked)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer or a verified-linked relative within one step can answer for this invitee'});
+    const outcome=await checkProxyAllowed(client,{
+      eventHostUserId:e.host_user_id,
+      actorUserId:actor.id,
+      actorPersonId:actor.person_id??null,
+      inviteePersonId,
+    });
+    if(outcome==='NO_PERSON')throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer or a verified-linked relative can answer for another invitee'});
+    if(outcome==='SELF')throw new BadRequestException('Answer for yourself without onBehalfOfPersonId');
+    if(outcome==='NOT_LINKED')throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer or a verified-linked relative within one step can answer for this invitee'});
   }
   private async recordRsvpHistory(eventId:string,client:any,personId:string|null,accountId:string|null,response:string,note:string|null,proxyBy:string|null){
     await client.query('INSERT INTO event_rsvp_history(event_id,invited_person_id,invited_user_id,rsvp_status,notes,proxy_by) VALUES($1,$2,$3,$4,$5,$6)',[eventId,personId,accountId,response,note,proxyBy]);
@@ -732,11 +864,43 @@ export class CalendarService {
     ON CONFLICT DO NOTHING`,[e.id,recipientUserId,e.version]);
   }
 
-  private async detail(e:any,userId:string,client?:any):Promise<CalendarEventDetailDto>{
+  private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext):Promise<CalendarEventDetailDto>{
     const invitation=(await this.db.query(
-      `SELECT rsvp_status FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL
-       AND (invited_user_id=$2 OR invited_person_id=(SELECT person_id FROM user_accounts WHERE id=$2))
-       ORDER BY (invited_user_id=$2) DESC,updated_at DESC LIMIT 1`,[e.id,userId],client)).rows[0];
+      `SELECT i.rsvp_status,i.proxy_by,
+         pu.person_id AS pp_id,pp.branch_id AS pp_branch_id,pp.living_status AS pp_living_status,
+         pp.birth_date_ad AS pp_birth_date_ad,pp.birth_date_bs AS pp_birth_date_bs,pp.birth_year_bs AS pp_birth_year_bs,
+         pp.is_minor_protected AS pp_is_minor_protected,pp.is_archived AS pp_is_archived,
+         pp.profile_visibility AS pp_profile_visibility,pp.claimed_user_id AS pp_claimed_user_id
+       FROM event_invitations i
+       LEFT JOIN user_accounts pu ON pu.id=i.proxy_by
+       LEFT JOIN persons pp ON pp.id=pu.person_id
+       WHERE i.event_id=$1 AND i.revoked_at IS NULL
+         AND (i.invited_user_id=$2 OR i.invited_person_id=(SELECT person_id FROM user_accounts WHERE id=$2))
+       ORDER BY (i.invited_user_id=$2) DESC,i.updated_at DESC LIMIT 1`,[e.id,userId],client)).rows[0];
+    const proxyContext=existingProxyContext??await loadProxyTargetsForEvents({
+      executor:this.db,events:[e],userId,privacy:this.privacy,circles:this.circles,client,
+    });
+    const proxySummary=proxyContext.answerForByEvent.get(e.id);
+    let myRsvpProxyBy:string|null=null;
+    let myRsvpProxyByName:string|null=null;
+    let myRsvpProxyByNameNepali:string|null=null;
+    let myRsvpProxyByNameEnglish:string|null=null;
+    if(invitation?.proxy_by){
+      myRsvpProxyBy=invitation.proxy_by;
+      const ppRow=extractProxyActorRow(invitation);
+      if(ppRow){
+        const viewer=await proxyContext.loadViewer();
+        if(proxyContext.isVisible(viewer,ppRow)){
+          const namesMap=await loadDualNamesMap(this.db,[ppRow.id],client);
+          const names=namesMap.get(ppRow.id);
+          if(names){
+            myRsvpProxyByName=names.displayName;
+            myRsvpProxyByNameNepali=names.displayNameNepali;
+            myRsvpProxyByNameEnglish=names.displayNameEnglish;
+          }
+        }
+      }
+    }
     const canManage=!e.recurrence_rule_id&&await this.manageable(e,userId,client);
     let counts:any;
     const selection=canManage&&e.audience_preview_id?(await this.db.query('SELECT selection FROM calendar_audience_previews WHERE id=$1',[e.audience_preview_id],client)).rows[0]?.selection:undefined;
@@ -756,6 +920,9 @@ export class CalendarService {
       startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,lifecycleState:e.lifecycle_state,
       invitedUserIds:canManage?(await this.db.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL ORDER BY invited_user_id',[e.id],client)).rows.map(r=>r.invited_user_id).filter((v:any)=>v):undefined,
       rsvpProxies,
+      ...(myRsvpProxyBy?{myRsvpProxyBy,myRsvpProxyByName,myRsvpProxyByNameNepali,myRsvpProxyByNameEnglish}:{}),
+      answerFor:proxySummary?.items??[],
+      answerForTotal:proxySummary?.total??0,
       canManage,canMessageOrganizer:e.lifecycle_state==='ACTIVE'&&e.host_user_id!==userId&&!!invitation&&invitation.rsvp_status!=='DECLINED',
       rsvpCounts:counts,myRsvp:invitation?.rsvp_status,createdAt:e.created_at,updatedAt:e.updated_at};
   }

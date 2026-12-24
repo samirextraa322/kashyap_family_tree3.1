@@ -10,10 +10,17 @@ export interface CalendarRosterRow {
   personId: string | null;
   userId: string | null;
   displayName: string | null;
+  displayNameNepali?: string | null;
+  displayNameEnglish?: string | null;
+  photoVersion?: string | null;
   response: string | null;
   hasApp: boolean;
   proxyBy: string | null;
   proxyByName: string | null;
+  proxyByNameNepali?: string | null;
+  proxyByNameEnglish?: string | null;
+  answeredByMe?: boolean;
+  canAnswerFor?: boolean;
   respondedAt: Date | string | null;
 }
 
@@ -90,11 +97,18 @@ export function buildCalendarEventRoster(
       personId: row.personId ?? null,
       userId: hasApp ? (row.userId ?? null) : null,
       displayName: normalizeRosterDisplayName(row.displayName),
+      ...(row.displayNameNepali !== undefined ? { displayNameNepali: row.displayNameNepali } : {}),
+      ...(row.displayNameEnglish !== undefined ? { displayNameEnglish: row.displayNameEnglish } : {}),
+      ...(row.photoVersion !== undefined ? { photoVersion: row.photoVersion } : {}),
       response,
       hasApp,
       marker: hasApp ? null : 'no app',
       proxyBy,
       proxyByName,
+      ...(row.proxyByNameNepali !== undefined ? { proxyByNameNepali: row.proxyByNameNepali } : {}),
+      ...(row.proxyByNameEnglish !== undefined ? { proxyByNameEnglish: row.proxyByNameEnglish } : {}),
+      ...(row.answeredByMe !== undefined ? { answeredByMe: row.answeredByMe } : {}),
+      ...(row.canAnswerFor !== undefined ? { canAnswerFor: row.canAnswerFor } : {}),
       answeredByLabel: formatAnsweredByLabel(proxyBy, proxyByName),
       respondedAt: parseRespondedAt(row.respondedAt),
     };
