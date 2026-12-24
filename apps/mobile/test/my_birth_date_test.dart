@@ -114,6 +114,15 @@ void main() {
     expect(find.byType(ChangeRequestScreen), findsOneWidget);
   });
 
+  testWidgets('a date kept in AD is told in words in both calendars',
+      (tester) async {
+    await pumpSmall(tester,
+        MyBirthDateScreen(api: api(person: {'birthDateAd': '1993-07-27'})),
+        language: 'en', dark: false, height: 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('12 Shrawan 2050 BS (27 Jul 1993 AD)'), findsOneWidget);
+  });
+
   for (final look in looks) {
     testWidgets('after an addition waits only for the birth date (${look.name})',
         (tester) async {

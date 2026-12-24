@@ -9,11 +9,16 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
+import 'change_request_screen.dart';
 
 class ProfilePrivacyScreen extends StatefulWidget {
   final GenealogyApiService apiService;
 
-  const ProfilePrivacyScreen({super.key, required this.apiService});
+  /// Opened from "Edit profile": photo and details first, visibility after.
+  final bool editDetails;
+
+  const ProfilePrivacyScreen(
+      {super.key, required this.apiService, this.editDetails = false});
 
   @override
   State<ProfilePrivacyScreen> createState() => _ProfilePrivacyScreenState();
@@ -26,7 +31,9 @@ enum _Visibility {
   public('PUBLIC', 'जोसुकैले', 'Anyone'),
   community('VERIFIED_COMMUNITY', 'मेरा नातेदार', 'My relatives'),
   relatives('RELATIVES', 'मेरा नातेदार', 'My relatives'),
-  family('IMMEDIATE_FAMILY', 'नजिकको परिवार मात्र', 'Close family only'),
+  // Narrower than "Close family only" for the name: no siblings, no grandparents.
+  family('IMMEDIATE_FAMILY', 'आमाबुबा, छोराछोरी, श्रीमान्/श्रीमती',
+      'Parents, children, spouse'),
   private('PRIVATE', 'म मात्र', 'Only me');
 
   const _Visibility(this.code, this.ne, this.en);
@@ -94,8 +101,10 @@ String _meaning(BuildContext context, String field, _Visibility scope) {
             ne: 'अरू सदस्यले देख्दैनन्।', en: 'Other members cannot see it.'),
     _ => birthday
         ? copy(
-            ne: 'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्, र नातेदारले सम्झना पाउन सक्छन्।',
-            en: 'Relatives and family admins can see it, and relatives can be reminded.')
+            ne:
+                'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्, र नातेदारले सम्झना पाउन सक्छन्।',
+            en:
+                'Relatives and family admins can see it, and relatives can be reminded.')
         : copy(
             ne: 'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्।',
             en: 'Relatives and family admins can see it.'),
@@ -109,6 +118,9 @@ String _meaning(BuildContext context, String field, _Visibility scope) {
 }
 
 enum _Notice { loadFailed, saved, saveFailed }
+
+/// The visibility choices as the server keeps them.
+typedef _Kept = ({Map<String, _Visibility> scopes, bool? inLine});
 
 class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   late final GenealogyApiService _api;
@@ -136,12 +148,23 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     'education': TextEditingController(),
     'biography': TextEditingController(),
   };
-  final _savedScopes = <String, _Visibility>{};
+  final _savedDetails = <String, String>{};
   final _unknownScopes = <String, String>{};
   final _scopes = <String, _Visibility>{};
 
   /// Null when the server does not know this choice yet.
-  bool? _savedInLine, _inLine;
+  bool? _inLine;
+
+  /// The choice being saved or just answered, and what it was before.
+  String? _choiceField;
+  bool _choiceSaving = false, _choiceFailed = false;
+  _Kept? _undo;
+
+  bool get _choosable => _editable && !_choiceSaving;
+  bool get _detailsChanged =>
+      _loaded &&
+      _controllers.entries
+          .any((e) => e.value.text.trim() != (_savedDetails[e.key] ?? ''));
 
   @override
   void initState() {
@@ -156,13 +179,15 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     for (final controller in _controllers.values) {
       controller.clear();
     }
-    _savedScopes.clear();
+    _savedDetails.clear();
     _unknownScopes.clear();
     _scopes.clear();
+    _choiceField = _undo = null;
+    _choiceSaving = _choiceFailed = false;
     _avatarAsset = _nameNepali = _nameEnglish = null;
     _profile = null;
     _notice = null;
-    _savedInLine = _inLine = null;
+    _inLine = null;
     _linked = _loaded = false;
   }
 
@@ -205,6 +230,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       _nameEnglish = person['primaryNameEnglish'] as String? ?? given;
       for (final entry in _controllers.entries) {
         entry.value.text = person[entry.key] as String? ?? '';
+        _savedDetails[entry.key] = entry.value.text.trim();
       }
 
       if (_linked) {
@@ -224,13 +250,12 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             }
           }
           if (matched != null) {
-            _savedScopes[key] = matched;
+            _scopes[key] = matched;
           } else if (raw is String && raw.isNotEmpty) {
             _unknownScopes[key] = raw;
           }
         }
-        _scopes.addAll(_savedScopes);
-        _savedInLine = _inLine = privacy['showInFamilyLine'] as bool?;
+        _inLine = privacy['showInFamilyLine'] as bool?;
       }
       _loaded = true;
     } catch (_) {
@@ -252,43 +277,136 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     super.dispose();
   }
 
-  Future<void> _saveSettings() async {
-    if (!_editable) return;
-    final changedScopes = <String, Object>{
-      for (final entry in _scopes.entries)
-        if (entry.value != _savedScopes[entry.key]) entry.key: entry.value.code,
-      if (_inLine != null && _inLine != _savedInLine)
-        'showInFamilyLine': _inLine!,
+  /// A visibility choice counts at once: leaving the page must never lose it.
+  Future<void> _choose(String field,
+      {Map<String, _Visibility> scopes = const {},
+      bool? inLine,
+      bool undoing = false}) async {
+    if (!_choosable) return;
+    final before = (scopes: Map.of(_scopes), inLine: _inLine);
+    final knownBefore = scopes.keys.every(_scopes.containsKey);
+    final changed = <String, Object>{
+      for (final entry in scopes.entries)
+        if (_scopes[entry.key] != entry.value) entry.key: entry.value.code,
+      if (inLine != null && inLine != _inLine) 'showInFamilyLine': inLine,
+    };
+    if (changed.isEmpty) return;
+    setState(() {
+      _scopes.addAll(scopes);
+      _inLine = inLine ?? _inLine;
+      _choiceField = field;
+      _choiceSaving = true;
+      _choiceFailed = false;
+      _undo = null;
+    });
+    var failed = false;
+    try {
+      await _api.updateProfileDetails(privacy: changed);
+    } catch (_) {
+      failed = true;
+    }
+    if (!_current) return;
+    setState(() {
+      _choiceSaving = false;
+      _choiceFailed = failed;
+      if (failed) {
+        _scopes
+          ..clear()
+          ..addAll(before.scopes);
+        _inLine = before.inLine;
+      } else {
+        scopes.keys.forEach(_unknownScopes.remove);
+        if (knownBefore && !undoing) _undo = before;
+      }
+    });
+  }
+
+  void _undoChoice() {
+    final before = _undo;
+    final field = _choiceField;
+    if (before == null || field == null) return;
+    _choose(field, scopes: before.scopes, inLine: before.inLine, undoing: true);
+  }
+
+  Future<bool> _saveDetails() async {
+    if (!_editable) return false;
+    final sent = {
+      for (final entry in _controllers.entries)
+        entry.key: entry.value.text.trim(),
     };
     setState(() {
       _saving = true;
       _notice = null;
     });
-
+    var saved = false;
     try {
       await _api.updateProfileDetails(
-        currentAddress: _controllers['currentAddress']!.text.trim(),
-        occupation: _controllers['occupation']!.text.trim(),
-        education: _controllers['education']!.text.trim(),
-        biography: _controllers['biography']!.text.trim(),
-        privacy: changedScopes.isEmpty ? null : changedScopes,
+        currentAddress: sent['currentAddress'],
+        occupation: sent['occupation'],
+        education: sent['education'],
+        biography: sent['biography'],
       );
-      if (_current) {
-        setState(() {
-          _savedScopes.addAll(_scopes);
-          _savedInLine = _inLine;
-          for (final key in _scopes.keys) {
-            _unknownScopes.remove(key);
-          }
-          _notice = _Notice.saved;
-        });
-      }
+      saved = true;
     } catch (_) {
-      if (_current) setState(() => _notice = _Notice.saveFailed);
-    } finally {
-      if (_current) setState(() => _saving = false);
+      // Said below.
     }
+    if (!_current) return false;
+    setState(() {
+      _saving = false;
+      if (saved) _savedDetails.addAll(sent);
+      _notice = saved ? _Notice.saved : _Notice.saveFailed;
+    });
+    return saved;
   }
+
+  /// Asked only when something typed would be lost.
+  Future<void> _leave() async {
+    final copy = context.launchText;
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title:
+            Text(copy(ne: 'लेखेको कुरा राख्ने?', en: 'Save what you wrote?')),
+        actions: [
+          TextButton(
+            key: const Key('profile-leave-discard'),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy(ne: 'नराख्नुहोस्', en: 'Don’t save')),
+          ),
+          FilledButton(
+            key: const Key('profile-leave-save'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'राख्नुहोस्', en: 'Save')),
+          ),
+        ],
+      ),
+    );
+    if (save == null || !_current) return;
+    if (save && !await _saveDetails()) return;
+    if (!mounted) return;
+    if (!save) {
+      setState(() {
+        for (final entry in _controllers.entries) {
+          entry.value.text = _savedDetails[entry.key] ?? '';
+        }
+      });
+    }
+    // The route learns that it may close on the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _askToChangeName() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ChangeRequestScreen(
+          personId: _profile!['personId'] as String,
+          personName: _name(context) ?? '',
+          apiService: _api,
+        ),
+      ));
+
+  String? _name(BuildContext context) => context.usesNepali
+      ? _nameNepali ?? _nameEnglish
+      : _nameEnglish ?? _nameNepali;
 
   String _noticeText(BuildContext context, _Notice notice) {
     final copy = context.launchText;
@@ -304,6 +422,44 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           en: 'We couldn’t confirm the save. Please try again.',
         ),
     };
+  }
+
+  /// Right under the choice it is about, with one tap to go back.
+  Widget _choiceResult(String field) {
+    if (_choiceField != field) return const SizedBox.shrink();
+    final copy = context.launchText;
+    final text = _choiceSaving
+        ? copy(ne: 'राख्दै…', en: 'Saving…')
+        : _choiceFailed
+            ? copy(
+                ne: 'राख्न सकिएन। पहिलेकै छनोट देखाइएको छ। फेरि प्रयास गर्नुहोस्।',
+                en: 'Could not save. Your earlier choice is shown. Please try again.')
+            : copy(ne: 'राखियो।', en: 'Saved.');
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            text,
+            key: const Key('privacy-choice-result'),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: _choiceFailed
+                      ? context.colors.accent
+                      : context.colors.green,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ),
+        if (_undo != null)
+          TextButton(
+            key: const Key('privacy-choice-undo'),
+            onPressed: _choosable ? _undoChoice : null,
+            child: Text(copy(ne: 'पहिलेकै राख्नुहोस्', en: 'Undo')),
+          ),
+      ],
+    );
   }
 
   Widget _scopeField(String key, String title) {
@@ -346,25 +502,26 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   ))
                 : null,
             items: [
-              for (final scope in _choices(key, _savedScopes[key]))
-                  DropdownMenuItem(
-                    value: scope,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(scope.label(context)),
-                    ),
+              for (final scope in _choices(key, _scopes[key]))
+                DropdownMenuItem(
+                  value: scope,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(scope.label(context)),
                   ),
+                ),
             ],
-            onChanged: !_editable || (value == null && !hasUnknown)
+            onChanged: !_choosable || (value == null && !hasUnknown)
                 ? null
                 : (selected) {
-                    if (_editable && selected != null && selected != shown) {
-                      setState(() => _scopes[key] = selected);
+                    if (selected != null && selected != shown) {
+                      _choose(key, scopes: {key: selected});
                     }
                   },
           ),
           const SizedBox(height: 6),
           Text(helper, style: Theme.of(context).textTheme.bodySmall),
+          _choiceResult(key),
         ],
       ),
     );
@@ -385,35 +542,30 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return Scaffold(
-      appBar: AppBar(
-        leading: Navigator.maybeOf(context)?.canPop() == true
-            ? IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              )
-            : null,
-        title: Text(copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy')),
-        actions: [
-          IconButton(
-            key: const Key('account-deletion-open'),
-            tooltip: copy(ne: 'खाता मेटाउने विकल्प', en: 'Account deletion'),
-            icon: const Icon(Icons.person_remove_outlined),
-            onPressed: !_current
-                ? null
-                : () {
-                    if (!_current) {
-                      return;
-                    }
-                    Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => AccountDeletionScreen(api: _api),
-                    ));
-                  },
-          ),
-        ],
+    return ListenableBuilder(
+      listenable: Listenable.merge(_controllers.values),
+      builder: (context, page) => PopScope(
+        canPop: !_detailsChanged,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && !_saving) _leave();
+        },
+        child: page!,
       ),
-      body: _buildBody(context),
+      child: Scaffold(
+        appBar: AppBar(
+          leading: Navigator.maybeOf(context)?.canPop() == true
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybeOf(context)?.maybePop(),
+                  icon: const AppIcon(AppGlyph.back, size: 24),
+                )
+              : null,
+          title: Text(widget.editDetails
+              ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
+              : copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy')),
+        ),
+        body: _buildBody(context),
+      ),
     );
   }
 
@@ -445,114 +597,172 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       );
     }
 
+    final sections = [_visibilitySection(context), _detailsSection(context)];
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          HeritageHeading(
-            copy(ne: 'कसले के देख्न सक्छ?', en: 'Who can see what?'),
-            icon: Icons.lock_outline,
-            subtitle: _linked
-                ? copy(
-                    ne: '“मेरा नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। उमेर र सुरक्षाका नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
-                    en: '“My relatives” means family up to a set number of generations. Age and safety rules can show it to even fewer people.',
-                  )
-                : copy(
-                    ne: 'तपाईंको ठेगाना, पेशा, शिक्षा र परिचय समुदायको प्रोफाइलमा देखाइँदैनन्। परिवारसँग जोडिएपछि वंशावलीमा भएका विवरणको पहुँच यहाँ हेर्न र बदल्न सक्नुहुन्छ।',
-                    en: 'Your address, occupation, education and biography stay off the community profile. Once your family link is complete, you can review and change visibility for your genealogy record here.',
-                  ),
-          ),
-          if (_linked) ...[
-            FamilyVisibilityChoice(
-              value: _scopes['profileVisibility'] == null
-                  ? null
-                  : FamilyVisibility.of(
-                      _scopes['profileVisibility']!.code, _inLine ?? false),
-              // An older server does not know the family line yet.
-              lineKnown: _inLine != null,
-              onChanged: !_editable ||
-                      (_scopes['profileVisibility'] == null &&
-                          !_unknownScopes.containsKey('profileVisibility'))
-                  ? null
-                  : (choice) {
-                      if (!_editable) return;
-                      setState(() {
-                        if (_inLine != null) _inLine = choice.showInFamilyLine;
-                        _scopes['profileVisibility'] = _Visibility.values
-                            .firstWhere((v) => v.code == choice.scope);
-                      });
-                    },
+          ...widget.editDetails ? sections.reversed : sections,
+          const SizedBox(height: 28),
+          Divider(height: 1, color: context.colors.outline),
+          const SizedBox(height: 8),
+          // Last and in words, so nobody presses it by mistake.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('account-deletion-open'),
+              onPressed: () {
+                if (!_current) return;
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => AccountDeletionScreen(api: _api),
+                ));
+              },
+              icon: const Icon(Icons.person_remove_outlined),
+              label: Text(
+                  copy(ne: 'मेरो खाता मेटाउनुहोस्', en: 'Delete my account')),
             ),
-            const SizedBox(height: 18),
-            _scopeField('contactVisibility',
-                copy(ne: 'मेरो फोन नम्बर', en: 'My phone number')),
-            _scopeField(
-                'addressVisibility', copy(ne: 'मेरो ठेगाना', en: 'My address')),
-            _scopeField(
-                'dobVisibility', copy(ne: 'मेरो जन्मदिन', en: 'My birthday')),
-          ],
-          HeritageHeading(copy(ne: 'व्यक्तिगत विवरण', en: 'Personal details')),
-          ProfilePhotoEditor(
-              api: _api,
-              initialAsset: _avatarAsset,
-              displayName: context.usesNepali
-                  ? _nameNepali ?? _nameEnglish
-                  : _nameEnglish ?? _nameNepali),
-          const SizedBox(height: 12),
-          _detailsField('currentAddress',
-              copy(ne: 'हालको ठेगाना', en: 'Current address')),
-          _detailsField('occupation', copy(ne: 'पेशा', en: 'Occupation')),
-          _detailsField('education', copy(ne: 'शिक्षा', en: 'Education')),
-          _detailsField('biography', copy(ne: 'परिचय', en: 'Biography'),
-              lines: 2),
-          if (_notice case final notice?)
-            Container(
-              margin: const EdgeInsets.only(top: 4, bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: notice == _Notice.saved
-                    ? context.colors.green.withValues(alpha: 0.1)
-                    : context.colors.softPeach,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  key: notice == _Notice.saved
-                      ? const Key('profile-privacy-saved')
-                      : null,
-                  _noticeText(context, notice),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: notice == _Notice.saved
-                            ? context.colors.green
-                            : context.colors.accent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-              ),
-            ),
-          ElevatedButton(
-            key: const Key('profile-privacy-save'),
-            onPressed: _editable ? _saveSettings : null,
-            child: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(color: Colors.white),
-                  )
-                : Text(copy(
-                    ne: 'परिवर्तन सुरक्षित गर्नुहोस्',
-                    en: 'Save changes',
-                  )),
           ),
-          // Saved on its own button, apart from the details above.
-          if (_linked && _profile != null) ...[
-            const SizedBox(height: 28),
-            MyBirthDateCard(api: _api, profile: _profile!, enabled: _editable),
-          ],
         ],
       ),
+    );
+  }
+
+  Widget _visibilitySection(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HeritageHeading(
+          copy(ne: 'कसले के देख्न सक्छ?', en: 'Who can see what?'),
+          icon: Icons.lock_outline,
+          subtitle: _linked
+              ? copy(
+                  ne: '“मेरा नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। उमेर र सुरक्षाका नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
+                  en: '“My relatives” means family up to a set number of generations. Age and safety rules can show it to even fewer people.',
+                )
+              : copy(
+                  ne: 'तपाईंको ठेगाना, पेशा, शिक्षा र परिचय समुदायको प्रोफाइलमा देखाइँदैनन्। परिवारसँग जोडिएपछि वंशावलीमा भएका विवरणको पहुँच यहाँ हेर्न र बदल्न सक्नुहुन्छ।',
+                  en: 'Your address, occupation, education and biography stay off the community profile. Once your family link is complete, you can review and change visibility for your genealogy record here.',
+                ),
+        ),
+        if (_linked) ...[
+          FamilyVisibilityChoice(
+            value: _scopes['profileVisibility'] == null
+                ? null
+                : FamilyVisibility.of(
+                    _scopes['profileVisibility']!.code, _inLine ?? false),
+            // An older server does not know the family line yet.
+            lineKnown: _inLine != null,
+            onChanged: !_choosable ||
+                    (_scopes['profileVisibility'] == null &&
+                        !_unknownScopes.containsKey('profileVisibility'))
+                ? null
+                : (choice) {
+                    _choose(
+                      'profileVisibility',
+                      scopes: {
+                        'profileVisibility': _Visibility.values
+                            .firstWhere((v) => v.code == choice.scope),
+                      },
+                      inLine: _inLine == null ? null : choice.showInFamilyLine,
+                    );
+                  },
+          ),
+          _choiceResult('profileVisibility'),
+          const SizedBox(height: 18),
+          _scopeField('contactVisibility',
+              copy(ne: 'मेरो फोन नम्बर', en: 'My phone number')),
+          _scopeField(
+              'addressVisibility', copy(ne: 'मेरो ठेगाना', en: 'My address')),
+          _scopeField(
+              'dobVisibility', copy(ne: 'मेरो जन्मदिन', en: 'My birthday')),
+        ],
+      ],
+    );
+  }
+
+  Widget _detailsSection(BuildContext context) {
+    final copy = context.launchText;
+    final name = _name(context)?.trim() ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HeritageHeading(copy(ne: 'व्यक्तिगत विवरण', en: 'Personal details')),
+        ProfilePhotoEditor(
+            api: _api, initialAsset: _avatarAsset, displayName: _name(context)),
+        const SizedBox(height: 12),
+        if (name.isNotEmpty) ...[
+          Text(copy(ne: 'मेरो नाम', en: 'My name'),
+              style: Theme.of(context).textTheme.titleMedium),
+          Text(name,
+              key: const Key('profile-own-name'),
+              style: Theme.of(context).textTheme.bodyLarge),
+          // The family record is changed by asking, like the birth date.
+          if (_linked)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('profile-name-change'),
+                onPressed: _editable ? _askToChangeName : null,
+                child: Text(copy(
+                    ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),
+              ),
+            ),
+          const SizedBox(height: 12),
+        ],
+        _detailsField(
+            'currentAddress', copy(ne: 'हालको ठेगाना', en: 'Current address')),
+        _detailsField('occupation', copy(ne: 'पेशा', en: 'Occupation')),
+        _detailsField('education', copy(ne: 'शिक्षा', en: 'Education')),
+        _detailsField('biography', copy(ne: 'परिचय', en: 'Biography'),
+            lines: 2),
+        if (_notice case final notice?)
+          Container(
+            margin: const EdgeInsets.only(top: 4, bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: notice == _Notice.saved
+                  ? context.colors.green.withValues(alpha: 0.1)
+                  : context.colors.softPeach,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                key: notice == _Notice.saved
+                    ? const Key('profile-privacy-saved')
+                    : null,
+                _noticeText(context, notice),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: notice == _Notice.saved
+                          ? context.colors.green
+                          : context.colors.accent,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
+          ),
+        ElevatedButton(
+          key: const Key('profile-privacy-save'),
+          onPressed: _editable ? _saveDetails : null,
+          child: _saving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(color: Colors.white),
+                )
+              : Text(copy(
+                  ne: 'परिवर्तन सुरक्षित गर्नुहोस्',
+                  en: 'Save changes',
+                )),
+        ),
+        // Saved on its own button, apart from the details above.
+        if (_linked && _profile != null) ...[
+          const SizedBox(height: 28),
+          MyBirthDateCard(api: _api, profile: _profile!, enabled: _editable),
+        ],
+      ],
     );
   }
 }

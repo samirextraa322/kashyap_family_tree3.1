@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/birth_date_words.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
@@ -262,23 +263,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       context,
       dateBs: p.birthDateBs,
       yearBs: p.birthYearBs,
+      dateAd: p.birthDateAd,
     );
     final deathDateText = isDeceased
         ? _formatPersonDate(
             context,
             dateBs: p.deathDateBs,
             yearBs: p.deathYearBs,
+            dateAd: p.deathDateAd,
           )
         : null;
 
     final infoRows = <Widget>[
-      if (_hasText(p.branchName))
-        _infoRow(
-            copy(ne: 'शाखा', en: 'Branch'),
-            (context.usesNepali || !_hasText(p.branchNameEnglish)
-                    ? p.branchName!
-                    : p.branchNameEnglish!)
-                .trim()),
+      if (p.branchDisplayName(usesNepali) case final branch?)
+        _infoRow(copy(ne: 'शाखा', en: 'Branch'), branch),
       if (p.generation != null)
         _infoRow(
           copy(ne: 'पुस्ता', en: 'Generation'),
@@ -675,13 +673,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     BuildContext context, {
     required String? dateBs,
     required int? yearBs,
-  }) {
-    if (dateBs != null && dateBs.trim().isNotEmpty) {
-      return context.bsText(dateBs);
-    }
-    if (yearBs != null) return context.bsYear(yearBs);
-    return null;
-  }
+    required String? dateAd,
+  }) =>
+      birthDateWords(context, bs: dateBs, yearBs: yearBs, ad: dateAd);
 
   Widget _infoRow(String label, String value) {
     return Container(

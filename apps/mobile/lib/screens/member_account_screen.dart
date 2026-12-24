@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -277,7 +278,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           foregroundColor: context.colors.text,
           minimumSize: const Size(48, 52),
         ),
-        onPressed: () => _open(ProfilePrivacyScreen(apiService: widget.api)),
+        onPressed: () => _open(ProfilePrivacyScreen(
+            apiService: widget.api, editDetails: true)),
         child: Text(
           copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile'),
           textAlign: TextAlign.center,
@@ -318,7 +320,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                   minimumSize: const Size.fromHeight(52),
                 ),
                 onPressed: () =>
-                    _open(ProfilePrivacyScreen(apiService: widget.api)),
+                    _open(ProfilePrivacyScreen(
+            apiService: widget.api, editDetails: true)),
                 child: Text(
                   copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile'),
                   textAlign: TextAlign.center,
@@ -595,14 +598,21 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               _detail(
                                 Icons.cake_outlined,
                                 copy(ne: 'जन्म', en: 'Born'),
-                                '${selfBirth['value']} ${selfBirth['calendar']}',
+                                selfBirth['calendar'] == 'BS'
+                                    ? birthDateWords(context,
+                                        bs: selfBirth['value'])
+                                    : birthDateWords(context,
+                                        ad: selfBirth['value']),
                               ),
-                            if (person['birthDateBs'] != null ||
-                                person['birthYearBs'] != null)
+                            if (birthDateWords(context,
+                                bs: person['birthDateBs'],
+                                yearBs: person['birthYearBs'],
+                                ad: person['birthDateAd'])
+                                case final born?)
                               _detail(
                                 Icons.cake_outlined,
                                 copy(ne: 'जन्म', en: 'Born'),
-                                '${person['birthDateBs'] ?? person['birthYearBs']} ${copy(ne: 'वि.सं.', en: 'BS')}',
+                                born,
                               ),
                             _detail(
                               Icons.location_on_outlined,
