@@ -40,6 +40,7 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   if (pathname === '/members') return [{ label: 'Family records' }, { label: 'Members' }];
   if (pathname === '/marriages') return [{ label: 'Family records' }, { label: 'Marriages' }];
   if (pathname === '/removal-requests') return [{ label: 'Family records' }, { label: 'Removal requests' }];
+  if (pathname === '/invitations') return [{ label: 'Family records' }, { label: 'Family invitations' }];
   if (pathname === '/claims') return [{ label: 'Family records' }, { label: 'Claims' }];
   if (pathname === '/change-requests') {
     return [{ label: 'Family records' }, { label: 'Change requests' }];

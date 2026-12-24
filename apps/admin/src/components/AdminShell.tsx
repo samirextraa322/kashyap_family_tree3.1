@@ -16,6 +16,7 @@ import {
   HeartHandshake,
   Home,
   Laptop,
+  MailOpen,
   LayoutDashboard,
   MapPin,
   Megaphone,
@@ -68,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'People', href: '/people', icon: Users },
       { label: 'Members', href: '/members', icon: UserCog },
       { label: 'Tree', href: '/tree', icon: Network },
+      { label: 'Family invitations', href: '/invitations', icon: MailOpen },
       { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'claims' },
       {
         label: 'Change requests',

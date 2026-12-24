@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.jyphra.kashyap.preview",
+      "sha256_cert_fingerprints": [
+        "30:F0:09:7D:13:B9:A8:C5:6E:62:08:57:31:4A:D6:2C:4C:B9:CA:5F:DD:DF:8D:EA:A4:2D:3A:16:F0:58:B5:64"
+      ]
+    }
+  }
+]

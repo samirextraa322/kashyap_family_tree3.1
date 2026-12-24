@@ -22,10 +22,21 @@ const nextConfig = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
       ],
+    }, {
+      // The public page behind an invitation link (public/join). It is plain files: no portal code runs there.
+      source: '/join/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      ],
     }];
   },
   async rewrites() {
-    return apiOrigin ? [{ source: '/backend/:path*', destination: `${apiOrigin}/:path*` }] : [];
+    return [
+      { source: '/join', destination: '/join/index.html' },
+      ...(apiOrigin ? [{ source: '/backend/:path*', destination: `${apiOrigin}/:path*` }] : []),
+    ];
   },
 }
 
