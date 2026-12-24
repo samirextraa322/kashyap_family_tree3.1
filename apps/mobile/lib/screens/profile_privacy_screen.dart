@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/family_visibility_choice.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/profile_photo_editor.dart';
@@ -65,6 +66,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   final _unknownScopes = <String, String>{};
   final _scopes = <String, _Visibility>{};
 
+  /// Null when the server does not know this choice yet.
+  bool? _savedInLine, _inLine;
+
   @override
   void initState() {
     super.initState();
@@ -83,6 +87,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     _scopes.clear();
     _avatarAsset = _nameNepali = _nameEnglish = null;
     _notice = null;
+    _savedInLine = _inLine = null;
     _linked = _loaded = false;
   }
 
@@ -148,6 +153,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
           }
         }
         _scopes.addAll(_savedScopes);
+        _savedInLine = _inLine = privacy['showInFamilyLine'] as bool?;
       }
       _loaded = true;
     } catch (_) {
@@ -171,9 +177,11 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
 
   Future<void> _saveSettings() async {
     if (!_editable) return;
-    final changedScopes = {
+    final changedScopes = <String, Object>{
       for (final entry in _scopes.entries)
         if (entry.value != _savedScopes[entry.key]) entry.key: entry.value.code,
+      if (_inLine != null && _inLine != _savedInLine)
+        'showInFamilyLine': _inLine!,
     };
     setState(() {
       _saving = true;
@@ -191,6 +199,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       if (_current) {
         setState(() {
           _savedScopes.addAll(_scopes);
+          _savedInLine = _inLine;
           for (final key in _scopes.keys) {
             _unknownScopes.remove(key);
           }
@@ -374,6 +383,20 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   ),
           ),
           if (_linked) ...[
+            if (_inLine != null) ...[
+              FamilyVisibilityChoice(
+                value: FamilyVisibility.of(
+                    _scopes['profileVisibility']?.code, _inLine!),
+                onChanged: !_editable
+                    ? null
+                    : (choice) => setState(() {
+                          _inLine = choice.showInFamilyLine;
+                          _scopes['profileVisibility'] = _Visibility.values
+                              .firstWhere((v) => v.code == choice.scope);
+                        }),
+              ),
+              const SizedBox(height: 16),
+            ],
             _scopeField(
               'profileVisibility',
               copy(ne: 'वंशावली प्रोफाइल', en: 'Genealogy profile'),

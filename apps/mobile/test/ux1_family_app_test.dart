@@ -529,7 +529,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('You'), findsOneWidget);
-      expect(find.text('Private family member'), findsOneWidget);
+      expect(find.text('A relative'), findsOneWidget);
       expect(find.text('Gita Mid'), findsOneWidget);
       expect(find.text('Your parent'), findsOneWidget);
       expect(find.text('Their spouse'), findsOneWidget);

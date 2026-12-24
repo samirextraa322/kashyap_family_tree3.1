@@ -18,6 +18,13 @@ class TreeNode {
   final bool hasMoreAncestors;
   final bool hasMoreDescendants;
 
+  /// People this account may see who are not in this answer; null from an older server.
+  final int? hiddenChildren;
+  final int? hiddenAncestors;
+
+  /// Someone further away in the family: a name and a generation, no page.
+  final bool nameOnly;
+
   TreeNode({
     required this.id,
     required this.nameNepali,
@@ -33,6 +40,9 @@ class TreeNode {
     this.ancestors = const [],
     this.hasMoreAncestors = false,
     this.hasMoreDescendants = false,
+    this.hiddenChildren,
+    this.hiddenAncestors,
+    this.nameOnly = false,
   });
 
   String get fullNameNepali => nameNepali;
@@ -64,6 +74,9 @@ class TreeNode {
       ancestors: ancestorsList,
       hasMoreAncestors: json['hasMoreAncestors'] == true,
       hasMoreDescendants: json['hasMoreDescendants'] == true,
+      hiddenChildren: json['hiddenChildren'],
+      hiddenAncestors: json['hiddenAncestors'],
+      nameOnly: json['nameOnly'] == true,
     );
   }
 }

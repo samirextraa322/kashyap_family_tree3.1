@@ -10,6 +10,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../models/tree_node.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/tree_depth.dart';
 import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
@@ -28,6 +29,9 @@ class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
   final GenealogyApiService apiService;
 
+  /// The member's own person, for "Back to me"; null when it is not known.
+  final String? myPersonId;
+
   /// Extra app bar buttons from the caller, such as Messages.
   final List<Widget> actions;
 
@@ -35,6 +39,7 @@ class ReadOnlyTreeScreen extends StatefulWidget {
     super.key,
     required this.rootPersonId,
     required this.apiService,
+    this.myPersonId,
     this.actions = const [],
   });
 
@@ -54,6 +59,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   late int _session;
   int _request = 0;
   String _direction = 'All';
+  int _depth = TreeDepth.usual;
   final List<String> _history = [];
   final _graphKey = GlobalKey();
   final _pictureKey = GlobalKey();
@@ -76,6 +82,21 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _session = widget.apiService.pushSessionGeneration;
     _sessionWatch =
         Timer.periodic(const Duration(milliseconds: 500), (_) => _current());
+    _start();
+  }
+
+  Future<void> _start() async {
+    final request = _request;
+    final depth = await TreeDepth.read();
+    if (!mounted || request != _request) return;
+    _depth = depth;
+    await _loadTree();
+  }
+
+  void _setDepth(int generations) {
+    if (!_current() || generations == _depth) return;
+    TreeDepth.write(generations);
+    _depth = generations;
     _loadTree();
   }
 
@@ -125,7 +146,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   String _copyKey(String id) =>
-      '/genealogy/people/$id/tree?ancestorGenerations=2&descendantGenerations=2';
+      '/genealogy/people/$id/tree?ancestorGenerations=$_depth&descendantGenerations=$_depth';
 
   void _show(TreeNode root) {
     setState(() {
@@ -143,8 +164,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     try {
       // Refocus a bounded context rather than appending an ever-growing graph.
       // The API rechecks current record/field visibility on every expansion.
-      final root =
-          await widget.apiService.getTree(target, ancestors: 2, descendants: 2);
+      final root = await widget.apiService
+          .getTree(target, ancestors: _depth, descendants: _depth);
       if (!_current() || request != _request) return;
       if (_treeRoot == null) {
         _show(root);
@@ -248,7 +269,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                         Text(
                           [
                             if (generationText != null) generationText,
-                            statusText,
+                            if (!node.nameOnly) statusText,
                           ].join(' · '),
                           style: Theme.of(sheetContext).textTheme.bodySmall,
                         ),
@@ -258,16 +279,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ],
               ),
               const Divider(height: 20),
-              ListTile(
-                key: ValueKey('tree-detail-${node.id}'),
-                leading: const AppIcon(AppGlyph.user),
-                title: Text(copy(ne: 'प्रोफाइल हेर्नुहोस्', en: 'View profile')),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _openPerson(node);
-                },
-              ),
-              if (widget.apiService.authToken != null) ...[
+              if (node.nameOnly)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(copy(
+                      ne: 'टाढाका नातेदारको नाम र पुस्ता मात्र देखिन्छ।',
+                      en: 'For distant relatives, only the name and generation are shown.')),
+                )
+              else
+                ListTile(
+                  key: ValueKey('tree-detail-${node.id}'),
+                  leading: const AppIcon(AppGlyph.user),
+                  title:
+                      Text(copy(ne: 'प्रोफाइल हेर्नुहोस्', en: 'View profile')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openPerson(node);
+                  },
+                ),
+              if (!node.nameOnly && widget.apiService.authToken != null) ...[
                 ListTile(
                   key: ValueKey('tree-add-relative-${node.id}'),
                   leading: const Icon(Icons.person_add_alt),
@@ -295,7 +325,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ListTile(
                   key: ValueKey('tree-suggest-${node.id}'),
                   leading: const AppIcon(AppGlyph.plus),
-                  title: Text(copy(ne: 'विवरण सच्याउनुहोस्', en: 'Fix details')),
+                  title:
+                      Text(copy(ne: 'विवरण सच्याउनुहोस्', en: 'Fix details')),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _open(ChangeRequestScreen(
@@ -317,40 +348,48 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                     _loadTree(focus: node.id);
                   },
                 ),
-              ListTile(
-                key: ValueKey('tree-ancestors-${node.id}'),
-                leading: const Icon(Icons.expand_less),
-                title: Text(copy(ne: 'पुर्खा देखाउनुहोस्', en: 'Show ancestors')),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  if (node.hasMoreAncestors) {
-                    _loadTree(focus: node.id);
-                  } else {
-                    setState(() => _direction = 'Ancestors');
-                  }
-                },
-              ),
-              ListTile(
-                key: ValueKey('tree-descendants-${node.id}'),
-                leading: const Icon(Icons.expand_more),
-                title: Text(
-                  copy(ne: 'सन्तान देखाउनुहोस्', en: 'Show descendants'),
+              if (!node.nameOnly || _hasUp(node))
+                ListTile(
+                  key: ValueKey('tree-ancestors-${node.id}'),
+                  leading: const Icon(Icons.expand_less),
+                  title: Text(
+                      copy(ne: 'पुर्खा देखाउनुहोस्', en: 'Show ancestors')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (node.hasMoreAncestors) {
+                      _loadTree(focus: node.id);
+                    } else {
+                      setState(() => _direction = 'Ancestors');
+                    }
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  if (node.hasMoreDescendants) {
-                    _loadTree(focus: node.id);
-                  } else {
-                    setState(() => _direction = 'Descendants');
-                  }
-                },
-              ),
+              if (!node.nameOnly || _hasDown(node))
+                ListTile(
+                  key: ValueKey('tree-descendants-${node.id}'),
+                  leading: const Icon(Icons.expand_more),
+                  title: Text(
+                    copy(ne: 'सन्तान देखाउनुहोस्', en: 'Show descendants'),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (node.hasMoreDescendants) {
+                      _loadTree(focus: node.id);
+                    } else {
+                      setState(() => _direction = 'Descendants');
+                    }
+                  },
+                ),
             ],
           ),
         ),
       ),
     );
   }
+
+  static bool _hasUp(TreeNode node) =>
+      node.hasMoreAncestors || node.ancestors.isNotEmpty;
+  static bool _hasDown(TreeNode node) =>
+      node.hasMoreDescendants || node.children.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -392,9 +431,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             tooltip: _listView
                 ? copy(ne: 'वंशवृक्ष दृश्य', en: 'Tree view')
                 : copy(ne: 'सूची दृश्य', en: 'List view'),
-            onPressed: _expired
-                ? null
-                : () => setState(() => _listView = !_listView),
+            onPressed:
+                _expired ? null : () => setState(() => _listView = !_listView),
             icon: _listView
                 ? const AppIcon(AppGlyph.tree)
                 : const Icon(Icons.list),
@@ -424,6 +462,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   onPressed: () => _loadTree(),
                   child: Text(copy(ne: 'फेरि प्रयास', en: 'Retry')),
                 ),
+              if (_away) _backToMe(context),
             ],
           ),
         ),
@@ -460,7 +499,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.apiService.authToken != null)
+                if (widget.apiService.authToken != null &&
+                    _treeRoot?.nameOnly != true)
                   FilledButton.icon(
                     key: const ValueKey('tree-add'),
                     onPressed: _treeRoot == null
@@ -492,6 +532,41 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     );
   }
 
+  /// Looking at someone else's part of the tree while we know where "me" is.
+  bool get _away =>
+      !_expired && widget.myPersonId != null && _focusId != widget.myPersonId;
+
+  Widget _backToMe(BuildContext context) => ActionChip(
+        key: const ValueKey('tree-back-to-me'),
+        avatar: const AppIcon(AppGlyph.home, size: 18),
+        label:
+            Text(context.launchText(ne: 'मकहाँ फर्कनुहोस्', en: 'Back to me')),
+        onPressed: () => _loadTree(focus: widget.myPersonId),
+      );
+
+  /// How many generations up and down are drawn at once.
+  Widget _depthChoice(BuildContext context) {
+    String label(int n) => context.launchText(
+        ne: '${context.bsNumber(n)} पुस्ता',
+        en: n == 1 ? '1 generation' : '$n generations');
+    return PopupMenuButton<int>(
+      key: const ValueKey('tree-depth'),
+      tooltip: context.launchText(
+          ne: 'कति पुस्ता देखाउने?', en: 'How many generations to show'),
+      initialValue: _depth,
+      onSelected: _setDepth,
+      itemBuilder: (_) => [
+        for (var n = TreeDepth.lowest; n <= TreeDepth.highest; n++)
+          PopupMenuItem(
+              key: ValueKey('tree-depth-$n'), value: n, child: Text(label(n))),
+      ],
+      child: Chip(
+        label: Text(label(_depth)),
+        avatar: const Icon(Icons.unfold_more, size: 18),
+      ),
+    );
+  }
+
   void _addRelative(TreeNode node) {
     if (!mounted || _expired) return;
     showAddRelative(context,
@@ -513,6 +588,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
+            if (_away)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: _backToMe(context),
+              ),
             for (final direction in labels.keys)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -522,6 +602,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   onSelected: (_) => setState(() => _direction = direction),
                 ),
               ),
+            _depthChoice(context),
           ],
         ),
       ),
@@ -546,8 +627,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             onInteractionStart: (_) => _motion.stop(),
             child: Padding(
               key: _graphKey,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
               child: Theme(
                 data: _drawLight ? AppTheme.light : Theme.of(context),
                 child: RepaintBoundary(
@@ -871,8 +951,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final relation = spouse
         ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
         : _relation(context, level);
-    final generation = focus ? _generationText(context, node) : null;
-    return KeyedSubtree(
+    final generation =
+        focus || node.nameOnly ? _generationText(context, node) : null;
+    final person = KeyedSubtree(
       key: key,
       child: TreePerson(
         name: _nodeName(context, node),
@@ -894,6 +975,51 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         semanticsLabel: _semanticsLabel(context, node, focus),
         tapKey: ValueKey('tree-node-${node.id}'),
         onTap: () => _showNodeActions(context, node, focus: focus),
+      ),
+    );
+    final more = _folded(context, node);
+    if (more.isEmpty) return person;
+    // Under the person and outside their key, so the lines still meet the face.
+    return Column(mainAxisSize: MainAxisSize.min, children: [person, ...more]);
+  }
+
+  /// "+12 more": parts of the family that are not drawn yet. One opens there.
+  List<Widget> _folded(BuildContext context, TreeNode node) => [
+        if (_direction != 'Descendants' && (node.hiddenAncestors ?? 0) > 0)
+          _more(context, node, node.hiddenAncestors!, up: true),
+        if (_direction != 'Ancestors' && (node.hiddenChildren ?? 0) > 0)
+          _more(context, node, node.hiddenChildren!, up: false),
+      ];
+
+  Widget _more(BuildContext context, TreeNode node, int count,
+      {required bool up}) {
+    final copy = context.launchText;
+    final name = _nodeName(context, node);
+    final number = context.bsNumber(count);
+    final openThere = _isLoading ? null : () => _loadTree(focus: node.id);
+    return Semantics(
+      button: true,
+      onTap: openThere,
+      label: up
+          ? copy(
+              ne: '$name का थप $number अभिभावक देखाउनुहोस्',
+              en:
+                  'Show $count more ${count == 1 ? 'parent' : 'parents'} of $name')
+          : copy(
+              ne: '$name का थप $number सन्तान देखाउनुहोस्',
+              en: 'Show $count more ${count == 1 ? 'child' : 'children'} of $name'),
+      excludeSemantics: true,
+      child: TextButton.icon(
+        key: ValueKey('tree-more-${up ? 'up' : 'down'}-${node.id}'),
+        style: TextButton.styleFrom(
+          backgroundColor: context.colors.stone,
+          foregroundColor: context.colors.text,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: openThere,
+        icon: Icon(up ? Icons.expand_less : Icons.expand_more, size: 20),
+        label: Text(copy(ne: '+$number थप', en: '+$count more')),
       ),
     );
   }
@@ -919,7 +1045,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       name,
       if (other != null && other.trim().isNotEmpty && other != name) other,
       if (generation != null) generation,
-      _statusText(context, node),
+      if (!node.nameOnly) _statusText(context, node),
       if (focus) context.launchText(ne: 'तपाईंको परिवार', en: 'Your family'),
     ].join(', ');
   }
@@ -933,7 +1059,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return context.launchText(ne: 'अज्ञात', en: 'Unknown');
   }
 
-  List<Widget> _listNodes(BuildContext context, TreeNode node, String relation) {
+  List<Widget> _listNodes(
+      BuildContext context, TreeNode node, String relation) {
     final copy = context.launchText;
     final labelName = _nodeName(context, node);
     return [
@@ -942,6 +1069,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         child: Text(relation, style: const TextStyle(fontSize: 14)),
       ),
       _listRow(context, node),
+      ..._folded(context, node).map((more) =>
+          Align(alignment: AlignmentDirectional.centerStart, child: more)),
       if (_direction != 'Descendants')
         ...node.ancestors.expand(
           (ancestor) => _listNodes(
@@ -1005,7 +1134,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                         Text(displayName, style: text.titleMedium),
                         if (generation != null)
                           Text(generation, style: text.bodySmall),
-                        Text(_statusText(context, node), style: text.bodySmall),
+                        if (!node.nameOnly)
+                          Text(_statusText(context, node),
+                              style: text.bodySmall),
                       ],
                     ),
                   ),

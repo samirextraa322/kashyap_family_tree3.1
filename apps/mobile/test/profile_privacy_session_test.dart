@@ -56,7 +56,7 @@ class SessionProfileApi extends GenealogyApiService {
     String? education,
     String? biography,
     String? currentAddress,
-    Map<String, String>? privacy,
+    Map<String, Object>? privacy,
   }) async {
     writes.add({
       'owner': chatAccountId,
@@ -64,7 +64,7 @@ class SessionProfileApi extends GenealogyApiService {
       'occupation': occupation,
       'education': education,
       'biography': biography,
-      'privacy': Map<String, String>.from(privacy ?? {}),
+      'privacy': Map<String, Object>.from(privacy ?? {}),
     });
     return finishSave == null ? {} : await finishSave!();
   }
@@ -505,4 +505,52 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('one plain choice sets who in the family sees the member',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final profile = privateProfile('A')
+      ..remove('avatarAssetId')
+      ..['privacy'] = {
+        'profileVisibility': 'VERIFIED_COMMUNITY',
+        'contactVisibility': 'PRIVATE',
+        'addressVisibility': 'PRIVATE',
+        'showInFamilyLine': false,
+      };
+    final api = SessionProfileApi(() async => profile)
+      ..setAuthToken(accountToken('A'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!),
+        home: ProfilePrivacyScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    Future<void> choose(String name) async {
+      final option = find.byKey(ValueKey('family-visibility-$name'));
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      final save = find.byKey(const Key('profile-privacy-save'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('line');
+    expect(api.writes.last['privacy'], {'showInFamilyLine': true});
+    await choose('close');
+    expect(api.writes.last['privacy'],
+        {'profileVisibility': 'IMMEDIATE_FAMILY', 'showInFamilyLine': false});
+    await choose('relatives');
+    expect(api.writes.last['privacy'],
+        {'profileVisibility': 'VERIFIED_COMMUNITY'});
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -422,6 +422,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget _treeWithMessages(String rootPersonId) => ReadOnlyTreeScreen(
       rootPersonId: rootPersonId,
       apiService: widget.apiService,
+      myPersonId: _currentMyPersonId,
       actions: [_messagesButton(), const SizedBox(width: 12)]);
 
   void _openPerson(PersonSummary person) {
@@ -451,7 +452,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           context,
           MaterialPageRoute(
               builder: (_) => ReadOnlyTreeScreen(
-                  rootPersonId: id, apiService: widget.apiService)));
+                  rootPersonId: id,
+                  apiService: widget.apiService,
+                  myPersonId: _currentMyPersonId)));
     }
   }
 
@@ -687,7 +690,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                 _treeId = person.id;
                               });
                             } else {
-                              _openPerson(person);
+                              person.nameOnly
+                                  ? _openTree(person.id)
+                                  : _openPerson(person);
                             }
                           },
                           leading: PersonAvatar(
@@ -724,7 +729,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                         Theme.of(context).textTheme.bodySmall),
                             ],
                           ),
-                          trailing: const Icon(Icons.chevron_right, size: 18),
+                          // The name opens the person, this opens the tree
+                          // with them in the middle.
+                          trailing: discovery
+                              ? const Icon(Icons.chevron_right, size: 18)
+                              : IconButton(
+                                  key: ValueKey('search-tree-${person.id}'),
+                                  tooltip: copy(
+                                      ne: 'वंशवृक्षमा हेर्नुहोस्',
+                                      en: 'Show in the tree'),
+                                  icon: const AppIcon(AppGlyph.tree, size: 22),
+                                  onPressed: () => _openTree(person.id)),
                         ),
                         if (discovery &&
                             person.livingStatus == LivingStatus.living &&

@@ -586,6 +586,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                 () => _open(ReadOnlyTreeScreen(
                                   rootPersonId: personId,
                                   apiService: widget.api,
+                                  myPersonId: personId,
                                 )),
                               ),
                             _link(

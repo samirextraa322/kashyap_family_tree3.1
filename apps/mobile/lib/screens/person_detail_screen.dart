@@ -146,6 +146,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         builder: (_) => ReadOnlyTreeScreen(
           rootPersonId: p.id,
           apiService: widget.apiService,
+          myPersonId: widget.viewerPersonId,
         ),
       ),
     );
@@ -254,6 +255,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
     final p = _person!;
     final displayName = p.displayName(usesNepali);
+    if (p.nameOnly) return _nameOnly(context, p, displayName);
     final isDeceased = p.livingStatus == LivingStatus.deceased;
 
     final birthDateText = _formatPersonDate(
@@ -349,6 +351,47 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               '${copy(ne: 'सन्तानहरू', en: 'Children')} (${context.bsNumber(p.children.length)})',
             ),
             ..._children(context, p),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Someone further away: what we may show, and the one thing to do next.
+  Widget _nameOnly(BuildContext context, PersonDetail p, String displayName) {
+    final copy = context.launchText;
+    return Scaffold(
+      appBar: AppBar(title: Text(displayName)),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(context, p, displayName),
+            const SizedBox(height: 8),
+            if (p.generation != null)
+              Text(
+                copy(
+                    ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
+                    en: 'Generation ${p.generation}'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            const SizedBox(height: 12),
+            Text(
+              copy(
+                  ne: 'टाढाका नातेदारको नाम र पुस्ता मात्र देखिन्छ।',
+                  en: 'For distant relatives, only the name and generation are shown.'),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              key: const Key('person-action-tree'),
+              onPressed: () => _openTree(p),
+              icon: const Icon(Icons.account_tree_outlined),
+              label: Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree')),
+            ),
           ],
         ),
       ),
