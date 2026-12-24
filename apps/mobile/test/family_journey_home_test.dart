@@ -95,7 +95,7 @@ void main() {
     await capture(tester, '07-home-pending');
 
     data.linked = true;
-    data.events.add(gathering);
+    data.events.add({...gathering, 'audienceScope': 'COMMUNITY'});
     await tester.tap(find.text('Refresh status'));
     await tester.pumpAndSettle();
     expect(review, findsNothing);

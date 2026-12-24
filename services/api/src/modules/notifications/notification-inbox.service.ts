@@ -4,7 +4,8 @@ import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
-import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, validateViewerTimeZone } from '../calendar';
+import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone } from '../calendar';
+import { memberNames, type MemberName } from '../../common/names/member-names';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
 import { communityNoticeEligibility } from '../community/community-notice-eligibility';
@@ -48,6 +49,36 @@ export function chatNoticeMessage(newValue?: Record<string, unknown> | null): st
     : 'नयाँ सन्देश आएको छ। (You have a new message)';
 }
 
+const RSVP_LABELS: Record<string, { ne: string; en: string }> = {
+  GOING: { ne: 'जानेछु', en: 'Going' },
+  MAYBE: { ne: 'सम्भवतः', en: 'Maybe' },
+  DECLINED: { ne: 'जान सक्दिन', en: 'Can’t go' },
+};
+
+/**
+ * Formats an organizer's in-app RSVP notice using the reader's language (one language per field).
+ * Returns null whenever a visible name or known answer is unavailable, so callers keep the
+ * generic notice text instead of showing "Unknown".
+ */
+export function formatRsvpNoticeTexts(
+  member: MemberName | undefined,
+  response: string | null | undefined,
+): { message: string; messageNe: string; messageEn: string } | null {
+  if (!member || !response) return null;
+  const label = RSVP_LABELS[response];
+  if (!label) return null;
+  const clean = (v: string | null | undefined): string | null => {
+    const t = v?.trim();
+    return t ? t : null;
+  };
+  const nameNe = clean(member.nepali) ?? clean(member.name) ?? clean(member.english);
+  const nameEn = clean(member.english) ?? clean(member.name) ?? clean(member.nepali);
+  if (!nameNe || !nameEn) return null;
+  const messageNe = `${nameNe}: ${label.ne}`;
+  const messageEn = `${nameEn}: ${label.en}`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+
 /** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
 export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
   const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
@@ -55,6 +86,23 @@ export function inboxTexts(message: string): { messageNe: string; messageEn: str
 }
 
 export type ReceiptAppState='foreground'|'background'|'opened';
+
+export type DeliveryTarget =
+  | { kind: 'chat'; id: string }
+  | { kind: 'event'; id: string }
+  | { kind: 'familyConnections' }
+  | { kind: 'myRequests' }
+  | { kind: 'inbox' };
+
+const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const CALENDAR_NOTICE_ACTIONS = new Set([
+  'CALENDAR_EVENT_CREATED',
+  'CALENDAR_EVENT_UPDATED',
+  'CALENDAR_EVENT_CANCELLED',
+  'CALENDAR_EVENT_REMINDER_DUE',
+  'CALENDAR_EVENT_RSVP_CHANGED',
+  'CALENDAR_EVENT_DAY_REMINDER',
+]);
 
 @Injectable()
 export class NotificationInboxService {
@@ -169,30 +217,48 @@ export class NotificationInboxService {
           AND ${broadcastEligibility()}
       ) END AS broadcast_id,
       CASE WHEN n.category='BIRTHDAY' THEN ${birthdayNoticePersonId('n.outbox_id', 'n.recipient_user_id')} END AS birthday_person_id,
-      CASE WHEN n.category='EVENT' THEN (
-        SELECT e.id FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
-        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
-        WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
-      ) END AS calendar_event_id,
-      CASE WHEN n.category='EVENT' THEN (
-        SELECT e.title FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
-        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
-        WHERE nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id AND ${calendarNoticeEligibility()}
-      ) WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
+      ev.calendar_event_id,
+      ev.rsvp_actor_id,
+      ev.rsvp_response,
+      CASE WHEN n.category='EVENT' THEN ev.calendar_event_title
+      WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
         SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
         JOIN user_accounts u ON u.id=n.recipient_user_id
         WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()}
       ) END AS subject
       FROM notification_inbox n JOIN user_accounts u ON u.id=n.recipient_user_id
+      LEFT JOIN LATERAL (
+        SELECT e.id AS calendar_event_id,
+               e.title AS calendar_event_title,
+               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.actor_id END AS rsvp_actor_id,
+               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.new_value->>'response' END AS rsvp_response
+        FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+        JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
+        WHERE n.category='EVENT' AND nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id
+          AND ${calendarNoticeEligibility()}
+        LIMIT 1
+      ) ev ON TRUE
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND ${this.visible('$5')} AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]);
-    const items = rows.rows.slice(0,number).map(r=>({id:r.id,category:r.category,action:r.action,
-      message:r.message,...inboxTexts(r.message),...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
-      ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
-      ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
-      // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
-      ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {})}));
+    const pageRows = rows.rows.slice(0,number);
+    const rsvpActorIds = pageRows
+      .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
+      .map(r => r.rsvp_actor_id as string);
+    const rsvpNames = rsvpActorIds.length ? await memberNames(this.db, rsvpActorIds, userId) : new Map<string, MemberName>();
+    const items = pageRows.map(r=>{
+      const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
+        ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
+        : null;
+      const texts = rsvpTexts ?? { message: r.message, ...inboxTexts(r.message) };
+      return {id:r.id,category:r.category,action:r.action,
+        message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
+        ...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,readAt:r.read_at,
+        ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
+        ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
+        // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
+        ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {})};
+    });
     const last = rows.rows[number-1];
     const count = await this.db.query(`SELECT count(*)::int AS count FROM notification_inbox n
       JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
@@ -217,6 +283,82 @@ export class NotificationInboxService {
       this.analytics?.record(AnalyticsEventName.PUSH_OPENED,userId,{kind:classifyPushKind(row.action)});
     }
     return {id:row.id,readAt:row.read_at};
+  }
+
+  async resolveDeliveryTarget(userId: string, deliveryId: string): Promise<DeliveryTarget> {
+    if (!UUID_PATTERN.test(deliveryId)) throw new NotFoundException();
+    const res = await this.db.query<{
+      event_type: string;
+      outbox_id: string | null;
+      entity_id: string | null;
+    }>(
+      `SELECT d.event_type, d.outbox_id, o.entity_id
+       FROM notification_dispatches d
+       JOIN user_accounts u ON u.id = d.recipient_user_id
+       LEFT JOIN audit_outbox o ON o.id = d.outbox_id
+       WHERE (d.id = $1 OR d.outbox_id = $1)
+         AND d.recipient_user_id = $2
+         AND d.channel = 'PUSH'
+         AND u.is_active = TRUE
+         AND u.is_suspended = FALSE
+         AND u.deleted_at IS NULL
+       ORDER BY (d.id = $1) DESC
+       LIMIT 1`,
+      [deliveryId, userId],
+    );
+    const row = res.rows[0];
+    if (!row) throw new NotFoundException();
+    const action = row.event_type;
+    if (action === 'CHAT_MESSAGE_CREATED' || action === 'CHAT_VOICE_MESSAGE') {
+      if (!row.entity_id || !UUID_PATTERN.test(row.entity_id)) return { kind: 'inbox' };
+      const chatRes = await this.db.query<{ conversation_id: string; conversation_type: string }>(
+        `SELECT c.id AS conversation_id, c.conversation_type
+         FROM chat_messages m
+         JOIN chat_conversations c ON c.id = m.conversation_id
+         JOIN chat_participants p ON p.conversation_id = c.id
+           AND p.user_id = $2 AND p.left_at IS NULL
+         WHERE m.id = $1
+           AND m.deleted_at IS NULL
+           AND m.sequence > p.history_from_sequence
+           AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = $2
+             AND r.role NOT IN ('GUEST', 'REGISTERED_USER')
+             AND (c.branch_id IS NULL OR r.branch_id = c.branch_id OR r.role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN')))
+           AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE
+             (b.blocker_id = $2 AND b.blocked_id = m.sender_id)
+             OR (b.blocker_id = m.sender_id AND b.blocked_id = $2))
+         LIMIT 1`,
+        [row.entity_id, userId],
+      );
+      const chat = chatRes.rows[0];
+      if (!chat) return { kind: 'inbox' };
+      if (chat.conversation_type === 'DIRECT') {
+        const eligibleIds = await eligibleDirectConversationIds(this.db, userId, [chat.conversation_id]);
+        if (!eligibleIds.includes(chat.conversation_id)) return { kind: 'inbox' };
+      }
+      return { kind: 'chat', id: chat.conversation_id };
+    }
+    if (CALENDAR_NOTICE_ACTIONS.has(action)) {
+      if (!row.outbox_id) return { kind: 'inbox' };
+      const eventRes = await this.db.query<{ event_id: string }>(
+        `SELECT e.id AS event_id
+         FROM calendar_notification_recipients nr
+         JOIN audit_outbox o ON o.id = nr.outbox_id
+         JOIN calendar_events e ON e.id = nr.event_id
+         JOIN user_accounts u ON u.id = nr.user_id
+         WHERE nr.outbox_id = $1
+           AND nr.user_id = $2
+           AND ${calendarNoticeEligibility()}
+         LIMIT 1`,
+        [row.outbox_id, userId],
+      );
+      const event = eventRes.rows[0];
+      return event ? { kind: 'event', id: event.event_id } : { kind: 'inbox' };
+    }
+    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM') {
+      return { kind: 'familyConnections' };
+    }
+    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return { kind: 'myRequests' };
+    return { kind: 'inbox' };
   }
 
   async recordDeviceReceipt(userId:string,intentId:string,appState?:ReceiptAppState) {

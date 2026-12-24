@@ -18,6 +18,8 @@ export interface Capabilities {
   chatVoiceMessages: boolean;
   /** JOIN-CODE: family codes can be made and redeemed (needs the invite hash key). */
   familyCodes: boolean;
+  /** Signing in needs an invite, so the app offers members the "allow by email" page. */
+  accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
   /** COM-03 / D-09: which reaction the like toggle stores, and whether every viewer may see counts. */
   communityReactionType: CommunityReactionType;
@@ -53,6 +55,7 @@ export function capabilities(
     chatInlineAttachments: chatInlineAttachmentsEnabled(env),
     chatVoiceMessages: true,
     familyCodes: (env.ACCESS_INVITE_HASH_KEY ?? '').trim().length >= 32,
+    accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,

@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
-import { isUUID } from 'class-validator';
+import { isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
 import { Gender } from '@kashyap/contracts';
 import { getCurrentBsDate } from '@kashyap/localization';
@@ -200,7 +200,7 @@ export class FamilyAddService {
   }
 
   async confirm(id: string, userId: string): Promise<{ status: 'CONFIRMED' | 'ALREADY_DONE' | 'NEEDS_ADMIN' }> {
-    if (!isUUID(id)) throw unknownRequest();
+    if (!isUuid(id)) throw unknownRequest();
     return this.db.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
       const row = (await client.query('SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [id])).rows[0] as
@@ -265,7 +265,7 @@ export class FamilyAddService {
 
   /** "This is not right": it waits for an admin. The sender is not told who said so. */
   async object(id: string, userId: string): Promise<{ status: 'SENT_TO_ADMIN' }> {
-    if (!isUUID(id)) throw unknownRequest();
+    if (!isUuid(id)) throw unknownRequest();
     return this.db.transaction(async (client) => {
       const row = (await client.query('SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [id])).rows[0] as
         ChangeRequestRecord & { relative_decided_by?: string | null } | undefined;
@@ -340,8 +340,9 @@ export class FamilyAddService {
       [p.targetPersonId, viewer.personId],
     );
     if (!found.rowCount) return false;
-    // Nobody is given a spouse over their head: a member someone else names must confirm it.
-    if (p.type === 'ADD_SPOUSE' && viewer.personId !== p.targetPersonId) {
+    // Nobody is given a child or spouse over their head: a member someone else names must confirm it.
+    // A parent may be confirmed by a sibling or child, who know that person too.
+    if (p.type !== 'ADD_PARENT' && viewer.personId !== p.targetPersonId) {
       const spoken = await client.query(
         'SELECT 1 FROM persons WHERE id = $1 AND claimed_user_id IS NOT NULL AND claimed_user_id <> $2',
         [p.targetPersonId, p.requesterUserId],

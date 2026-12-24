@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 
-/// Who in the family sees this member. It narrows what the family allows and
-/// never widens it, so there is no other choice here.
+/// Who sees this member. The family choices narrow what the family allows and
+/// never widen it; [everyone] is an open page.
 enum FamilyVisibility {
+  me('PRIVATE', false),
   close('IMMEDIATE_FAMILY', false),
   relatives('VERIFIED_COMMUNITY', false),
-  line('VERIFIED_COMMUNITY', true);
+  line('VERIFIED_COMMUNITY', true),
+  everyone('PUBLIC', false);
 
   const FamilyVisibility(this.scope, this.showInFamilyLine);
 
@@ -15,25 +17,32 @@ enum FamilyVisibility {
   final String scope;
   final bool showInFamilyLine;
 
-  /// Null for a member who chose "only me" or an open page: that choice stays
-  /// until they pick one of these.
-  static FamilyVisibility? of(String? scope, bool showInFamilyLine) =>
+  static FamilyVisibility? of(String scope, bool showInFamilyLine) =>
       switch (scope) {
+        'PRIVATE' => me,
         'IMMEDIATE_FAMILY' => close,
         'RELATIVES' => relatives,
         'VERIFIED_COMMUNITY' => showInFamilyLine ? line : relatives,
+        'PUBLIC' => everyone,
         _ => null,
       };
 }
 
 class FamilyVisibilityChoice extends StatelessWidget {
   const FamilyVisibilityChoice(
-      {super.key, required this.value, required this.onChanged});
+      {super.key,
+      required this.value,
+      required this.onChanged,
+      this.lineKnown = true});
 
+  /// Null when the saved choice could not be read.
   final FamilyVisibility? value;
 
   /// Null while nothing may be changed.
   final ValueChanged<FamilyVisibility>? onChanged;
+
+  /// False when the server does not offer the family line yet.
+  final bool lineKnown;
 
   @override
   Widget build(BuildContext context) {
@@ -41,34 +50,46 @@ class FamilyVisibilityChoice extends StatelessWidget {
     final change = onChanged;
     final choices = [
       (
-        FamilyVisibility.close,
-        copy(ne: 'नजिकको परिवार', en: 'Close family'),
+        FamilyVisibility.me,
+        copy(ne: 'म मात्र', en: 'Only me'),
         copy(
-            ne: 'आमाबुबा, सन्तान, जीवनसाथी, दाजुभाइ, दिदीबहिनी, हजुरबुबा, हजुरआमा र नातिनातिना।',
+            ne: 'पारिवारिक एडमिनले पनि देख्छन्। ठेगाना र जन्मदिन पनि अरूबाट लुक्छ।',
+            en: 'Family admins see you too. Your address and birthday are also hidden from others.'),
+      ),
+      (
+        FamilyVisibility.close,
+        copy(ne: 'नजिकको परिवार मात्र', en: 'Close family only'),
+        copy(
+            ne: 'आमाबुबा, छोराछोरी, श्रीमान्/श्रीमती, दाजुभाइ, दिदीबहिनी, हजुरबुबा, हजुरआमा र नातिनातिना।',
             en: 'Parents, children, spouse, brothers, sisters, grandparents and grandchildren.'),
       ),
       (
         FamilyVisibility.relatives,
-        copy(ne: 'नातेदार', en: 'Relatives'),
+        copy(ne: 'मेरा नातेदार', en: 'My relatives'),
         copy(
             ne: 'नजिकको परिवार र अरू नातेदार।',
             en: 'Close family and your other relatives.'),
       ),
+      if (lineKnown)
+        (
+          FamilyVisibility.line,
+          copy(ne: 'पूरै वंश', en: 'Whole family line'),
+          copy(
+              ne: 'टाढाका नातेदारले तपाईंको नाम र पुस्ता मात्र देख्छन्।',
+              en: 'Distant relatives see only your name and generation.'),
+        ),
       (
-        FamilyVisibility.line,
-        copy(ne: 'पूरै वंश', en: 'Whole family line'),
+        FamilyVisibility.everyone,
+        copy(ne: 'जोसुकैले', en: 'Anyone'),
         copy(
-            ne: 'वंशमा मेरो नाम देखाउनुहोस्। टाढाका नातेदारले नाम र पुस्ता मात्र देख्छन्।',
-            en: 'Show my name in the family line. Distant relatives see only your name and generation.'),
+            ne: 'साइन इन नगरेका मानिसले पनि तपाईंको प्रोफाइल भेट्न सक्छन्।',
+            en: 'People who have not signed in can also find your profile.'),
       ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-            copy(
-                ne: 'परिवारमा तपाईंलाई कसले देख्छ?',
-                en: 'Who in the family sees you?'),
+        Text(copy(ne: 'मेरो नाम र विवरण', en: 'My name and details'),
             style: Theme.of(context).textTheme.titleMedium),
         RadioGroup<FamilyVisibility>(
           groupValue: value,

@@ -1,0 +1,1407 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../../localization/launch_copy.dart';
+import '../../services/community_media_cache.dart';
+import '../../services/family_dates.dart';
+import '../../services/friendly_time.dart';
+import '../../services/genealogy_api_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/heritage.dart';
+import '../../widgets/look/app_icon.dart';
+import '../../widgets/look/look_parts.dart';
+import '../community/community_post_card.dart';
+import '../home_cards.dart';
+import 'elder_question_source.dart';
+import 'home_feed_models.dart';
+
+/// Fixed "Needs your reply" block at the top of Home: at most 2 rows, then
+/// "See all" when more are waiting.
+class HomeNeedsReplySection extends StatelessWidget {
+  const HomeNeedsReplySection({
+    super.key,
+    required this.items,
+    required this.onTapItem,
+    required this.onSeeAll,
+  });
+
+  final List<NeedsReplyItem> items;
+  final ValueChanged<NeedsReplyItem> onTapItem;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final copy = context.launchText;
+    final shown = items.take(2).toList(growable: false);
+    final hasMore = items.length > 2;
+    return Column(
+      key: const ValueKey('home-needs-reply'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HomeSectionTitle(
+          copy(ne: 'तपाईंको जवाफ चाहिएको', en: 'Needs your reply'),
+          action: hasMore
+              ? TextButton(
+                  key: const ValueKey('home-needs-reply-see-all'),
+                  onPressed: onSeeAll,
+                  child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')),
+                )
+              : null,
+        ),
+        const SizedBox(height: 6),
+        for (final item in shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _NeedsReplyRow(
+              key: ValueKey('needs-reply-${item.keyId}'),
+              item: item,
+              onTap: () => onTapItem(item),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _NeedsReplyRow extends StatelessWidget {
+  const _NeedsReplyRow({
+    super.key,
+    required this.item,
+    required this.onTap,
+  });
+
+  final NeedsReplyItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final event = item.event;
+    final isEvent = item.kind == NeedsReplyKind.eventInvite && event != null;
+    final req = item.linkRequest;
+
+    final String title;
+    final String subtitle;
+    final Widget leading;
+    final String actionLabel;
+
+    if (isEvent) {
+      final date = parseIsoDateOnly(event.nepalDateYmd)!;
+      final parts =
+          friendlyDate(date, nepali: context.usesNepali).split(' ');
+      leading = DateTile(
+        day: parts[0],
+        month: parts[1],
+        color: context.colors.marigoldSoft,
+      );
+      title = event.displayTitle(context);
+      final venue = event.venue;
+      final dateText = event.formattedDate(context);
+      subtitle = venue != null ? '$dateText · $venue' : dateText;
+      actionLabel = copy(ne: 'जवाफ दिनुहोस्', en: 'Reply');
+    } else {
+      final fallbackName =
+          copy(ne: 'परिवारको सदस्य', en: 'Family member');
+      title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
+      leading = HeritageAvatar(name: title, size: 46);
+      subtitle = req?.viewerSide == 'parent'
+          ? copy(
+              ne: 'तपाईंको सन्तानको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your child',
+            )
+          : copy(
+              ne: 'तपाईंको अभिभावकको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your parent',
+            );
+      actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
+    }
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final narrow =
+                  box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                      230;
+              final actionButton = OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: context.colors.accent,
+                  side: BorderSide(color: context.colors.accent, width: 1.4),
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                ),
+                onPressed: onTap,
+                child: Text(actionLabel),
+              );
+              final textColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: theme.textTheme.bodySmall),
+                ],
+              );
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    leading,
+                    const SizedBox(height: 8),
+                    textColumn,
+                    const SizedBox(height: 10),
+                    actionButton,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  leading,
+                  const SizedBox(width: 12),
+                  Expanded(child: textColumn),
+                  const SizedBox(width: 10),
+                  actionButton,
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet listing all waiting items when more than 2 need a reply.
+class HomeAllNeedsReplySheet extends StatelessWidget {
+  const HomeAllNeedsReplySheet({
+    super.key,
+    required this.items,
+    required this.onTapItem,
+  });
+
+  final List<NeedsReplyItem> items;
+  final ValueChanged<NeedsReplyItem> onTapItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              copy(ne: 'तपाईंको जवाफ चाहिएको', en: 'Needs your reply'),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, index) => _NeedsReplyRow(
+                  item: items[index],
+                  onTap: () {
+                    Navigator.pop(context);
+                    onTapItem(items[index]);
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Writing box at the top of "Family news", clearly stating who will see posts.
+class HomeComposerBar extends StatelessWidget {
+  const HomeComposerBar({
+    super.key,
+    required this.authorName,
+    required this.onCompose,
+    this.api,
+    this.personId,
+    this.photoVersion,
+  });
+
+  final String authorName;
+  final VoidCallback onCompose;
+  final GenealogyApiService? api;
+  final String? personId;
+  final String? photoVersion;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          key: const ValueKey('home-composer'),
+          color: context.colors.stone,
+          borderRadius: BorderRadius.circular(24),
+          child: InkWell(
+            onTap: onCompose,
+            borderRadius: BorderRadius.circular(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 54),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    HeritageAvatar(
+                      name: authorName.isEmpty
+                          ? copy(ne: 'म', en: 'Me')
+                          : authorName,
+                      size: 36,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        copy(
+                          ne: 'परिवारसँग केही साझा गर्नुहोस्',
+                          en: 'Share something with family',
+                        ),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: context.colors.muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.image_outlined,
+                      size: 22,
+                      color: context.colors.accent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 14, top: 6),
+          child: Text(
+            copy(
+              ne: 'तपाईंको परिवार शाखाका सबैले यो देख्नेछन्।',
+              en: 'Everyone in your family branch will see this.',
+            ),
+            key: const ValueKey('home-composer-audience'),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Day heading inside the Home feed.
+class HomeDayHeading extends StatelessWidget {
+  const HomeDayHeading({
+    super.key,
+    required this.bucket,
+    required this.nepalDateYmd,
+  });
+
+  final HomeDayBucket bucket;
+  final String nepalDateYmd;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final label = switch (bucket) {
+      HomeDayBucket.today => copy(ne: 'आज', en: 'Today'),
+      HomeDayBucket.yesterday => copy(ne: 'हिजो', en: 'Yesterday'),
+      HomeDayBucket.thisWeek => copy(ne: 'यो हप्ता', en: 'This week'),
+      HomeDayBucket.older => friendlyDateOnly(
+            nepalDateYmd,
+            nepali: context.usesNepali,
+            includeYear: true,
+          ) ??
+          nepalDateYmd,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: context.colors.muted,
+              ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lazy-loaded photo for a community post. Downloads only when built near the
+/// viewport by the lazy list; shows a quiet placeholder while loading or failed.
+class HomePostPhoto extends StatefulWidget {
+  const HomePostPhoto({
+    super.key,
+    required this.api,
+    required this.postId,
+    required this.assetId,
+  });
+
+  final GenealogyApiService api;
+  final String postId;
+  final String assetId;
+
+  @override
+  State<HomePostPhoto> createState() => _HomePostPhotoState();
+}
+
+class _HomePostPhotoState extends State<HomePostPhoto> {
+  Uint8List? _bytes;
+  bool _failed = false;
+  int _serial = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(HomePostPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.postId != widget.postId ||
+        oldWidget.assetId != widget.assetId ||
+        !identical(oldWidget.api, widget.api)) {
+      _load();
+    }
+  }
+
+  void _load() {
+    final serial = ++_serial;
+    final cache = CommunityPostMediaCache.of(widget.api);
+    final cached = cache.peek(widget.postId, widget.assetId);
+    if (cached != null) {
+      _bytes = cached;
+      _failed = false;
+      return;
+    }
+    _bytes = null;
+    _failed = false;
+    unawaited(cache.load(widget.postId, widget.assetId).then((bytes) {
+      if (!mounted || serial != _serial) return;
+      setState(() {
+        _bytes = bytes;
+        _failed = bytes == null;
+      });
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: AspectRatio(
+        aspectRatio: 16 / 10,
+        child: bytes != null
+            ? Image(
+                image: ResizeImage(
+                  MemoryImage(bytes),
+                  width: (380 * MediaQuery.devicePixelRatioOf(context)).round(),
+                ),
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (_, __, ___) => _placeholder(context),
+              )
+            : _placeholder(context, failed: _failed),
+      ),
+    );
+  }
+
+  Widget _placeholder(BuildContext context, {bool failed = false}) => Container(
+        color: context.colors.stone,
+        alignment: Alignment.center,
+        child: Icon(
+          failed ? Icons.broken_image_outlined : Icons.image_outlined,
+          size: 32,
+          color: context.colors.muted,
+        ),
+      );
+}
+
+/// Wraps the existing [CommunityPostCard] unchanged and adds a lazy photo
+/// below its card frame when the post has media.
+class HomePostCard extends StatelessWidget {
+  const HomePostCard({
+    super.key,
+    required this.api,
+    required this.post,
+    required this.busy,
+    required this.onLike,
+    required this.onComments,
+    this.now,
+  });
+
+  final GenealogyApiService api;
+  final Map<String, dynamic> post;
+  final bool busy;
+  final VoidCallback onLike;
+  final VoidCallback onComments;
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = post['media'];
+    final assetId = media is Map ? media['assetId'] : null;
+    final postId = post['id'] as String? ?? '';
+    final hasPhoto = assetId is String && assetId.isNotEmpty && postId.isNotEmpty;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: context.colors.background,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CommunityPostCard(
+            api: api,
+            post: post,
+            busy: busy,
+            showReels: false,
+            onLike: onLike,
+            onComments: onComments,
+            onMenuSelected: (_) {},
+            onPlayReel: () {},
+            now: now,
+          ),
+          if (hasPhoto)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: HomePostPhoto(
+                api: api,
+                postId: postId,
+                assetId: assetId,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// New unanswered event inside the feed, answered in place with
+/// Going / Maybe / Can't go.
+class HomeNewEventCard extends StatelessWidget {
+  const HomeNewEventCard({
+    super.key,
+    required this.item,
+    required this.busy,
+    required this.onOpen,
+    required this.onRsvp,
+  });
+
+  final FamilyDateItem item;
+  final bool busy;
+  final VoidCallback onOpen;
+  final ValueChanged<String> onRsvp;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final date = parseIsoDateOnly(item.nepalDateYmd)!;
+    final parts = friendlyDate(date, nepali: context.usesNepali).split(' ');
+    final venue = item.venue;
+    final dateLine = item.formattedDate(context);
+    final subtitle = venue != null
+        ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
+        : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
+
+    return Card(
+      key: ValueKey('feed-event-${item.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: onOpen,
+              borderRadius: BorderRadius.circular(14),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final tile = DateTile(
+                    day: parts[0],
+                    month: parts[1],
+                    color: context.colors.marigoldSoft,
+                  );
+                  final textCol = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.displayTitle(context),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: theme.textTheme.bodySmall),
+                    ],
+                  );
+                  final narrow =
+                      box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                          210;
+                  if (narrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        tile,
+                        const SizedBox(height: 8),
+                        textCol,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      tile,
+                      const SizedBox(width: 12),
+                      Expanded(child: textCol),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: ValueKey('feed-rsvp-going-${item.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: busy ? null : () => onRsvp('GOING'),
+                  icon: const AppIcon(AppGlyph.check, size: 16),
+                  label: Text(copy(ne: 'जानेछु', en: 'Going')),
+                ),
+                OutlinedButton(
+                  key: ValueKey('feed-rsvp-maybe-${item.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: busy ? null : () => onRsvp('MAYBE'),
+                  child: Text(copy(ne: 'सम्भवतः', en: 'Maybe')),
+                ),
+                OutlinedButton(
+                  key: ValueKey('feed-rsvp-declined-${item.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: busy ? null : () => onRsvp('DECLINED'),
+                  child: Text(copy(ne: 'जान सक्दिन', en: "Can't go")),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One family notice or a joined count of notices from the same day.
+class HomeNoticeCard extends StatelessWidget {
+  const HomeNoticeCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: context.colors.softPeach,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: AppIcon(
+                  AppGlyph.bell,
+                  size: 22,
+                  color: context.colors.accent,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: context.colors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Your confirmed parent/child link(s), with "See in tree".
+class HomeConfirmedLinkCard extends StatelessWidget {
+  const HomeConfirmedLinkCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.avatarName,
+    required this.onSeeInTree,
+  });
+
+  final String title;
+  final String subtitle;
+  final String avatarName;
+  final VoidCallback onSeeInTree;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: onSeeInTree,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HeritageAvatar(name: avatarName, size: 42),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: theme.textTheme.titleMedium),
+                        Text(subtitle, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: context.colors.accent,
+                  side: BorderSide(color: context.colors.accent, width: 1.4),
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                onPressed: onSeeInTree,
+                child: Text(copy(ne: 'वृक्षमा हेर्नुहोस्', en: 'See in tree')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One tree gap prompt per week: "Who were <name>'s parents?" + Add + Not now.
+class HomeTreeGapCard extends StatelessWidget {
+  const HomeTreeGapCard({
+    super.key,
+    required this.gap,
+    required this.onAdd,
+    required this.onNotNow,
+  });
+
+  final TreeGapPrompt gap;
+  final VoidCallback onAdd;
+  final VoidCallback onNotNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final name = gap.displayName(nepali: context.usesNepali);
+    return Card(
+      key: ValueKey('feed-tree-gap-${gap.gapId}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: context.colors.marigoldSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: AppIcon(
+                    AppGlyph.tree,
+                    size: 22,
+                    color: context.colors.marigoldInk,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        copy(
+                          ne: '$name का अभिभावक को हुनुहुन्थ्यो?',
+                          en: 'Who were $name’s parents?',
+                        ),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        copy(
+                          ne: 'वंशावलीमा अझै राखिएको छैन',
+                          en: 'They are not in the tree yet',
+                        ),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  key: ValueKey('feed-tree-gap-add-${gap.gapId}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent, width: 1.4),
+                    minimumSize: const Size(48, 44),
+                  ),
+                  onPressed: onAdd,
+                  child: Text(copy(ne: 'थप्नुहोस्', en: 'Add')),
+                ),
+                TextButton(
+                  key: ValueKey('feed-tree-gap-dismiss-${gap.gapId}'),
+                  onPressed: onNotNow,
+                  child: Text(copy(ne: 'अहिले होइन', en: 'Not now')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Culture story card shown only when at least one published story exists.
+class HomeCultureCard extends StatelessWidget {
+  const HomeCultureCard({
+    super.key,
+    required this.article,
+    required this.onRead,
+  });
+
+  final CultureArticle article;
+  final VoidCallback onRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final usesNepali = context.usesNepali;
+    final minutes = article.readMinutes(nepali: usesNepali);
+    final minLabel = usesNepali
+        ? '${friendlyNumber(minutes, nepali: true)} मिनेट पढाइ'
+        : '$minutes minute read';
+    return Card(
+      key: ValueKey('feed-culture-${article.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: onRead,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.menu_book_outlined,
+                    size: 18,
+                    color: context.colors.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      copy(ne: 'संस्कृति', en: 'Culture'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: context.colors.accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                article.title(nepali: usesNepali),
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                article.provenance.isNotEmpty
+                    ? '$minLabel · ${copy(ne: 'स्रोत', en: 'Source')}: ${article.provenance}'
+                    : minLabel,
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                copy(ne: 'कथा पढ्नुहोस्', en: 'Read the story'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: context.colors.accent,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reader modal sheet for a single culture article, always showing its source.
+class HomeCultureArticleSheet extends StatelessWidget {
+  const HomeCultureArticleSheet({
+    super.key,
+    required this.article,
+    required this.onSeeAllCulture,
+  });
+
+  final CultureArticle article;
+  final VoidCallback onSeeAllCulture;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final usesNepali = context.usesNepali;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              copy(ne: 'संस्कृति', en: 'Culture'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: context.colors.accent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              article.title(nepali: usesNepali),
+              style: theme.textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              article.content(nepali: usesNepali),
+              style: theme.textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 14),
+            if (article.provenance.isNotEmpty)
+              Text(
+                '${copy(ne: 'स्रोत', en: 'Source')}: ${article.provenance}',
+                style: theme.textTheme.bodySmall,
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                onSeeAllCulture();
+              },
+              child: Text(copy(ne: 'सबै लेख हेर्नुहोस्', en: 'See all stories')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Warm marigold "Ask an elder" card. Shown only when an [ElderQuestionSource]
+/// returns a question.
+class HomeElderQuestionCard extends StatelessWidget {
+  const HomeElderQuestionCard({
+    super.key,
+    required this.questionId,
+    required this.questionEn,
+    required this.questionNe,
+    required this.onAsk,
+    this.personName,
+    this.unlinked = false,
+  });
+
+  final String questionId;
+  final String questionEn;
+  final String questionNe;
+  final String? personName;
+  final bool unlinked;
+  final VoidCallback? onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final question = copy(ne: questionNe, en: questionEn);
+    final targetName = personName?.trim();
+    final buttonLabel = targetName != null && targetName.isNotEmpty
+        ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
+        : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
+    return Container(
+      key: ValueKey('feed-elder-question-$questionId'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: context.colors.marigoldSoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            unlinked
+                ? copy(ne: 'आज घरमा सोध्नुहोस्', en: 'Ask at home tonight')
+                : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: context.colors.marigoldInk,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '“$question”',
+            style: theme.textTheme.titleLarge?.copyWith(
+              color: context.colors.text,
+            ),
+          ),
+          if (unlinked) ...[
+            const SizedBox(height: 6),
+            Text(
+              copy(
+                ne: 'उत्तर टिपेर राख्नुहोस्। परिवारसँग जोडिएपछि साझा गर्न सक्नुहुन्छ।',
+                en: 'Write the answer down. You can share it here once you join.',
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ] else if (onAsk != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: context.colors.accent,
+                side: BorderSide(color: context.colors.accent, width: 1.4),
+                backgroundColor: context.colors.surface,
+                minimumSize: const Size(48, 44),
+              ),
+              onPressed: onAsk,
+              icon: AppIcon(
+                AppGlyph.chat,
+                size: 18,
+                color: context.colors.accent,
+              ),
+              label: Text(buttonLabel),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Footer at the end of this week's feed with "See older news".
+class HomeFeedFooter extends StatelessWidget {
+  const HomeFeedFooter({
+    super.key,
+    required this.hasOlder,
+    required this.showingOlder,
+    required this.loadingOlder,
+    required this.onSeeOlder,
+  });
+
+  final bool hasOlder;
+  final bool showingOlder;
+  final bool loadingOlder;
+  final VoidCallback onSeeOlder;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    return Padding(
+      key: const ValueKey('home-feed-footer'),
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+      child: Column(
+        children: [
+          Text(
+            copy(
+              ne: 'यो हप्ताको समाचार हेरिसक्नुभयो',
+              en: 'You have seen this week’s news',
+            ),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+          if (hasOlder || !showingOlder) ...[
+            const SizedBox(height: 8),
+            if (loadingOlder)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: CircularProgressIndicator(),
+              )
+            else if (hasOlder)
+              TextButton(
+                key: const ValueKey('home-see-older-news'),
+                onPressed: onSeeOlder,
+                child: Text(
+                  copy(ne: 'पुरानो समाचार हेर्नुहोस्', en: 'See older news'),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Brand-new / unlinked member view (no family posts requested or shown).
+class HomeUnlinkedSection extends StatelessWidget {
+  const HomeUnlinkedSection({
+    super.key,
+    required this.personName,
+    required this.hasAvatar,
+    required this.pending,
+    required this.needsCorrection,
+    required this.cultureArticles,
+    required this.onFindFamily,
+    required this.onAddPhoto,
+    required this.onViewVerification,
+    required this.onReadArticle,
+    this.onTurnOnAlerts,
+    this.onRefresh,
+    this.elderQuestion,
+  });
+
+  final String personName;
+  final bool hasAvatar;
+  final bool pending;
+  final bool needsCorrection;
+  final List<CultureArticle> cultureArticles;
+  final VoidCallback? onFindFamily;
+  final VoidCallback onAddPhoto;
+  final VoidCallback? onViewVerification;
+  final ValueChanged<CultureArticle> onReadArticle;
+  final VoidCallback? onTurnOnAlerts;
+  final VoidCallback? onRefresh;
+  final ElderQuestion? elderQuestion;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final showWaitActions = !hasAvatar || onTurnOnAlerts != null;
+    final headline = pending
+        ? (needsCorrection
+            ? copy(
+                ne: 'समीक्षकले थप जानकारी माग्नुभएको छ',
+                en: 'Your reviewer asked for more information',
+              )
+            : copy(
+                ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ',
+                en: 'Your request to join is under review',
+              ))
+        : copy(
+            ne: 'वंशावलीमा आफूलाई खोज्नुहोस्',
+            en: 'Find yourself in the family tree',
+          );
+    final body = pending
+        ? copy(
+            ne: 'समीक्षा सकिएपछि आफन्त र पारिवारिक समाचार यहाँ देखिनेछन्।',
+            en: 'Once reviewed, your relatives and family news will show here.',
+          )
+        : copy(
+            ne: 'त्यसपछि आफन्त, जन्मदिन र पारिवारिक समाचार यहाँ देखिनेछन्।',
+            en: 'Then your relatives, their birthdays and their news will show here.',
+          );
+    final buttonLabel = pending
+        ? copy(ne: 'समीक्षा स्थिति', en: 'View review status')
+        : copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family');
+    final buttonAction = pending ? onViewVerification : onFindFamily;
+
+    return Column(
+      key: const ValueKey('home-unlinked-view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey('home-guidance'),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: context.colors.stone,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(headline, style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(body, style: theme.textTheme.bodyMedium),
+              if (buttonAction != null) ...[
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: buttonAction,
+                  child: Text(buttonLabel),
+                ),
+              ],
+              if (pending && onRefresh != null) ...[
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: onRefresh,
+                  child: Text(copy(
+                    ne: 'स्थिति अद्यावधिक गर्नुहोस्',
+                    en: 'Refresh status',
+                  )),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (showWaitActions) ...[
+          const SizedBox(height: 20),
+          HomeSectionTitle(
+            copy(ne: 'त्यसबेलासम्म', en: 'While you wait'),
+          ),
+          const SizedBox(height: 8),
+          if (!hasAvatar)
+            _UnlinkedActionCard(
+              leading: HeritageAvatar(
+                name: personName.isEmpty
+                    ? copy(ne: 'म', en: 'Me')
+                    : personName,
+                size: 42,
+              ),
+              title: copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo'),
+              subtitle: copy(
+                ne: 'आफन्तले सजिलै चिन्नेछन्',
+                en: 'So relatives know it is you',
+              ),
+              buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
+              onPressed: onAddPhoto,
+            ),
+          if (onTurnOnAlerts != null)
+            _UnlinkedActionCard(
+              leading: Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: context.colors.softPeach,
+                  borderRadius: BorderRadius.circular(21),
+                ),
+                child: AppIcon(
+                  AppGlyph.bell,
+                  size: 20,
+                  color: context.colors.accent,
+                ),
+              ),
+              title: copy(ne: 'सूचना खोल्नुहोस्', en: 'Turn on alerts'),
+              subtitle: copy(
+                ne: 'परिवारको जवाफ आउँदा थाहा पाउनुहोस्',
+                en: 'Know when family replies',
+              ),
+              buttonLabel: copy(ne: 'खोल्नुहोस्', en: 'Turn on'),
+              onPressed: onTurnOnAlerts!,
+            ),
+        ],
+        if (cultureArticles.isNotEmpty || elderQuestion != null) ...[
+          const SizedBox(height: 20),
+          HomeSectionTitle(
+            copy(ne: 'कथा र संस्कृति', en: 'Stories and culture'),
+          ),
+          const SizedBox(height: 8),
+          if (cultureArticles.isNotEmpty)
+            HomeCultureCard(
+              article: cultureArticles.first,
+              onRead: () => onReadArticle(cultureArticles.first),
+            ),
+          if (elderQuestion != null)
+            HomeElderQuestionCard(
+              questionId: elderQuestion!.id,
+              questionEn: elderQuestion!.questionEn,
+              questionNe: elderQuestion!.questionNe,
+              unlinked: true,
+              onAsk: null,
+            ),
+          for (final article in cultureArticles.skip(1).take(2))
+            HomeCultureCard(
+              article: article,
+              onRead: () => onReadArticle(article),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _UnlinkedActionCard extends StatelessWidget {
+  const _UnlinkedActionCard({
+    required this.leading,
+    required this.title,
+    required this.subtitle,
+    required this.buttonLabel,
+    required this.onPressed,
+  });
+
+  final Widget leading;
+  final String title;
+  final String subtitle;
+  final String buttonLabel;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final narrow =
+                box.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 230;
+            final button = OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: context.colors.accent,
+                side: BorderSide(color: context.colors.accent, width: 1.4),
+                minimumSize: const Size(48, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+              ),
+              onPressed: onPressed,
+              child: Text(buttonLabel),
+            );
+            final text = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.titleMedium),
+                Text(subtitle, style: theme.textTheme.bodySmall),
+              ],
+            );
+            if (narrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  leading,
+                  const SizedBox(height: 8),
+                  text,
+                  const SizedBox(height: 10),
+                  button,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                leading,
+                const SizedBox(width: 12),
+                Expanded(child: text),
+                const SizedBox(width: 10),
+                button,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Helper formatting digits in Nepali or English without extra imports.
+String friendlyNumber(int value, {required bool nepali}) {
+  final text = value.toString();
+  if (!nepali) return text;
+  return text.replaceAllMapped(
+    RegExp('[0-9]'),
+    (m) => '०१२३४५६७८९'[int.parse(m[0]!)],
+  );
+}

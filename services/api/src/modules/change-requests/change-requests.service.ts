@@ -8,7 +8,7 @@ import {
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { isUUID } from 'class-validator';
+import { isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
 import {
   SubmitChangeRequestDto,
@@ -453,7 +453,7 @@ export class ChangeRequestsService {
   /** The person who asked takes back a request nobody has decided yet. Repeating it changes nothing. */
   async withdraw(id: string, requesterUserId: string): Promise<ChangeRequestDetailDto> {
     const missing = () => new NotFoundException('Change request not found');
-    if (!isUUID(id)) throw missing();
+    if (!isUuid(id)) throw missing();
     return this.db.transaction(async (client) => {
       const gcr = (await client.query<ChangeRequestRecord>(
         'SELECT * FROM genealogy_change_requests WHERE id = $1 FOR UPDATE', [id],
@@ -983,7 +983,7 @@ export class ChangeRequestsService {
     ].includes(detail.status)) return undefined;
 
     const relativeId = 'personId' in proposal.relative ? proposal.relative.personId : null;
-    if (relativeId !== null && (!isUUID(relativeId) || relativeId === detail.targetPersonId)) return undefined;
+    if (relativeId !== null && (!isUuid(relativeId) || relativeId === detail.targetPersonId)) return undefined;
     const reviewBranches = (actor.roleAssignments ?? [])
       .filter(({ role }) => (role === Role.BRANCH_ADMIN || role === Role.BRANCH_VERIFIER) && actor.roles.includes(role))
       .map(({ branchId }) => branchId);
@@ -1024,7 +1024,7 @@ export class ChangeRequestsService {
   }
 
   async reviewEvidence(requestId: string, actor: AuthenticatedUser, assetId?: string) {
-    if (!isUUID(requestId) || (assetId !== undefined && !isUUID(assetId))) {
+    if (!isUuid(requestId) || (assetId !== undefined && !isUuid(assetId))) {
       throw new BadRequestException('Invalid request or evidence ID');
     }
     const context = (await this.db.query<{
@@ -1074,7 +1074,7 @@ export class ChangeRequestsService {
     }
 
     if (options?.branchId) {
-      if (!isUUID(options.branchId)) throw new BadRequestException('Valid branch ID required');
+      if (!isUuid(options.branchId)) throw new BadRequestException('Valid branch ID required');
       sql += ` AND p.branch_id = $${pIdx++}`;
       params.push(options.branchId);
     }
@@ -1119,7 +1119,7 @@ export class ChangeRequestsService {
 
   private async validateEvidenceAssets(client: any, requesterUserId: string, ids?: string[]): Promise<void> {
     if (ids === undefined) return;
-    if (!Array.isArray(ids) || ids.length > 5 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string' || !isUUID(id))) {
+    if (!Array.isArray(ids) || ids.length > 5 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string' || !isUuid(id))) {
       throw new BadRequestException('Choose up to five distinct valid private evidence assets');
     }
     // Retention/quarantine/ownership cannot change while this transaction attaches the assets.

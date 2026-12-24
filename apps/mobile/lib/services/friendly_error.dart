@@ -13,6 +13,12 @@ String friendlyError(Object error, {required bool nepali}) {
     return say('इन्टरनेट जडान भएन। जडान जाँचेर फेरि प्रयास गर्नुहोस्।',
         'No connection. Check your internet and try again.');
   }
+  if (error is ApiRequestException &&
+      error.errorCode == 'TOO_MANY_OPEN_ADDITIONS') {
+    return say(
+        'धेरै अनुरोध पुष्टि हुन बाँकी छन्। केही पुष्टि भएपछि फेरि थप्नुहोस्।',
+        'Many of your additions are still waiting to be confirmed. Add more after some are done.');
+  }
   return switch (failureStatus(error)) {
     400 || 422 => say('यो विवरण स्वीकार भएन। जाँचेर फेरि प्रयास गर्नुहोस्।',
         'Something here was not accepted. Check it and try again.'),

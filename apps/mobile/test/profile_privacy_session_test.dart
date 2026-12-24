@@ -8,6 +8,7 @@ import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/widgets/family_visibility_choice.dart';
 import 'package:kashyap_mobile/widgets/profile_photo_editor.dart';
 import 'native_session_test.dart' show jsonResponse;
 
@@ -78,7 +79,7 @@ void expectExpired(WidgetTester tester) {
   expect(find.text(sessionLabel), findsOneWidget);
   expect(find.textContaining('A-private-'), findsNothing);
   expect(find.byType(TextField), findsNothing);
-  expect(find.byKey(const ValueKey('profileVisibility')), findsNothing);
+  expect(find.byType(FamilyVisibilityChoice), findsNothing);
   expect(find.byType(ProfilePhotoEditor), findsNothing);
   expect(find.text(saveLabel), findsNothing);
   expect(
@@ -108,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.textContaining('stay off the community profile'), findsOneWidget);
-    expect(find.byKey(const ValueKey('profileVisibility')), findsNothing);
+    expect(find.byType(FamilyVisibilityChoice), findsNothing);
     expect(find.text('Public'), findsNothing);
     final save = find.byKey(const Key('profile-privacy-save'));
     await tester.ensureVisible(save);
@@ -136,11 +137,11 @@ void main() {
     final contact = find.byKey(const ValueKey('contactVisibility'));
     expect(tester.widget<DropdownButtonFormField<dynamic>>(contact).onChanged,
         isNull);
-    final scope = find.byKey(const ValueKey('profileVisibility'));
+    // An older server knows no family line, so it is not offered.
+    expect(find.byKey(const ValueKey('family-visibility-line')), findsNothing);
+    final scope = find.byKey(const ValueKey('family-visibility-close'));
     await tester.ensureVisible(scope);
     await tester.tap(scope);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Verified immediate family').last);
     await tester.pumpAndSettle();
     final save = find.byKey(const Key('profile-privacy-save'));
     await tester.ensureVisible(save);
@@ -152,7 +153,7 @@ void main() {
   });
 
   testWidgets(
-      'RELATIVES scope appears between IMMEDIATE_FAMILY and VERIFIED_COMMUNITY and saves',
+      'the choices for one field go from widest to narrowest and save',
       (tester) async {
     final profile = privateProfile('A')
       ..remove('avatarAssetId')
@@ -167,30 +168,32 @@ void main() {
     await tester
         .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
     await tester.pumpAndSettle();
-    expect(find.text('Relatives'), findsOneWidget);
+    expect(
+        tester
+            .widget<FamilyVisibilityChoice>(find.byType(FamilyVisibilityChoice))
+            .value,
+        FamilyVisibility.relatives);
     expect(find.textContaining('up to a set number of generations'), findsWidgets);
-    expect(find.textContaining('N generations'), findsNothing);
+    expect(find.textContaining('Everyone in this family app'), findsNothing);
 
-    final contact = find.byKey(const ValueKey('contactVisibility'));
-    await tester.ensureVisible(contact);
-    await tester.tap(contact);
+    final address = find.byKey(const ValueKey('addressVisibility'));
+    await tester.ensureVisible(address);
+    await tester.tap(address);
     await tester.pumpAndSettle();
 
-    final familyY =
-        tester.getTopLeft(find.text('Verified immediate family').last).dy;
-    final relativesY = tester.getTopLeft(find.text('Relatives').last).dy;
-    final communityY =
-        tester.getTopLeft(find.text('Verified community').last).dy;
-    expect(familyY, lessThan(relativesY));
-    expect(relativesY, lessThan(communityY));
+    final onlyMeY = tester.getTopLeft(find.text('Only me').last).dy;
+    final familyY = tester.getTopLeft(find.text('Close family only').last).dy;
+    final relativesY = tester.getTopLeft(find.text('My relatives').last).dy;
+    expect(relativesY, lessThan(familyY));
+    expect(familyY, lessThan(onlyMeY));
 
-    await tester.tap(find.text('Relatives').last);
+    await tester.tap(find.text('My relatives').last);
     await tester.pumpAndSettle();
     final save = find.byKey(const Key('profile-privacy-save'));
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(api.writes.single['privacy'], {'contactVisibility': 'RELATIVES'});
+    expect(api.writes.single['privacy'], {'addressVisibility': 'RELATIVES'});
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -221,13 +224,51 @@ void main() {
     await tester.ensureVisible(address);
     await tester.tap(address);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Relatives').last);
+    await tester.tap(find.text('My relatives').last);
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(api.writes.last['privacy'], {'addressVisibility': 'RELATIVES'});
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the four plain choices include the birthday', (tester) async {
+    final profile = privateProfile('A')
+      ..remove('avatarAssetId')
+      ..['privacy'] = {
+        'profileVisibility': 'VERIFIED_COMMUNITY',
+        'contactVisibility': 'PUBLIC',
+        'addressVisibility': 'PRIVATE',
+        'dobVisibility': 'VERIFIED_COMMUNITY',
+      };
+    final api = SessionProfileApi(() async => profile)
+      ..setAuthToken(accountToken('A'));
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    for (final title in [
+      'My name and details',
+      'My phone number',
+      'My address',
+      'My birthday',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    final birthday = find.byKey(const ValueKey('dobVisibility'));
+    await tester.ensureVisible(birthday);
+    await tester.tap(birthday);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Only me').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no birthday reminder is sent'), findsOneWidget);
+    final save = find.byKey(const Key('profile-privacy-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.writes.single['privacy'], {'dobVisibility': 'PRIVATE'});
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -250,7 +291,8 @@ void main() {
       home: ProfilePrivacyScreen(apiService: api),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('नातेदार'), findsOneWidget);
+    expect(find.text('मेरा नातेदार'), findsOneWidget);
+    expect(find.text('My relatives'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -269,6 +311,16 @@ void main() {
     expect(find.text('Accept family invitation'), findsOneWidget);
     expect(find.text('Check family link requests'), findsOneWidget);
     expect(find.text('Invite family', skipOffstage: false), findsNothing);
+    final settings = find.text('Settings');
+    await tester.scrollUntilVisible(
+      settings,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(settings);
+    await tester.pumpAndSettle();
+    await tester.tap(settings.hitTestable());
+    await tester.pumpAndSettle();
     final privacy = find.text('Profile privacy');
     await tester.scrollUntilVisible(
       privacy,
@@ -280,7 +332,7 @@ void main() {
     await tester.tap(privacy.hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(ProfilePrivacyScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('profileVisibility')), findsNothing);
+    expect(find.byType(FamilyVisibilityChoice), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -328,17 +380,16 @@ void main() {
       final staleDelete = tester
           .widget<IconButton>(find.byKey(const Key('account-deletion-open')))
           .onPressed!;
-      final scope = find.byKey(const ValueKey('profileVisibility'));
-      final dynamic oldScopeField = tester.widget(scope);
-      final staleScope = oldScopeField.onChanged as Function;
-      final oldValue = tester.state<FormFieldState<dynamic>>(scope).value;
+      final staleChoice = tester
+          .widget<FamilyVisibilityChoice>(find.byType(FamilyVisibilityChoice))
+          .onChanged!;
 
       api.setAuthToken(accountToken('B'));
       expect(
           controllers.every((controller) => controller.text.isEmpty), isTrue);
       staleSave();
       staleDelete();
-      staleScope(oldValue);
+      staleChoice(FamilyVisibility.close);
       await tester.pumpAndSettle();
       expectExpired(tester);
       expect(api.writes, isEmpty);
@@ -542,6 +593,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Only me and an open page are in the same list.
+    for (final other in ['me', 'everyone']) {
+      expect(find.byKey(ValueKey('family-visibility-$other')), findsOneWidget);
+    }
     await choose('line');
     expect(api.writes.last['privacy'], {'showInFamilyLine': true});
     await choose('close');

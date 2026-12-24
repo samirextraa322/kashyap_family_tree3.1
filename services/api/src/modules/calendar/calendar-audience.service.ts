@@ -96,6 +96,10 @@ export class CalendarAudienceService {
  async invitable<T extends InvitableRow>(organizer:{userId:string;personId:string|null;roles:string[]},people:T[],tx:PresetQueryExecutor):Promise<T[]>{
   return people.length?this.listed(people,await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx)):[];
  }
+ /** The same decision as SQL, for a query that has a row limit. */
+ async invitableSql(organizer:{userId:string;personId:string|null;roles:string[]},params:unknown[],tx:PresetQueryExecutor):Promise<string>{
+  return organizerSeesSql(await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx),params);
+ }
  private async context(tx:any){return (await tx.query("SELECT txid_current_snapshot()::text AS snapshot,clock_timestamp() AS captured_at")).rows[0];}
  async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
   const actor=await this.member(userId,tx,audienceScope);

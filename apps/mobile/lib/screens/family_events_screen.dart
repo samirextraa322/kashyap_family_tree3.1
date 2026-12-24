@@ -41,6 +41,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     with WidgetsBindingObserver {
   late int _session;
   FamilyDatesLoadResult? _dates;
+
   /// Set while the list is the saved copy and the server could not be reached.
   DateTime? _staleAt;
   int _request = 0;
@@ -87,8 +88,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         mounted &&
         request == _request &&
         widget.api.pushSessionGeneration == session;
-    final asked =
-        loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
+    final asked = loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
     if (_dates == null) {
       final saved =
           await loadSavedFamilyDates(widget.api, now: widget.now?.call());
@@ -130,8 +130,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         context: context,
         api: widget.api,
         personId: item.id,
-        isCurrent: () =>
-            mounted && widget.api.pushSessionGeneration == session,
+        isCurrent: () => mounted && widget.api.pushSessionGeneration == session,
       );
     } finally {
       _wishing = false;
@@ -162,44 +161,64 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           painter.dispose();
           return width + 40 > box.maxWidth / 2;
         });
+        // Two pills of its own: a segmented button squares the inner side.
+        Widget side(bool calendar, String label) {
+          final selected = _calendar == calendar;
+          return Semantics(
+            button: true,
+            selected: selected,
+            inMutuallyExclusiveGroup: true,
+            child: Material(
+              key: ValueKey(calendar ? 'events-calendar' : 'events-upcoming'),
+              color: selected ? context.colors.raised : Colors.transparent,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: selected
+                    ? null
+                    : () {
+                        setState(() => _calendar = calendar);
+                        if (!calendar) _load();
+                      },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.center,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  // Never split: a long word shrinks to its pill instead.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: style?.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? context.colors.text
+                            : context.colors.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final sides = [side(false, labels[0]), side(true, labels[1])];
         return Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-            color: context.colors.stone, borderRadius: BorderRadius.circular(32)),
-        child: SegmentedButton<bool>(
           key: const ValueKey('events-view-switch'),
-          direction: stacked ? Axis.vertical : Axis.horizontal,
-          showSelectedIcon: false,
-          // Stacked, each choice takes its own height and width.
-          expandedInsets: stacked ? null : EdgeInsets.zero,
-          style: ButtonStyle(
-            minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-            side: const WidgetStatePropertyAll(BorderSide.none),
-            shape: const WidgetStatePropertyAll(StadiumBorder()),
-            backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                states.contains(WidgetState.selected)
-                    ? context.colors.raised
-                    : context.colors.stone),
-            foregroundColor: WidgetStateProperty.resolveWith((states) =>
-                states.contains(WidgetState.selected)
-                    ? context.colors.text
-                    : context.colors.muted),
-            textStyle: WidgetStateProperty.resolveWith((states) =>
-                states.contains(WidgetState.selected)
-                    ? style?.copyWith(fontWeight: FontWeight.w700)
-                    : style?.copyWith(fontWeight: FontWeight.w500)),
-          ),
-          segments: [
-            ButtonSegment(value: false, label: Text(labels[0])),
-            ButtonSegment(value: true, label: Text(labels[1])),
-          ],
-          selected: {_calendar},
-          onSelectionChanged: (selection) {
-            setState(() => _calendar = selection.first);
-            if (!_calendar) _load();
-          },
-        ),
-      );
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+              color: context.colors.stone,
+              borderRadius: BorderRadius.circular(32)),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: sides)
+              : Row(children: [for (final one in sides) Expanded(child: one)]),
+        );
       }),
     );
   }
@@ -225,8 +244,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         toolbarHeight: ribbonBarHeight,
         automaticallyImplyLeading: widget.showBackButton,
         flexibleSpace: const SafeArea(
-            child:
-                Align(alignment: Alignment.topCenter, child: DhakaRibbon())),
+            child: Align(alignment: Alignment.topCenter, child: DhakaRibbon())),
         title: Text(copy(ne: 'कार्यक्रम', en: 'Events'),
             style: Theme.of(context).textTheme.headlineSmall),
         actions: [
@@ -248,8 +266,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                     onPressed: _add,
                     icon: const AppIcon(AppGlyph.plus,
                         size: 22, color: Colors.white),
-                    label: Text(
-                        copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
+                    label:
+                        Text(copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
                   ),
                 ),
               ),
@@ -279,7 +297,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               )
             else if (dates == null)
               const LinearProgressIndicator()
-            else ..._list(context, dates),
+            else
+              ..._list(context, dates),
           ],
         ),
       ),

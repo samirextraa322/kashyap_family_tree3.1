@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,8 +8,10 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/native_push_inbox_entry.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
+import 'package:kashyap_mobile/screens/push_destination.dart';
 import 'package:kashyap_mobile/services/chat_connection.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/services/native_push_inbox_router.dart';
@@ -17,11 +20,15 @@ import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_push_inbox_router_test.dart' show FakeInboxEvents;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 
-class _Events extends FakeInboxEvents implements PushKindSource {
+class _Events extends FakeInboxEvents implements PushKindSource, PushDeliveryIdSource {
   @override
   PushKind openedKind = PushKind.other;
   @override
   PushKind arrivedKind = PushKind.other;
+  @override
+  String? openedDeliveryId;
+  @override
+  String? arrivedDeliveryId;
 }
 
 class _Api extends GenealogyApiService {
@@ -113,6 +120,7 @@ void main() {
       (PushKind.chat, ChatConversationScreen),
       (PushKind.newEvent, CalendarEventDetailScreen),
       (PushKind.linkRequest, LinkRequestsScreen),
+      (PushKind.requestConfirmed, MyChangeRequestsScreen),
     ]) {
       testWidgets('${kind.name} from $state opens its page', (tester) async {
         events.openedKind = kind;
@@ -150,5 +158,148 @@ void main() {
     expect(find.byType(NotificationInboxScreen), findsOneWidget);
     expect(find.byType(CalendarEventDetailScreen), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('deliveryId asks exact target endpoint first and opens exact chat or event',
+      (tester) async {
+    const chatDelivery = '11111111-1111-4111-8111-111111111111';
+    const eventDelivery = '22222222-2222-4222-8222-222222222222';
+    const chatId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const otherChatId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const eventId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    final token =
+        'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-1'})))}.s';
+    final exactApi = _Api(client: MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/notifications/deliveries/$chatDelivery/target') {
+        return jsonResponse({'kind': 'chat', 'id': chatId});
+      }
+      if (path == '/notifications/deliveries/$eventDelivery/target') {
+        return jsonResponse({'kind': 'event', 'id': eventId});
+      }
+      if (path == '/chat/conversations') {
+        return jsonResponse([
+          {'id': otherChatId, 'type': 'DIRECT', 'title': 'Other', 'isParticipant': true, 'unreadCount': 2},
+          {'id': chatId, 'type': 'DIRECT', 'title': 'Exact', 'isParticipant': true, 'unreadCount': 1},
+        ]);
+      }
+      if (path == '/calendar/events/$eventId') {
+        return jsonResponse({'id': eventId, 'title': 'Exact ceremony', 'lifecycleState': 'ACTIVE', 'canManage': false});
+      }
+      return jsonResponse({'message': 'Not Found'}, 404);
+    }))
+      ..setAuthToken(token);
+    addTearDown(exactApi.dispose);
+
+    final exactRouter = NativePushInboxRouter(exactApi, events);
+    addTearDown(exactRouter.close);
+    events.openedKind = PushKind.chat;
+    events.openedDeliveryId = chatDelivery;
+    await exactRouter.start();
+    await tester.pumpWidget(MaterialApp(
+      home: NativePushInboxEntry(
+        apiService: exactApi,
+        router: exactRouter,
+        child: const Scaffold(body: Text('Home')),
+      ),
+    ));
+    events.taps.add(null);
+    await settle(tester);
+    expect(find.byType(ChatConversationScreen), findsOneWidget);
+    expect(
+      tester.widget<ChatConversationScreen>(find.byType(ChatConversationScreen)).conversation['id'],
+      chatId,
+    );
+
+    events.openedKind = PushKind.newEvent;
+    events.openedDeliveryId = eventDelivery;
+    events.taps.add(null);
+    await settle(tester);
+    expect(find.byType(CalendarEventDetailScreen), findsOneWidget);
+    expect(
+      tester.widget<CalendarEventDetailScreen>(find.byType(CalendarEventDetailScreen)).eventId,
+      eventId,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('404 or inbox target does not fall back to guessing; timeout falls back safely', () async {
+    const lostDelivery = '33333333-3333-4333-8333-333333333333';
+    const foreignDelivery = '44444444-4444-4444-8444-444444444444';
+    const serverDownDelivery = '55555555-5555-4555-8555-555555555555';
+    final token =
+        'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-1'})))}.s';
+    final testApi = _Api(client: MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/notifications/deliveries/$lostDelivery/target') {
+        return jsonResponse({'kind': 'inbox'});
+      }
+      if (path == '/notifications/deliveries/$foreignDelivery/target') {
+        return jsonResponse({'message': 'Not Found'}, 404);
+      }
+      if (path == '/notifications/deliveries/$serverDownDelivery/target') {
+        return jsonResponse({'message': 'Unavailable'}, 503);
+      }
+      if (path == '/chat/conversations') {
+        return jsonResponse([
+          {'id': 'c-1', 'type': 'DIRECT', 'title': 'Single unread', 'isParticipant': true, 'unreadCount': 1},
+        ]);
+      }
+      return jsonResponse({'message': 'Not Found'}, 404);
+    }))
+      ..setAuthToken(token);
+    addTearDown(testApi.dispose);
+
+    expect(await pushDestination(testApi, PushKind.chat, deliveryId: lostDelivery), isNull);
+    expect(await pushDestination(testApi, PushKind.chat, deliveryId: foreignDelivery), isNull);
+    final fallback = await pushDestination(testApi, PushKind.chat, deliveryId: serverDownDelivery);
+    expect(fallback, isNotNull);
+
+    final timeoutApi = _Api(client: MockClient((request) async {
+      if (request.url.path.endsWith('/target')) {
+        throw TimeoutException('slow');
+      }
+      if (request.url.path == '/chat/conversations') {
+        return jsonResponse([
+          {'id': 'c-1', 'type': 'DIRECT', 'title': 'Single unread', 'isParticipant': true, 'unreadCount': 1},
+        ]);
+      }
+      return jsonResponse({'message': 'Not Found'}, 404);
+    }))
+      ..setAuthToken(token);
+    addTearDown(timeoutApi.dispose);
+    expect(await pushDestination(timeoutApi, PushKind.chat, deliveryId: serverDownDelivery), isNotNull);
+  });
+
+  test('sign-out or account switch fences deliveryId and in-flight target lookup', () async {
+    const delivery = '66666666-6666-4666-8666-666666666666';
+    final tokenA =
+        'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-a'})))}.s';
+    final tokenB =
+        'h.${base64Url.encode(utf8.encode(jsonEncode({'sub': 'u-b'})))}.s';
+    final delayed = Completer<void>();
+    final switchApi = _Api(client: MockClient((request) async {
+      if (request.url.path == '/notifications/deliveries/$delivery/target') {
+        await delayed.future;
+        return jsonResponse({'kind': 'event', 'id': '77777777-7777-4777-8777-777777777777'});
+      }
+      return jsonResponse({'message': 'Not Found'}, 404);
+    }))
+      ..setAuthToken(tokenA);
+    addTearDown(switchApi.dispose);
+
+    final switchRouter = NativePushInboxRouter(switchApi, events);
+    addTearDown(switchRouter.close);
+    events.openedKind = PushKind.newEvent;
+    events.openedDeliveryId = delivery;
+    await switchRouter.start();
+    events.taps.add(null);
+    expect(switchRouter.openedDeliveryId, delivery);
+
+    final inFlight = pushDestination(switchApi, PushKind.newEvent, deliveryId: delivery);
+    switchApi.setAuthToken(tokenB);
+    expect(switchRouter.openedDeliveryId, isNull);
+    delayed.complete();
+    expect(await inFlight, isNull);
   });
 }

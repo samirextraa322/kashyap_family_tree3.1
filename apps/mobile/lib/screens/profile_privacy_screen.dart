@@ -18,13 +18,15 @@ class ProfilePrivacyScreen extends StatefulWidget {
   State<ProfilePrivacyScreen> createState() => _ProfilePrivacyScreenState();
 }
 
+/// The server's scopes, widest first, in plain words. PUBLIC is offered only
+/// to someone who already has it on their name and details: the server treats
+/// it like "everyone" for the other fields.
 enum _Visibility {
-  private('PRIVATE', 'गोप्य', 'Private'),
-  family('IMMEDIATE_FAMILY', 'प्रमाणित नजिकको परिवार',
-      'Verified immediate family'),
-  relatives('RELATIVES', 'नातेदार', 'Relatives'),
-  community('VERIFIED_COMMUNITY', 'प्रमाणित समुदाय', 'Verified community'),
-  public('PUBLIC', 'सार्वजनिक', 'Public');
+  public('PUBLIC', 'जोसुकैले', 'Anyone'),
+  community('VERIFIED_COMMUNITY', 'मेरा नातेदार', 'My relatives'),
+  relatives('RELATIVES', 'मेरा नातेदार', 'My relatives'),
+  family('IMMEDIATE_FAMILY', 'नजिकको परिवार मात्र', 'Close family only'),
+  private('PRIVATE', 'म मात्र', 'Only me');
 
   const _Visibility(this.code, this.ne, this.en);
 
@@ -33,6 +35,76 @@ enum _Visibility {
   final String en;
 
   String label(BuildContext context) => context.launchText(ne: ne, en: en);
+}
+
+/// The choices that differ for one field, widest first. "Anyone" is not offered
+/// here; it is shown only while it is still what the server keeps.
+List<_Visibility> _choices(String field, _Visibility? saved) => [
+      if (saved == _Visibility.public) _Visibility.public,
+      if (field == 'contactVisibility')
+        _Visibility.community
+      else ...[_Visibility.relatives, _Visibility.family],
+      _Visibility.private,
+    ];
+
+/// The choice on the page for what the server keeps.
+_Visibility _shownAs(String field, _Visibility saved) {
+  if (saved == _Visibility.public) return saved;
+  if (field == 'contactVisibility') {
+    return saved == _Visibility.community ? saved : _Visibility.private;
+  }
+  return saved == _Visibility.community ? _Visibility.relatives : saved;
+}
+
+/// What the server does with one choice for one field. Keep these in step with
+/// the privacy engine, the birthday policy and community sharing: never
+/// promise more or less than they do.
+String _meaning(BuildContext context, String field, _Visibility scope) {
+  final copy = context.launchText;
+  if (field == 'contactVisibility') {
+    if (scope == _Visibility.public) {
+      return copy(
+          ne: 'तपाईंले आफ्नो पोस्टमा नम्बर साझा गर्न रोज्दा त्यो पोस्टमा तपाईंको नाम देख्ने सबैले देख्छन्।',
+          en: 'Seen on a post of yours where you choose to share it, by everyone who sees your name there.');
+    }
+    return scope == _Visibility.community
+        ? copy(
+            ne: 'तपाईंले आफ्नो पोस्टमा नम्बर साझा गर्न रोज्दा मात्र नातेदारले देख्छन्।',
+            en: 'Relatives see it only on a post of yours where you choose to share your number.',
+          )
+        : copy(
+            ne: 'अरू सदस्यले तपाईंको नम्बर देख्दैनन्, तपाईंका पोस्टमा पनि देखिँदैन।',
+            en: 'Other members cannot see your number, not on your posts either.',
+          );
+  }
+  final birthday = field == 'dobVisibility';
+  final seen = switch (scope) {
+    _Visibility.public => copy(
+        ne: 'तपाईंको प्रोफाइल खोल्न सक्ने सबैले देख्न सक्छन्।',
+        en: 'Everyone who can open your profile can see it.'),
+    _Visibility.family => copy(
+        ne: 'आमाबुबा, छोराछोरी, श्रीमान्/श्रीमती र पारिवारिक एडमिनले देख्न सक्छन्।',
+        en: 'Your parents, children, spouse and family admins can see it.'),
+    _Visibility.private => birthday
+        ? copy(
+            ne: 'अरू कसैले दिन देख्दैन र जन्मदिनको सम्झना पठाइँदैन।',
+            en: 'No one else sees the day, and no birthday reminder is sent.')
+        : copy(
+            ne: 'अरू सदस्यले देख्दैनन्।', en: 'Other members cannot see it.'),
+    _ => birthday
+        ? copy(
+            ne: 'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्, र नातेदारले सम्झना पाउन सक्छन्।',
+            en: 'Relatives and family admins can see it, and relatives can be reminded.')
+        : copy(
+            ne: 'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्।',
+            en: 'Relatives and family admins can see it.'),
+  };
+  if (!birthday ||
+      scope == _Visibility.relatives ||
+      scope == _Visibility.public) {
+    return seen;
+  }
+  return '$seen ${copy(ne: 'जन्म वर्ष भने देखिन सक्छ।', en: 'Your birth year can still be shown.')}';
 }
 
 enum _Notice { loadFailed, saved, saveFailed }
@@ -136,7 +208,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         for (final key in [
           'profileVisibility',
           'contactVisibility',
-          'addressVisibility'
+          'addressVisibility',
+          'dobVisibility'
         ]) {
           final raw = privacy[key];
           _Visibility? matched;
@@ -229,7 +302,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     };
   }
 
-  Widget _scopeField(String key, String title, String description) {
+  Widget _scopeField(String key, String title) {
     final value = _scopes[key];
     final hasUnknown = _unknownScopes.containsKey(key);
     final copy = context.launchText;
@@ -237,54 +310,58 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     if (value == null) {
       helper = hasUnknown
           ? copy(
-              ne: 'हालको सर्भर मान चिनिएन। तपाईंले नबदलेसम्म यो यथावत् रहनेछ।',
-              en: 'Current setting is unrecognised and will stay unchanged unless you choose another.',
+              ne: 'हालको सेटिङ चिनिएन। तपाईंले नबदलेसम्म यो यथावत् रहनेछ।',
+              en: 'Your current setting is not recognised. It stays as it is unless you choose another.',
             )
           : copy(
-              ne: 'दायरा पुष्टि भएन। विवरण मात्र सुरक्षित गर्न सक्नुहुन्छ।',
-              en: 'Visibility unavailable. You can still save your details.',
+              ne: 'यो सेटिङ अहिले देखिएन। अरू विवरण सुरक्षित गर्न सक्नुहुन्छ।',
+              en: 'This setting could not be read. You can still save your details.',
             );
-    } else if (value == _Visibility.relatives) {
-      helper =
-          '$description ${copy(ne: '“नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्, नजिकको परिवार मात्र होइन।', en: '“Relatives” includes wider family up to a set number of generations, not only your close family.')}';
     } else {
-      helper = description;
+      helper = _meaning(context, key, _shownAs(key, value));
     }
+    final shown = value == null ? null : _shownAs(key, value);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<_Visibility>(
-        key: ValueKey(key),
-        initialValue: value,
-        isExpanded: true,
-        hint: value == null && hasUnknown
-            ? Text(
-                copy(
-                  ne: 'अज्ञात विकल्प (यथावत् राखिएको)',
-                  en: 'Unrecognised option (kept unchanged)',
-                ),
-                overflow: TextOverflow.ellipsis,
-              )
-            : null,
-        decoration: InputDecoration(
-          labelText: title,
-          helperText: helper,
-          helperMaxLines: 4,
-        ),
-        items: [
-          for (final scope in _Visibility.values)
-            DropdownMenuItem(
-              value: scope,
-              child:
-                  Text(scope.label(context), overflow: TextOverflow.ellipsis),
-            ),
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<_Visibility>(
+            key: ValueKey(key),
+            initialValue: shown,
+            isExpanded: true,
+            // Large text wraps onto a second line instead of being cut.
+            isDense: false,
+            itemHeight: null,
+            hint: value == null && hasUnknown
+                ? Text(copy(
+                    ne: 'अज्ञात विकल्प (यथावत् राखिएको)',
+                    en: 'Unrecognised option (kept unchanged)',
+                  ))
+                : null,
+            items: [
+              for (final scope in _choices(key, _savedScopes[key]))
+                  DropdownMenuItem(
+                    value: scope,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(scope.label(context)),
+                    ),
+                  ),
+            ],
+            onChanged: !_editable || (value == null && !hasUnknown)
+                ? null
+                : (selected) {
+                    if (_editable && selected != null && selected != shown) {
+                      setState(() => _scopes[key] = selected);
+                    }
+                  },
+          ),
+          const SizedBox(height: 6),
+          Text(helper, style: Theme.of(context).textTheme.bodySmall),
         ],
-        onChanged: !_editable || (value == null && !hasUnknown)
-            ? null
-            : (selected) {
-                if (_editable && selected != null) {
-                  setState(() => _scopes[key] = selected);
-                }
-              },
       ),
     );
   }
@@ -374,8 +451,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
             icon: Icons.lock_outline,
             subtitle: _linked
                 ? copy(
-                    ne: 'कसले के देख्ने भनी छान्नुहोस्। “नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। सुरक्षा र उमेरसम्बन्धी नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
-                    en: 'Choose who can see each kind of information. “Relatives” means family up to a set number of generations. Safety and age rules can show it to even fewer people.',
+                    ne: '“मेरा नातेदार” मा तोकिएको पुस्तासम्मका आफन्त पर्छन्। उमेर र सुरक्षाका नियमले अझ कम व्यक्तिलाई देखाउन सक्छन्।',
+                    en: '“My relatives” means family up to a set number of generations. Age and safety rules can show it to even fewer people.',
                   )
                 : copy(
                     ne: 'तपाईंको ठेगाना, पेशा, शिक्षा र परिचय समुदायको प्रोफाइलमा देखाइँदैनन्। परिवारसँग जोडिएपछि वंशावलीमा भएका विवरणको पहुँच यहाँ हेर्न र बदल्न सक्नुहुन्छ।',
@@ -383,41 +460,33 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   ),
           ),
           if (_linked) ...[
-            if (_inLine != null) ...[
-              FamilyVisibilityChoice(
-                value: FamilyVisibility.of(
-                    _scopes['profileVisibility']?.code, _inLine!),
-                onChanged: !_editable
-                    ? null
-                    : (choice) => setState(() {
-                          _inLine = choice.showInFamilyLine;
-                          _scopes['profileVisibility'] = _Visibility.values
-                              .firstWhere((v) => v.code == choice.scope);
-                        }),
-              ),
-              const SizedBox(height: 16),
-            ],
-            _scopeField(
-              'profileVisibility',
-              copy(ne: 'वंशावली प्रोफाइल', en: 'Genealogy profile'),
-              copy(
-                  ne: 'नाम, परिचय, पेशा र शिक्षाजस्ता प्रोफाइल विवरण।',
-                  en: 'Profile details such as your name, biography, occupation and education.'),
+            FamilyVisibilityChoice(
+              value: _scopes['profileVisibility'] == null
+                  ? null
+                  : FamilyVisibility.of(
+                      _scopes['profileVisibility']!.code, _inLine ?? false),
+              // An older server does not know the family line yet.
+              lineKnown: _inLine != null,
+              onChanged: !_editable ||
+                      (_scopes['profileVisibility'] == null &&
+                          !_unknownScopes.containsKey('profileVisibility'))
+                  ? null
+                  : (choice) {
+                      if (!_editable) return;
+                      setState(() {
+                        if (_inLine != null) _inLine = choice.showInFamilyLine;
+                        _scopes['profileVisibility'] = _Visibility.values
+                            .firstWhere((v) => v.code == choice.scope);
+                      });
+                    },
             ),
+            const SizedBox(height: 18),
+            _scopeField('contactVisibility',
+                copy(ne: 'मेरो फोन नम्बर', en: 'My phone number')),
             _scopeField(
-              'contactVisibility',
-              copy(ne: 'फोन नम्बर', en: 'Phone number'),
-              copy(
-                  ne: 'तपाईंको फोन नम्बर कसले हेर्न सक्छ।',
-                  en: 'Who can see your phone number.'),
-            ),
+                'addressVisibility', copy(ne: 'मेरो ठेगाना', en: 'My address')),
             _scopeField(
-              'addressVisibility',
-              copy(ne: 'हालको ठेगाना', en: 'Current address'),
-              copy(
-                  ne: 'तपाईंको हालको ठेगाना कसले हेर्न सक्छ।',
-                  en: 'Who can see your current address.'),
-            ),
+                'dobVisibility', copy(ne: 'मेरो जन्मदिन', en: 'My birthday')),
           ],
           HeritageHeading(copy(ne: 'व्यक्तिगत विवरण', en: 'Personal details')),
           ProfilePhotoEditor(

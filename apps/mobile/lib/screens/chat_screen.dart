@@ -29,6 +29,7 @@ import '../widgets/look/look_parts.dart';
 import '../localization/chat_group_labels.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
+import '../widgets/pull_to_refresh.dart';
 
 /// Opens (or creates) a direct conversation with [personId] and pushes
 /// [ChatConversationScreen] with an optional [initialDraft] placed in the
@@ -376,18 +377,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              tooltip: locale.refreshIndicatorSemanticLabel,
-              onPressed: _busy || _access == SocialAccess.checking ? null : _load,
-              style: IconButton.styleFrom(
-                backgroundColor: context.colors.stone,
-                minimumSize: const Size(48, 48),
-              ),
-              icon: Icon(Icons.refresh, color: context.colors.text),
-            ),
-          ),
         ],
       ),
       floatingActionButton: !admitted
@@ -401,7 +390,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
       body: _access == SocialAccess.checking
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : PullToRefresh(
               onRefresh: _busy ? () async {} : _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),

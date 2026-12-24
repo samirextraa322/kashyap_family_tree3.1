@@ -407,9 +407,17 @@ void main() {
       await tester.pumpWidget(screen(_Backend().api(), _now));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsNothing);
+      // The chosen side is a whole pill, not a segment with a square edge.
+      expect(
+          tester
+              .widget<Material>(find.byKey(const ValueKey('events-upcoming')))
+              .shape,
+          const StadiumBorder());
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+      expect(find.text('On this day'), findsOneWidget);
+      expect(find.text('Day agenda'), findsNothing);
       expect(find.byType(AppBar), findsOneWidget);
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
@@ -422,11 +430,27 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, Sita'), findsOneWidget);
+      expect(find.text('Namaste, Sita'), findsOneWidget);
       expect(find.text('Thu, 24 Dec 2026'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-guidance')), findsNothing);
       expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
       expect(find.text('Messages'), findsNothing);
+    });
+
+    testWidgets('a long name stays on one greeting line on a narrow phone',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(_home(
+          (_Backend()..name = 'Bishweshwarprasadnarayan Sharma').api()));
+      await tester.pumpAndSettle();
+      final greeting = find.byKey(const Key('home-greeting'));
+      expect(greeting, findsOneWidget);
+      // One line of the heading style.
+      expect(tester.getSize(greeting).height, lessThan(48));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('keeps the guidance card when not linked', (tester) async {
@@ -490,7 +514,7 @@ void main() {
       });
     }
 
-    testWidgets('shows at most three more rows and no age or year',
+    testWidgets('today/tomorrow shows only days 0 and 1 and never leaks age or year',
         (tester) async {
       final backend = _Backend()
         ..birthdays = [
@@ -503,8 +527,8 @@ void main() {
         ];
       await tester.pumpWidget(_home(backend.api()));
       await tester.pumpAndSettle();
-      expect(find.text('Relative 3'), findsOneWidget);
-      expect(find.text('Relative 4'), findsNothing);
+      expect(_inNext(find.text('Relative 0')), findsOneWidget);
+      expect(find.text('Relative 3'), findsNothing);
       for (final text in tester.widgetList<Text>(find.byType(Text))) {
         expect(text.data ?? '', isNot(contains('1955')));
         expect(text.data ?? '', isNot(contains('71')));
@@ -542,59 +566,26 @@ void main() {
       expect(_inNext(find.text('Send wishes')), findsOneWidget);
     });
 
-    testWidgets('a quiet day shows the next event', (tester) async {
+    testWidgets('a later event appears in Family news instead of the today/tomorrow hero',
+        (tester) async {
       final backend = _Backend()
         ..events = [
           _event('e-1', 'Fictional gathering', '2027-01-02T04:15:00Z')
         ];
       await tester.pumpWidget(_home(backend.api()));
       await tester.pumpAndSettle();
-      expect(_inNext(find.text('Fictional gathering')), findsOneWidget);
-      expect(_inNext(find.text('Fictional hall')), findsOneWidget);
-      expect(_inNext(find.text('See event')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
+      expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.byType(ArchFrame), findsNothing);
     });
 
-    testWidgets('an empty month without a photo asks for one', (tester) async {
+    testWidgets('an empty month shows the Family news footer and composer',
+        (tester) async {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
-      expect(find.text('No family dates in the next 30 days'), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-add-photo')), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-add-relative')), findsNothing);
-      expect(find.byKey(const ValueKey('home-add-event')), findsNothing);
-    });
-
-    testWidgets('with a photo and no family it asks to add a relative',
-        (tester) async {
-      await tester
-          .pumpWidget(_home((_Backend()..avatar = 'asset-1').api()));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('home-add-relative')), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-add-event')), findsNothing);
-    });
-
-    testWidgets('with a photo and family it offers to add an event',
-        (tester) async {
-      final backend = _Backend()
-        ..avatar = 'asset-1'
-        ..children = [
-          {
-            'id': 'r-1',
-            'personId': 'p-child',
-            'parentType': 'BIOLOGICAL',
-            'person': {
-              'id': 'p-child',
-              'primaryNameNepali': 'हरि',
-              'primaryNameEnglish': 'Hari',
-              'gender': 'MALE',
-              'livingStatus': 'LIVING',
-            },
-          }
-        ];
-      await tester.pumpWidget(_home(backend.api()));
-      await tester.pumpAndSettle();
-      expect(find.text('Add a family event'), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-add-relative')), findsNothing);
+      expect(find.byKey(const ValueKey('home-composer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-feed-footer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
     });
 
     testWidgets('drops dates that arrive after the session changed',
@@ -694,7 +685,7 @@ void main() {
         await tester
             .pumpWidget(_home(backend.api(), locale: Locale(language)));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('home-next-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home-feed-top')), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

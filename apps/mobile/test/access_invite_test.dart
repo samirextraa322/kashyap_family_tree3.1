@@ -26,15 +26,41 @@ void main() {
       Object? list,
       required Future<http.Response> Function(http.Request) onPost}) async {
     final api = GenealogyApiService(
-        client: MockClient((request) async => request.method == 'GET'
-            ? jsonResponse(list ?? {'items': items, 'nextCursor': null})
-            : await onPost(request)))
+        client: MockClient((request) async => request.url.path ==
+                '/capabilities'
+            ? jsonResponse({'accessInvitesEnforced': true})
+            : request.method == 'GET'
+                ? jsonResponse(list ?? {'items': items, 'nextCursor': null})
+                : await onPost(request)))
       ..setAuthToken('fictional-session');
     addTearDown(api.dispose);
+    // Tall enough that the whole page is built.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1400);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(MaterialApp(home: AccessInviteScreen(api: api)));
     await tester.pumpAndSettle();
     return api;
   }
+
+  testWidgets('open sign-in offers no email invite and asks for none',
+      (tester) async {
+    final paths = <String>[];
+    final api = GenealogyApiService(client: MockClient((request) async {
+      paths.add(request.url.path);
+      return jsonResponse(<String, dynamic>{});
+    }))
+      ..setAuthToken('fictional-session');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: AccessInviteScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow by email'), findsNothing);
+    expect(find.text('My invites'), findsNothing);
+    expect(find.byKey(email), findsNothing);
+    expect(paths.where((p) => p.startsWith('/auth/access-invites')), isEmpty);
+    expect(find.byKey(const Key('access-invite-share')), findsOneWidget);
+  });
 
   testWidgets('invites one email and says that no email is sent', (tester) async {
     var writes = 0;

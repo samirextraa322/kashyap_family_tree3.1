@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class CulturalContentScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -64,25 +65,11 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
               )
             : null,
         title: Text(copy(ne: 'संस्कृति', en: 'Culture')),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              tooltip: copy(
-                ne: 'सांस्कृतिक सामग्री पुनः लोड गर्नुहोस्',
-                en: 'Refresh cultural content',
-              ),
-              style: IconButton.styleFrom(
-                backgroundColor: context.colors.stone,
-                minimumSize: const Size(48, 48),
-              ),
-              onPressed: _loading ? null : _load,
-              icon: Icon(Icons.refresh, color: context.colors.text),
-            ),
-          ),
-        ],
       ),
-      body: ListView(
+      body: PullToRefresh(
+        onRefresh: _load,
+        label: copy(ne: 'सांस्कृतिक सामग्री पुनः लोड गर्नुहोस्', en: 'Refresh cultural content'),
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
           // Nothing to search until something has been published.
@@ -193,7 +180,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
             ),
           ],
         ],
-      ),
+      )),
     );
   }
 }

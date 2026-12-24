@@ -138,10 +138,15 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
       dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6SAAAAABJRU5ErkJggg==',
       documentType: 'family_photo', evidenceNoticeAccepted: true});
     const id = uploaded.mediaAssetId;
+    const body = {targetPersonId: personId, type: 'EDIT_PERSON', proposedChanges: {birthPlace: 'Synthetic place'},
+      reason: 'Fictional evidence authorization regression', evidenceAssetIds: [id]};
+    // A guest cannot see this person, so they are answered as if the person did not exist.
+    await request(app.getHttpServer()).post('/change-requests').set('Authorization', `Bearer ${owner.token}`).send(body).expect(404);
+    await db.query("INSERT INTO user_roles(user_id, role) VALUES($1, 'VERIFIED_MEMBER')", [owner.id]);
+    // A member outside this person's family sees them only on an open page.
     await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [personId]);
     const proposal = (await request(app.getHttpServer()).post('/change-requests').set('Authorization', `Bearer ${owner.token}`)
-      .send({targetPersonId: personId, type: 'EDIT_PERSON', proposedChanges: {birthPlace: 'Synthetic place'},
-        reason: 'Fictional evidence authorization regression', evidenceAssetIds: [id]}).expect(201)).body;
+      .send(body).expect(201)).body;
     const route = `/change-requests/${proposal.id}/evidence`;
     await request(app.getHttpServer()).get(route).set('Authorization', `Bearer ${reviewer.token}`)
       .expect('Cache-Control', 'private, no-store').expect(200, [{id, mimeType: 'image/png'}]);

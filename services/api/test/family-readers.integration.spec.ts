@@ -56,6 +56,17 @@ describe('Family circles on every page (PostgreSQL/HTTP)', () => {
     }
   });
 
+  it('people to invite: a hidden member with a matching name neither shows nor breaks the list', async () => {
+    const found = await get('C1', '/calendar/invitees?q=Madeup&audienceScope=INVITED_ONLY').expect(200);
+    const names = found.body.map((r: { personId: string }) => nameOf(r.personId));
+    // C1 sees A2 and X1; from L1's side A2 and X1 are not there, and the list still answers.
+    expect(names).toEqual(expect.arrayContaining(['A2', 'X1']));
+    const other = await get('L1', '/calendar/invitees?q=Madeup&audienceScope=INVITED_ONLY').expect(200);
+    const seen = other.body.map((r: { personId: string }) => nameOf(r.personId));
+    expect(seen).toContain('C1');
+    for (const hidden of ['A2', 'X1']) expect(seen).not.toContain(hidden);
+  });
+
   it('answers a hidden and an unknown id in similar time', async () => {
     const time = async (x: () => string) => {
       const runs: number[] = [];

@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 import '../../services/calendar_time.dart';
 
 const _nepaliMonths = [
@@ -45,8 +47,7 @@ String _digits(int value, {required bool nepali}) {
 String communityAuthorName(Object? raw, {required bool nepali}) {
   if (raw is String) {
     final trimmed = raw.trim();
-    if (trimmed.isNotEmpty &&
-        trimmed.toLowerCase() != 'community member') {
+    if (trimmed.isNotEmpty && trimmed.toLowerCase() != 'community member') {
       return trimmed;
     }
   }
@@ -91,11 +92,7 @@ String communityRelativeTime(
       createdWall.month,
       createdWall.day,
     );
-    final nowDay = DateTime.utc(
-      nowWall.year,
-      nowWall.month,
-      nowWall.day,
-    );
+    final nowDay = DateTime.utc(nowWall.year, nowWall.month, nowWall.day);
     final dayDiff = nowDay.difference(createdDay).inDays;
     if (dayDiff == 0) {
       final hours = diff.inHours < 1 ? 1 : diff.inHours;
@@ -214,3 +211,23 @@ String communityReportText(Object? code, {required bool nepali}) =>
       'SPAM' => nepali ? 'अनावश्यक सन्देश' : 'Spam',
       _ => nepali ? 'अन्य' : 'Other',
     };
+
+/// The title sent for a post written without one: its first line, cut at a
+/// word so it stays short.
+String communityTitleFrom(String content) {
+  final line = content.trim().split('\n').first.trim();
+  if (line.characters.length <= 60) return line;
+  final head = line.characters.take(61).toString();
+  final space = head.lastIndexOf(' ');
+  return space > 0
+      ? head.substring(0, space).trim()
+      : line.characters.take(60).toString();
+}
+
+/// False when the title only repeats how the post begins.
+bool communityShowsTitle(Map post) {
+  String plain(Object? value) =>
+      (value?.toString() ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final title = plain(post['title']);
+  return title.isNotEmpty && !plain(post['content']).startsWith(title);
+}

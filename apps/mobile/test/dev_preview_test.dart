@@ -124,8 +124,10 @@ void main() {
     expect(api.repository.inbox.single['readAt'], isNotNull);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Mark unread'), findsOneWidget);
-    await tester.tap(find.byTooltip('Mark unread'));
+    expect(find.text('Mark unread'), findsNothing);
+    await tester.longPress(notice);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark unread'));
     await tester.pumpAndSettle();
     expect(api.repository.inbox.single['readAt'], isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -146,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text('OFFLINE SYNTHETIC PREVIEW · नमूना मात्र'), findsOneWidget);
-    expect(find.text('Welcome, Synthetic'), findsOneWidget);
+    expect(find.text('Namaste, Synthetic'), findsOneWidget);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 740);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -222,7 +224,7 @@ void main() {
       'Claim form',
       'Profile requests',
       'Change proposal form',
-      'My corrections',
+      'Additions and changes',
       'Approved cultural content',
       'Administration / role inspection',
       'Locations and maps'

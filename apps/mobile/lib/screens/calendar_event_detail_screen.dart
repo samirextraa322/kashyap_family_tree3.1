@@ -19,6 +19,7 @@ import 'events/calendar_event_history_screen.dart';
 import 'events/event_roster.dart';
 import 'events/event_roster_screen.dart';
 import 'events/event_summary.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class CalendarEventDetailScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -365,12 +366,6 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             ? null
             : Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
         actions: [
-          IconButton(
-              tooltip:
-                  copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Refresh'),
-              style: round,
-              onPressed: _busy || !calendarSessionCurrent ? null : _load,
-              icon: const Icon(Icons.refresh)),
           if (calendarSessionCurrent && event?['canManage'] == true)
             PopupMenuButton<String>(
               key: const ValueKey('detail-menu'),
@@ -559,7 +554,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         }
         return false;
       },
-      child: ListView(padding: EdgeInsets.zero, children: [
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: EdgeInsets.zero, children: [
         Stack(children: [
           Image.asset('assets/heritage/window.jpg',
               height: photo,
@@ -595,11 +590,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             ? Center(
                 child: Text(calendarSessionChangedMessage(
                     nepali: context.usesNepali)))
-            : event != null
+            : PullToRefresh(
+                onRefresh: () async { if (!_busy && calendarSessionCurrent) await _load(); },
+                label: context.launchText(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Refresh'),
+                child: event != null
                 ? _page(context, event)
-                : ListView(padding: const EdgeInsets.all(16), children: [
+                : ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
                     if (_busy) const LinearProgressIndicator(),
                     ..._errorBlock(context),
-                  ]));
+                  ])));
   }
 }

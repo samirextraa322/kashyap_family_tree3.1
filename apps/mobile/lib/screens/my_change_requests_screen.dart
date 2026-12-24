@@ -9,6 +9,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/pull_to_refresh.dart';
 
 const _correctableTypes = {
   'EDIT_PERSON',
@@ -164,7 +165,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   /// Best effort: a person the member can no longer see stays unnamed.
   Future<void> _loadNames(int epoch) async {
     final ids = {
-      for (final item in _items)
+      for (final item in [..._items, if (_selected != null) _selected!])
         if (item['targetPersonId'] case final String id) id,
     };
     for (final id in ids) {
@@ -241,6 +242,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             _deathYear.text =
                 result['proposedChanges']['deathYearBs']?.toString() ?? '';
           });
+          unawaited(_loadNames(epoch));
         }
       }
     } catch (_) {
@@ -349,6 +351,93 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               en: 'Waiting for a relative or an admin')
           : changeStatusLabel(context, item['status']);
 
+  /// The name typed for a new person, or null for any other request.
+  String? _newName(BuildContext context, Map item) {
+    final proposed = item['proposedChanges'];
+    if (proposed is! Map || !_namedRelativeProposal(item['type'])) return null;
+    String? text(String key) {
+      final value = proposed[key];
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
+    final nepali = text('primaryNameNepali');
+    final english = text('primaryNameEnglish');
+    return context.usesNepali ? nepali ?? english : english ?? nepali;
+  }
+
+  String _title(BuildContext context, Map item) {
+    final name = _newName(context, item);
+    final type = changeTypeLabel(context, item['type']);
+    return name == null ? type : '$type: $name';
+  }
+
+  /// The app writes its own line when the member leaves the note empty.
+  bool _hasNote(Map item) {
+    final note = item['reason']?.toString().trim() ?? '';
+    return note.isNotEmpty &&
+        !const {'No note was given.', 'टिप्पणी दिइएको छैन।'}.contains(note);
+  }
+
+  /// What was asked, in the member's own words, so the page is never empty.
+  List<Widget> _facts(BuildContext context, Map row) {
+    final copy = context.launchText;
+    final proposed = row['proposedChanges'] as Map;
+    String value(String key) => proposed[key]?.toString().trim() ?? '';
+    String first(List<String> keys) =>
+        keys.map(value).firstWhere((v) => v.isNotEmpty, orElse: () => '');
+    final person = _names[row['targetPersonId']];
+    final name = _newName(context, row);
+    final gender = switch (value('gender')) {
+      'MALE' => copy(ne: 'पुरुष', en: 'Male'),
+      'FEMALE' => copy(ne: 'महिला', en: 'Female'),
+      'OTHER' => copy(ne: 'अन्य', en: 'Other'),
+      _ => '',
+    };
+    final rows = [
+      if (name != null) (copy(ne: 'नाम', en: 'Name'), name),
+      if (person != null)
+        (
+          _namedRelativeProposal(row['type'])
+              ? copy(ne: 'कसको परिवारमा', en: 'Added to')
+              : copy(ne: 'व्यक्ति', en: 'Person'),
+          person.displayName(context.usesNepali)
+        ),
+      (copy(ne: 'लिङ्ग', en: 'Gender'), gender),
+      (
+        copy(ne: 'जन्म (वि.सं.)', en: 'Born (BS)'),
+        first(['birthDateBs', 'birthYearBs'])
+      ),
+      (copy(ne: 'जन्म (ई.सं.)', en: 'Born (AD)'), value('birthDateAd')),
+      (
+        copy(ne: 'मृत्यु (वि.सं.)', en: 'Passed away (BS)'),
+        first(['deathDateBs', 'deathYearBs'])
+      ),
+      (copy(ne: 'जन्मस्थान', en: 'Birth place'), value('birthPlace')),
+      (copy(ne: 'पेशा', en: 'Occupation'), value('occupation')),
+      (
+        copy(ne: 'पठाएको', en: 'Sent'),
+        friendlyDateTime(row['createdAt'], nepali: context.usesNepali)
+      ),
+    ];
+    return [
+      for (final (label, text) in rows)
+        if (text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: Theme.of(context).textTheme.bodySmall),
+                  Text(text, style: Theme.of(context).textTheme.bodyLarge),
+                ],
+              ),
+            ),
+          ),
+      const SizedBox(height: 14),
+    ];
+  }
+
   Future<void> _withdraw() async {
     final row = _selected;
     if (!_current || _busy || row == null) return;
@@ -400,7 +489,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     return Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'मेरा संशोधनहरू', en: 'My corrections')),
+            title: Text(copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes')),
             actions: [
               if (_id != null)
                 IconButton(
@@ -412,12 +501,14 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                             _load();
                           },
                     icon: const Icon(Icons.list)),
-              IconButton(
-                  tooltip: copy(ne: 'अनुरोध पुनः लोड गर्नुहोस्', en: 'Refresh'),
-                  onPressed: _busy || !_current ? null : _load,
-                  icon: const Icon(Icons.refresh))
             ]),
-        body: ListView(padding: const EdgeInsets.all(20), children: [
+        body: PullToRefresh(
+            onRefresh: () async {
+              if (!_busy) await _load();
+            },
+            child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20), children: [
           if (_busy) const LinearProgressIndicator(),
           if (errorMessage != null) Text(errorMessage),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
@@ -426,7 +517,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             Card(
                 child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
-                    title: Text(changeTypeLabel(context, item['type'])),
+                    title: Text(_title(context, item)),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -436,7 +527,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                           friendlyDateTime(item['createdAt'],
                               nepali: context.usesNepali),
                         ].join(' · ')),
-                        if ((item['reason']?.toString() ?? '').isNotEmpty)
+                        if (_hasNote(item))
                           Text(item['reason'].toString()),
                         const SizedBox(height: 8),
                         SoftPill(_status(context, item),
@@ -452,6 +543,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: SoftPill('${changeTypeLabel(context, row['type'])} · ${_status(context, row)}')),
+            if (!editable) ..._facts(context, row),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)
@@ -567,8 +659,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   key: const ValueKey('proposal-resubmit'),
                   onPressed: _busy ? null : _resubmit,
                   child: Text(copy(ne: 'पुनः पेश गर्नुहोस्', en: 'Resubmit'))),
-            ] else
-              Text(row['reason']?.toString() ?? ''),
+            ] else if (_hasNote(row))
+              Text(row['reason'].toString()),
             if (_parentProposal(row['type']) && !_supportedParentShape(row))
               Text(copy(
                   ne: 'यो सम्बन्ध प्रस्तावको प्रकार यहाँ संशोधन गर्न मिल्दैन। प्रशासनसँग समन्वय गर्नुहोस्।',
@@ -585,6 +677,6 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   onPressed: _busy ? null : _withdraw,
                   child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'))),
           ],
-        ]));
+        ])));
   }
 }

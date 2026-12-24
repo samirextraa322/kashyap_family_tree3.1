@@ -94,8 +94,10 @@ class _FamilyCode {
       throw const FormatException('Malformed family code');
     }
     final code = raw['code'];
-    return _FamilyCode(raw['id'] as String,
-        DateTime.parse(raw['expiresAt'] as String), raw['useCount'] as int,
+    return _FamilyCode(
+        raw['id'] as String,
+        DateTime.parse(raw['expiresAt'] as String),
+        raw['useCount'] as int,
         code is String ? code : null);
   }
 
@@ -170,6 +172,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   bool _codesFailed = false;
   int _codeSerial = 0;
 
+  /// Email invites are offered only while signing in needs one.
+  bool _emailOn = false;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -177,8 +182,15 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
-    _load();
+    _loadEmailInvites();
     _loadCodes();
+  }
+
+  Future<void> _loadEmailInvites() async {
+    final enforced = (await widget.api.capabilities()).accessInvitesEnforced;
+    if (!_current || !enforced) return;
+    setState(() => _emailOn = true);
+    await _load();
   }
 
   @override
@@ -199,6 +211,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         _codesOn = false;
         _codes = [];
         _made = null;
+        _emailOn = false;
       });
     }
   }
@@ -336,8 +349,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       try {
         code = await _codeToShare();
       } catch (error) {
-        final reason =
-            error is ApiRequestException ? error.errorCode : null;
+        final reason = error is ApiRequestException ? error.errorCode : null;
         if (_current) {
           setState(() => _shareError = switch (reason) {
                 'FAMILY_CODE_LIMIT' => tooMany,
@@ -374,6 +386,117 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         setState(() => _sharing = false);
       }
     }
+  }
+
+  /// Shows the code on screen, to read out to a relative.
+  Future<void> _showCode() async {
+    if (!_current || _sharing) return;
+    final failed = context.launchText(
+      ne: 'कोड बनाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
+      en: 'Could not make your code. Try again.',
+    );
+    final tooMany = context.launchText(
+      ne: 'तपाईंका धेरै कोड छन्। तल एउटा पुरानो कोड रद्द गर्नुहोस्।',
+      en: 'You have too many codes. Cancel an old one below.',
+    );
+    setState(() {
+      _sharing = true;
+      _shareError = null;
+    });
+    try {
+      await _codeToShare();
+    } catch (error) {
+      if (_current) {
+        setState(() => _shareError = error is ApiRequestException &&
+                error.errorCode == 'FAMILY_CODE_LIMIT'
+            ? tooMany
+            : failed);
+      }
+    } finally {
+      if (_current) setState(() => _sharing = false);
+    }
+  }
+
+  /// The family code is the heart of the page: large, with one Share button.
+  Widget _hero(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final code = _made?.code;
+    final share = FilledButton.icon(
+      key: const Key('access-invite-share'),
+      onPressed: _sharing ? null : _shareInvitation,
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+      icon: const Icon(Icons.share_outlined),
+      label: Text(
+        _sharing
+            ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+            : copy(ne: 'निमन्त्रणा साझा गर्नुहोस्', en: 'Share invitation'),
+        textAlign: TextAlign.center,
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+      decoration: BoxDecoration(
+        color: context.colors.stone,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_codesOn) ...[
+            Text(
+              copy(ne: 'तपाईंको पारिवारिक कोड', en: 'Your family code'),
+              textAlign: TextAlign.center,
+              style: theme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            // One line at any text size: a split code is misread.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: code == null
+                  ? Text(
+                      '••••-••••',
+                      style: theme.displaySmall
+                          ?.copyWith(color: context.colors.muted),
+                    )
+                  : SelectableText(
+                      code,
+                      key: const Key('family-code-made'),
+                      maxLines: 1,
+                      style: theme.displaySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 2,
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            _codesOn
+                ? copy(
+                    ne: 'आफन्तले एपमा साइन इन गरेर यो कोड लेख्दा हाम्रो परिवार भेट्छन्। आफ्नै आफन्तलाई मात्र दिनुहोस्।',
+                    en: 'Your relative signs in to the app and types this code to find our family. Give it only to relatives.',
+                  )
+                : copy(
+                    ne: 'व्हाट्सएप, भाइबर वा एसएमएसबाट परिवारलाई सरल निर्देशन पठाउनुहोस्।',
+                    en: 'Send simple steps to your family by WhatsApp, Viber or SMS.',
+                  ),
+            textAlign: TextAlign.center,
+            style: theme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          share,
+          if (_codesOn && code == null)
+            TextButton(
+              key: const Key('family-code-show'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _sharing ? null : _showCode,
+              child: Text(
+                  copy(ne: 'कोड मात्र देखाउनुहोस्', en: 'Just show the code')),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _load({bool more = false}) async {
@@ -475,8 +598,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       ne: 'तपाईंलाई हाम्रो परिवारको एपमा निमन्त्रणा छ। एप खोल्नुहोस् र मैले निमन्त्रणा दिएको इमेलबाट साइन इन गर्नुहोस्।',
       en: 'You are invited to our family app. Open the app and sign in with the email address I invited.',
     );
-    final done =
-        context.launchText(ne: 'सन्देश कपी भयो', en: 'Message copied');
+    final done = context.launchText(ne: 'सन्देश कपी भयो', en: 'Message copied');
     final failed = context.launchText(
       ne: 'सन्देश कपी भएन',
       en: 'Could not copy the message',
@@ -597,10 +719,10 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   en: 'Works until ${friendlyDate(code.expiresAt.toLocal(), nepali: false)}')),
               Text(
                 code.useCount == 0
-                    ? copy(
-                        ne: 'अहिलेसम्म प्रयोग भएको छैन', en: 'Not used yet')
+                    ? copy(ne: 'अहिलेसम्म प्रयोग भएको छैन', en: 'Not used yet')
                     : copy(
-                        ne: '${localDigits('${code.useCount}', nepali: nepali)} पटक प्रयोग भयो',
+                        ne:
+                            '${localDigits('${code.useCount}', nepali: nepali)} पटक प्रयोग भयो',
                         en: code.useCount == 1
                             ? 'Used once'
                             : 'Used ${code.useCount} times'),
@@ -608,8 +730,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
               ),
               TextButton(
                 key: Key('family-code-cancel-${code.id}'),
-                style:
-                    TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: _busy ? null : () => _cancelCode(code),
                 child: Text(
                     copy(ne: 'यो कोड रद्द गर्नुहोस्', en: 'Cancel this code')),
@@ -623,8 +744,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
           child: Center(child: CircularProgressIndicator()),
         )
       else if (_codesFailed) ...[
-        Text(copy(
-            ne: 'कोडहरू देखाउन सकिएन।', en: 'Could not show your codes.')),
+        Text(
+            copy(ne: 'कोडहरू देखाउन सकिएन।', en: 'Could not show your codes.')),
         TextButton(
           key: const Key('family-code-retry'),
           onPressed: _loadCodes,
@@ -639,8 +760,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
 
   String _statusLabel(_Invite invite) {
     final copy = context.launchText;
-    final date = friendlyDate(invite.expiresAt.toLocal(),
-        nepali: context.usesNepali);
+    final date =
+        friendlyDate(invite.expiresAt.toLocal(), nepali: context.usesNepali);
     return switch (invite.status) {
       'issued' => copy(ne: 'खुला · $date सम्म', en: 'Open · until $date'),
       'used' => copy(ne: 'प्रयोग भयो', en: 'Used'),
@@ -656,7 +777,8 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       return Scaffold(
         body: Center(
           child: Text(
-            context.launchText(ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'),
+            context.launchText(
+                ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'),
           ),
         ),
       );
@@ -670,75 +792,24 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       ),
       body: SafeArea(
         child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-            children: [
-              FilledButton.icon(
-                key: const Key('access-invite-share'),
-                onPressed: _sharing ? null : _shareInvitation,
-                icon: const Icon(Icons.share_outlined),
-                label: Text(
-                  _sharing
-                      ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                      : copy(
-                          ne: 'निमन्त्रणा साझा गर्नुहोस्',
-                          en: 'Share invitation',
-                        ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                copy(
-                  ne: 'व्हाट्सएप, भाइबर वा एसएमएसबाट परिवारलाई सरल निर्देशन पठाउनुहोस्। सम्पर्क सूची अनुमति चाहिँदैन।',
-                  en: 'Send simple steps via WhatsApp, Viber or SMS. No contacts permission needed.',
-                ),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              if (_made?.code case final code?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: context.colors.stone,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(children: [
-                      Text(copy(
-                          ne: 'तपाईंको पारिवारिक कोड',
-                          en: 'Your family code')),
-                      // One line at any text size: a split code is misread.
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: SelectableText(
-                          code,
-                          key: const Key('family-code-made'),
-                          maxLines: 1,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                      ),
-                      Text(
-                        copy(
-                            ne: 'यो कोड आफ्नै आफन्तलाई मात्र दिनुहोस्।',
-                            en: 'Give this code only to your own relatives.'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ]),
-                  ),
-                ),
-              if (_shareError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _shareError!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+          children: [
+            _hero(context),
+            if (_shareError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _shareError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
                 ),
+              ),
+            if (_codesOn) ..._familyCodes(context),
+            if (_emailOn) ...[
               HeritageHeading(
                 copy(ne: 'इमेलबाट अनुमति दिनुहोस्', en: 'Allow by email'),
               ),
@@ -858,9 +929,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                   onPressed: () => _load(more: true),
                   child: Text(copy(ne: 'अझै हेर्नुहोस्', en: 'Load more')),
                 ),
-              if (_codesOn || _codesFailed) ..._familyCodes(context),
             ],
-          ),
+          ],
+        ),
       ),
     );
   }

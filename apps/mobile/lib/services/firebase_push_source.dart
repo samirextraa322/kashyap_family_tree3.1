@@ -17,15 +17,21 @@ bool get firebasePushConfigured => !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) &&
     _apiKey.isNotEmpty && _appId.isNotEmpty && _senderId.isNotEmpty && _projectId.isNotEmpty;
 
-class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushKindSource {
+class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushKindSource, PushDeliveryIdSource {
   Future<void>? _initialization;
   PushKind _opened = PushKind.other;
   PushKind _arrived = PushKind.other;
+  String? _openedDeliveryId;
+  String? _arrivedDeliveryId;
 
   @override
   PushKind get openedKind => _opened;
   @override
   PushKind get arrivedKind => _arrived;
+  @override
+  String? get openedDeliveryId => _openedDeliveryId;
+  @override
+  String? get arrivedDeliveryId => _arrivedDeliveryId;
 
   Future<void> _initialize() async {
     if (!firebasePushConfigured) { throw StateError('Push is not configured'); }
@@ -67,19 +73,22 @@ class FirebasePushSource implements PushTokenSource, PushInboxEventSource, PushK
     final message = await FirebaseMessaging.instance.getInitialMessage();
     if (message == null) { return false; }
     _opened = pushKindOf(message.notification?.body);
+    _openedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
     return true;
   }
 
-  // Reduce to the kind of update at the SDK boundary: no data, title, body or
-  // identifier goes further.
+  // Reduce to the kind of update and opaque deliveryId at the SDK boundary:
+  // no title, body, or other data map keys go further.
   @override
   Stream<void> get opened => FirebaseMessaging.onMessageOpenedApp.map<void>((message) {
     _opened = pushKindOf(message.notification?.body);
+    _openedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
   });
 
   @override
   Stream<void> get foreground => FirebaseMessaging.onMessage.map<void>((message) {
     _arrived = pushKindOf(message.notification?.body);
+    _arrivedDeliveryId = pushDeliveryIdOf(message.data['deliveryId']);
   });
 
   @override

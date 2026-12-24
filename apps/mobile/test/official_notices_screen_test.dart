@@ -181,7 +181,9 @@ void main() {
     await mountNotices(tester, api);
     await tester.pumpAndSettle();
     expect(find.textContaining('No official notices available'), findsOneWidget);
-    await tester.tap(find.byTooltip('Refresh official notices'));
+    // No button in the bar: pull down, or the screen reader's action.
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    tester.widget<Semantics>(find.byKey(const ValueKey('refresh-action'))).properties.onTap!();
     await tester.pumpAndSettle();
     expect(calls, 2);
     await unmountNotices(tester);
