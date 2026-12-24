@@ -165,6 +165,32 @@ function toIso(value: Date | string | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
+function firstNameKey(name: string | null | undefined): string | null {
+  const first = name?.trim().split(/\s+/)[0];
+  return first ? personNameKeyColumns(first).nameKey || null : null;
+}
+
+/** What the member typed themselves. A BS date is kept as typed; nothing is worked out from an AD one. */
+function typedProfileFacts(unlinkedProfile: unknown): { gender: string; birthDateBs: string | null; birthYearBs: number | null } {
+  let raw = unlinkedProfile;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw) as unknown;
+    } catch {
+      raw = null;
+    }
+  }
+  const account = raw as { gender?: unknown; personalProfile?: { gender?: unknown; birthDate?: { calendar?: unknown; value?: unknown } } } | null;
+  const gender = account?.personalProfile?.gender ?? account?.gender;
+  const date = account?.personalProfile?.birthDate;
+  const bs = date?.calendar === 'BS' && typeof date.value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.value) ? date.value : null;
+  return {
+    gender: gender === 'MALE' || gender === 'FEMALE' || gender === 'OTHER' ? gender : 'UNKNOWN',
+    birthDateBs: bs,
+    birthYearBs: bs ? Number(bs.slice(0, 4)) : null,
+  };
+}
+
 function extractNewcomerChildName(unlinkedProfile: unknown): string | null {
   let profileRaw = unlinkedProfile;
   if (typeof profileRaw === 'string') {
@@ -441,6 +467,13 @@ export class LinkService {
     return birth;
   }
 
+  /** The same visibility rule for another module: false for a missing, archived or hidden record. */
+  async canSeePerson(tx: PoolClient, accountId: string, personId: string): Promise<boolean> {
+    const account = await this.loadAccount(tx, accountId);
+    const person = await this.loadPerson(tx, personId);
+    return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person));
+  }
+
   private async canProposerSeeTarget(
     tx: PoolClient,
     callerAccount: AccountEligibilityRow,
@@ -477,6 +510,13 @@ export class LinkService {
       verifiedFamilyPersonIds,
     };
 
+    // Cousins see each other by distance (PRF-04), the same way the tree shows them.
+    if (viewer.personId) {
+      const max = await this.settings.relativesMaxDistance(tx);
+      viewer.relativesMaxDistance = max;
+      viewer.kinshipDistances = await this.kinship.distancesFrom(viewer.personId, max, tx);
+    }
+
     if (
       this.privacyEngine.isRecordVisible(
         {
@@ -507,14 +547,19 @@ export class LinkService {
     return false;
   }
 
+  /**
+   * True only for an open claim, or an open change request about this same pair or one that would give
+   * the child a competing parent of the same kind. A member's unrelated requests block nothing.
+   */
   private async hasOpenExternalConflict(
     tx: Queryable,
-    parentPersonId: string,
+    parent: Pick<PersonRow, 'id' | 'gender'>,
     parentAccountId: string,
     childPersonId: string | null,
     childAccountId: string,
+    parentRole: string,
   ): Promise<boolean> {
-    const personIds = childPersonId ? [parentPersonId, childPersonId] : [parentPersonId];
+    const personIds = childPersonId ? [parent.id, childPersonId] : [parent.id];
     const accountIds = [parentAccountId, childAccountId];
     const claimConflict = await tx.query<{ id: string }>(
       `SELECT id FROM profile_claims
@@ -525,26 +570,60 @@ export class LinkService {
     );
     if (claimConflict.rows.length > 0) return true;
 
-    const changeConflict = await tx.query<{ id: string }>(
-      `SELECT id FROM genealogy_change_requests
+    const open = await tx.query<{
+      request_type: string;
+      target_person_id: string;
+      changes: Record<string, unknown> | null;
+    }>(
+      `SELECT request_type, target_person_id, proposed_changes AS changes FROM genealogy_change_requests
        WHERE status = ANY($1::text[])
          AND request_type = ANY($2::text[])
-         AND (
-           (target_person_id = $3 AND ($4::uuid IS NULL OR proposed_changes::text LIKE '%' || $4::text || '%'))
-           OR ($4::uuid IS NOT NULL AND target_person_id = $4 AND proposed_changes::text LIKE '%' || $3::text || '%')
-           OR (requester_user_id = ANY($5::uuid[]) AND target_person_id = ANY($6::uuid[]))
-         )
-       LIMIT 1`,
-      [
-        OPEN_CHANGE_REQUEST_STATUSES,
-        OPEN_CHANGE_REQUEST_TYPES,
-        parentPersonId,
-        childPersonId,
-        accountIds,
-        personIds,
-      ],
+         AND (target_person_id = ANY($3::uuid[]) OR proposed_changes->>'childPersonId' = $4)`,
+      [OPEN_CHANGE_REQUEST_STATUSES, OPEN_CHANGE_REQUEST_TYPES, personIds, childPersonId],
     );
-    return changeConflict.rows.length > 0;
+    if (open.rows.length === 0) return false;
+
+    const newcomerKey = childPersonId ? null : firstNameKey(await this.loadNewcomerChildName(tx, childAccountId));
+    for (const request of open.rows) {
+      const changes = request.changes ?? {};
+      const target = request.target_person_id;
+      const text = (key: string) => (typeof changes[key] === 'string' ? (changes[key] as string) : null);
+      if (request.request_type === 'MERGE_PERSON') {
+        const other = text('secondaryPersonId') ?? text('mergedPersonId');
+        if (other && childPersonId && personIds.includes(target) && personIds.includes(other)) return true;
+        continue;
+      }
+      const addsChild =
+        request.request_type === 'ADD_CHILD' || (request.request_type === 'ADD_PARENT_LINK' && changes.isChild === true);
+      const proposedParent = addsChild ? target : (text('parentPersonId') ?? text('parentId'));
+      const proposedChild = addsChild ? text('childPersonId') : target;
+
+      if (!childPersonId) {
+        // A newcomer has no record yet: only the same child, proposed by name under this parent, is this pair.
+        const name = text('primaryNameEnglish') ?? text('primaryNameNepali');
+        const names = [name, text('primaryNameNepali')].map(firstNameKey);
+        if (addsChild && proposedParent === parent.id && !proposedChild && newcomerKey && names.includes(newcomerKey)) {
+          return true;
+        }
+        continue;
+      }
+      // The same two people, in either direction.
+      if (
+        (proposedParent === parent.id && proposedChild === childPersonId) ||
+        (proposedParent === childPersonId && proposedChild === parent.id)
+      ) {
+        return true;
+      }
+      if (proposedChild !== childPersonId || request.request_type === 'REMOVE_PARENT_LINK') continue;
+      // Another birth parent for this child. Change requests only ever add birth parents.
+      if (parentRole !== 'BIOLOGICAL') continue;
+      const otherSex = proposedParent
+        ? (await tx.query<{ gender: string }>('SELECT gender FROM persons WHERE id::text = $1', [proposedParent])).rows[0]?.gender
+        : text('gender');
+      const known = (sex: string | null | undefined) => sex === 'MALE' || sex === 'FEMALE';
+      if (!(known(otherSex) && known(parent.gender) && otherSex !== parent.gender)) return true;
+    }
+    return false;
   }
 
   private async loadExistingVerifiedParents(
@@ -947,7 +1026,7 @@ export class LinkService {
         `SELECT id FROM link_requests
          WHERE parent_person_id = $1
            AND COALESCE(child_person_id, child_account_id) = $2
-           AND status IN ('proposed', 'half_accepted', 'committing')
+           AND status IN ('proposed', 'half_accepted', 'committing', 'needs_review')
          LIMIT 1`,
         [parentPerson.id, childKey],
       );
@@ -964,10 +1043,11 @@ export class LinkService {
       const existingParents = await this.loadExistingVerifiedParents(tx, childPerson?.id ?? null);
       const hasOpenConflict = await this.hasOpenExternalConflict(
         tx,
-        parentPerson.id,
+        parentPerson,
         parentAccount.id,
         childPerson?.id ?? null,
         childAccount.id,
+        parentRole,
       );
       const wouldCycle = childPerson
         ? await this.linkRepo.checkWouldCreateCycle(parentPerson.id, childPerson.id, tx)
@@ -1464,10 +1544,11 @@ export class LinkService {
     const existingParents = await this.loadExistingVerifiedParents(tx, childPerson?.id ?? null);
     const hasOpenClaimOrChange = await this.hasOpenExternalConflict(
       tx,
-      parentPerson.id,
+      parentPerson,
       parentAccount.id,
       childPerson?.id ?? null,
       childAccount.id,
+      row.parent_role,
     );
     const otherOpenLink = await tx.query<{ id: string }>(
       `SELECT id FROM link_requests
@@ -1613,17 +1694,18 @@ export class LinkService {
 
       if (row.child_person_id === null) {
         const generation = Math.min(100, parentPerson.generation + 1);
+        const typed = typedProfileFacts(childAccount.unlinked_profile);
         const insertedPerson = (
           await tx.query<{ id: string }>(
             `INSERT INTO persons (
-               branch_id, generation, gender, living_status, birth_date_ad, birth_source,
+               branch_id, generation, gender, living_status, birth_date_ad, birth_date_bs, birth_year_bs, birth_source,
                created_via, profile_visibility, is_minor_protected, is_claimed, claimed_user_id,
                created_by, updated_by, version
-             ) VALUES ($1, $2, 'UNKNOWN', 'LIVING', $3::date, 'self_reported',
+             ) VALUES ($1, $2, $5, 'LIVING', $3::date, $6, $7, 'self_reported',
                        'self_claim', 'VERIFIED_COMMUNITY', FALSE, TRUE, $4,
                        $4, $4, 1)
              RETURNING id`,
-            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id],
+            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id, typed.gender, typed.birthDateBs, typed.birthYearBs],
           )
         ).rows[0];
         createdPersonId = insertedPerson.id;
@@ -2066,7 +2148,7 @@ export class LinkService {
         });
       }
 
-      if (row.status !== 'proposed' && row.status !== 'half_accepted') {
+      if (row.status !== 'proposed' && row.status !== 'half_accepted' && row.status !== 'needs_review') {
         throw new ConflictException({
           statusCode: 409,
           code: 'INVALID_LINK_REQUEST_STATE',
@@ -2075,7 +2157,8 @@ export class LinkService {
         });
       }
 
-      if (new Date(row.expires_at).getTime() <= now.getTime()) {
+      // A request waiting for a reviewer does not expire.
+      if (row.status !== 'needs_review' && new Date(row.expires_at).getTime() <= now.getTime()) {
         await this.expireSingleInTx(tx, row, now);
         throw new ConflictException({
           statusCode: 409,

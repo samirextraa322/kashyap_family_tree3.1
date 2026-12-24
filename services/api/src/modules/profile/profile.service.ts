@@ -286,6 +286,13 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateProfile(userId: string, dto: any) {
+    // Column widths: say so plainly instead of failing the write.
+    for (const [key, limit] of [['currentAddress', 255], ['current_address', 255], ['occupation', 150], ['education', 150], ['biography', 5000]] as const) {
+      const value = dto?.[key];
+      if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > limit)) {
+        throw new BadRequestException(`${key} must be text of at most ${limit} characters`);
+      }
+    }
     return this.db.transaction(async (client) => {
       const userRes = await client.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [userId]);
       const user = userRes.rows[0];

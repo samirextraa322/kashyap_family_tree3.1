@@ -37,6 +37,10 @@ function linkRequestInboxMessage(action: string): string {
   }
 }
 
+export const FAMILY_ADD_MESSAGE =
+  'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
+export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
+
 /** Says what kind of message arrived, never what it says. */
 export function chatNoticeMessage(newValue?: Record<string, unknown> | null): string {
   return newValue?.voice === true
@@ -83,6 +87,12 @@ export class NotificationInboxService {
     if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) return {
       category: 'WORKFLOW', destination: '/claims',
       message: 'दाबी सम्बन्धी अपडेट छ। (A claim has an update)',
+    };
+    if (action === 'FAMILY_ADD_TO_CONFIRM') return {
+      category: 'WORKFLOW', destination: '/link-requests', message: FAMILY_ADD_MESSAGE,
+    };
+    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return {
+      category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_CONFIRMED_MESSAGE,
     };
     if (action.startsWith('CHANGE_REQUEST_')) return {
       category: 'WORKFLOW', destination: '/change-requests',

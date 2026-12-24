@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
@@ -186,6 +187,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   late final int _session;
   List<LinkRequest> _incoming = [];
   List<LinkRequest> _outgoing = [];
+  List<Map<String, dynamic>> _toConfirm = [];
   Map<String, Map<String, String>> _names = {};
   String? _personId;
   String? _error;
@@ -217,6 +219,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       setState(() {
         _incoming = [];
         _outgoing = [];
+        _toConfirm = [];
         _names = {};
         _personId = null;
         _error = null;
@@ -248,6 +251,19 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           (result['incoming'] as List).map(LinkRequest.parse).toList();
       final outgoing =
           (result['outgoing'] as List).map(LinkRequest.parse).toList();
+      // Its own request: an older server or a failure must not hide the links.
+      var toConfirm = <Map<String, dynamic>>[];
+      try {
+        final rows = await widget.api.requestJson('/change-requests/to-confirm');
+        if (rows is List) {
+          toConfirm = [
+            for (final row in rows)
+              if (row is Map && row['id'] is String)
+                Map<String, dynamic>.from(row),
+          ];
+        }
+      } catch (_) {}
+      if (!_current || serial != _loadSerial) return;
       final ids = <String>{
         for (final request in [...incoming, ...outgoing])
           if (request.otherPersonId != null) request.otherPersonId!,
@@ -267,6 +283,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _personId = personId;
         _incoming = incoming;
         _outgoing = outgoing;
+        _toConfirm = toConfirm;
         _names = names;
         _loading = false;
         _loaded = true;
@@ -436,6 +453,133 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     await _load();
   }
 
+  String? _pick(Object? names) {
+    if (names is! Map) return null;
+    final ne = names['ne'] as String?, en = names['en'] as String?;
+    return context.usesNepali ? ne ?? en : en ?? ne;
+  }
+
+  String _proposal(Map<String, dynamic> item) {
+    final copy = context.launchText;
+    final who = _pick(item['requesterName']) ??
+        copy(ne: 'एक नातेदार', en: 'A relative');
+    final person = _pick(item['personName']) ?? '';
+    final target = _pick(item['targetName']) ??
+        copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
+    final as = switch (item['type']) {
+      'ADD_PARENT' => copy(ne: 'अभिभावक', en: 'parent'),
+      'ADD_CHILD' => copy(ne: 'सन्तान', en: 'child'),
+      _ => copy(ne: 'जीवनसाथी', en: 'spouse'),
+    };
+    return copy(
+        ne: '$who ले $person लाई $target को $as का रूपमा थप्न चाहनुहुन्छ।',
+        en: '$who wants to add $person as the $as of $target.');
+  }
+
+  String _proposalFacts(Map<String, dynamic> item) {
+    final copy = context.launchText;
+    final year = item['birthYearBs'];
+    return [
+      if (year is int)
+        copy(
+            ne: 'जन्म वि.सं. ${localDigits('$year', nepali: true)}',
+            en: 'Born $year BS'),
+      switch (item['livingStatus']) {
+        'DECEASED' => copy(ne: 'दिवंगत', en: 'Has died'),
+        'LIVING' => copy(ne: 'जीवित', en: 'Living'),
+        _ => copy(ne: 'जीवित छन् कि थाहा छैन', en: 'Not known if living'),
+      },
+    ].join(' · ');
+  }
+
+  Future<void> _answer(Map<String, dynamic> item, bool confirm) async {
+    if (!_current || _busy) return;
+    final copy = context.launchText;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _sent = null;
+    });
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(confirm
+            ? copy(ne: 'यो सही हो?', en: 'Is this right?')
+            : copy(ne: 'यो सही होइन?', en: 'This is not right?')),
+        content: Text(confirm
+            ? '${_proposal(item)}\n\n${copy(ne: 'पुष्टि गरेपछि वंशवृक्षमा थपिन्छ।', en: 'Confirming adds it to the family tree.')}'
+            : copy(
+                ne: 'व्यवस्थापकले जाँच्नेछन्। तपाईंको नाम पठाउनेलाई देखाइँदैन।',
+                en: 'An admin will check it. The sender is not told it was you.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+          FilledButton(
+              key: const Key('add-dialog-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(confirm
+                  ? copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm')
+                  : copy(ne: 'सही होइन', en: 'Not right'))),
+        ],
+      ),
+    );
+    if (!_current) return;
+    if (yes != true) {
+      setState(() => _busy = false);
+      return;
+    }
+    try {
+      final result = await widget.api.requestJson(
+          '/change-requests/${Uri.encodeComponent(item['id'] as String)}/${confirm ? 'confirm' : 'object'}',
+          method: 'POST');
+      if (!_current) return;
+      final status = result is Map ? result['status'] : null;
+      setState(() => _sent = switch (status) {
+            'CONFIRMED' => copy(ne: 'वंशवृक्षमा थपियो।', en: 'Added to the family tree.'),
+            'ALREADY_DONE' => copy(ne: 'यो पहिल्यै पुष्टि भइसकेको छ।', en: 'This was already done.'),
+            _ => copy(ne: 'यो व्यवस्थापकले जाँच्नेछन्।', en: 'An admin will check this.'),
+          });
+    } catch (error) {
+      if (mounted && _current) {
+        setState(() => _error = error is ApiRequestException && error.statusCode == 404
+            ? context.launchText(
+                ne: 'यो अब पुष्टि गर्न बाँकी छैन।',
+                en: 'This is no longer waiting for you.')
+            : linkRequestFailure(context, error));
+      }
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
+  Widget _proposalCard(Map<String, dynamic> item) {
+    final copy = context.launchText;
+    return Card(
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_proposal(item)),
+              const SizedBox(height: 4),
+              Text(_proposalFacts(item),
+                  style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                FilledButton(
+                    key: Key('add-confirm-${item['id']}'),
+                    onPressed: _busy ? null : () => _answer(item, true),
+                    child: Text(copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm'))),
+                TextButton(
+                    key: Key('add-object-${item['id']}'),
+                    onPressed: _busy ? null : () => _answer(item, false),
+                    child: Text(copy(ne: 'सही होइन', en: 'Not right'))),
+              ]),
+            ])));
+  }
+
   Future<void> _add({bool codeAccepted = false}) async {
     if (!_current || _busy) return;
     final status = await Navigator.push<String>(
@@ -481,6 +625,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                       ne: 'नाम देखिन नसकेकाले यहाँबाट पुष्टि गर्न मिल्दैन।',
                       en: 'This cannot be confirmed here because the name is not available.')),
                 ),
+              if (!incoming && request.status == 'needs_review')
+                TextButton(
+                    key: Key('link-withdraw-${request.id}'),
+                    onPressed: _busy ? null : () => _act(request, 'withdraw'),
+                    child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw'))),
               if (request.actionable)
                 Wrap(spacing: 8, children: [
                   if (canConfirm)
@@ -554,6 +703,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                         child: Text(_error!,
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)))),
+              if (_toConfirm.isNotEmpty) ...[
+                HeritageHeading(copy(
+                    ne: 'तपाईंको पुष्टि पर्खिरहेका', en: 'Waiting for you to confirm')),
+                for (final item in _toConfirm) _proposalCard(item),
+              ],
               if (incoming.isNotEmpty) ...[
                 HeritageHeading(
                     copy(ne: 'तपाईंलाई आएका', en: 'Sent to you')),
@@ -585,7 +739,9 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     key: const Key('link-retry'),
                     onPressed: _load,
                     child: Text(copy(ne: 'फेरि प्रयास', en: 'Try again'))),
-              ] else if (_incoming.isEmpty && _outgoing.isEmpty)
+              ] else if (_incoming.isEmpty &&
+                  _outgoing.isEmpty &&
+                  _toConfirm.isEmpty)
                 Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: Text(copy(

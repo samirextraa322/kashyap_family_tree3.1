@@ -56,7 +56,7 @@ describe('ClaimsService (State Transitions & Governance)', () => {
             return {
               rows: [{
                 id: params[0],
-                target_person_id: 'p-401',
+                target_person_id: '44444444-4444-4444-8444-444444444444',
                 claimant_user_id: 'u-401',
                 status: 'PENDING_TIER1',
                 relationship_description: 'I am son',
@@ -72,7 +72,7 @@ describe('ClaimsService (State Transitions & Governance)', () => {
             return {
               rows: [{
                 id: params[params.length - 1],
-                target_person_id: 'p-401',
+                target_person_id: '44444444-4444-4444-8444-444444444444',
                 claimant_user_id: 'u-401',
                 status: params[0],
                 tier1_decision: params[2] || null,
@@ -90,7 +90,7 @@ describe('ClaimsService (State Transitions & Governance)', () => {
     mockClaimRepo = {
       findById: jest.fn(async (id) => ({
         id,
-        target_person_id: 'p-401',
+        target_person_id: '44444444-4444-4444-8444-444444444444',
         claimant_user_id: 'u-401',
         status: ClaimStatus.PENDING_TIER1,
         relationship_description: 'Son',
@@ -165,7 +165,7 @@ describe('ClaimsService (State Transitions & Governance)', () => {
   describe('Claim Submission & Statement of Truth', () => {
     it('should submit a valid claim with evidence attachments and statement of truth', async () => {
       const claim = await claimsService.submitClaim('u-401', {
-        targetPersonId: 'p-401',
+        targetPersonId: '44444444-4444-4444-8444-444444444444',
         relationshipDescription: 'I am Dinesh Adhikari, son of Krishna Bahadur Adhikari',
         knownFamilyMembers: ['Krishna Bahadur Adhikari', 'Suresh Adhikari'],
         evidenceAttachments: [
@@ -187,7 +187,7 @@ describe('ClaimsService (State Transitions & Governance)', () => {
     it('should reject claim if statement of truth is false', async () => {
       await expect(
         claimsService.submitClaim('u-401', {
-          targetPersonId: 'p-401',
+          targetPersonId: '44444444-4444-4444-8444-444444444444',
           relationshipDescription: 'Description',
           knownFamilyMembers: [],
           evidenceAttachments: [],

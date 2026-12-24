@@ -3,11 +3,12 @@ import { DiffService } from '../src/modules/change-requests/diff.service';
 import { ChangeRequestType, Role } from '@kashyap/contracts';
 
 const assetId = '11111111-1111-4111-8111-111111111111';
+const PERSON = '22222222-2222-4222-8222-222222222222';
 const owner = {id: 'owner', roles: [Role.REGISTERED_USER], roleAssignments: []} as any;
 const reviewer = {id: 'reviewer', roles: [Role.SUPER_ADMIN], roleAssignments: []} as any;
 function harness(asset?: any, related = false) {
   const snapshot = {id: 'person', version: 1, currentAddress: 'Fictional private address', birthDateBs: '2040-01-01'};
-  let record: any = {id: 'request', requester_user_id: 'owner', target_person_id: 'person', request_type: ChangeRequestType.EDIT_PERSON,
+  let record: any = {id: 'request', requester_user_id: 'owner', target_person_id: PERSON, request_type: ChangeRequestType.EDIT_PERSON,
     status: 'CORRECTION_REQUESTED', version: 1, base_version: 1, proposed_changes: {currentAddress: 'Proposed fictional address'}, current_snapshot: snapshot};
   const query = jest.fn(async (sql: string, params?: any[]) => {
     if (sql.includes('FROM media_assets')) return {rows: asset ? [asset] : []};
@@ -26,10 +27,11 @@ function harness(asset?: any, related = false) {
   const db = {query, transaction: jest.fn((cb: any) => cb({query}))};
   const audit = {recordAuditIntent: jest.fn()};
   const service = new ChangeRequestsService(db as any, {findById: jest.fn().mockResolvedValue({branch_id: 'branch'})} as any,
-    {} as any, {} as any, audit as any, new DiffService(), {} as any);
+    {} as any, {} as any, audit as any, new DiffService(), {} as any,
+    {canSeePerson: jest.fn().mockResolvedValue(true)} as any, {} as never);
   return {service, query, audit, snapshot, record: () => record};
 }
-const body = {targetPersonId: 'person', type: ChangeRequestType.EDIT_PERSON,
+const body = {targetPersonId: PERSON, type: ChangeRequestType.EDIT_PERSON,
   proposedChanges: {currentAddress: 'Proposed fictional address'}, reason: 'Fictional justified correction'};
 
 describe('Change request disclosure and private evidence boundary', () => {

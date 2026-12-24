@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService, chatNoticeMessage } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE } from './notification-inbox.service';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
@@ -278,6 +278,15 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           }
         }
       }
+    } else if (action === 'FAMILY_ADD_TO_CONFIRM' && isUuid(record.entity_id)) {
+      // The closest relatives chosen when it was sent, while it still waits for one of them.
+      const waiting = await this.db.query(
+        `SELECT 1 FROM genealogy_change_requests
+          WHERE id = $1 AND status = 'PENDING' AND relative_state = 'OPEN' AND relative_expires_at > NOW()`,
+        [record.entity_id],
+      );
+      const chosen: unknown = record.new_value?.recipientIds;
+      if (waiting.rows.length && Array.isArray(chosen)) recipientUserIds.push(...chosen.filter((id): id is string => typeof id === 'string' && isUuid(id)));
     } else if (action.startsWith('CHANGE_REQUEST_')) {
       if (['GENEALOGY_CHANGE_REQUEST', 'CHANGE_REQUEST'].includes(record.entity_type) && isUuid(record.entity_id)) {
         const reqRes = await this.db.query('SELECT requester_user_id FROM genealogy_change_requests WHERE id = $1', [record.entity_id]);
@@ -291,7 +300,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           }
         }
       }
-      if (record.actor_id && !recipientUserIds.includes(record.actor_id)) {
+      // The relative who confirmed is not told it was "their" addition.
+      if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') {
+        const confirmer = recipientUserIds.indexOf(record.actor_id);
+        if (confirmer >= 0) recipientUserIds.splice(confirmer, 1);
+      } else if (record.actor_id && !recipientUserIds.includes(record.actor_id)) {
         recipientUserIds.push(record.actor_id);
       }
     } else if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER'].includes(action)) {
@@ -324,7 +337,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         WHERE bnr.outbox_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND ${birthdayNoticeStillValid('bnr.outbox_id', 'u.id')}`, [record.id]);
       recipientUserIds.push(...recipients.rows.map(r => r.id));
-    } else if (action === 'USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED') {
+    } else if (['USER_ACCOUNT_DELETED_GENEALOGY_PRESERVED', 'FAMILY_ADD_OBJECTED', 'FAMILY_ADD_REFERRED'].includes(action)) {
       return [];
     } else if (record.actor_id) {
       recipientUserIds.push(record.actor_id);
@@ -827,6 +840,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'CHANGE_REQUEST_APPROVED_AND_APPLIED':
       case 'CHANGE_REQUEST_APPROVED_AND_MERGED':
         return 'वंशवृक्ष संशोधन स्वीकृत भई लागू भएको छ। (An approved genealogy change was applied)';
+      case 'FAMILY_ADD_TO_CONFIRM':
+        return FAMILY_ADD_MESSAGE;
+      case 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE':
+        return FAMILY_ADD_CONFIRMED_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':
         return 'वंशवृक्ष संशोधन अनुरोध अस्वीकृत भएको छ। (Change request rejected)';
       case 'CHAT_MESSAGE_CREATED':
