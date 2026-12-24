@@ -54,17 +54,34 @@ export class EmailAuthService {
     return this.config?.auth?.accessInvites?.enforced === true;
   }
 
-  private digest(value: string): string {
+  digest(value: string): string {
     const key = process.env.EMAIL_OTP_HASH_KEY || '';
     if (key.length < 32) throw new ServiceUnavailableException('Email authentication is unavailable');
     return createHmac('sha256', key).update(value).digest('hex');
   }
 
-  private async freshOwner(owner: AuthenticatedUser): Promise<void> {
+  async isDestinationAllowed(email: string): Promise<boolean> {
+    if (this.invitesEnforced()) {
+      if (!this.invites) throw new ServiceUnavailableException('Email authentication is unavailable');
+      return this.invites.destinationAllowed('email', email);
+    }
+    return pilotEmailInvited(email);
+  }
+
+  async isFreshOwner(owner: AuthenticatedUser): Promise<boolean> {
     const session = await this.sessions.findById(owner.sessionId);
-    if (!session || session.user_id !== owner.id || session.revoked_at ||
-        new Date(session.expires_at).getTime() <= Date.now() ||
-        !session.authenticated_at || Date.now() - new Date(session.authenticated_at).getTime() > 300000) {
+    return Boolean(
+      session &&
+        session.user_id === owner.id &&
+        !session.revoked_at &&
+        new Date(session.expires_at).getTime() > Date.now() &&
+        session.authenticated_at &&
+        Date.now() - new Date(session.authenticated_at).getTime() <= 300000,
+    );
+  }
+
+  private async freshOwner(owner: AuthenticatedUser): Promise<void> {
+    if (!(await this.isFreshOwner(owner))) {
       throw new ForbiddenException('Sign in again before linking an email');
     }
   }
@@ -194,22 +211,15 @@ export class EmailAuthService {
       throw new UnauthorizedException('Invalid or expired verification code');
     }
     if (!owner) {
-      if (enforced) {
-        if (!this.invites) throw new ServiceUnavailableException('Email authentication is unavailable');
-        const allowed = await this.invites.destinationAllowed('email', result);
-        if (!allowed) {
-          await this.audit.recordAuditIntent({
-            action: 'EMAIL_OTP_REJECTED',
-            entityType: 'auth_challenge',
-            entityId: dto.otpSessionId,
-            newValue: { reason: 'NOT_INVITED' },
-            ipAddress: ip,
-          });
-          throw new UnauthorizedException('Invalid or expired verification code');
-        }
-      } else if (!pilotEmailInvited(result)) {
-        await this.audit.recordAuditIntent({ action: 'EMAIL_OTP_REJECTED', entityType: 'auth_challenge',
-          entityId: dto.otpSessionId, ipAddress: ip });
+      const allowed = await this.isDestinationAllowed(result);
+      if (!allowed) {
+        await this.audit.recordAuditIntent({
+          action: 'EMAIL_OTP_REJECTED',
+          entityType: 'auth_challenge',
+          entityId: dto.otpSessionId,
+          ...(enforced ? { newValue: { reason: 'NOT_INVITED' } } : {}),
+          ipAddress: ip,
+        });
         throw new UnauthorizedException('Invalid or expired verification code');
       }
     }

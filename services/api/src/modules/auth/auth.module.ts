@@ -1,5 +1,6 @@
 import { EmailAuthController } from './email/email-auth.controller';
 import { EmailAuthService } from './email/email-auth.service';
+import { PasswordAuthService } from './email/password-auth.service';
 import { EmailProvider, selectEmailProvider } from './email/email-provider';
 import { SessionManagementController } from './session-management.controller';
 import { SessionManagementService } from './session-management.service';
@@ -66,6 +67,7 @@ const isProd = process.env.NODE_ENV === 'production';
   ],
   providers: [
     EmailAuthService,
+    PasswordAuthService,
     DevLoginService,
     AccessInvitesService,
     AccessInviteImportService,

@@ -1,15 +1,19 @@
-import { Body, Controller, ForbiddenException, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { OtpIngressGuard } from '../guards/otp-ingress.guard';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from '../decorators/current-user.decorator';
 import { EmailAuthService } from './email-auth.service';
-import { RequestEmailOtpDto, VerifyEmailOtpDto } from './email.dto';
+import { PasswordAuthService, PasswordRateLimitException } from './password-auth.service';
+import { PasswordLoginDto, RequestEmailOtpDto, SetEmailPasswordDto, VerifyEmailOtpDto } from './email.dto';
 
 @Controller('auth/email')
 @UseGuards(OtpIngressGuard)
 export class EmailAuthController {
-  constructor(private readonly email: EmailAuthService) {}
+  constructor(
+    private readonly email: EmailAuthService,
+    private readonly password: PasswordAuthService,
+  ) {}
 
   @Post('request')
   @Header('Cache-Control', 'no-store')
@@ -60,5 +64,59 @@ export class EmailAuthController {
     @CurrentUser() owner: AuthenticatedUser) {
     return this.email.verify(body, req.ip || req.socket.remoteAddress || 'unknown',
       req.headers['user-agent'] || 'unknown', owner);
+  }
+
+  @Post('password/login')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async passwordLogin(
+    @Body() body: PasswordLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (req.headers.origin || req.headers.referer) throw new ForbiddenException('Browser origin rejected');
+    try {
+      return await this.password.login(
+        body,
+        req.ip || req.socket.remoteAddress || 'unknown',
+        req.headers['user-agent'] || 'unknown',
+      );
+    } catch (error) {
+      if (error instanceof PasswordRateLimitException) {
+        res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      }
+      throw error;
+    }
+  }
+
+  @Get('password')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  passwordStatus(@CurrentUser() owner: AuthenticatedUser) {
+    return this.password.status(owner);
+  }
+
+  @Post('password')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async setPassword(
+    @Body() body: SetEmailPasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentUser() owner: AuthenticatedUser,
+  ) {
+    try {
+      return await this.password.setPassword(
+        owner,
+        body,
+        req.ip || req.socket.remoteAddress || 'unknown',
+      );
+    } catch (error) {
+      if (error instanceof PasswordRateLimitException) {
+        res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      }
+      throw error;
+    }
   }
 }
