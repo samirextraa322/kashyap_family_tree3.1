@@ -10,12 +10,15 @@ import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
 import '../widgets/look/dhaka.dart';
 
+enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
+
 class SignInScreen extends StatefulWidget {
   final GenealogyApiService apiService;
   final VoidCallback onSignedIn;
   final VoidCallback onBrowsePublic;
   final bool accountDeletionConfirmed;
   final bool linkEmail;
+  final bool passwordSignIn;
   final VoidCallback? onDevelopmentPreview;
   final ValueChanged<Locale>? onLanguageSelected;
 
@@ -26,6 +29,7 @@ class SignInScreen extends StatefulWidget {
       required this.onBrowsePublic,
       this.accountDeletionConfirmed = false,
       this.linkEmail = false,
+      this.passwordSignIn = const bool.fromEnvironment('ENABLE_EMAIL_PILOT'),
       this.onDevelopmentPreview,
       this.onLanguageSelected});
 
@@ -36,19 +40,28 @@ class SignInScreen extends StatefulWidget {
 class _SignInScreenState extends State<SignInScreen> {
   final _form = GlobalKey<FormState>();
   final _destination = TextEditingController();
+  final _password = TextEditingController();
+  final _newPassword = TextEditingController();
   final _code = TextEditingController();
   String? _otpSessionId;
   String? _error;
   bool _busy = false;
+  bool _obscurePassword = true;
+  bool _obscureNewPassword = true;
+  bool _forgotFlow = false;
   static const _emailPilot = bool.fromEnvironment('ENABLE_EMAIL_PILOT');
   bool _email = false;
+  late _SignInStep _step;
   int _cooldown = 0;
   Timer? _timer;
+
+  bool get _usePasswordMode => widget.passwordSignIn && !widget.linkEmail;
 
   @override
   void initState() {
     super.initState();
-    _email = widget.linkEmail || _emailPilot;
+    _email = widget.linkEmail || _emailPilot || widget.passwordSignIn;
+    _step = _usePasswordMode ? _SignInStep.password : _SignInStep.codeRequest;
   }
 
   void _startCooldown() {
@@ -75,7 +88,44 @@ class _SignInScreenState extends State<SignInScreen> {
       _code.clear();
       _error = null;
       _cooldown = 0;
+      _step = _SignInStep.codeRequest;
     });
+  }
+
+  void _openCodeFlow({required bool forgot}) {
+    _timer?.cancel();
+    _password.clear();
+    setState(() {
+      _forgotFlow = forgot;
+      _otpSessionId = null;
+      _code.clear();
+      _error = null;
+      _cooldown = 0;
+      _step = _SignInStep.codeRequest;
+    });
+  }
+
+  void _backToPassword() {
+    _timer?.cancel();
+    _code.clear();
+    _password.clear();
+    setState(() {
+      _forgotFlow = false;
+      _otpSessionId = null;
+      _error = null;
+      _cooldown = 0;
+      _obscurePassword = true;
+      _step = _SignInStep.password;
+    });
+  }
+
+  void _finishSignIn() {
+    _password.clear();
+    _newPassword.clear();
+    _code.clear();
+    if (mounted) {
+      widget.onSignedIn();
+    }
   }
 
   Future<void> _submit({bool resend = false}) async {
@@ -87,6 +137,26 @@ class _SignInScreenState extends State<SignInScreen> {
       _error = null;
     });
     try {
+      if (_step == _SignInStep.password && !resend) {
+        await widget.apiService.signInWithPassword(
+          _destination.text.trim(),
+          _password.text,
+          platform: defaultTargetPlatform == TargetPlatform.iOS
+              ? 'ios'
+              : 'android',
+        );
+        if (!mounted) return;
+        _finishSignIn();
+        return;
+      }
+
+      if (_step == _SignInStep.choosePassword && !resend) {
+        await widget.apiService.setEmailPassword(_newPassword.text);
+        if (!mounted) return;
+        _finishSignIn();
+        return;
+      }
+
       if (_otpSessionId == null || resend) {
         final result = _email
             ? await widget.apiService.requestEmailOtp(_destination.text.trim(),
@@ -100,6 +170,7 @@ class _SignInScreenState extends State<SignInScreen> {
           setState(() {
             _otpSessionId = sessionId;
             _code.clear();
+            _step = _SignInStep.codeVerify;
             _startCooldown();
           });
         }
@@ -107,16 +178,44 @@ class _SignInScreenState extends State<SignInScreen> {
         if (widget.linkEmail) {
           await widget.apiService
               .verifyEmailLink(_otpSessionId!, _code.text.trim());
-        } else {
-          await widget.apiService.verifyOtp(_otpSessionId!, _code.text.trim(),
-              email: _email,
-              platform: defaultTargetPlatform == TargetPlatform.iOS
-                  ? 'ios'
-                  : 'android');
+          if (!mounted) return;
+          _finishSignIn();
+          return;
         }
-        if (mounted) {
-          widget.onSignedIn();
+        await widget.apiService.verifyOtp(_otpSessionId!, _code.text.trim(),
+            email: _email,
+            platform: defaultTargetPlatform == TargetPlatform.iOS
+                ? 'ios'
+                : 'android');
+        if (!mounted) return;
+        if (_usePasswordMode) {
+          if (_forgotFlow) {
+            _password.clear();
+            _newPassword.clear();
+            setState(() {
+              _error = null;
+              _step = _SignInStep.choosePassword;
+            });
+            return;
+          }
+          try {
+            final status = await widget.apiService.emailPasswordStatus();
+            if (!mounted) return;
+            if (status.available && !status.set) {
+              _password.clear();
+              _newPassword.clear();
+              setState(() {
+                _error = null;
+                _step = _SignInStep.choosePassword;
+              });
+              return;
+            }
+          } catch (_) {
+            // Older server without the password route: proceed silently.
+            if (!mounted) return;
+          }
         }
+        _finishSignIn();
       }
     } catch (error) {
       if (mounted) {
@@ -129,6 +228,17 @@ class _SignInScreenState extends State<SignInScreen> {
                 when isConnectionProblem(error) ||
                     (!resend && (status ?? 0) >= 500) =>
               friendlyError(error, nepali: context.usesNepali),
+            401 when _step == _SignInStep.password => copy(
+                ne: 'इमेल वा पासवर्ड मिलेन। पहिलो पटक हो वा पासवर्ड छैन? "पासवर्ड बिर्सनुभयो?" थिच्नुहोस्।',
+                en: 'Email or password is not right. First time here, or no password yet? Tap "Forgot password?"'),
+            429 when _step == _SignInStep.password ||
+                    _step == _SignInStep.choosePassword =>
+              copy(
+                ne: 'धेरै पटक प्रयास भयो। १५ मिनेट पर्खनुहोस् वा कोडबाट साइन इन गर्नुहोस्।',
+                en: 'Too many tries. Wait 15 minutes or sign in with a code.'),
+            400 when _step == _SignInStep.choosePassword => copy(
+                ne: 'कम्तीमा ८ अक्षरको अरू पासवर्ड छान्नुहोस्।',
+                en: 'Choose a different password with at least 8 characters.'),
             429 => copy(
                 ne: 'फेरि प्रयास गर्न केही समय पर्खनुहोस्।',
                 en: 'Wait a moment before trying again.'),
@@ -138,6 +248,9 @@ class _SignInScreenState extends State<SignInScreen> {
             _ when _otpSessionId != null => copy(
                 ne: 'कोड पुष्टि भएन। कोड जाँच्नुहोस् वा नयाँ कोड अनुरोध गर्नुहोस्।',
                 en: 'Couldn’t verify that code. Check the code or request a new one.'),
+            _ when _step == _SignInStep.password => copy(
+                ne: 'इमेल वा पासवर्ड मिलेन। पहिलो पटक हो वा पासवर्ड छैन? "पासवर्ड बिर्सनुभयो?" थिच्नुहोस्।',
+                en: 'Email or password is not right. First time here, or no password yet? Tap "Forgot password?"'),
             _ when _email && _emailPilot && !widget.linkEmail => copy(
                 ne: 'कोड पठाउन सकिएन। इमेल ठेगाना जाँच्नुहोस् वा केही समयपछि फेरि प्रयास गर्नुहोस्।',
                 en: 'Couldn’t send a code. Check the email address or try again shortly.'),
@@ -158,6 +271,8 @@ class _SignInScreenState extends State<SignInScreen> {
   void dispose() {
     _timer?.cancel();
     _destination.dispose();
+    _password.dispose();
+    _newPassword.dispose();
     _code.dispose();
     super.dispose();
   }
@@ -253,8 +368,54 @@ class _SignInScreenState extends State<SignInScreen> {
     );
   }
 
+  Widget _buildEmailField(BuildContext context, {required bool isPasswordStep}) {
+    final copy = context.launchText;
+    return TextFormField(
+      key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
+      controller: _destination,
+      enabled: !_busy,
+      keyboardType: _email ? TextInputType.emailAddress : TextInputType.phone,
+      textInputAction:
+          isPasswordStep ? TextInputAction.next : TextInputAction.go,
+      onFieldSubmitted: isPasswordStep ? null : (_) => _submit(),
+      autocorrect: false,
+      enableSuggestions: false,
+      autofillHints: [
+        _email ? AutofillHints.email : AutofillHints.telephoneNumber,
+      ],
+      decoration: InputDecoration(
+        hintText: _email ? 'you@example.com' : '+97798XXXXXXXX',
+        prefixIcon: Icon(
+          _email ? Icons.mail_outline : Icons.phone_outlined,
+          color: AppTheme.textMuted,
+        ),
+      ),
+      validator: (value) => (_email
+                  ? RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                  : RegExp(r'^\+?[0-9]{10,15}$'))
+              .hasMatch(value?.trim() ?? '')
+          ? null
+          : _email
+              ? copy(
+                  ne: 'मान्य इमेल ठेगाना लेख्नुहोस्।',
+                  en: 'Enter a valid email address.',
+                )
+              : copy(
+                  ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
+                  en: 'Enter a valid mobile number.',
+                ),
+    );
+  }
+
   Widget _buildDestinationFields(BuildContext context) {
     final copy = context.launchText;
+    final isPasswordStep = _step == _SignInStep.password;
+    final fieldLabelStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: AppTheme.textDark,
+          fontWeight: FontWeight.w600,
+        );
+    final emailField = _buildEmailField(context, isPasswordStep: isPasswordStep);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -269,10 +430,20 @@ class _SignInScreenState extends State<SignInScreen> {
         Text(
           widget.linkEmail
               ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
-              : copy(
-                  ne: 'परिवारको कुनै दिन नछुटाउनुहोस्',
-                  en: 'Never miss a family day',
-                ),
+              : _usePasswordMode && _step == _SignInStep.codeRequest
+                  ? (_forgotFlow
+                      ? copy(
+                          ne: 'पासवर्ड रिसेट गर्नुहोस्',
+                          en: 'Reset your password',
+                        )
+                      : copy(
+                          ne: 'नयाँ खाता बनाउनुहोस्',
+                          en: 'Create an account',
+                        ))
+                  : copy(
+                      ne: 'परिवारको कुनै दिन नछुटाउनुहोस्',
+                      en: 'Never miss a family day',
+                    ),
           style: Theme.of(context).textTheme.headlineLarge,
         ),
         const SizedBox(height: 6),
@@ -282,10 +453,15 @@ class _SignInScreenState extends State<SignInScreen> {
                   ne: 'यो इमेलमा पुष्टि कोड पठाउँछौँ।',
                   en: 'We’ll send a code to this email.',
                 )
-              : copy(
-                  ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
-                  en: 'Your family tree, birthdays and events in one private place.',
-                ),
+              : _usePasswordMode && _step == _SignInStep.codeRequest
+                  ? copy(
+                      ne: 'हामी यो इमेलमा छ अङ्कको पुष्टि कोड पठाउँछौँ।',
+                      en: 'We’ll send a six-digit code to this email.',
+                    )
+                  : copy(
+                      ne: 'तपाईंको परिवारको वृक्ष, जन्मदिन र कार्यक्रम एउटै निजी ठाउँमा।',
+                      en: 'Your family tree, birthdays and events in one private place.',
+                    ),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: AppTheme.textMuted,
               ),
@@ -302,7 +478,7 @@ class _SignInScreenState extends State<SignInScreen> {
               label: const Text('Enter Development Preview'),
             ),
           ),
-        if (!widget.linkEmail && !_emailPilot)
+        if (!widget.linkEmail && !_emailPilot && !widget.passwordSignIn)
           Padding(
             padding: const EdgeInsets.only(top: 14),
             child: Wrap(
@@ -347,50 +523,146 @@ class _SignInScreenState extends State<SignInScreen> {
             ),
           ),
         const SizedBox(height: 18),
-        Text(
-          _email
-              ? copy(ne: 'इमेल ठेगाना', en: 'Email address')
-              : copy(ne: 'फोन नम्बर', en: 'Phone number'),
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppTheme.textDark,
-                fontWeight: FontWeight.w600,
-              ),
-        ),
-        const SizedBox(height: 6),
-        TextFormField(
-          key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
-          controller: _destination,
-          enabled: !_busy,
-          keyboardType:
-              _email ? TextInputType.emailAddress : TextInputType.phone,
-          textInputAction: TextInputAction.go,
-          onFieldSubmitted: (_) => _submit(),
-          autocorrect: false,
-          enableSuggestions: false,
-          autofillHints: [
-            _email ? AutofillHints.email : AutofillHints.telephoneNumber,
-          ],
-          decoration: InputDecoration(
-            hintText: _email ? 'you@example.com' : '+97798XXXXXXXX',
-            prefixIcon: Icon(
-              _email ? Icons.mail_outline : Icons.phone_outlined,
-              color: AppTheme.textMuted,
+        if (isPasswordStep)
+          AutofillGroup(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  copy(ne: 'इमेल ठेगाना', en: 'Email address'),
+                  style: fieldLabelStyle,
+                ),
+                const SizedBox(height: 6),
+                emailField,
+                const SizedBox(height: 14),
+                Text(
+                  copy(ne: 'पासवर्ड', en: 'Password'),
+                  style: fieldLabelStyle,
+                ),
+                const SizedBox(height: 6),
+                TextFormField(
+                  key: const Key('sign-in-password'),
+                  controller: _password,
+                  enabled: !_busy,
+                  obscureText: _obscurePassword,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const [AutofillHints.password],
+                  textInputAction: TextInputAction.go,
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.lock_outline_rounded,
+                      color: AppTheme.textMuted,
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: _obscurePassword
+                          ? copy(ne: 'पासवर्ड देखाउनुहोस्', en: 'Show password')
+                          : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
+                      onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ),
+                  validator: (value) =>
+                      (value == null || value.isEmpty || value.length > 128)
+                          ? copy(
+                              ne: 'आफ्नो पासवर्ड लेख्नुहोस्।',
+                              en: 'Enter your password.',
+                            )
+                          : null,
+                ),
+              ],
+            ),
+          )
+        else ...[
+          Text(
+            _email
+                ? copy(ne: 'इमेल ठेगाना', en: 'Email address')
+                : copy(ne: 'फोन नम्बर', en: 'Phone number'),
+            style: fieldLabelStyle,
+          ),
+          const SizedBox(height: 6),
+          emailField,
+        ],
+      ],
+    );
+  }
+
+  Widget _buildChoosePasswordFields(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Center(
+          child: Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              color: AppTheme.softPeach,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              size: 40,
+              color: AppTheme.sindoor,
             ),
           ),
-          validator: (value) => (_email
-                      ? RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                      : RegExp(r'^\+?[0-9]{10,15}$'))
-                  .hasMatch(value?.trim() ?? '')
-              ? null
-              : _email
-                  ? copy(
-                      ne: 'मान्य इमेल ठेगाना लेख्नुहोस्।',
-                      en: 'Enter a valid email address.',
-                    )
-                  : copy(
-                      ne: 'मान्य मोबाइल नम्बर लेख्नुहोस्।',
-                      en: 'Enter a valid mobile number.',
-                    ),
+        ),
+        const SizedBox(height: 22),
+        Text(
+          copy(ne: 'पासवर्ड छान्नुहोस्', en: 'Choose a password'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 24),
+        TextFormField(
+          key: const Key('new-password'),
+          controller: _newPassword,
+          enabled: !_busy,
+          obscureText: _obscureNewPassword,
+          autocorrect: false,
+          enableSuggestions: false,
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            labelText: copy(ne: 'नयाँ पासवर्ड', en: 'New password'),
+            helperText: copy(ne: 'कम्तीमा ८ अक्षर', en: 'At least 8 characters'),
+            prefixIcon: const Icon(
+              Icons.lock_outline_rounded,
+              color: AppTheme.textMuted,
+            ),
+            suffixIcon: IconButton(
+              tooltip: _obscureNewPassword
+                  ? copy(ne: 'पासवर्ड देखाउनुहोस्', en: 'Show password')
+                  : copy(ne: 'पासवर्ड लुकाउनुहोस्', en: 'Hide password'),
+              onPressed: () =>
+                  setState(() => _obscureNewPassword = !_obscureNewPassword),
+              icon: Icon(
+                _obscureNewPassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                color: AppTheme.textMuted,
+              ),
+            ),
+          ),
+          validator: (value) {
+            final text = value ?? '';
+            if (text.length < 8 || text.length > 128) {
+              return copy(
+                ne: 'कम्तीमा ८ अक्षरको पासवर्ड लेख्नुहोस्।',
+                en: 'Enter a password of at least 8 characters.',
+              );
+            }
+            return null;
+          },
         ),
       ],
     );
@@ -481,13 +753,31 @@ class _SignInScreenState extends State<SignInScreen> {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final media = MediaQuery.of(context);
     final keyboardOpen = media.viewInsets.bottom > 0;
-    final showWelcomeChrome = !widget.linkEmail && _otpSessionId == null;
+    final showWelcomeChrome = !widget.linkEmail &&
+        (_step == _SignInStep.password || _step == _SignInStep.codeRequest);
     final availableHeight = media.size.height - media.viewInsets.bottom;
     final photoHeight = !showWelcomeChrome
         ? 0.0
         : keyboardOpen || availableHeight < 520
             ? 0.0
             : (media.size.height - 500).clamp(120.0, 340.0);
+
+    final submitKey = _step == _SignInStep.choosePassword
+        ? const Key('new-password-save')
+        : const Key('sign-in-submit');
+
+    final submitLabel = _busy
+        ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+        : switch (_step) {
+            _SignInStep.password => copy(ne: 'साइन इन', en: 'Sign in'),
+            _SignInStep.codeRequest =>
+              copy(ne: 'कोड पठाउनुहोस्', en: 'Send code'),
+            _SignInStep.codeVerify => copy(
+                ne: 'पुष्टि गर्नुहोस्',
+                en: widget.linkEmail ? 'Verify email' : 'Verify and sign in',
+              ),
+            _SignInStep.choosePassword => copy(ne: 'सेभ गर्नुहोस्', en: 'Save'),
+          };
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -543,10 +833,12 @@ class _SignInScreenState extends State<SignInScreen> {
                               ),
                             ),
                           ),
-                        if (_otpSessionId == null)
-                          _buildDestinationFields(context)
+                        if (_step == _SignInStep.choosePassword)
+                          _buildChoosePasswordFields(context)
+                        else if (_step == _SignInStep.codeVerify)
+                          _buildOtpFields(context)
                         else
-                          _buildOtpFields(context),
+                          _buildDestinationFields(context),
                         if (_error != null)
                           Container(
                             margin: const EdgeInsets.only(top: 14),
@@ -585,30 +877,74 @@ class _SignInScreenState extends State<SignInScreen> {
                           ),
                         const SizedBox(height: 18),
                         FilledButton(
-                          key: const Key('sign-in-submit'),
+                          key: submitKey,
                           style: FilledButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
                             foregroundColor: Colors.white,
                             minimumSize: const Size.fromHeight(54),
                           ),
                           onPressed: _busy ? null : () => _submit(),
-                          child: Text(
-                            _busy
-                                ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
-                                : _otpSessionId == null
-                                    ? copy(
-                                        ne: 'कोड पठाउनुहोस्',
-                                        en: 'Send code',
-                                      )
-                                    : copy(
-                                        ne: 'पुष्टि गर्नुहोस्',
-                                        en: widget.linkEmail
-                                            ? 'Verify email'
-                                            : 'Verify and sign in',
-                                      ),
-                          ),
+                          child: Text(submitLabel),
                         ),
-                        if (_otpSessionId != null)
+                        if (_step == _SignInStep.password &&
+                            _usePasswordMode) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 4,
+                            children: [
+                              TextButton(
+                                key: const Key('sign-in-create'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _openCodeFlow(forgot: false),
+                                child: Text(
+                                  copy(
+                                    ne: 'नयाँ खाता बनाउनुहोस्',
+                                    en: 'Create an account',
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                key: const Key('sign-in-forgot'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _openCodeFlow(forgot: true),
+                                child: Text(
+                                  copy(
+                                    ne: 'पासवर्ड बिर्सनुभयो?',
+                                    en: 'Forgot password?',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (_step == _SignInStep.codeRequest &&
+                            _usePasswordMode)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: TextButton(
+                              key: const Key('sign-in-back-to-password'),
+                              onPressed: _busy ? null : _backToPassword,
+                              child: Text(
+                                copy(
+                                  ne: 'पासवर्डबाट साइन इन गर्नुहोस्',
+                                  en: 'Sign in with password',
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_step == _SignInStep.choosePassword)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: TextButton(
+                              key: const Key('new-password-later'),
+                              onPressed: _busy ? null : _finishSignIn,
+                              child: Text(copy(ne: 'पछि', en: 'Later')),
+                            ),
+                          ),
+                        if (_step == _SignInStep.codeVerify)
                           Padding(
                             padding: const EdgeInsets.only(top: 12),
                             child: Wrap(
