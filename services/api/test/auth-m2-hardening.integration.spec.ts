@@ -344,6 +344,29 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: token }),
     });
 
+    it('repeats a renewal whose reply was lost, but still treats any other reuse as theft', async () => {
+      const user = await loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
+      const renew = (refreshToken: string, nextRefreshToken?: unknown) => fetch(`${baseUrl}/auth/native/refresh`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken, nextRefreshToken }),
+      });
+      const next = 'a1'.repeat(32), later = 'b2'.repeat(32);
+      for (const bad of ['short', 'Z'.repeat(64), 7, user.refreshToken]) expect((await renew(user.refreshToken, bad)).status).toBe(400);
+
+      const first = await (await renew(user.refreshToken, next)).json() as any;
+      expect(first.refreshToken).toBe(next);
+      const again = await renew(user.refreshToken, next);
+      expect(again.status).toBe(200);
+      const repeated = await again.json() as any;
+      expect(repeated.refreshToken).toBe(next);
+      const sid = (token: string) => (jwtService.decode(token) as any).sid;
+      expect(sid(repeated.accessToken)).toBe(sid(first.accessToken));
+      expect((await renew(next, later)).status).toBe(200);
+
+      // The old token without the phone's own next token, or after the phone moved on, ends every session.
+      expect((await renew(user.refreshToken, 'c3'.repeat(32))).status).toBe(401);
+      expect((await renew(later, 'd4'.repeat(32))).status).toBe(401);
+    });
+
     it('preserves original authentication across rotations and expires privileged bearer and refresh sessions', async () => {
       const user = await loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
       await userRepo.assignRole(user.userId, Role.SUPER_ADMIN);

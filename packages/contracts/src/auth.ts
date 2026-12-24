@@ -44,6 +44,11 @@ export interface AuthSessionDto {
 
 export interface RefreshTokenDto {
   refreshToken: string;
+  /**
+   * The next refresh token, made by the native app (64 hex characters) and saved on the phone before asking.
+   * Repeating the same pair after a lost reply returns the same session instead of looking like a stolen token.
+   */
+  nextRefreshToken?: string;
 }
 
 export interface LogoutDto {

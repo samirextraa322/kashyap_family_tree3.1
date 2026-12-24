@@ -200,7 +200,8 @@ export class AuthController {
 
     const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
     const userAgent = req.headers['user-agent'] || 'unknown';
-    return this.authService.refreshToken({ refreshToken: dto.refreshToken.trim() }, ip, userAgent);
+    return this.authService.refreshToken(
+      { refreshToken: dto.refreshToken.trim(), nextRefreshToken: dto.nextRefreshToken }, ip, userAgent);
   }
 
   @Post('logout')

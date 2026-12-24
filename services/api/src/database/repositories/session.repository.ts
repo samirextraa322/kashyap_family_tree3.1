@@ -27,6 +27,8 @@ export interface SessionRotationResult {
   status: 'SUCCESS' | 'REUSED' | 'EXPIRED' | 'NOT_FOUND';
   oldSession?: UserSessionRecord;
   newSession?: UserSessionRecord;
+  /** The same renewal asked again after its reply was lost. */
+  repeated?: boolean;
 }
 
 @Injectable()
@@ -98,6 +100,8 @@ export class SessionRepository {
       deviceName?: string | null;
       ipAddress?: string | null;
       userAgent?: string | null;
+      /** The native app chose the next token itself, so may repeat the request. */
+      chosenByClient?: boolean;
     },
     recordOutcome?: (result: SessionRotationResult, client: PoolClient) => Promise<void>,
   ): Promise<SessionRotationResult> {
@@ -126,6 +130,15 @@ export class SessionRepository {
       if (session.revoked_at !== null) {
         // A user-ended login must not sign out their other devices on a late refresh.
         if (session.owner_revoked_at) return complete({ status: 'EXPIRED', oldSession: session });
+        // The reply to this same renewal was lost: only the phone that chose the next token can name it.
+        if (newSessionData.chosenByClient) {
+          const repeated = (await client.query<UserSessionRecord>(
+            `SELECT * FROM user_sessions WHERE refresh_token_hash = $1 AND session_family_id = $2 AND user_id = $3
+               AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE;`,
+            [newSessionData.newRefreshTokenHash, session.session_family_id, session.user_id],
+          )).rows[0];
+          if (repeated) return complete({ status: 'SUCCESS', oldSession: session, newSession: repeated, repeated: true });
+        }
         await client.query(
           `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL;`,
           [session.user_id],

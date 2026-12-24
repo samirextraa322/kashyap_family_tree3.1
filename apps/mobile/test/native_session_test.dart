@@ -71,7 +71,7 @@ void main() {
         }
         if (request.url.path == '/auth/native/refresh') {
           refreshes++;
-          expect(jsonDecode(request.body), {'refreshToken': 'refresh-old'});
+          expect(jsonDecode(request.body), {'refreshToken': 'refresh-old', 'nextRefreshToken': matches(RegExp(r'^[a-f0-9]{64}$'))});
           await bothRejected.future;
           return jsonResponse({'accessToken': 'fresh', 'refreshToken': 'refresh-new'});
         }

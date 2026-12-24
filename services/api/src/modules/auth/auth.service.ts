@@ -728,7 +728,11 @@ export class AuthService {
 
     const tokenHash = crypto.createHash('sha256').update(dto.refreshToken).digest('hex');
 
-    const newRawRefreshToken = crypto.randomBytes(32).toString('hex');
+    const chosen = dto.nextRefreshToken;
+    if (chosen !== undefined && (typeof chosen !== 'string' || !/^[0-9a-f]{64}$/.test(chosen) || chosen === dto.refreshToken)) {
+      throw new BadRequestException('Invalid next session token');
+    }
+    const newRawRefreshToken = chosen ?? crypto.randomBytes(32).toString('hex');
     const newRefreshTokenHash = crypto.createHash('sha256').update(newRawRefreshToken).digest('hex');
     const newExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -744,6 +748,7 @@ export class AuthService {
         expiresAt: newExpiresAt,
         ipAddress: clientIp,
         userAgent,
+        chosenByClient: chosen !== undefined,
       }, async (result, client) => {
         if (result.status === 'REUSED') observedReplayUser = result.oldSession!.user_id;
         // Unknown tokens do not identify an account/session and cause no mutation.
@@ -755,7 +760,7 @@ export class AuthService {
           actorId: result.oldSession.user_id,
           actorRole: 'SYSTEM',
           newValue: {
-            outcome: result.status === 'SUCCESS' ? 'REFRESH_ROTATED'
+            outcome: result.status === 'SUCCESS' ? (result.repeated ? 'REFRESH_REPLY_REPEATED' : 'REFRESH_ROTATED')
               : result.status === 'REUSED' ? 'REFRESH_REPLAY_ALL_SESSIONS_REVOKED' : 'REFRESH_EXPIRED_SESSION_REVOKED',
             ...(result.newSession ? { successorSessionId: result.newSession.id } : {}),
           },

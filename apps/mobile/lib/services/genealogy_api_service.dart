@@ -27,6 +27,8 @@ class GenealogyApiService {
   final String baseUrl;
   String? _authToken;
   String? _refreshToken;
+  /// Chosen and saved before asking for a renewal, so a lost reply can be asked for again.
+  String? _nextRefreshToken;
   final http.Client _client;
   final SessionStore _sessionStore;
   final ChatOutboxStore _chatOutboxStore;
@@ -95,16 +97,21 @@ class GenealogyApiService {
     _chatOutbox?.stop();
     _authToken = token;
     _refreshToken = null;
+    _nextRefreshToken = null;
     _pushRemovalPending = false;
   }
 
   String? get authToken => _authToken;
+
+  /// Someone is signed in on this phone, even while the server cannot be reached.
+  bool get hasSession => _authToken != null && _refreshToken != null;
   int get pushSessionGeneration => _sessionGeneration;
   Listenable get sessionChanges => _sessionChanges;
   bool get pushRemovalPending => _pushRemovalPending;
 
   Map<String, dynamic> _storedSession(String access, String refresh, {required bool removalPending, bool includeCalendar = true, bool includeProfileClaim = true, bool includeDispute = true}) => {
     'accessToken': access, 'refreshToken': refresh,
+    if (_nextRefreshToken != null && refresh == _refreshToken) 'nextRefreshToken': _nextRefreshToken,
     if (removalPending) 'pushRemovalPending': true,
     if (includeCalendar && _pendingCalendarCreate != null) 'pendingCalendarCreate': _pendingCalendarCreate,
     if (includeProfileClaim && _pendingProfileClaim != null) 'pendingProfileClaim': _pendingProfileClaim,
@@ -201,6 +208,7 @@ class GenealogyApiService {
       if (replacement) { _advanceSessionGeneration(); _pushRemovalPending = false; }
       _authToken = access;
       _refreshToken = refresh;
+      _nextRefreshToken = null;
     });
   }
 
@@ -227,6 +235,8 @@ class GenealogyApiService {
       _advanceSessionGeneration();
       _authToken = data['accessToken'] as String;
       _refreshToken = data['refreshToken'] as String;
+      final next = data['nextRefreshToken'];
+      _nextRefreshToken = next is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(next) ? next : null;
       _pushRemovalPending = data['pushRemovalPending'] == true;
       final pending = data['pendingCalendarCreate'];
       if (pending != null) {
@@ -275,6 +285,7 @@ class GenealogyApiService {
     unawaited(NativeVoiceAudio.releaseAll());
     _authToken = null;
     _refreshToken = null;
+    _nextRefreshToken = null;
     _pushRemovalPending = false;
     try { await _serializeSessionStorage(() => _sessionStore.clear()); }
     finally {
@@ -298,9 +309,18 @@ class GenealogyApiService {
 
   Future<bool> _rotateSession() async {
     final generation = _sessionGeneration;
+    if (_nextRefreshToken == null) {
+      final random = Random.secure();
+      _nextRefreshToken = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await _serializeSessionStorage(() async {
+        if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
+        await _sessionStore.write(json.encode(_storedSession(_authToken!, _refreshToken!, removalPending: _pushRemovalPending)));
+      });
+      if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
+    }
     final response = await _client.post(Uri.parse('$baseUrl/auth/native/refresh'),
       headers: {'Content-Type': 'application/json'},
-      body: json.encode({'refreshToken': _refreshToken}),
+      body: json.encode({'refreshToken': _refreshToken, 'nextRefreshToken': _nextRefreshToken}),
     ).timeout(_patience);
     _lastAnswer = DateTime.now();
     if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }

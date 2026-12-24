@@ -120,9 +120,17 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   }
 
   Future<void> _restoreSession() async {
+    void open() {
+      if (!mounted || !_loading) { return; }
+      setState(() => _loading = false);
+      _startInboxEvents();
+    }
+    // A slow or sleeping server must not hold back, or sign out, someone who is signed in.
+    final patience = Timer(const Duration(milliseconds: 1500), () { if (_apiService.hasSession) { open(); } });
     try { if (await _apiService.restoreSession()) { _resumePush(); } }
-    catch (_) { _apiService.setAuthToken(null); }
-    if (mounted) { setState(() => _loading = false); _startInboxEvents(); }
+    catch (_) { if (!_apiService.hasSession) { _apiService.setAuthToken(null); } }
+    finally { patience.cancel(); }
+    open();
   }
 
   Future<void> _restoreLanguage() async {
