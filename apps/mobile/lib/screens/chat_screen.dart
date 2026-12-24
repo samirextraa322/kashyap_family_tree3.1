@@ -800,16 +800,37 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(mounted&&_highlightedMessageId==id){setState(()=>_highlightedMessageId=null);}
     });
   }
+  /// The list only draws what is near the screen, so a loaded message may have
+  /// no widget yet: move a screen at a time towards it until it does.
+  Future<bool> _reveal(String id) async {
+    final binding=WidgetsBinding.instance;
+    for(var step=0;step<600;step++){
+      binding.scheduleFrame();
+      await binding.endOfFrame;
+      if(!mounted||!_scrollController.hasClients)return false;
+      final target=_messageKeys[id]?.currentContext;
+      if(target!=null&&target.mounted){
+        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
+        _highlightMessage(id);
+        return true;
+      }
+      final ids=[for(final m in _messages)if(m is Map)m['id']];
+      final index=ids.indexOf(id);
+      if(index<0)return false;
+      final firstDrawn=ids.indexWhere((other)=>_messageKeys[other]?.currentContext!=null);
+      final position=_scrollController.position;
+      final up=firstDrawn<0||index<firstDrawn;
+      final next=(position.pixels+(up?-1:1)*position.viewportDimension*0.8)
+          .clamp(position.minScrollExtent,position.maxScrollExtent).toDouble();
+      if(next==position.pixels)return false;
+      _scrollController.jumpTo(next);
+    }
+    return false;
+  }
   Future<void> _jumpToMessage(String messageId,[num? sequence]) async {
     if(_jumping)return;
     _jumping=true;
     try{
-      final targetKey=_messageKeys[messageId];
-      if(targetKey?.currentContext!=null){
-        await Scrollable.ensureVisible(targetKey!.currentContext!,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
-        _highlightMessage(messageId);
-        return;
-      }
       var found=_messages.any((m)=>m is Map&&m['id']==messageId);
       if(!found&&sequence!=null&&sequence>0){
         final rows=await widget.api.requestJson('$_path/messages?around=${sequence.toInt()}',boundAccountId:widget.userId) as List;
@@ -836,14 +857,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(context.launchText(ne:'सन्देश उपलब्ध छैन',en:'Message not available'))));
         return;
       }
-      WidgetsBinding.instance.addPostFrameCallback((_){
-        if(!mounted)return;
-        final ctx=_messageKeys[messageId]?.currentContext;
-        if(ctx!=null){
-          unawaited(Scrollable.ensureVisible(ctx,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut));
-          _highlightMessage(messageId);
-        }
-      });
+      await _reveal(messageId);
     }catch(e){
       if(mounted){setState(()=>_error=friendlyError(e,nepali:context.usesNepali));}
     }finally{
