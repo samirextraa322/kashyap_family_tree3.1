@@ -61,10 +61,12 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
   String _action(BuildContext context, Object? action) {
     final copy = context.launchText;
     return switch (action) {
-      'CALENDAR_EVENT_CREATED' => copy(ne: 'बनाइयो', en: 'Created'),
-      'CALENDAR_EVENT_UPDATED' => copy(ne: 'परिवर्तन गरियो', en: 'Changed'),
-      'CALENDAR_EVENT_CANCELLED' => copy(ne: 'रद्द गरियो', en: 'Cancelled'),
-      _ => copy(ne: 'अद्यावधिक', en: 'Updated'),
+      'CALENDAR_EVENT_CREATED' => copy(ne: 'कार्यक्रम बनाइयो', en: 'Created'),
+      'CALENDAR_EVENT_UPDATED' =>
+        copy(ne: 'विवरण परिवर्तन गरियो', en: 'Changed'),
+      'CALENDAR_EVENT_CANCELLED' =>
+        copy(ne: 'कार्यक्रम रद्द गरियो', en: 'Cancelled'),
+      _ => copy(ne: 'अद्यावधिक गरियो', en: 'Updated'),
     };
   }
 
@@ -116,7 +118,7 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
                   leading: AppIcon(AppGlyph.clock,
                       color: context.colors.accent),
                   title: Text(
-                      '${copy(ne: 'परिवर्तन', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
+                      '${copy(ne: 'क्रम', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
                   subtitle: row['createdAt'] is String
                       ? Text(
                           friendlyDateTime(row['createdAt'], nepali: nepali),
