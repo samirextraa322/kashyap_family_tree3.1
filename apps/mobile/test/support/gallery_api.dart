@@ -1196,11 +1196,11 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path == '/change-requests') {
       return _json([
-        for (final status in ['PENDING_REVIEW', 'APPROVED'])
+        for (final status in ['PENDING', 'APPROVED'])
           {
             'id': '7a0c3b1e-1111-4222-8333-44445555$status',
             'requesterUserId': GalleryFixture.meUserId,
-            'requestType': 'ADD_CHILD',
+            'type': 'ADD_CHILD',
             'status': status,
             'createdAt': '2026-12-20T04:15:00Z',
             'targetPersonId': 'p-hari',
@@ -1209,7 +1209,28 @@ class GalleryApi extends GenealogyApiService {
       ]);
     }
     if (path == '/me/policies') {
-      return _json(const <Map<String, dynamic>>[]);
+      return _json({
+        'documents': [
+          {
+            'id': 'rule-1',
+            'version': 1,
+            'contentHash': 'sample',
+            'titleEn': 'How we use your family details',
+            'titleNe': 'तपाईंको पारिवारिक विवरण कसरी प्रयोग हुन्छ',
+            'bodyEn': 'Only your family can see your details.',
+            'bodyNe': 'तपाईंको विवरण परिवारले मात्र देख्छन्।',
+          },
+        ],
+      });
+    }
+    if (path == '/notifications/broadcasts') {
+      return _json([
+        {
+          'id': '6f0c3b1e-1111-4222-8333-444455556666',
+          'title': 'Family gathering place has changed',
+          'createdAt': '2026-12-20T04:15:00Z',
+        },
+      ]);
     }
     if (path == '/life/birthdays/upcoming') {
       return _json(fixture.birthdaysResponse);

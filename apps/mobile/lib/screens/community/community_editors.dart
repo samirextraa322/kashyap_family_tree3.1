@@ -65,19 +65,35 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             TextFormField(
               controller: _title,
               maxLength: 180,
+              buildCounter: (_,
+                      {required currentLength,
+                      required isFocused,
+                      maxLength}) =>
+                  currentLength < maxLength! * 0.9
+                      ? null
+                      : Text('$currentLength/$maxLength'),
               decoration: InputDecoration(
                 labelText: copy(ne: 'शीर्षक', en: 'Title'),
               ),
               validator: (v) =>
                   v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null,
             ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _content,
               maxLength: 10000,
+              buildCounter: (_,
+                      {required currentLength,
+                      required isFocused,
+                      maxLength}) =>
+                  currentLength < maxLength! * 0.9
+                      ? null
+                      : Text('$currentLength/$maxLength'),
               minLines: 4,
               maxLines: 8,
               decoration: InputDecoration(
                 labelText: copy(ne: 'सन्देश', en: 'Message'),
+                alignLabelWithHint: true,
               ),
               validator: (v) =>
                   v!.trim().isEmpty ? copy(ne: 'आवश्यक छ', en: 'Required') : null,
@@ -103,6 +119,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                     : null,
               ),
             ],
+            const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _category,

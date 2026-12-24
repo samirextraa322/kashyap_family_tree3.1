@@ -54,6 +54,7 @@ void main() {
     addTearDown(api.dispose);
     await mountNotices(tester, api, initialNoticeId: noticeId);
     await tester.pumpAndSettle();
+    expect(find.textContaining('2026-10-13T'), findsNothing);
     expect(paths, ['/notifications/broadcasts', '/notifications/broadcasts/$noticeId']);
     expect(find.text('Fresh authorized originating notice body').hitTestable(), findsOneWidget);
     expect(find.textContaining('Latest 50 notices'), findsOneWidget);

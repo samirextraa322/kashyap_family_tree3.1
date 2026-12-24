@@ -658,7 +658,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             _link(
                               const Icon(Icons.policy_outlined,
                                   size: 23, color: AppTheme.textDark),
-                              copy(ne: 'नीति र सहमति', en: 'Policies'),
+                              copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
                               () => _open(
                                 PolicyAcknowledgementsScreen(api: widget.api),
                               ),

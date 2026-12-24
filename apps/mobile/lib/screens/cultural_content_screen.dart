@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 
 class CulturalContentScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
   bool _loading = false;
   String? _error;
   int _epoch = 0;
+  bool _searched = false;
   @override
   void initState() { super.initState(); _load(); }
   @override
@@ -29,6 +31,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
     try {
       if (token == null) { throw StateError('Sign in to read cultural content.'); }
       final query = _query.text.trim();
+      _searched = query.isNotEmpty;
       final data = await widget.apiService.requestJson('/cultural/content/published${query.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(query)}'}');
       if (!mounted || epoch != _epoch || widget.apiService.authToken != token) { return; }
       setState(() { _articles = data as List<dynamic>; });
@@ -40,6 +43,14 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
       if (mounted && epoch == _epoch) { setState(() { _loading = false; }); }
     }
   }
+  /// The chosen language; Nepali is always written, English may be missing.
+  String _inLanguage(Map article, String field) {
+    final english = article['${field}_english'];
+    return !context.usesNepali && english is String && english.isNotEmpty
+        ? english
+        : article['${field}_nepali'] as String;
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -74,27 +85,29 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          Text(
-            copy(
-              ne: 'प्रकाशित संस्कृति तथा इतिहास',
-              en: 'Published culture and history',
+          // Nothing to search until something has been published.
+          if (_searched || _loading || _error != null || _articles.isNotEmpty)
+            TextField(
+              controller: _query,
+              maxLength: 120,
+              buildCounter: (_,
+                      {required currentLength,
+                      required isFocused,
+                      maxLength}) =>
+                  null,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: copy(
+                    ne: 'संस्कृति र इतिहास खोज्नुहोस्',
+                    en: 'Search culture and history'),
+                suffixIcon: IconButton(
+                  tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
+                  onPressed: _loading ? null : _load,
+                  icon: const Icon(Icons.search),
+                ),
+              ),
+              onSubmitted: (_) => _load(),
             ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _query,
-            maxLength: 120,
-            decoration: InputDecoration(
-              labelText: copy(ne: 'खोज', en: 'Search published content'),
-            ),
-            onSubmitted: (_) => _load(),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _loading ? null : _load,
-            child: Text(copy(ne: 'खोज्नुहोस्', en: 'Search')),
-          ),
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(16),
@@ -122,13 +135,16 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
             ),
           if (!_loading && _error == null && _articles.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                copy(
-                  ne: 'कुनै प्रकाशित सामग्री भेटिएन।',
-                  en: 'No published content found.',
-                ),
-                style: Theme.of(context).textTheme.bodySmall,
+              padding: const EdgeInsets.only(top: 16),
+              child: HeritageEmpty(
+                icon: Icons.menu_book_outlined,
+                message: _searched
+                    ? copy(
+                        ne: 'केही भेटिएन। अर्को शब्दले खोज्नुहोस्।',
+                        en: 'Nothing found. Try another word.')
+                    : copy(
+                        ne: 'परिवारको संस्कृति र इतिहासका लेख यहाँ आउनेछन्। अहिले कुनै लेख छैन।',
+                        en: 'Stories about your family’s culture and history will appear here. There are none yet.'),
               ),
             ),
           if (_articles.length == 50)
@@ -157,25 +173,15 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                   Semantics(
                     header: true,
                     child: Text(
-                      a['title_nepali'] as String,
+                      _inLanguage(a as Map, 'title'),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
-                  if (a['title_english'] != null)
-                    Text(
-                      a['title_english'] as String,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
                   const SizedBox(height: 8),
-                  SelectableText(a['content_nepali'] as String),
-                  if (a['content_english'] != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: SelectableText(a['content_english'] as String),
-                    ),
+                  SelectableText(_inLanguage(a, 'content')),
                   const SizedBox(height: 10),
                   Text(
-                    '${copy(ne: 'संस्करण', en: 'Revision')}: ${a['version']} · ${friendlyDateTime(a['published_at'], nepali: context.usesNepali)}',
+                    friendlyDateTime(a['published_at'], nepali: context.usesNepali),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(

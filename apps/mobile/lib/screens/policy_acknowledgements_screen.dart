@@ -46,13 +46,13 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
  Widget build(BuildContext context){
   final usesNepali = context.usesNepali;
   final labels = policyLabels(nepali: usesNepali);
-  return Scaffold(appBar:AppBar(title:Text(labels['title']!)),body:ListView(padding:const EdgeInsets.all(16),children:[
+  return Scaffold(appBar:AppBar(title:Text(labels['title']!),actions:[IconButton(tooltip:labels['reload']!,onPressed:!_current||_busy?null:_load,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
   if(_errorKey!=null)Semantics(liveRegion:true,child:Text(labels[_errorKey]!)),
   if(_busy)const Center(child:CircularProgressIndicator()),
-  ElevatedButton(onPressed:!_current||_busy?null:_load,child:Text(labels['reload']!)),
   if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)Text(labels['noApprovedPolicy']!),
   for(final d in _documents)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-   Text('${(usesNepali ? d['titleNe'] : d['titleEn']) ?? d['titleEn'] ?? d['titleNe']} · ${d['version']}'),
+   Text('${(usesNepali ? d['titleNe'] : d['titleEn']) ?? d['titleEn'] ?? d['titleNe']}',style:Theme.of(context).textTheme.titleMedium),
+   const SizedBox(height:8),
    Text(((usesNepali ? d['bodyNe'] : d['bodyEn']) ?? d['bodyEn'] ?? d['bodyNe']) as String),
    if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${friendlyDateTime(d['acceptedAt'], nepali: usesNepali)}")else ...[
     CheckboxListTile(value:_checked.contains(d['id']),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(d['id'] as String);}else{_checked.remove(d['id']);}});},title:Text(labels['select']!)),

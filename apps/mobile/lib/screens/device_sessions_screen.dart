@@ -153,8 +153,8 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
           children: [
             Text(
               copy(
-                ne: 'उपकरणका नाम ग्राहकले दिएको विवरण हुन्।',
-                en: 'Device names are reported by the device and are not proof of which device it is.',
+                ne: 'यी फोनमा तपाईंको खाता खुला छ। नचिनेको फोन देखिए साइन आउट गर्नुहोस्।',
+                en: 'Your account is open on these phones. Sign out any phone you do not know.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),

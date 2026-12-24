@@ -1,24 +1,24 @@
 const _policyLabelsNe = <String, String>{
-  'title': 'नीति र सहमति',
-  'unavailable': 'नीति अनुपलब्ध छ',
-  'unconfirmed': 'पुष्टि भएन',
+  'title': 'नियम र गोपनीयता',
+  'unavailable': 'नियम खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+  'unconfirmed': 'सेभ भयो कि भएन थाहा भएन। फेरि प्रयास गर्नुहोस्।',
   'reload': 'पुनः लोड',
-  'noApprovedPolicy': 'स्वीकृत नीति उपलब्ध छैन',
-  'select': 'मैले यो संस्करण पढेर स्वीकार गर्छु',
-  'confirm': 'स्वीकार पुष्टि',
+  'noApprovedPolicy': 'अहिले पढ्नुपर्ने कुनै नियम छैन।',
+  'select': 'मैले पढेँ र स्वीकार गर्छु',
+  'confirm': 'स्वीकार गर्नुहोस्',
   'acknowledged': 'स्वीकार गरिएको',
   'sessionChanged': 'सत्र बदलियो',
 };
 
 const _policyLabelsEn = <String, String>{
-  'title': 'Policies',
-  'unavailable': 'Policies unavailable; reload to retry',
-  'unconfirmed': 'Unconfirmed; retry this acknowledgement or reload',
-  'reload': 'Reload policies',
-  'noApprovedPolicy': 'Approved policy unavailable',
-  'select': 'I have read and acknowledge this version',
-  'confirm': 'Confirm acknowledgement',
-  'acknowledged': 'Acknowledged',
+  'title': 'Rules and privacy',
+  'unavailable': 'The rules could not be opened. Please try again.',
+  'unconfirmed': 'We could not tell if that was saved. Please try again.',
+  'reload': 'Refresh',
+  'noApprovedPolicy': 'There is nothing to read right now.',
+  'select': 'I have read this and I agree',
+  'confirm': 'Agree',
+  'acknowledged': 'Agreed',
   'sessionChanged': 'Session changed; reopen policies',
 };
 

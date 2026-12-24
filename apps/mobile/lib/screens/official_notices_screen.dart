@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
@@ -256,7 +257,8 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                         SelectableText(_selected!.body!),
                         const SizedBox(height: 8),
                         Text(
-                          _selected!.createdAt,
+                          friendlyDateTime(_selected!.createdAt,
+                              nepali: context.usesNepali),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -268,7 +270,8 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                         const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                     title: Text(notice.title),
                     subtitle: Text(
-                      notice.createdAt,
+                      friendlyDateTime(notice.createdAt,
+                          nepali: context.usesNepali),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     trailing: const Icon(

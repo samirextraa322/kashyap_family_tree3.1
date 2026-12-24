@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
+import '../models/person.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/look_parts.dart';
@@ -59,6 +63,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       _childEnglish = TextEditingController();
   String? _childGender;
   List<Map<String, dynamic>> _items = [];
+  final Map<Object?, PersonSummary> _names = {};
   Map<String, dynamic>? _selected;
   String? _id, _errorKey;
   bool _busy = false, _expired = false;
@@ -114,6 +119,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
 
   void _clear() {
     _items = [];
+    _names.clear();
     _selected = null;
     _birth.clear();
     _occupation.clear();
@@ -150,6 +156,23 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     super.dispose();
   }
 
+  /// Best effort: a person the member can no longer see stays unnamed.
+  Future<void> _loadNames(int epoch) async {
+    final ids = {
+      for (final item in _items)
+        if (item['targetPersonId'] case final String id) id,
+    };
+    for (final id in ids) {
+      try {
+        final person = await widget.api.getPerson(id);
+        if (!_current || epoch != _epoch) return;
+        setState(() => _names[id] = person);
+      } catch (_) {
+        if (!_current || epoch != _epoch) return;
+      }
+    }
+  }
+
   Future<void> _load() async {
     if (!_current) return;
     final epoch = ++_epoch;
@@ -168,7 +191,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             .where((r) => r['requesterUserId'] == _owner)
             .map((r) => Map<String, dynamic>.from(r))
             .toList();
-        if (_current && epoch == _epoch) setState(() => _items = rows);
+        if (_current && epoch == _epoch) {
+          setState(() => _items = rows);
+          unawaited(_loadNames(epoch));
+        }
       } else {
         final result = await widget.api.requestJson(
             '/change-requests/${Uri.encodeComponent(_id!)}',
@@ -334,15 +360,29 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           if (_busy) const LinearProgressIndicator(),
           if (errorMessage != null) Text(errorMessage),
           if (!_busy && !_expired && _id == null && _items.isEmpty)
-            Text(copy(ne: 'कुनै आफ्नै अनुरोध छैन', en: 'No own requests found')),
+            Text(copy(ne: 'तपाईंले अहिलेसम्म कुनै सच्याउने अनुरोध पठाउनुभएको छैन।', en: 'You have not asked for any correction yet.')),
           for (final item in _items)
             Card(
                 child: ListTile(
-                    title: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SoftPill('${changeTypeLabel(context, item['type'])} · ${changeStatusLabel(context, item['status'])}',
-                            background: AppTheme.stone)),
-                    subtitle: Text(item['reason']?.toString() ?? ''),
+                    contentPadding: const EdgeInsets.all(16),
+                    title: Text(changeTypeLabel(context, item['type'])),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text([
+                          if (_names[item['targetPersonId']] case final person?)
+                            person.displayName(context.usesNepali),
+                          friendlyDateTime(item['createdAt'],
+                              nepali: context.usesNepali),
+                        ].join(' · ')),
+                        if ((item['reason']?.toString() ?? '').isNotEmpty)
+                          Text(item['reason'].toString()),
+                        const SizedBox(height: 8),
+                        SoftPill(changeStatusLabel(context, item['status']),
+                            background: AppTheme.stone),
+                      ],
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
                     onTap: () {
                       _id = item['id'] as String;
                       _load();

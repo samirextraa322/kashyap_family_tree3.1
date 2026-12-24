@@ -178,6 +178,11 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                     onSubmitted: (_) => _redeem(),
                     maxLength: 43,
                     maxLengthEnforcement: MaxLengthEnforcement.none,
+                    buildCounter: (_,
+                            {required currentLength,
+                            required isFocused,
+                            maxLength}) =>
+                        null,
                     decoration: InputDecoration(
                         labelText:
                             copy(ne: 'निमन्त्रणा कोड', en: 'Invitation code'))),

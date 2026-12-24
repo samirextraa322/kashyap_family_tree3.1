@@ -93,7 +93,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           link(
             Icons.policy_outlined,
-            copy(ne: 'नीति र सहमति', en: 'Policies'),
+            copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
             () => open(PolicyAcknowledgementsScreen(api: api)),
             divider: api.chatAccountId != null,
           ),
