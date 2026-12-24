@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var profilePick = false
     private var reelPick = false
     private var reelDialog: Dialog? = null
+    private var familyBook: FamilyBookChannel? = null
 
     private fun playReel(bytes: ByteArray, result: MethodChannel.Result) {
         if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024 || reelDialog != null) {
@@ -280,6 +281,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        familyBook = FamilyBookChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareImage" -> handleShareImage(call, result)
@@ -386,6 +388,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (familyBook?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode != 4402 && requestCode != 4403) return
         val result = pending ?: return
         pending = null

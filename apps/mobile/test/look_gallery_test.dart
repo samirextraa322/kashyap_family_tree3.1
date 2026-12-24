@@ -22,6 +22,7 @@ import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
 import 'package:kashyap_mobile/screens/device_sessions_screen.dart';
 import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
+import 'package:kashyap_mobile/screens/family_book_screen.dart';
 import 'package:kashyap_mobile/screens/follow_manager_screen.dart';
 import 'package:kashyap_mobile/screens/household_map_screen.dart';
 import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
@@ -51,6 +52,7 @@ import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 import 'package:kashyap_mobile/widgets/person_finder.dart';
 
+import 'support/book_families.dart';
 import 'support/gallery_api.dart';
 
 const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
@@ -841,6 +843,54 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    for (final (suffix, size, scale) in [
+      ('', _phoneSize, 1.0),
+      ('-large-text', const Size(320, 700), 2.0),
+    ]) {
+      _registerShot(
+        name: '27-family-book',
+        code: code,
+        size: size,
+        textScale: scale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          await tester.pumpWidget(
+            _galleryShell(
+              FamilyBookScreen(
+                apiService: BookApi(largeFamily()),
+                focusId: 'p0',
+                loaderPause: Duration.zero,
+                now: DateTime.utc(2026, 12, 24, 12),
+              ),
+              locale: locale,
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+      _registerShot(
+        name: '28-tree-with-book',
+        code: code,
+        size: size,
+        textScale: scale,
+        suffix: suffix,
+        draw: (tester, _, api) async {
+          await tester.pumpWidget(
+            _galleryShell(
+              ReadOnlyTreeScreen(
+                rootPersonId: GalleryFixture.mePersonId,
+                apiService: api,
+              ),
+              locale: locale,
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    }
 
     _registerShot(
       name: '23-memorial-page',
