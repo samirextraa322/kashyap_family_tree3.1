@@ -55,6 +55,12 @@ function treeNodes(root: TreeNodeDto): TreeNodeDto[] {
   return [root, ...[...root.spouses, ...root.children, ...(root.ancestors || [])].flatMap(treeNodes)];
 }
 
+/** A person with a name in one language only is shown by that name, never as unknown. */
+function treeNames(names: ReadonlyArray<{ language: string; full_name: string }>): { nameNepali: string; nameEnglish: string } {
+  const pick = (language: string) => names.find((n) => n.language === language)?.full_name || names[0]?.full_name;
+  return { nameNepali: pick('ne') || 'अज्ञात', nameEnglish: pick('en') || 'Unknown' };
+}
+
 @Injectable()
 export class GenealogyService {
   private readonly logger = new Logger(GenealogyService.name);
@@ -1225,8 +1231,7 @@ export class GenealogyService {
       this.linkRepo!.getSpousesByPersonId(personId),
     ]);
 
-    const nameNe = names.find((n) => n.language === 'ne')?.full_name || 'अज्ञात';
-    const nameEn = names.find((n) => n.language === 'en')?.full_name || 'Unknown';
+    const { nameNepali: nameNe, nameEnglish: nameEn } = treeNames(names);
 
     const childNodes: TreeNodeDto[] = [];
     if (descDepthRemaining > 0) {
@@ -1271,8 +1276,7 @@ export class GenealogyService {
             const spNames = await this.personRepo!.findNamesByPersonId(sl.spouse_id);
             spouseNodes.push({
               id: sp.id,
-              nameNepali: spNames.find((n) => n.language === 'ne')?.full_name || 'अज्ञात',
-              nameEnglish: spNames.find((n) => n.language === 'en')?.full_name || 'Unknown',
+              ...treeNames(spNames),
               gender: sp.gender,
               generation: sp.generation,
               livingStatus: sp.living_status,
@@ -1403,9 +1407,10 @@ export class GenealogyService {
     }
 
     const personsRes = await this.db!.query(
-      `SELECT p.*, n.full_name as primary_name_nepali, en.full_name as primary_name_english, b.name_nepali as branch_name
+      `SELECT p.*, COALESCE(n.full_name, en.full_name, 'अज्ञात') as primary_name_nepali,
+              COALESCE(en.full_name, n.full_name, 'Unknown') as primary_name_english, b.name_nepali as branch_name
        FROM persons p
-       JOIN person_names n ON p.id = n.person_id AND n.language = 'ne' AND n.is_primary = TRUE
+       LEFT JOIN person_names n ON p.id = n.person_id AND n.language = 'ne' AND n.is_primary = TRUE
        LEFT JOIN person_names en ON p.id = en.person_id AND en.language = 'en' AND en.is_primary = TRUE
        LEFT JOIN branches b ON p.branch_id = b.id
        WHERE ${conditions.join(' AND ')}
@@ -1434,7 +1439,7 @@ export class GenealogyService {
         const summary: PersonSummaryDto = {
           id: r.id,
           primaryNameNepali: r.primary_name_nepali,
-          primaryNameEnglish: r.primary_name_english || r.primary_name_nepali,
+          primaryNameEnglish: r.primary_name_english,
           gender: r.gender,
           livingStatus: r.living_status,
           generation: r.generation,

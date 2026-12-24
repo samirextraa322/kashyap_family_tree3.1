@@ -1307,8 +1307,8 @@ export class ClaimsService {
       isClaimed = person.is_claimed;
 
       const names = await this.personRepo.findNamesByPersonId(person.id);
-      const neName = names.find((n) => n.language === 'ne');
-      const enName = names.find((n) => n.language === 'en');
+      const neName = names.find((n) => n.language === 'ne') ?? names[0];
+      const enName = names.find((n) => n.language === 'en') ?? names[0];
       if (neName) targetPersonNameNepali = neName.full_name;
       if (enName) targetPersonNameEnglish = enName.full_name;
 

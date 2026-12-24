@@ -168,7 +168,7 @@ void main() {
     'ACCOUNT_INACTIVE': 'not active',
     'ACCOUNT_NOT_VERIFIED': 'Verify your email or phone',
     'MINOR_NOT_ALLOWED': 'from age 18',
-    'DOB_REQUIRED': 'full AD date of birth',
+    'DOB_REQUIRED': 'date of birth is needed',
     'COUNTERPART_INELIGIBLE': 'cannot be connected this way',
     'PARENT_NOT_LINKED': 'The parent needs an account',
     'UNCLAIMED_PERSON_OUT_OF_SCOPE': 'has no account',

@@ -111,6 +111,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   bool get _canFindFamily =>
       widget.canFindFamily &&
       !_familyLinkConfirmed &&
+      // A relative may confirm the link while the app is open.
+      _currentMyPersonId == null &&
       widget.apiService.authToken != null;
 
   @override
@@ -285,7 +287,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       }
     });
     if (tab == AppTab.tree &&
-        !_canFindFamily &&
         _treeId == null &&
         widget.apiService.authToken != null) {
       _loadMyPersonIdForTree();
@@ -600,10 +601,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 onSignIn: widget.onSignIn,
                 onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
                 onViewVerification: _openVerification,
-                onMyPersonId: (id) {
-                  _myPersonSession = widget.apiService.pushSessionGeneration;
-                  _myPersonId = id;
-                },
+                onMyPersonId: (id) => setState(() {
+                      _myPersonSession =
+                          widget.apiService.pushSessionGeneration;
+                      _myPersonId = id;
+                    }),
                 onNotices: () => Navigator.push(
                     context,
                     MaterialPageRoute(

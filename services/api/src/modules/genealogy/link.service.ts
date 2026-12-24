@@ -1200,7 +1200,10 @@ export class LinkService {
           },
           tx,
         );
-        await insertNeutralLinkInboxItems(tx, outbox.id, 'LINK_REQUEST_ACCEPTED', [otherId]);
+        // The proposer's own yes is part of asking; the other side was just told about the request.
+        if (actor.id !== row.proposer_account_id) {
+          await insertNeutralLinkInboxItems(tx, outbox.id, 'LINK_REQUEST_ACCEPTED', [otherId]);
+        }
         await this.saveIdempotencyReceipt(tx, actor.id, route, idempotencyKey, payloadHash, 200, mapped);
 
         return { dto: mapped, committedChildAccountId: null as string | null };

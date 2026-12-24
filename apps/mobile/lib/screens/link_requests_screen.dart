@@ -38,7 +38,11 @@ class LinkRequest {
     return LinkRequest(
       id: raw['id'] as String,
       parentPersonId: raw['parentPersonId'] as String,
-      childPersonId: raw['childPersonId'] as String?,
+      // Once connected, a newcomer has a person of their own.
+      childPersonId: raw['childPersonId'] as String? ??
+          (raw['createdPersonId'] is String
+              ? raw['createdPersonId'] as String
+              : null),
       childName:
           (raw['childPersonId'] == null && childName != null && childName.isNotEmpty)
               ? childName
@@ -89,8 +93,8 @@ String linkRequestFailure(BuildContext context, Object error) {
         ne: 'यो काम १८ वर्षदेखि मात्र गर्न सकिन्छ।',
         en: 'This is available from age 18.'),
     'DOB_REQUIRED' => copy(
-        ne: 'दुवै जनाको पूरा जन्म मिति (ई.सं.) चाहिन्छ। आफ्नो प्रोफाइल जाँच्नुहोस्।',
-        en: 'A full AD date of birth is needed for both people. Check your profile.'),
+        ne: 'दुवै जनाको जन्म मिति चाहिन्छ। आफ्नो प्रोफाइल जाँच्नुहोस्।',
+        en: 'A date of birth is needed for both people. Check your profile.'),
     'COUNTERPART_INELIGIBLE' => copy(
         ne: 'ती व्यक्तिसँग अहिले यसरी जोडिन मिल्दैन। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
         en: 'That person cannot be connected this way. Use a change request.'),

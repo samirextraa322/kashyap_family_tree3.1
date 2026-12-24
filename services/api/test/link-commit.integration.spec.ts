@@ -420,6 +420,16 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
     const saved = await db.query<{ dob: string }>('SELECT birth_date_ad::text AS dob FROM persons WHERE id = $1', [done.body.createdPersonId]);
     expect(saved.rows[0].dob).toBe('1993-07-27');
 
+    // A name in one language is used for both, never "unknown".
+    const tree = await request(app.getHttpServer()).get(`/genealogy/people/${elderPersonId}/tree?ancestorGenerations=0&descendantGenerations=1`)
+      .set('Authorization', `Bearer ${elderToken}`).expect(200);
+    expect(tree.body.children[0]).toMatchObject({ nameNepali: 'Newa Adhikari', nameEnglish: 'Newa Adhikari' });
+    // The elder was asked once; the newcomer's own yes is not a second notice.
+    const inbox = await request(app.getHttpServer()).get('/notifications').set('Authorization', `Bearer ${elderToken}`).expect(200);
+    const text = JSON.stringify(inbox.body);
+    expect(text).toContain('asked to link with you');
+    expect(text).not.toContain('accepted by the other party');
+
     const child = await join('+9779844000073', 'Sano Adhikari', '2070-04-12');
     expect(child.res.status).toBe(403);
     expect(child.res.body.code ?? child.res.body.errorCode).toBe('MINOR_NOT_ALLOWED');

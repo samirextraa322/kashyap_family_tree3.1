@@ -805,6 +805,75 @@ void main() {
       expect(find.text('Sita Self'), findsWidgets);
     });
 
+    testWidgets('Tree tab opens the tree once a relative confirms, without signing in again', (tester) async {
+      var joined = false;
+      final requestedPaths = <String>[];
+      final api = GenealogyApiService(
+        sessionStore: MemorySessionStore(),
+        chatOutboxStore: MemoryChatOutboxStore(),
+        client: MockClient((request) async {
+          requestedPaths.add(request.url.path);
+          if (request.url.path == '/genealogy/search') {
+            return jsonResponse({
+              'items': [],
+              'total': 0,
+              'page': 1,
+              'limit': 20,
+              'hasMore': false,
+            });
+          }
+          if (request.url.path.contains('profile') ||
+              request.url.path.endsWith('/me')) {
+            return jsonResponse({
+              'personId': joined ? 'p-self' : null,
+              'person': {
+                'primaryNameNepali': 'सीता',
+                'primaryNameEnglish': 'Sita Self',
+              },
+            });
+          }
+          if (request.url.path == '/genealogy/people/p-self') {
+            return jsonResponse({
+              'id': 'p-self',
+              'primaryNameNepali': 'सीता',
+              'primaryNameEnglish': 'Sita Self',
+              'gender': 'FEMALE',
+              'livingStatus': 'LIVING',
+            });
+          }
+          if (request.url.path.contains('/tree')) {
+            return jsonResponse({
+              'id': 'p-self',
+              'nameNepali': 'सीता',
+              'nameEnglish': 'Sita Self',
+              'gender': 'FEMALE',
+              'generation': 4,
+              'livingStatus': 'LIVING',
+              'spouses': [],
+              'children': [],
+              'ancestors': [],
+              'hasMoreAncestors': false,
+              'hasMoreDescendants': false,
+            });
+          }
+          return jsonResponse([]);
+        }),
+      )..setAuthToken(_jwtForUser('me-user'));
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_localizedApp(
+          PersonSearchScreen(apiService: api, canFindFamily: true)));
+      await tester.pumpAndSettle();
+      joined = true;
+      await tester.tap(find.text('Tree'));
+      await tester.pumpAndSettle();
+      expect(
+        requestedPaths.any((p) => p.contains('/p-self/tree')),
+        isTrue,
+      );
+      expect(find.text('Sita Self'), findsWidgets);
+    });
+
     test('share text includes safe steps and only valid HTTPS download URL', () {
       final enText = buildInviteShareText(
         inviterName: 'Sita Sharma',
