@@ -15,6 +15,9 @@ import { directParticipantsEligible, eligibleDirectConversationIds } from './dir
 import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
 import { ChatMessageRecord, renderEventCard, VisibleEventCardRow } from './chat-event-card';
 import {
+  ChatMuteState,
+  formatMuteState,
+  parseMuteDuration,
   renderReplyQuote,
   ReplyQuoteRow,
 } from './chat-everyday';
@@ -73,6 +76,10 @@ export class ChatService {
   member(user);
   const rows=(await this.db.query(`SELECT c.id,c.title,c.conversation_type AS type,c.branch_id AS "branchId",c.event_id AS "eventId",c.updated_at AS "updatedAt",c.version,p.group_role AS "myRole",c.description,
    p.left_at IS NULL AND p.id IS NOT NULL AS "isParticipant",
+   coalesce(p.last_read_sequence,0)::float8 AS "lastReadSequence",
+   coalesce(p.muted_forever,false) AS "mutedForever",
+   CASE WHEN coalesce(p.muted_forever,false)=false AND p.muted_until>clock_timestamp() THEN p.muted_until ELSE NULL END AS "mutedUntil",
+   (coalesce(p.muted_forever,false)=true OR (p.muted_until IS NOT NULL AND p.muted_until>clock_timestamp())) AS "isMuted",
    (SELECT count(*)::int FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sender_id<>$1 AND m.sequence>greatest(coalesce(p.last_read_sequence,0),coalesce(p.history_from_sequence,0))) AS "unreadCount",
    CASE WHEN p.left_at IS NULL AND p.id IS NOT NULL AND p.removed_at IS NULL THEN coalesce((SELECT EXISTS(SELECT 1 FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.mime_type='audio/mp4' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN')
      FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1),false) ELSE false END AS "lastMessageIsVoice",
@@ -714,7 +721,10 @@ export class ChatService {
  }
  async info(id:string,user:AuthenticatedUser){
   const row=await this.access(id,user);
-  const role=(await this.db.query('SELECT group_role FROM chat_participants WHERE conversation_id=$1 AND user_id=$2',[id,user.id])).rows[0].group_role;
+  const myState=(await this.db.query(`SELECT group_role,coalesce(last_read_sequence,0)::float8 AS last_read_sequence,
+   muted_forever,muted_until,(muted_forever=TRUE OR (muted_until IS NOT NULL AND muted_until>clock_timestamp())) AS is_muted
+   FROM chat_participants WHERE conversation_id=$1 AND user_id=$2`,[id,user.id])).rows[0];
+  const role=myState.group_role;
   const members=(await this.db.query(`SELECT p.user_id AS "userId",p.group_role AS role,
    CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND
     (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name
@@ -724,7 +734,25 @@ export class ChatService {
    ORDER BY CASE p.group_role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,p.user_id LIMIT 200`,[id,user.id])).rows;
   const count=(await this.db.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL',[id])).rows[0].count;
   return {id:row.id,type:row.conversation_type,eventId:row.event_id??null,title:row.title,description:row.description,version:row.version,
-   myRole:role,canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};
+   myRole:role,lastReadSequence:myState.last_read_sequence,...formatMuteState(myState),canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};
+ }
+ async mute(id:string,user:AuthenticatedUser,body:unknown):Promise<ChatMuteState>{
+  allowedFields(body,['duration']);
+  const duration=parseMuteDuration((body as {duration?:unknown}).duration);
+  // Private per-member preference: update inside a transaction with row lock, without notifying other members.
+  return this.db.transaction(async client=>{
+   await this.access(id,user,client);
+   await client.query('SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND user_id=$2 FOR UPDATE',[id,user.id]);
+   const updated=(await client.query(`UPDATE chat_participants SET
+    muted_forever=CASE WHEN $3='forever' THEN TRUE ELSE FALSE END,
+    muted_until=CASE WHEN $3='8h' THEN clock_timestamp()+INTERVAL '8 hours'
+      WHEN $3='1w' THEN clock_timestamp()+INTERVAL '7 days'
+      ELSE NULL END
+    WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL AND removed_at IS NULL
+    RETURNING muted_forever,muted_until,(muted_forever=TRUE OR (muted_until IS NOT NULL AND muted_until>clock_timestamp())) AS is_muted`,[id,user.id,duration])).rows[0];
+   if(!updated)throw new NotFoundException('Conversation not found');
+   return formatMuteState(updated);
+  });
  }
  async updateGroup(id:string,user:AuthenticatedUser,body:any){
   allowedFields(body,['version','title','description']);

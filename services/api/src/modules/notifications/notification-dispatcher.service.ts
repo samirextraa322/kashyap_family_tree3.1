@@ -634,7 +634,9 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       }
     }
     if (payload.action === 'CHAT_MESSAGE_CREATED') {
-      const eligible = await this.db.query(`SELECT c.id AS conversation_id,c.conversation_type FROM chat_messages m
+      const eligible = await this.db.query(`SELECT c.id AS conversation_id,c.conversation_type,
+          (p.muted_forever = TRUE OR (p.muted_until IS NOT NULL AND p.muted_until > clock_timestamp())) AS is_muted
+        FROM chat_messages m
         JOIN chat_conversations c ON c.id=m.conversation_id
         JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$2 AND p.left_at IS NULL
         WHERE m.id=$1 AND m.deleted_at IS NULL AND m.sequence>p.history_from_sequence AND m.sender_id<>$2
@@ -644,6 +646,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
             OR (b.blocker_id=m.sender_id AND b.blocked_id=$2))`, [payload.entityId, userId]);
       if (!eligible.rows.length) return { status: 'SKIPPED', reason: 'Chat access revoked' };
       if(eligible.rows[0].conversation_type==='DIRECT'&&!await directParticipantsEligible(this.db,eligible.rows[0].conversation_id))return {status:'SKIPPED',reason:'Chat access revoked'};
+      // Mute applies to all pushes for this conversation, including direct replies in a muted group.
+      if (channel === 'PUSH' && eligible.rows[0].is_muted) return { status: 'SKIPPED', reason: 'Conversation muted' };
     }
     if (payload.action === 'NOTIFICATION_BROADCAST_CREATED') {
       const eligible = await this.db.query(`SELECT 1 FROM notification_broadcast_recipients r

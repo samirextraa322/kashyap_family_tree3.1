@@ -43,6 +43,7 @@ export class ChatController {
  @Delete('conversations/:id') deleteConversation(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.deleteConversation(id,u);}
  @Post('conversations/:id/close') close(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:unknown){return this.chat.closeGroup(id,u,b);}
  @Post('conversations/:id/leave') leave(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.leave(id,u);}
+ @Post('conversations/:id/mute') mute(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:unknown){return this.chat.mute(id,u,b);}
  @Post('conversations/:id/block') block(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.block(id,u);}
  @Post('conversations/:id/unblock') unblock(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.unblock(id,u);}
  @Get('conversations/:id') info(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.info(id,u);}
