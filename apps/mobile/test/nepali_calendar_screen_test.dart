@@ -8,6 +8,9 @@ import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
 import 'package:kashyap_mobile/services/bs_calendar.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
+import 'package:kashyap_mobile/widgets/look/quiet_loading.dart';
+import 'package:kashyap_mobile/widgets/look/calendar_day.dart';
+
 import 'native_session_test.dart' show jsonResponse;
 
 void main() {
@@ -46,7 +49,7 @@ void main() {
     addTearDown(api.dispose);
 
     await tester.pumpWidget(MaterialApp(home: NepaliCalendarScreen(api: api)));
-    expect(find.text('Loading family events…'), findsOneWidget);
+    expect(find.byType(LoadingRows), findsOneWidget);
     expect(find.text('No family events for this day.'), findsNothing);
 
     gate.complete();
@@ -58,7 +61,7 @@ void main() {
     for (var number = 1; number <= today.daysInMonth!; number++) {
       final day = BsDay(today.year, today.month, number);
       expect(tester.widget<Text>(find.byKey(ValueKey('ad-day-${day.iso}'))).data,
-          day.ad!.day == 1 ? endsWith(' 1') : '${day.ad!.day}');
+          '${day.ad!.day}');
     }
 
     final cell = find.byKey(ValueKey('bs-calendar-day-${other.iso}'));
@@ -98,5 +101,49 @@ void main() {
     await tester.tap(retry, warnIfMissed: true);
     await tester.pumpAndSettle();
     expect(find.text('No family events for this day.'), findsOneWidget);
+  });
+
+  testWidgets('one title opens the month choice, and days are readable',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 860);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final api = GenealogyApiService(
+        client: MockClient((_) async => jsonResponse({'days': [], 'items': []})))
+      ..setAuthToken('mock-access');
+    addTearDown(api.dispose);
+    Future<void> show(double scale) async {
+      await tester.pumpWidget(MaterialApp(
+          builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!),
+          home: NepaliCalendarScreen(
+              api: api, now: () => DateTime.utc(2026, 12, 25, 6))));
+      await tester.pumpAndSettle();
+    }
+
+    await show(1);
+    expect(find.byType(DropdownButton<int>), findsNothing);
+    final day = tester.widget<CalendarDay>(
+        find.byKey(const ValueKey('bs-calendar-day-2083-09-10')));
+    expect(day.selected && day.today, isTrue);
+    expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('ad-day-2083-09-10')))
+            .style!
+            .fontSize,
+        greaterThanOrEqualTo(13));
+    await tester.tap(find.byKey(const ValueKey('calendar-choose-month')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('family-date-year-2083')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // Large text keeps the big number; the English date is below the month.
+    await show(2);
+    expect(find.byKey(const ValueKey('ad-day-2083-09-10')), findsNothing);
+    expect(find.textContaining('Fri, 25 Dec'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -12,6 +12,9 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
+import '../widgets/family_date_picker.dart';
+import '../widgets/look/calendar_day.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
   const NepaliCalendarScreen({
@@ -252,10 +255,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             child: Text(context.launchText(ne: 'आज', en: 'Today')),
           ),
           if (widget.messagesAction != null) widget.messagesAction!,
+          const SizedBox(width: 8),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           if (widget.header != null) widget.header!,
           if (_staleAt != null)
@@ -263,7 +267,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 savedAt: _staleAt!,
                 onRetry: () => _load(refreshMonth: true)),
           _month(context, today),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           _agenda(context),
           if (calendarSessionCurrent) ...[
             const SizedBox(height: 8),
@@ -297,16 +301,13 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
 
   Widget _agenda(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(context.launchText(ne: 'यस दिनमा', en: 'On this day'),
-                style: theme.textTheme.titleMedium),
-            Text(context.bsDate(_day), style: theme.textTheme.titleSmall),
-            Text(MaterialLocalizations.of(context).formatFullDate(_day.ad!),
+                style: theme.textTheme.titleLarge),
+            Text(
+                '${context.bsDate(_day)} · ${friendlyWeekdayDate(_day.ad!, nepali: context.usesNepali)}',
                 style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             if (!calendarSessionCurrent)
@@ -315,10 +316,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 en: 'Open the calendar from your active session to see family events.',
               ))
             else if (_loading) ...[
-              Text(context.launchText(
-                  ne: 'कार्यक्रम लोड हुँदैछन्…', en: 'Loading family events…')),
-              const SizedBox(height: 8),
-              const LinearProgressIndicator(),
+              const LoadingRows(count: 1),
             ] else if (_failed) ...[
               Text(context.launchText(
                   ne: 'कार्यक्रम लोड गर्न सकिएन।',
@@ -344,194 +342,102 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                       api: widget.api, eventId: event.id)),
                 ),
           ],
-        ),
-      ),
-    );
+        );
   }
 
   Widget _month(BuildContext context, BsDay? today) {
     final theme = Theme.of(context);
-    final ad = MaterialLocalizations.of(context);
     final first = BsDay(_day.year, _day.month, 1).ad!;
     final count = _day.daysInMonth!;
     final last = first.add(Duration(days: count - 1));
     final previous = BsDay.fromAd(first.subtract(const Duration(days: 1)));
     final next = BsDay.fromAd(last.add(const Duration(days: 1)));
     final offset = first.weekday % 7;
-    return Card(
-      color: context.colors.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(children: [
-          Row(children: [
-            IconButton(
-              tooltip:
-                  context.launchText(ne: 'अघिल्लो महिना', en: 'Previous month'),
-              onPressed: previous == null
-                  ? null
-                  : () => _select(BsDay(previous.year, previous.month, 1)),
-              icon: const Icon(Icons.chevron_left),
+    return Column(children: [
+      Row(children: [
+        IconButton(
+          tooltip:
+              context.launchText(ne: 'अघिल्लो महिना', en: 'Previous month'),
+          onPressed: previous == null
+              ? null
+              : () => _select(BsDay(previous.year, previous.month, 1)),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Expanded(
+          child: TextButton(
+            key: const ValueKey('calendar-choose-month'),
+            style:
+                TextButton.styleFrom(foregroundColor: context.colors.text),
+            onPressed: _chooseMonth,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                    '${context.bsMonthName(_day.month)} ${context.bsNumber(_day.year)}',
+                    style: theme.textTheme.headlineSmall),
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_drop_down, size: 24),
+              ]),
             ),
-            Expanded(
-                child: Text(context.bsMonthYear(_day),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall)),
-            IconButton(
-              tooltip: context.launchText(ne: 'अर्को महिना', en: 'Next month'),
-              onPressed: next == null ? null : () => _select(next),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ]),
-          Text('${ad.formatShortDate(first)} – ${ad.formatShortDate(last)}',
-              textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-          Wrap(
-            spacing: 12,
-            alignment: WrapAlignment.center,
-            children: [
-              DropdownButton<int>(
-                value: _day.year,
-                items: [
-                  for (final year in BsDay.supportedYears)
-                    DropdownMenuItem(
-                        value: year,
-                        child: Text(context.launchText(
-                            ne: 'वि.सं. ${context.bsNumber(year)}',
-                            en: '$year BS')))
-                ],
-                onChanged: (year) {
-                  if (year != null) _select(BsDay(year, _day.month, 1));
-                },
-              ),
-              DropdownButton<int>(
-                value: _day.month,
-                items: [
-                  for (var month = 1; month <= 12; month++)
-                    DropdownMenuItem(
-                        value: month, child: Text(context.bsMonthName(month)))
-                ],
-                onChanged: (month) {
-                  if (month != null) _select(BsDay(_day.year, month, 1));
-                },
-              ),
-            ],
           ),
-          Row(children: [
-            for (final name in context.bsWeekdays)
+        ),
+        IconButton(
+          tooltip: context.launchText(ne: 'अर्को महिना', en: 'Next month'),
+          onPressed: next == null ? null : () => _select(next),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ]),
+      Text(
+          '${friendlyDate(first, nepali: context.usesNepali)} – ${friendlyDate(last, nepali: context.usesNepali)}',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall),
+      const SizedBox(height: 12),
+      CalendarWeekdays(context.bsWeekdays),
+      for (var row = 0; row < offset + count; row += 7)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(children: [
+            for (var col = 0; col < 7; col++)
               Expanded(
-                  child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(name, style: theme.textTheme.labelSmall),
-              )),
+                  child: _cell(context, row + col - offset + 1, count, today)),
           ]),
-          const SizedBox(height: 8),
-          for (var row = 0; row < offset + count; row += 7)
-            Row(children: [
-              for (var col = 0; col < 7; col++)
-                Expanded(
-                    child:
-                        _cell(context, row + col - offset + 1, count, today)),
-            ]),
-        ]),
-      ),
-    );
+        ),
+    ]);
+  }
+
+  Future<void> _chooseMonth() async {
+    final picked = await showFamilyDatePicker(context,
+        initial: _day.ad,
+        first: BsDay.first.ad!,
+        last: BsDay.last.ad!,
+        startWithYear: true,
+        now: nepalNow);
+    final day = picked == null ? null : BsDay.fromAd(picked.ad);
+    if (mounted && day != null) _select(day);
   }
 
   Widget _cell(BuildContext context, int number, int count, BsDay? today) {
     if (number < 1 || number > count) return const SizedBox(height: 48);
     final day = BsDay(_day.year, _day.month, number);
-    final selected = number == _day.day;
     final isToday = day.iso == today?.iso;
     final hasEvents = _eventDays.contains(day.iso);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final label = [
-      context.bsDate(day),
-      MaterialLocalizations.of(context).formatFullDate(day.ad!),
-      if (isToday) context.launchText(ne: 'आज', en: 'Today'),
-      if (hasEvents)
-        context.launchText(ne: 'कार्यक्रम छन्', en: 'Has family events'),
-    ].join(', ');
-    return Semantics(
+    return CalendarDay(
       key: ValueKey('bs-calendar-day-${day.iso}'),
-      selected: selected,
-      button: true,
-      label: label,
+      number: context.bsNumber(number),
+      // Always in English digits, so the two dates are never mixed up.
+      other: '${day.ad!.day}',
+      otherKey: ValueKey('ad-day-${day.iso}'),
+      selected: number == _day.day,
+      today: isToday,
+      marked: hasEvents,
+      label: [
+        context.bsDate(day),
+        MaterialLocalizations.of(context).formatFullDate(day.ad!),
+        if (isToday) context.launchText(ne: 'आज', en: 'Today'),
+        if (hasEvents)
+          context.launchText(ne: 'कार्यक्रम छन्', en: 'Has family events'),
+      ].join(', '),
       onTap: () => _select(day),
-      child: ExcludeSemantics(
-        child: Material(
-          color: selected ? colors.primaryContainer : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: isToday ? BorderSide(color: colors.primary) : BorderSide.none,
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => _select(day),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(context.bsNumber(number),
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            height: 1.2,
-                            fontWeight: isToday || selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? colors.onPrimaryContainer
-                                : colors.onSurface,
-                          )),
-                    ),
-                    // The English date, small and always in English digits so
-                    // the two dates are never mixed up. The event dot sits
-                    // right under its own day.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (hasEvents)
-                            Align(
-                                // Beside "Jan 1", under its day otherwise.
-                                alignment: day.ad!.day == 1
-                                    ? Alignment.centerLeft
-                                    : Alignment.center,
-                                heightFactor: 1,
-                                child: Icon(Icons.circle,
-                                    size: 6, color: colors.primary)),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            heightFactor: 1,
-                            child: Text(adCellDay(day.ad!),
-                                key: ValueKey('ad-day-${day.iso}'),
-                                maxLines: 1,
-                                // The full date is in the label and below the
-                                // month; big text would not fit seven columns.
-                                textScaler: MediaQuery.textScalerOf(context)
-                                    .clamp(maxScaleFactor: 1.3),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11,
-                                  height: 1.2,
-                                  color: selected
-                                      ? colors.onPrimaryContainer
-                                      : context.colors.muted,
-                                )),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

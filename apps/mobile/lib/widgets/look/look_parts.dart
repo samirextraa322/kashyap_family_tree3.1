@@ -128,3 +128,61 @@ class SoftCard extends StatelessWidget {
       clipBehavior: clipBehavior,
       child: child == null ? null : OnCard(child: child!));
 }
+
+/// Two equal buttons beside each other when both labels fit on one line,
+/// otherwise under each other at the full width.
+class ButtonPair extends StatelessWidget {
+  const ButtonPair(
+      {super.key,
+      required this.labels,
+      required this.children,
+      this.iconSpace = 32});
+
+  /// The words on the buttons, to measure them.
+  final List<String> labels;
+  final List<Widget> children;
+
+  /// What an icon and its gap take.
+  final double iconSpace;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final style = Theme.of(context).textTheme.labelLarge;
+        final each = (box.maxWidth - 8 * (children.length - 1)) /
+                children.length -
+            iconSpace -
+            32;
+        final fits = labels.every((label) {
+          final words = TextPainter(
+              text: TextSpan(text: label, style: style),
+              textScaler: MediaQuery.textScalerOf(context),
+              textDirection: TextDirection.ltr,
+              maxLines: 1)
+            ..layout();
+          final width = words.width;
+          words.dispose();
+          return width <= each;
+        });
+        final tight = OutlinedButtonTheme(
+            data: OutlinedButtonThemeData(
+                style: Theme.of(context).outlinedButtonTheme.style?.copyWith(
+                    padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10)))),
+            child: fits
+                ? Row(children: [
+                    for (var i = 0; i < children.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(child: children[i]),
+                    ]
+                  ])
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                        for (var i = 0; i < children.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          children[i],
+                        ]
+                      ]));
+        return tight;
+      });
+}

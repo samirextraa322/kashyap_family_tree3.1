@@ -6,6 +6,7 @@ import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import 'look/calendar_day.dart';
 
 /// A real day. [bs] is set only when the day was chosen in the Nepali calendar.
 class PickedDay {
@@ -637,7 +638,6 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
   }
 
   Widget _buildDayGrid(BuildContext context) {
-    final theme = Theme.of(context);
     final DateTime firstAd;
     final int count;
     if (_inBs) {
@@ -657,28 +657,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            children: [
-              for (final name in context.bsWeekdays)
-                Expanded(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        name,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: context.colors.muted,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        CalendarWeekdays(context.bsWeekdays),
         for (var row = 0; row < offset + count; row += 7)
           Row(
             children: [
@@ -729,84 +708,15 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
       if (isToday) copy(ne: 'आज', en: 'Today'),
     ].join(', ');
 
-    final Color primaryColor;
-    final Color secondaryColor;
-    if (selected) {
-      primaryColor = Colors.white;
-      secondaryColor = Colors.white.withValues(alpha: 0.85);
-    } else if (!enabled) {
-      primaryColor = context.colors.muted.withValues(alpha: 0.4);
-      secondaryColor = context.colors.muted.withValues(alpha: 0.35);
-    } else if (isToday) {
-      primaryColor = context.colors.accent;
-      secondaryColor = context.colors.muted;
-    } else {
-      primaryColor = context.colors.text;
-      secondaryColor = context.colors.muted;
-    }
-
-    final theme = Theme.of(context);
-    return Semantics(
+    return CalendarDay(
       key: ValueKey('family-date-day-${_adIso(ad)}'),
+      number: primaryText,
+      other: secondaryText,
       selected: selected,
+      today: isToday,
       enabled: enabled,
-      button: enabled,
       label: semanticLabel,
-      onTap: enabled ? () => _selectDay(ad) : null,
-      child: ExcludeSemantics(
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: enabled ? () => _selectDay(ad) : null,
-            child: SizedBox(
-              height: 48,
-              child: Center(
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? AppTheme.sindoor : Colors.transparent,
-                    border: !selected && isToday
-                        ? Border.all(color: context.colors.accent, width: 1.5)
-                        : null,
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          primaryText,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 15,
-                            height: 1.1,
-                            fontWeight: selected || isToday
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: primaryColor,
-                          ),
-                        ),
-                        if (secondaryText != null)
-                          Text(
-                            secondaryText,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 10,
-                              height: 1.05,
-                              color: secondaryColor,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      onTap: () => _selectDay(ad),
     );
   }
 
