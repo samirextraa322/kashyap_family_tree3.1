@@ -410,4 +410,52 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     });
     expect(adjudicated.claim.status).toBe(ClaimStatus.APPROVED);
   });
+
+  it('tells a reviewer who is asking and why they may not decide, and tells nobody else', async () => {
+    const insert = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows[0].id as string;
+    const account = (extra = '{}') => insert(
+      'INSERT INTO user_accounts (phone_number, is_phone_verified, unlinked_profile) VALUES ($1, TRUE, $2) RETURNING id',
+      ['+97798' + Math.floor(10000000 + Math.random() * 90000000), extra]);
+    const person = () => insert(
+      "INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ('MALE', 'LIVING', $1, 4, 1) RETURNING id",
+      [testBranchId]);
+    const claimant = await account(JSON.stringify({ personalProfile: { fullName: 'Fictional Asking Member' } }));
+    await db.query('INSERT INTO account_email_identities (email, user_id) VALUES ($1, $2)', ['asking.member@example.test', claimant]);
+    const target = await person();
+    const claimId = await insert(
+      `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, relationship_description, known_family_members, statement_of_truth, version)
+       VALUES ($1, $2, 'PENDING_TIER1', 'Fictional relationship', '["Fictional Elder"]', TRUE, 1) RETURNING id`,
+      [target, claimant]);
+    const admin = (id: string) => ({ id, roles: [Role.SUPER_ADMIN], roleAssignments: [] }) as any;
+
+    const seen = await claimsService.getClaimById(claimId, admin(superAdminId));
+    expect(seen.claimantName).toBe('Fictional Asking Member');
+    expect(seen.claimantEmail).toBe('asking.member@example.test');
+    expect(seen.reviewBlock).toBeUndefined();
+
+    // The claimant gets none of the reviewer fields.
+    const own = await claimsService.getClaimById(claimId, { id: claimant, roles: [Role.REGISTERED_USER], roleAssignments: [] } as any);
+    expect(own.claimantName).toBeUndefined();
+    expect(own.reviewBlock).toBeUndefined();
+    expect((await claimsService.getClaimById(claimId, admin(claimant))).reviewBlock).toBe('OWN_CLAIM');
+
+    // A close relative is told why, and still sees no contact details.
+    const relative = await account();
+    const parent = await person();
+    await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [parent, relative]);
+    await db.query("INSERT INTO parent_links (parent_id, child_id) VALUES ($1, $2)", [parent, target]);
+    const related = await claimsService.getClaimById(claimId, admin(relative));
+    expect(related.reviewBlock).toBe('CLOSE_FAMILY');
+    expect(related.claimantEmail).toBeUndefined();
+    expect(related.claimantName).toBeUndefined();
+
+    await claimsService.tier1Review(claimId, admin(superAdminId), { decision: 'VOUCHED', notes: 'Fictional first note' });
+    const again = await claimsService.getClaimById(claimId, admin(superAdminId));
+    expect(again.reviewBlock).toBe('FIRST_REVIEWER');
+    expect(again.tier1Notes).toBe('Fictional first note');
+    await expect(claimsService.tier2Review(claimId, admin(superAdminId), { decision: 'APPROVED', notes: '' }))
+      .rejects.toMatchObject({ response: { errorCode: ErrorCode.SEPARATION_OF_DUTIES_VIOLATION } });
+    const verifier = { id: verifier1Id, roles: [Role.BRANCH_VERIFIER], roleAssignments: [{ role: Role.BRANCH_VERIFIER, branchId: testBranchId }] } as any;
+    expect((await claimsService.getClaimById(claimId, verifier)).reviewBlock).toBe('SUPER_ADMIN_ONLY');
+  });
 });
