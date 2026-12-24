@@ -666,7 +666,7 @@ void main() {
     expect(tester.widget<ElevatedButton>(find.byKey(const Key('deletion-submit'))).onPressed,isNull);
     await press(tester, find.byKey(const Key('deletion-confirm')));
     await press(tester, find.byKey(const Key('deletion-submit')));
-    await until(tester, find.textContaining('Account deleted; genealogy preserved'));
+    await until(tester, find.textContaining('Your account is deleted. The family tree is safe.'));
     expect(service.authToken,isNull);
     expect(await SecureSessionStore().read(),isNull);
     expect(await SecureChatOutboxStore().read(),isNull);
@@ -731,7 +731,7 @@ void main() {
     await press(tester,find.byTooltip('Wrong person linked'));
     await until(tester,find.byKey(const ValueKey('dispute-reason')));
     for(final decision in ['DISMISSED','RESOLVED']){
-      final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
+      final scroll=find.descendant(of:find.byType(MemberDisputesScreen),matching:find.byType(Scrollable)).first;
       tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional device dispute $decision');
       await tickDisputeConfirmation(tester);
@@ -782,7 +782,7 @@ void main() {
       expect(ownerProfile['personId'],decision=='DISMISSED'?target['id']:isNull);
       expect((await api('/genealogy/people/${target['id']}',token:admin))['id'],target['id']);
     }
-    final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
+    final scroll=find.descendant(of:find.byType(MemberDisputesScreen),matching:find.byType(Scrollable)).first;
     tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional unavailable claim closure');
     await tickDisputeConfirmation(tester);

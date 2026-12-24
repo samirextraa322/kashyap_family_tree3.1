@@ -33,12 +33,15 @@ class CalendarOutcomeClient extends http.BaseClient {
   void close() => _inner.close();
 }
 
+/// Some laptop emulators cannot copy the screen; CI always captures.
+const skipNativeCapture = bool.fromEnvironment('SKIP_NATIVE_CAPTURE');
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
       'Calendar UI creates, retrieves, edits, RSVPs and cancels with real authorization and history',
       (tester) async {
-    expect(base, 'http://10.0.2.2:3010',
+    expect(base, anyOf('http://10.0.2.2:3010', 'http://127.0.0.1:3010'),
         reason: 'Only the disposable CI API is allowed in this fixture');
     const phone = '+9779847100071';
     final transport = CalendarOutcomeClient();
@@ -47,13 +50,13 @@ void main() {
     await tester.runAsync(store.clear);
     Future<void> snapshot(String name) async {
       await tester.pumpAndSettle();
-      await binding.takeScreenshot(name);
+      if (!skipNativeCapture) await binding.takeScreenshot(name);
     }
 
     try {
       await tester.pumpWidget(KashyapApp(apiService: service));
       await until(tester, find.byKey(const Key('sign-in-phone')));
-      await binding.convertFlutterSurfaceToImage();
+      if (!skipNativeCapture) await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
       await snapshot('nepali-login');
       await api('/auth/test-clear-cooldown', data: {'phoneNumber': phone});
