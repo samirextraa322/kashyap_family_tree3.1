@@ -122,12 +122,12 @@ class SettingsScreen extends StatelessWidget {
           ),
           link(
             Icons.devices_outlined,
-            copy(ne: 'मेरा उपकरणहरू', en: 'My devices'),
+            copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices'),
             () => open(DeviceSessionsScreen(apiService: api)),
           ),
           link(
             Icons.security_outlined,
-            copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Extra sign-in check'),
+            copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
             () => Navigator.push(context, securityRoute(api)),
           ),
           link(

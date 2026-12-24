@@ -4,6 +4,8 @@ import '../localization/launch_copy.dart';
 import '../localization/my_claim_labels.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 import 'change_request_screen.dart';
 import 'claim_profile_screen.dart';
 import 'my_change_requests_screen.dart';
@@ -37,8 +39,17 @@ class MyRequestsScreen extends StatelessWidget {
         trailing: large ? null : const Icon(Icons.chevron_right),
         onTap: onTap);
     return Scaffold(
-      appBar: AppBar(title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests')),
+      ),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
         if (api.authToken != null) ...[
           link(
               Icons.assignment_ind_outlined,
@@ -54,12 +65,34 @@ class MyRequestsScreen extends StatelessWidget {
               subtitle: copy(
                   ne: 'परिवारको विवरण सच्याउन पठाएका अनुरोध',
                   en: 'Changes you asked for in family details')),
-          const Divider(),
+          const SizedBox(height: 16),
         ],
         if (person == null)
-          Text(copy(
-              ne: 'विवरण सच्याउन वा "यो म हुँ" भन्न वंशवृक्षमा त्यो व्यक्ति खोल्नुहोस्।',
-              en: 'To correct a detail or say “this is me”, open the person in the family tree.'))
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: context.colors.stone,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!large) ...[
+                  AppIcon(AppGlyph.tree,
+                      size: 22, color: context.colors.accent),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Text(
+                    copy(
+                        ne: 'विवरण सच्याउन वा "यो म हुँ" भन्न वंशवृक्षमा त्यो व्यक्ति खोल्नुहोस्।',
+                        en: 'To correct a detail or say “this is me”, open the person in the family tree.'),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          )
         else ...[
           Text(person.displayName(nepali),
               style: Theme.of(context).textTheme.titleMedium),
