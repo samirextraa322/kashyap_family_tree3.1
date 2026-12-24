@@ -145,6 +145,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a quick choice fills the title and never replaces typed words',
+      (tester) async {
+    await tester
+        .pumpWidget(_app(CalendarEventsScreen(apiService: _api([]))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-add')));
+    await tester.pumpAndSettle();
+    String title() => tester
+        .widget<TextField>(find.byKey(const ValueKey('calendar-title')))
+        .controller!
+        .text;
+    Future<void> pick(String id) async {
+      await tester.ensureVisible(find.byKey(ValueKey('calendar-quick-$id')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('calendar-quick-$id')));
+      await tester.pumpAndSettle();
+    }
+
+    final more = find.byKey(const ValueKey('calendar-more-options'));
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await pick('wedding');
+    expect(title(), 'Wedding');
+    await pick('gathering');
+    expect(title(), 'Gathering');
+    // The type under "More options" follows the choice.
+    expect(find.text('Community meeting'), findsOneWidget);
+    await pick('other');
+    expect(title(), isEmpty);
+    expect(find.text('General event'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('calendar-title')), 'Sita’s big day');
+    await pick('puja');
+    expect(title(), 'Sita’s big day');
+  });
+
   testWidgets('event list fits a small screen with large Nepali text',
       (tester) async {
     tester.view.devicePixelRatio = 1;
