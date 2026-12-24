@@ -12,10 +12,11 @@ const chatCallsPermitted =
 /// Features the server has enabled for this member, already narrowed by the
 /// build permits. Anything unknown or unreadable is treated as off.
 class Capabilities {
-  final bool communityReels, chatCalls, bsConversionApproved;
+  final bool communityReels, chatCalls, chatVoiceMessages, bsConversionApproved;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
+    this.chatVoiceMessages = false,
     this.bsConversionApproved = false,
   });
   static const none = Capabilities();
@@ -24,6 +25,7 @@ class Capabilities {
       ? Capabilities(
           communityReels: communityReelsPermitted && body['communityReels'] == true,
           chatCalls: chatCallsPermitted && body['chatCalls'] == true,
+          chatVoiceMessages: body['chatVoiceMessages'] == true,
           bsConversionApproved: body['bsConversionApproved'] == true)
       : none;
 }
