@@ -107,7 +107,8 @@ void main() {
     await tester.tap(tree);
     expect(action, 'preview-member');
     expect(find.text('Synthetic family gathering'), findsOneWidget);
-    expect(find.text('Synthetic'), findsOneWidget);
+    // The parent and the member, each by first name.
+    expect(find.text('Synthetic'), findsWidgets);
     expect(find.text('नमूना अभिभावक'), findsNothing);
     await capture(tester, '07-home-verified');
   });

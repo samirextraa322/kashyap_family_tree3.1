@@ -828,7 +828,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       return;
     }
     if (open) setState(() => _openPending = false);
-    final scale = fits.clamp(_readableScale, 1.0).toDouble();
+    final scale = _fittedScale = fits.clamp(_readableScale, 1.0).toDouble();
     final face = _personKeys['0']?.currentContext?.findRenderObject();
     final middle = face is RenderBox
         ? face.localToGlobal(face.size.center(Offset.zero), ancestor: graph)
@@ -871,6 +871,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _transform.value = opening.at(Curves.easeOutCubic.transform(_motion.value));
   }
 
+  /// How close the tree was when it opened.
+  double _fittedScale = 1;
+
   static const _lowestScale = .35, _highestScale = 2.5;
 
   /// Names are 17, so they are never drawn below 14 on opening.
@@ -880,7 +883,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   /// Closer to the place that was tapped, or back to where it opened.
   void _toggleZoom() {
-    if (_transform.value.getMaxScaleOnAxis() > 1.25) {
+    if (_transform.value.getMaxScaleOnAxis() > _fittedScale * 1.25) {
       _fit();
     } else {
       _zoomBy(1.7, at: _tapped);

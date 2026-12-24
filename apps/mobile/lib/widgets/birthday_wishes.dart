@@ -96,7 +96,7 @@ class BirthdayAction extends StatelessWidget {
         final label = Text(
             today
                 ? copy(ne: 'शुभकामना दिनुहोस्', en: 'Send wishes')
-                : copy(ne: '$first लाई हेर्नुहोस्', en: 'See $first'),
+                : copy(ne: '${first}लाई हेर्नुहोस्', en: 'See $first'),
             textAlign: TextAlign.center);
         void act() => today
             ? sendBirthdayWishes(

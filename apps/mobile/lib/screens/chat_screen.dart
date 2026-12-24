@@ -831,7 +831,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_scrollController.hasClients)return;
       final target=_scrollController.position.maxScrollExtent;
       if(animate){
-        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds: 200),curve:Curves.easeOut));
+        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds: 200),curve:Curves.easeOut).then((_){
+          // Rows met on the way down can be taller than the list guessed.
+          if(!mounted||!_scrollController.hasClients)return;
+          final position=_scrollController.position;
+          if(position.pixels==target&&position.maxScrollExtent>target)_scrollToBottom(animate:false);
+        }));
       }else{
         _scrollController.jumpTo(target);
       }

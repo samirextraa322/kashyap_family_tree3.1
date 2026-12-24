@@ -726,7 +726,9 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      await tester.tap(find.byTooltip('List view'));
+      await tester.tap(find.byKey(const ValueKey('tree-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tree-list')));
       await tester.pumpAndSettle();
       final dadNode = find.byKey(const ValueKey('tree-node-dad'));
       await tester.scrollUntilVisible(
@@ -741,7 +743,7 @@ void main() {
       await tester.tap(dadNode);
       await tester.pumpAndSettle();
       expect(find.text('View profile'), findsOneWidget);
-      expect(find.text('Centre here'), findsOneWidget);
+      expect(find.text('Show the tree from here'), findsOneWidget);
       expect(find.text('Show ancestors'), findsOneWidget);
       expect(find.text('Show descendants'), findsOneWidget);
     });
