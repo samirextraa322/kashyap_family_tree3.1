@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
+import '../services/event_names.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -229,6 +230,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
       'expiresAt': preview['expiresAt'],
       'recipientCount': preview['recipientCount'],
       'unclaimedPersonCount': _withoutApp,
+      'recipients': preview['recipients'],
     });
   }
 
@@ -352,17 +354,17 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
                   : '$withoutApp relatives do not have the app. Send them the card on WhatsApp after you create the event. They will see it here once they join.')),
         ),
       const SizedBox(height: 8),
-      for (final guest in guests)
+      for (final guest in guests.cast<Map>())
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: PersonAvatar(
             api: widget.api,
-            personId: (guest as Map)['personId'] as String? ?? '',
-            name: guest['name'] as String,
+            personId: guest['personId'] as String? ?? '',
+            name: personNameIn(guest, nepali, guest['name']) ?? '',
             photoVersion: null,
             size: 40,
           ),
-          title: Text(guest['name'] as String),
+          title: Text(personNameIn(guest, nepali, guest['name']) ?? ''),
         ),
     ]);
   }
@@ -398,7 +400,9 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
               children: [
                 _option(
                     'DEFAULT',
-                    copy(ne: 'नजिकको परिवार', en: 'My close family'),
+                    copy(
+                        ne: 'नजिक र टाढाका नातेदार',
+                        en: 'Close and extended family'),
                     copy(
                         ne: 'बुबाआमा, हजुरबा-हजुरआमा, काका, मामा, दाजुभाइ-दिदीबहिनी र उहाँहरूका जीवनसाथी',
                         en: 'Parents, grandparents, uncles, aunts, cousins and their husbands and wives')),

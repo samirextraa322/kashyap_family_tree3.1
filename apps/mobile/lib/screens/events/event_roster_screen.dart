@@ -114,7 +114,8 @@ class _EventRosterScreenState extends State<EventRosterScreen>
   Widget _person(BuildContext context, RosterPerson person) {
     final copy = context.launchText;
     final unnamed = copy(ne: 'सदस्य', en: 'Member');
-    final by = person.answeredBy;
+    final by = person.answeredByIn(context.usesNepali);
+    final name = person.nameIn(context.usesNepali);
     final hints = [
       if (by != null)
         by.isEmpty
@@ -133,13 +134,13 @@ class _EventRosterScreenState extends State<EventRosterScreen>
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(children: [
             ExcludeSemantics(
-                child: HeritageAvatar(name: person.name ?? '', size: 46)),
+                child: HeritageAvatar(name: name ?? '', size: 46)),
             const SizedBox(width: 14),
             Expanded(
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text(person.name ?? unnamed,
+                  Text(name ?? unnamed,
                       style: theme.textTheme.titleMedium),
                   for (final hint in hints)
                     Text(hint, style: theme.textTheme.bodySmall),
@@ -164,7 +165,8 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             [
               for (final person in roster.of(group))
                 if (query.isEmpty ||
-                    (person.name?.toLowerCase().contains(query) ?? false))
+                    [person.name, ...?person.names?.values].any((n) =>
+                        n is String && n.toLowerCase().contains(query)))
                   person
             ]
           ),

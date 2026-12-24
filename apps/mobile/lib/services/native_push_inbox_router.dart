@@ -121,7 +121,14 @@ class NativePushInboxRouter {
       _opened = source.opened.listen((_) => _tap(
         api.authToken == null ? null : api.pushSessionGeneration), onError: (Object _) {});
       _foreground = source.foreground.listen((_) {
-        if (_current(_bindingGeneration)) { _prompt?.call(); }
+        if (_current(_bindingGeneration)) {
+          // An open event page reads itself again.
+          if (const {PushKind.newEvent, PushKind.eventCancelled, PushKind.eventChanged,
+              PushKind.eventReply}.contains(arrivedKind)) {
+            api.eventNotices.value++;
+          }
+          _prompt?.call();
+        }
       }, onError: (Object _) {});
       final opened = await source.initialOpen().timeout(const Duration(seconds: 10));
       if (opened) { _tap(generation); }

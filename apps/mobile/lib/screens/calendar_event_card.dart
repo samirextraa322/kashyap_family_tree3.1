@@ -5,6 +5,7 @@ import '../localization/calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
+import '../services/event_names.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
@@ -45,14 +46,23 @@ String calendarEventDateLine(
           deviceOffset: deviceOffset,
         )
       : null;
+  // The BS day beside every AD date the calendar table covers.
+  final instant = start is String ? DateTime.tryParse(start) : null;
+  final shownBs = bs ??
+      (instant != null && instant.isUtc
+          ? BsDay.fromAd(nepalWallClock(instant))
+          : null);
   final parts = <String>[];
-  if (bs != null) parts.add(context.bsDate(bs));
+  if (shownBs != null) parts.add(context.bsDate(shownBs));
   if (ad != null) parts.add(ad);
   if (parts.isNotEmpty) return parts.join(' · ');
   return copy(
       ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
       en: 'Tithi date');
 }
+
+String invitedByText(BuildContext context, String name) => context.launchText(
+    ne: '$nameले बोलाउनुभएको', en: 'Invited by $name');
 
 /// True once the event's Nepal day is over. Unknown dates are never "over".
 bool calendarEventIsOver(Map<dynamic, dynamic> event, {DateTime? now}) {
@@ -184,6 +194,10 @@ class CalendarEventCard extends StatelessWidget {
                     if (location is String && location.isNotEmpty)
                       _line(AppIcon(AppGlyph.pin, size: 18, color: context.colors.accent),
                           Text('${labels['location']}: $location')),
+                    if (personNameIn(event['invitedBy'] as Map?, context.usesNepali)
+                        case final host?)
+                      _line(Icon(Icons.person_outline, size: 18, color: context.colors.muted),
+                          Text(invitedByText(context, host))),
                     _line(
                         Icon(
                             private
@@ -201,11 +215,8 @@ class CalendarEventCard extends StatelessWidget {
                                 color: context.colors.accent,
                                 fontWeight: FontWeight.bold)),
                       ),
-                    if (ordinary)
-                      Text(
-                          labels[event['eventType'] == 'COMMUNITY_MEETING'
-                              ? 'communityMeeting'
-                              : 'generalEvent']!,
+                    if (ordinary && event['eventType'] == 'COMMUNITY_MEETING')
+                      Text(labels['communityMeeting']!,
                           style: theme.textTheme.bodySmall),
                     if (description is String && description.isNotEmpty)
                       Padding(

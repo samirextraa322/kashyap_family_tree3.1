@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
+import '../services/calendar_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/event_photos_section.dart';
@@ -37,10 +38,14 @@ class CalendarEventDetailScreen extends StatefulWidget {
 }
 
 class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
-    with CalendarSessionGuard<CalendarEventDetailScreen> {
+    with CalendarSessionGuard<CalendarEventDetailScreen>, WidgetsBindingObserver {
   @override
   GenealogyApiService get calendarApi => widget.api;
   Map<String, dynamic>? _event;
+
+  /// What happened to the event while this reader was looking at it.
+  String? _newsKey;
+  bool _onTop = true;
   DateTime? _staleAt;
   bool _busy = false;
   String? _errorKey;
@@ -86,7 +91,71 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.api.eventNotices.addListener(_reload);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.api.eventNotices.removeListener(_reload);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _reload();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onTop = ModalRoute.isCurrentOf(context) ?? true;
+    if (onTop && !_onTop) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
+    }
+    _onTop = onTop;
+  }
+
+  /// Read again on coming back, never by the clock.
+  void _reload() {
+    if (mounted && !_busy && calendarSessionCurrent) _load();
+  }
+
+  String? _news(BuildContext context) {
+    final copy = context.launchText;
+    return switch (_newsKey) {
+      'cancelled' =>
+        copy(ne: 'यो कार्यक्रम रद्द गरियो', en: 'This event was cancelled'),
+      'over' => copy(ne: 'यो कार्यक्रम सकियो', en: 'This event is over'),
+      'time' => copy(ne: 'समय फेरियो', en: 'The time changed'),
+      'date' => copy(ne: 'मिति फेरियो', en: 'The date changed'),
+      'place' => copy(ne: 'स्थान फेरियो', en: 'The place changed'),
+      'changed' => copy(
+          ne: 'कार्यक्रम फेरियो। एक पटक हेरेर जवाफ दिनुहोस्।',
+          en: 'This event changed. Look again, then reply.'),
+      _ => null,
+    };
+  }
+
+  String? _difference(Map<String, dynamic>? old, Map<String, dynamic> now) {
+    if (old == null) return null;
+    if (now['lifecycleState'] == 'CANCELLED') {
+      return old['lifecycleState'] == 'CANCELLED' ? null : 'cancelled';
+    }
+    DateTime? at(Object? value) {
+      final instant = value is String ? DateTime.tryParse(value) : null;
+      return instant == null ? null : nepalWallClock(instant);
+    }
+
+    final before = at(old['startsAt']), after = at(now['startsAt']);
+    if (before != after && before != null && after != null) {
+      return DateUtils.dateOnly(before) != DateUtils.dateOnly(after)
+          ? 'date'
+          : 'time';
+    }
+    return old['location'] != now['location'] ? 'place' : null;
   }
 
   @override
@@ -120,6 +189,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       final event = await widget.api.getCalendarEvent(widget.eventId);
       if (!checkCalendarSession() || epoch != _epoch) return;
       setState(() {
+        _newsKey = _difference(_event, event) ?? _newsKey;
         _event = event;
         _staleAt = null;
       });
@@ -190,12 +260,30 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
 
   Future<void> _rsvp(String response) async {
     if (_busy || !checkCalendarSession()) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _newsKey = null;
+    });
     try {
-      await widget.api.rsvpEvent(widget.eventId, response);
+      await widget.api.rsvpEvent(widget.eventId, response,
+          seenVersion: _event?['version'] as int?);
       if (checkCalendarSession()) await _load();
     } catch (error) {
-      if (checkCalendarSession()) {
+      final status = error is ApiRequestException ? error.statusCode : null;
+      // Refused: the event is not what this page shows. Read it and say what.
+      if (status == 409 || status == 403 || status == 404) {
+        if (!checkCalendarSession()) return;
+        await _load();
+        final code = (error as ApiRequestException).errorCode;
+        if (checkCalendarSession() && _event != null) {
+          setState(() => _newsKey = switch (code) {
+                'EVENT_OVER' => 'over',
+                'EVENT_CANCELLED' => 'cancelled',
+                'EVENT_CHANGED' => _newsKey ?? 'changed',
+                _ => _newsKey ?? 'changed',
+              });
+        }
+      } else if (checkCalendarSession()) {
         setState(() {
           _errorKey = isConnectionProblem(error) ? 'offline' : 'rsvpFailed';
           _busy = false;
@@ -258,6 +346,20 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           en: 'Could not open event group. Please try again.',
         ),
     };
+  }
+
+  Future<void> _openEventChat(Map<dynamic, dynamic> chat) async {
+    final userId = widget.api.chatAccountId;
+    if (_busy || userId == null || !checkCalendarSession()) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ChatConversationScreen(
+              api: widget.api,
+              conversation: {
+                ...Map<String, dynamic>.from(chat),
+                'isParticipant': true,
+              },
+              userId: userId,
+            )));
   }
 
   Future<void> _createEventGroup() async {
@@ -399,6 +501,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     // The server refuses a new group for a cancelled event.
     final group = chat && !cancelled && event['canManage'] == true;
     final organizer = chat && event['canMessageOrganizer'] == true;
+    final joined = event['eventChat'];
+    // For those already in the event's chat; managers have "Discuss this event".
+    final eventChat = chat && !group && joined is Map ? joined : null;
     final share = !cancelled && scope is String && scope != 'PRIVATE';
     final messageLabel = copy(ne: 'आयोजकलाई सन्देश', en: 'Message organizer');
     const chatIcon = AppIcon(AppGlyph.chat, size: 22);
@@ -410,6 +515,12 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             label: Text(copy(
                 ne: 'यो कार्यक्रमबारे कुरा गर्नुहोस्',
                 en: 'Discuss this event')))
+        : eventChat != null
+        ? FilledButton.icon(
+            key: const ValueKey('detail-event-chat'),
+            onPressed: _busy ? null : () => _openEventChat(eventChat),
+            icon: chatIcon,
+            label: Text(copy(ne: 'कार्यक्रमको कुराकानी', en: 'Event chat')))
         : organizer
             ? FilledButton.icon(
                 onPressed: _busy ? null : _messageOrganizer,
@@ -442,7 +553,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             onPressed: _busy ? null : _share,
             icon: shareIcon,
             label: Text(shareLabel)),
-      if (group && organizer) ...[
+      if ((group || eventChat != null) && organizer) ...[
         const SizedBox(height: 8),
         OutlinedButton.icon(
             onPressed: _busy ? null : _messageOrganizer,
@@ -503,8 +614,27 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             onRetry: () async {
               if (!_busy) await _load();
             }),
+      if (_news(context) case final news?) ...[
+        Semantics(
+          liveRegion: true,
+          child: Container(
+            key: const ValueKey('detail-news'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: context.colors.softPeach,
+                borderRadius: BorderRadius.circular(16)),
+            child: Text(news, style: theme.textTheme.titleMedium),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
       EventSummary(event: event),
-      if (!cancelled && scope != 'PRIVATE' && !calendarEventIsOver(event)) ...[
+      if (!cancelled &&
+          scope != 'PRIVATE' &&
+          !calendarEventIsOver(event) &&
+          // Nobody is asked to reply to their own event.
+          !(widget.api.chatAccountId != null &&
+              event['createdByUserId'] == widget.api.chatAccountId)) ...[
         const SizedBox(height: 18),
         EventReplyButtons(
             selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),

@@ -564,6 +564,7 @@ class HomeFeedController extends ChangeNotifier {
     Set<String> excludeEventIds = const {},
   }) =>
       buildNeedsReply(
+        viewerId: api.chatAccountId,
         upcomingDates: upcomingDates,
         incomingLinkRequests: _incomingLinks,
         outgoingLinkRequests: _outgoingLinks,
@@ -596,6 +597,7 @@ class HomeFeedController extends ChangeNotifier {
       now: _now,
     );
     return buildHomeFeed(
+      viewerId: api.chatAccountId,
       posts: _posts,
       upcomingDates: upcomingDates,
       notices: _notices,

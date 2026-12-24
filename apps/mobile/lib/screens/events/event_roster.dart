@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/event_names.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
@@ -44,7 +45,9 @@ class RosterPerson {
       {required this.name,
       required this.group,
       required this.hasApp,
-      this.answeredBy});
+      this.answeredBy,
+      this.names,
+      this.answeredByNames});
 
   /// Null when the name is not shown to this account.
   final String? name;
@@ -53,6 +56,16 @@ class RosterPerson {
 
   /// Set when someone else answered; empty when that name is not shown.
   final String? answeredBy;
+
+  /// Both recorded names, when the server sent them.
+  final Map<String, Object?>? names, answeredByNames;
+
+  String? nameIn(bool nepali) =>
+      name == null ? null : personNameIn(names, nepali, name);
+
+  String? answeredByIn(bool nepali) => answeredBy == null || answeredBy!.isEmpty
+      ? answeredBy
+      : personNameIn(answeredByNames, nepali, answeredBy);
 }
 
 class EventRoster {
@@ -67,6 +80,14 @@ class EventRoster {
       for (final row in (json['people'] as List).cast<Map>())
         RosterPerson(
           name: shown(row['displayName']),
+          names: {
+            'nameNepali': row['nameNepali'],
+            'nameEnglish': row['nameEnglish'],
+          },
+          answeredByNames: {
+            'nameNepali': row['proxyByNameNepali'],
+            'nameEnglish': row['proxyByNameEnglish'],
+          },
           group: RosterGroup.values.firstWhere(
               (group) => group.code == row['response'],
               orElse: () => RosterGroup.awaiting),
@@ -130,7 +151,7 @@ String rosterShareText(
       if (person.name == null) {
         unnamed++;
       } else {
-        out.write('${rosterNumber(context, ++line)}. ${person.name}\n');
+        out.write('${rosterNumber(context, ++line)}. ${person.nameIn(context.usesNepali)}\n');
       }
     }
     if (unnamed > 0) {

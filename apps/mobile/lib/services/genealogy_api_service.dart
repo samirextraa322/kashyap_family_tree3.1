@@ -1338,13 +1338,15 @@ class GenealogyApiService {
               '$baseUrl/genealogy/people/${Uri.encodeComponent(personId)}/photo'),
           boundAccountId: owner);
 
-  Future<void> rsvpEvent(String eventId, String response) async {
-    final result = await _send('POST', Uri.parse('$baseUrl/calendar/events/$eventId/rsvp'),
-      body: json.encode({'response': response}));
-    if (result.statusCode != 200 && result.statusCode != 201) {
-      throw Exception('RSVP failed (${result.statusCode})');
-    }
+  /// [seenVersion] is the event version on screen: the server refuses a reply to
+  /// a time or venue that has since changed.
+  Future<void> rsvpEvent(String eventId, String response, {int? seenVersion}) async {
+    await requestJson('/calendar/events/$eventId/rsvp', method: 'POST',
+      data: {'response': response, if (seenVersion != null) 'seenVersion': seenVersion});
   }
+
+  /// Bumped when a notice about some event reaches the open app.
+  final ValueNotifier<int> eventNotices = ValueNotifier<int>(0);
 
   // Milestone 4: Update Profile Details & Privacy
   Future<Map<String, dynamic>> updateProfilePrivacy({
