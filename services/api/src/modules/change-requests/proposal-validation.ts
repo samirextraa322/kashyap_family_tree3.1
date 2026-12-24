@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { isUUID } from 'class-validator';
+import { isUuid } from '../../common/validation/request-fields';
 import { ChangeRequestType, Gender, LivingStatus } from '@kashyap/contracts';
 import { assertLifeDates, isBsOnlyDate } from '../genealogy';
 
@@ -34,7 +34,7 @@ function fail(message: string): never {
 /** Shape checks for a member's proposal. Runs on submit and on resubmit, before anything is stored. */
 export function validateProposal(type: unknown, targetPersonId: unknown, proposed: unknown): Record<string, unknown> {
   if (!Object.values(ChangeRequestType).includes(type as ChangeRequestType)) fail('Unknown request type');
-  if (targetPersonId !== undefined && targetPersonId !== null && targetPersonId !== '' && !isUUID(targetPersonId)) {
+  if (targetPersonId !== undefined && targetPersonId !== null && targetPersonId !== '' && !isUuid(targetPersonId)) {
     fail('targetPersonId must be a person ID');
   }
   if (proposed !== undefined && proposed !== null && (typeof proposed !== 'object' || Array.isArray(proposed))) {
@@ -51,7 +51,7 @@ export function validateProposal(type: unknown, targetPersonId: unknown, propose
     if (value.length > limit) fail(`${key} is too long (at most ${limit} characters)`);
   }
   for (const key of [...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId']) {
-    if (changes[key] !== undefined && changes[key] !== null && !isUUID(changes[key])) fail(`${key} must be a person ID`);
+    if (changes[key] !== undefined && changes[key] !== null && !isUuid(changes[key])) fail(`${key} must be a person ID`);
   }
   if (changes.gender !== undefined && changes.gender !== null && !Object.values(Gender).includes(changes.gender as Gender)) {
     fail('Unknown gender');

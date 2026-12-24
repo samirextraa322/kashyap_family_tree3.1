@@ -1131,8 +1131,18 @@ class GenealogyApiService {
     if (response.statusCode == 201 || response.statusCode == 200) {
       return json.decode(response.body);
     } else {
-      final err = json.decode(response.body);
-      throw Exception(err['message'] ?? 'Change request submission failed');
+      Object? err;
+      try {
+        err = json.decode(response.body);
+      } catch (_) {}
+      throw ApiRequestException(
+          response.statusCode,
+          err is Map && err['message'] is String
+              ? err['message'] as String
+              : 'Change request submission failed',
+          errorCode: err is Map && err['errorCode'] is String
+              ? err['errorCode'] as String
+              : null);
     }
   }
 
