@@ -970,7 +970,7 @@ export default function ImportsPage() {
             <p className="font-semibold text-slate-900">3. Two people approve</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
               A Branch Admin or Super Admin checks and sends; a different Super Admin approves and
-              adds everyone together. Records stay private and nobody is notified.
+              adds everyone together. Their relatives can find them; phone, address and birth date stay private. Nobody is notified.
             </p>
           </div>
         </CardContent>
@@ -1173,9 +1173,9 @@ export default function ImportsPage() {
                   </dl>
                   <p className="mt-2.5 text-xs text-amber-900">
                     Sent by {actorLabel(promotion.stewardId, user?.id)} on{' '}
-                    {promotion.stewardAt ? formatDateTimeNepal(promotion.stewardAt) : ''}. Everyone
-                    added stays private and nobody receives a notification. Living people without a
-                    birth date, and anyone under 18, get minor protection automatically.
+                    {promotion.stewardAt ? formatDateTimeNepal(promotion.stewardAt) : ''}. Their
+                    relatives can find the people added, and nobody receives a notification. Living
+                    people under 18 or without a birth year are shown to close family only.
                   </p>
                 </div>
               )}

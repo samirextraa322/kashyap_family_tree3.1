@@ -136,7 +136,7 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
     const imported = (await db.query("SELECT * FROM persons WHERE created_via='import' ORDER BY generation,id")).rows;
     expect(imported).toHaveLength(2);
     for (const p of imported) {
-      expect(p).toMatchObject({ branch_id: branchId, generation: 2, profile_visibility: 'PRIVATE', phone_visibility: 'PRIVATE', address_visibility: 'PRIVATE', dob_visibility: 'PRIVATE', is_claimed: false, claimed_user_id: null, is_archived: false, created_by: admin.id });
+      expect(p).toMatchObject({ branch_id: branchId, generation: 2, profile_visibility: 'VERIFIED_COMMUNITY', phone_visibility: 'PRIVATE', address_visibility: 'PRIVATE', dob_visibility: 'PRIVATE', is_claimed: false, claimed_user_id: null, is_archived: false, created_by: admin.id });
     }
     const edges = (await db.query('SELECT parent_id,child_id,trust,confidence FROM parent_links')).rows;
     expect(edges).toHaveLength(2);

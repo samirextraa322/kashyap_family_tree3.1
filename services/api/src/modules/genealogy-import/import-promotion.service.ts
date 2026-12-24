@@ -389,7 +389,7 @@ export class GenealogyImportPromotionService {
              r.id, r."branchId", r.generation, r.gender, r."livingStatus",
              r."birthDateAd"::date, r."deathDateAd"::date, r."birthDateBs", r."birthYearBs", r."deathDateBs", r."deathYearBs",
              r."birthSource", r."isMinorProtected",
-             'PRIVATE', 'PRIVATE', 'PRIVATE', 'PRIVATE',
+             'PRIVATE', 'PRIVATE', 'PRIVATE', 'VERIFIED_COMMUNITY',
              'import', r."createdBy", r."createdBy"
            FROM jsonb_to_recordset($1::jsonb) AS r(
              id uuid, "branchId" uuid, generation int, gender text, "livingStatus" text,
