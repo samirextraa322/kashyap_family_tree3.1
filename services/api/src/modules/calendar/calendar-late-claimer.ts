@@ -1,6 +1,6 @@
 import type { QueryResultRow } from 'pg';
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NPT_OFFSET_MS = (5 * 60 + 45) * 60_000;
 const CALENDAR_EVENT_UPDATE_MESSAGE = 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)';
 
