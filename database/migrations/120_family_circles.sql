@@ -57,3 +57,41 @@ INSERT INTO application_setting_revisions (setting_key, version, new_value, reas
 SELECT setting_key, version, value, reason, updated_at
 FROM application_settings
 WHERE setting_key IN ('visibility.relatives_generations', 'visibility.family_line_generations');
+
+-- Marriages. A marriage now opens each family to the other, so it counts only when it is verified. Until this
+-- version a marriage an admin added directly was left UNVERIFIED by mistake. Verify exactly those: the adding is
+-- on the audit record, the row names an admin, or it is the sample couple of the seed. Any other row waits in
+-- the admin portal, and a marriage somebody disputes is never touched. One verified direction is enough.
+WITH admins AS (
+  SELECT DISTINCT user_id FROM user_roles WHERE role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN', 'BRANCH_ADMIN', 'BRANCH_VERIFIER')),
+records AS (
+  SELECT action, entity_id, actor_id, actor_role, created_at FROM audit_outbox
+   WHERE action IN ('GENEALOGY_ADD_SPOUSE_LINK', 'GENEALOGY_CREATE_PERSON')
+  UNION ALL SELECT action, entity_id, actor_id::text, actor_role, created_at FROM audit_logs
+   WHERE action IN ('GENEALOGY_ADD_SPOUSE_LINK', 'GENEALOGY_CREATE_PERSON')),
+by_admin AS (
+  SELECT * FROM records WHERE actor_role IN ('SUPER_ADMIN', 'CENTRAL_ADMIN', 'BRANCH_ADMIN', 'BRANCH_VERIFIER')
+    OR actor_id IN (SELECT user_id::text FROM admins)),
+traced AS (
+  SELECT s.person_id, s.spouse_id FROM spouse_links s
+   WHERE s.confidence = 'UNVERIFIED' AND (
+     (s.created_by IN (SELECT user_id FROM admins) AND s.trust IS DISTINCT FROM 'import')
+     -- Added by itself, now or again later.
+     OR EXISTS (SELECT 1 FROM by_admin r WHERE r.action = 'GENEALOGY_ADD_SPOUSE_LINK' AND r.created_at >= s.created_at
+       AND r.entity_id IN (s.person_id || '_' || s.spouse_id, s.spouse_id || '_' || s.person_id))
+     -- Added together with a new person: one transaction has one time.
+     OR EXISTS (SELECT 1 FROM by_admin r WHERE r.action = 'GENEALOGY_CREATE_PERSON' AND r.created_at = s.created_at
+       AND r.entity_id IN (s.person_id::text, s.spouse_id::text))
+     OR (s.person_id IN ('a0000001-0000-0000-0000-000000000101', 'a0000001-0000-0000-0000-000000000102')
+       AND s.spouse_id IN ('a0000001-0000-0000-0000-000000000101', 'a0000001-0000-0000-0000-000000000102'))))
+UPDATE spouse_links s
+   SET confidence = 'VERIFIED', provenance = COALESCE(s.provenance, '{}'::jsonb) || '{"verifiedByMigration": 120}'::jsonb
+ WHERE s.confidence = 'UNVERIFIED'
+   AND EXISTS (SELECT 1 FROM traced t WHERE (t.person_id, t.spouse_id) IN ((s.person_id, s.spouse_id), (s.spouse_id, s.person_id)))
+   AND NOT EXISTS (SELECT 1 FROM spouse_links o WHERE o.person_id = s.spouse_id AND o.spouse_id = s.person_id
+     AND o.confidence NOT IN ('UNVERIFIED', 'VERIFIED'))
+   AND NOT EXISTS (SELECT 1 FROM genealogy_change_requests r
+     WHERE r.request_type = 'REMOVE_SPOUSE_LINK' AND r.status NOT IN ('APPROVED', 'REJECTED', 'SUPERSEDED', 'WITHDRAWN')
+       AND (r.target_person_id, COALESCE(r.proposed_changes->>'spousePersonId', r.proposed_changes->>'spouseId'))
+        IN ((s.person_id, s.spouse_id::text), (s.spouse_id, s.person_id::text)))
+   AND NOT EXISTS (SELECT 1 FROM profile_claims c WHERE c.status = 'DISPUTED' AND c.target_person_id IN (s.person_id, s.spouse_id));

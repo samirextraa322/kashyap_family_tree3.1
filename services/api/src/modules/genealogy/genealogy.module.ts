@@ -21,14 +21,17 @@ import { KinshipPathService } from './kinship-path.service';
 import { PersonPhotoService } from './person-photo.service';
 import { MemorialController } from './memorial.controller';
 import { MemorialService } from './memorial.service';
+import { MarriagesController } from './marriages.controller';
+import { MarriagesService } from './marriages.service';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 
 @Module({
   imports: [ProfileModule],
-  controllers: [GenealogyController, GuardiansController, LinkRequestsController, LinkSamplesController, MemorialController, FamilyCodesController],
+  controllers: [GenealogyController, GuardiansController, LinkRequestsController, LinkSamplesController, MemorialController, FamilyCodesController, MarriagesController],
   providers: [
     GenealogyService,
     MemorialService,
+    MarriagesService,
     FamilyCodesService,
     GuardianService,
     SearchService,

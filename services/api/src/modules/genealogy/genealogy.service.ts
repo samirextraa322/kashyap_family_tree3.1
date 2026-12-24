@@ -375,7 +375,7 @@ export class GenealogyService {
           this.checkDualBranchAuthority(actor, p1.branch_id, p2.branch_id);
         }
 
-        await this.linkRepo!.addSpouseLink(personId, spouseId, status, marriageDateBs, client);
+        await this.linkRepo!.addSpouseLink(personId, spouseId, status, marriageDateBs, client, actor?.id);
 
         if (this.auditOutboxRepo && actor) {
           await this.auditOutboxRepo.recordAuditIntent(
@@ -656,7 +656,7 @@ export class GenealogyService {
         // Add spouse links if provided
         if (dto.spousePersonIds && dto.spousePersonIds.length > 0) {
           for (const s of dto.spousePersonIds) {
-            await this.linkRepo!.addSpouseLink(created.id, s.personId, s.status, s.marriageDateBs, client);
+            await this.linkRepo!.addSpouseLink(created.id, s.personId, s.status, s.marriageDateBs, client, actor?.id);
           }
         }
 

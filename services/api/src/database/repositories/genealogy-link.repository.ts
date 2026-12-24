@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import { ParentType, SpouseStatus } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
+import { disputedMarriageSql } from './marriages';
 
 export interface ParentLinkRecord {
   id: string;
@@ -134,30 +135,32 @@ export class GenealogyLinkRepository {
     return this.db.transaction(run);
   }
 
+  /**
+   * An admin's own action: it verifies the marriage at the same time. A marriage already on record is verified
+   * too, unless somebody disputes it.
+   */
   async addSpouseLink(
     personId: string,
     spouseId: string,
     status: SpouseStatus = SpouseStatus.CURRENT,
     marriageDateBs?: string,
     client?: PoolClient,
+    verifiedBy?: string,
   ): Promise<void> {
     const run = async (txClient: PoolClient) => {
       await this.acquireGraphMutationLock(txClient);
-
+      const provenance = JSON.stringify({ source: 'ADMIN', verifiedBy: verifiedBy ?? null, verifiedAt: new Date().toISOString() });
       await txClient.query(
-        `INSERT INTO spouse_links (person_id, spouse_id, status, marriage_date_bs)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (person_id, spouse_id) 
-         DO UPDATE SET status = EXCLUDED.status, marriage_date_bs = COALESCE(EXCLUDED.marriage_date_bs, spouse_links.marriage_date_bs)`,
-        [personId, spouseId, status, marriageDateBs || null],
-      );
-
-      await txClient.query(
-        `INSERT INTO spouse_links (person_id, spouse_id, status, marriage_date_bs)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (person_id, spouse_id) 
-         DO UPDATE SET status = EXCLUDED.status, marriage_date_bs = COALESCE(EXCLUDED.marriage_date_bs, spouse_links.marriage_date_bs)`,
-        [spouseId, personId, status, marriageDateBs || null],
+        `INSERT INTO spouse_links AS s (person_id, spouse_id, status, marriage_date_bs, confidence, created_by, provenance)
+         SELECT p, q, $3, $4, 'VERIFIED', (SELECT id FROM user_accounts WHERE id::text = $5), $6::jsonb
+           FROM (VALUES ($1::uuid, $2::uuid), ($2::uuid, $1::uuid)) pair(p, q)
+         ON CONFLICT (person_id, spouse_id) DO UPDATE SET
+           status = EXCLUDED.status, marriage_date_bs = COALESCE(EXCLUDED.marriage_date_bs, s.marriage_date_bs),
+           (confidence, provenance) = (SELECT
+             CASE WHEN ok THEN 'VERIFIED' ELSE s.confidence END,
+             CASE WHEN ok THEN COALESCE(s.provenance, '{}'::jsonb) || EXCLUDED.provenance ELSE s.provenance END
+             FROM (SELECT s.confidence = 'UNVERIFIED' AND NOT ${disputedMarriageSql('s.person_id', 's.spouse_id')} AS ok) allowed)`,
+        [personId, spouseId, status, marriageDateBs || null, verifiedBy ?? null, provenance],
       );
     };
 
