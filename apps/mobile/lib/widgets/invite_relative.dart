@@ -422,7 +422,9 @@ class _JoinReplyCardState extends State<JoinReplyCard> {
     final theme = Theme.of(context).textTheme;
     final reply = widget.reply;
     final name = reply.name(context.usesNepali);
-    final who = [reply.accountName, reply.contact].whereType<String>().join(', ');
+    // The masked address keeps a line of its own, so it is never cut in two.
+    final who =
+        [reply.accountName, reply.contact].whereType<String>().join('\n');
     return Card(
       key: ValueKey('join-reply-${reply.id}'),
       margin: EdgeInsets.zero,

@@ -119,7 +119,17 @@ class _NeedsReplyRow extends StatelessWidget {
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
       leading = HeritageAvatar(name: title, size: 46);
-      subtitle = req?.viewerSide == 'parent'
+      subtitle = req?.kind == 'spouse'
+          ? copy(
+              ne: 'तपाईंको जीवनसाथीको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your spouse',
+            )
+          : req?.kind == 'sibling'
+          ? copy(
+              ne: 'तपाईंको दाजुभाइ वा दिदीबहिनीको रूपमा जोडिन अनुरोध',
+              en: 'Asks to be added as your brother or sister',
+            )
+          : req?.viewerSide == 'parent'
           ? copy(
               ne: 'तपाईंको सन्तानको रूपमा जोडिन अनुरोध',
               en: 'Asks to be added as your child',

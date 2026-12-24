@@ -9,6 +9,7 @@ import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/home/tree_gap_store.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
@@ -439,7 +440,7 @@ void main() {
         await show(tester, home(server));
         expect(find.text('Needs your reply'), findsOneWidget);
         expect(find.text('Someone opened the invitation for Sita Fictional'), findsOneWidget);
-        expect(find.text('Signed in as Asha Fictional, s…@e…test'), findsOneWidget);
+        expect(find.text('Signed in as Asha Fictional\ns…@e…test'), findsOneWidget);
         expect(find.text('Is this Sita Fictional?'), findsOneWidget);
         await press(tester, 'join-reply-$answer-inv');
         expect(jsonDecode(server.to('/relative-invitations/inv/confirm').single.body), {'isThem': isThem});
@@ -473,6 +474,66 @@ void main() {
     expect(find.text('Not right?'), findsOneWidget);
     await press(tester, const ValueKey('notice-not-right-n1'));
     expect(find.byType(MemberDisputesScreen), findsOneWidget);
+  });
+
+  group('without a link', () {
+    const ram = {'id': 'ram', ...{'primaryNameNepali': 'राम काल्पनिक', 'primaryNameEnglish': 'Ram Fictional'}, 'livingStatus': 'LIVING'};
+    Map<String, Object?> asked(String kind, {String side = 'child', String status = 'proposed'}) => {
+          'id': 'ask', 'kind': kind, 'parentPersonId': 'ram', 'childPersonId': null,
+          'childName': 'Asha Fictional', 'viewerSide': side, 'parentRole': 'BIOLOGICAL', 'status': status,
+          'parentAcceptedAt': null, 'childAcceptedAt': side == 'parent' ? '2026-12-20T00:00:00.000Z' : null,
+          if (kind == 'sibling' && side == 'parent')
+            'commonParentNames': [{'ne': 'हरि काल्पनिक', 'en': 'Hari Fictional'}, {'en': 'Gita Fictional'}],
+        };
+
+    testWidgets('a newcomer may ask as a spouse, brother or sister', (tester) async {
+      final server = Server();
+      server.override = (r) => switch (r.url.path) {
+            '/genealogy/search' => jsonResponse({'items': [ram]}),
+            '/genealogy/link-requests' when r.method == 'POST' => jsonResponse(asked('sibling'), 201),
+            '/genealogy/link-requests/ask/accept' => jsonResponse({'errorCode': 'COMMON_PARENT_MISSING'}, 422),
+            _ => null,
+          };
+      await show(tester, LinkRequestCreateScreen(api: server.api, ownPersonId: null));
+      expect(find.byKey(const Key('link-relation-child')), findsNothing);
+      await press(tester, 'link-relation-sibling');
+      expect(find.byKey(const Key('link-role-biological')), findsNothing);
+      await tester.enterText(find.byKey(const Key('link-search')), 'Ram');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await press(tester, 'link-person-ram');
+      expect(find.text('Ram Fictional is your brother or sister'), findsOneWidget);
+      await press(tester, 'link-relation-spouse');
+      expect(find.text('Ram Fictional is your spouse'), findsOneWidget);
+      server.override = (r) => r.method == 'POST' ? jsonResponse({'errorCode': 'COMMON_PARENT_MISSING'}, 422) : null;
+      await press(tester, 'link-relation-sibling');
+      await press(tester, 'link-send');
+      expect(jsonDecode(server.requests.last.body), {'targetPersonId': 'ram', 'relation': 'SIBLING_OF_ME'});
+      expect(find.text('Your common parent is not in the family tree yet. Ask your relative to add them first.'), findsOneWidget);
+    });
+
+    testWidgets('while switched off, or for a member, the choices are as before', (tester) async {
+      for (final (server, own) in [(Server(on: false), null), (Server(personId: 'hari'), 'hari')]) {
+        await show(tester, LinkRequestCreateScreen(key: UniqueKey(), api: server.api, ownPersonId: own));
+        expect(find.byKey(const Key('link-relation-parent')), findsOneWidget);
+        expect(find.byKey(const Key('link-relation-spouse')), findsNothing);
+        expect(find.byKey(const Key('link-relation-sibling')), findsNothing);
+      }
+    });
+
+    testWidgets('the member sees whose child a brother or sister would become', (tester) async {
+      final server = Server(personId: 'hari');
+      server.override = (r) => r.url.path == '/genealogy/link-requests'
+          ? jsonResponse({'incoming': [asked('sibling', side: 'parent', status: 'half_accepted')], 'outgoing': []})
+          : null;
+      await show(tester, LinkRequestsScreen(api: server.api));
+      expect(server.to('/genealogy/link-requests').single.url.queryParameters, {'relations': 'all'});
+      expect(find.text('Asha Fictional is your brother or sister'), findsOneWidget);
+      const under = 'They will be added as a child of Hari Fictional and Gita Fictional. Do not confirm if that is not right.';
+      expect(find.text(under), findsOneWidget);
+      await press(tester, 'link-confirm-ask');
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(under)), findsOneWidget);
+    });
   });
 
   for (final look in looks) {
@@ -511,6 +572,20 @@ void main() {
       await shoot(tester, 'invite-9-home-question', home(inviter), height: 1900);
       await tester.pumpWidget(const SizedBox());
       await shoot(tester, 'invite-10-inbox', NotificationInboxScreen(apiService: inviter.api));
+      await tester.pumpWidget(const SizedBox());
+      final other = Server();
+      await shoot(tester, 'invite-11-no-link', LinkRequestCreateScreen(api: other.api, ownPersonId: null));
+      await tester.pumpWidget(const SizedBox());
+      final member = Server(personId: 'hari');
+      member.override = (r) => r.url.path == '/genealogy/link-requests'
+          ? jsonResponse({'incoming': [{
+              'id': 'ask', 'kind': 'sibling', 'parentPersonId': 'hari', 'childPersonId': null, 'childName': 'Asha Fictional',
+              'viewerSide': 'parent', 'parentRole': 'BIOLOGICAL', 'status': 'half_accepted', 'parentAcceptedAt': null,
+              'childAcceptedAt': '2026-12-20T00:00:00.000Z',
+              'commonParentNames': [{'ne': 'राम काल्पनिक', 'en': 'Ram Fictional'}],
+            }], 'outgoing': []})
+          : null;
+      await shoot(tester, 'invite-12-brother-or-sister', LinkRequestsScreen(api: member.api), height: 1500);
       await tester.pumpWidget(const SizedBox());
     });
   }

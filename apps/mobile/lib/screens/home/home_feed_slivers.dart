@@ -182,7 +182,17 @@ Widget _confirmedLinkCard({
   final displayName = name.isNotEmpty
       ? name
       : copy(ne: 'परिवारको सदस्य', en: 'Family member');
-  final subtitle = link.linkRequest.viewerSide == 'parent'
+  final subtitle = link.linkRequest.kind == 'spouse'
+      ? copy(
+          ne: 'तपाईंको जीवनसाथीको रूपमा पक्का भयो',
+          en: 'Confirmed as your spouse',
+        )
+      : link.linkRequest.kind == 'sibling'
+      ? copy(
+          ne: 'तपाईंको दाजुभाइ वा दिदीबहिनीको रूपमा पक्का भयो',
+          en: 'Confirmed as your brother or sister',
+        )
+      : link.linkRequest.viewerSide == 'parent'
       ? copy(
           ne: 'तपाईंको सन्तानको रूपमा पक्का भयो',
           en: 'Confirmed as your child',

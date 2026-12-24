@@ -9,10 +9,16 @@ import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
 
-/// One parent-child link request as the server describes it to the viewer.
+/// Asks for spouse, brother and sister requests too; the server sends them only
+/// to an app that knows them.
+const linkRequestsPath = '/genealogy/link-requests?relations=all';
+
+/// One link request as the server describes it to the viewer.
 class LinkRequest {
   const LinkRequest({
     required this.id,
+    this.kind = 'parent_child',
+    this.commonParents = const [],
     required this.parentPersonId,
     required this.childPersonId,
     this.childName,
@@ -39,8 +45,23 @@ class LinkRequest {
     final side = raw['viewerSide'] as String;
     final rawChildName = raw['childName'] as String?;
     final childName = rawChildName?.trim();
+    Map<String, String> bothNames(Object? names) => {
+          if (names is Map)
+            for (final language in const ['ne', 'en'])
+              if (names[language] case final String name
+                  when name.trim().isNotEmpty)
+                language: name.trim(),
+        };
     return LinkRequest(
       id: raw['id'] as String,
+      kind: switch (raw['kind']) {
+        final String kind => kind,
+        _ => 'parent_child',
+      },
+      commonParents: [
+        if (raw['commonParentNames'] case final List parents)
+          for (final parent in parents) bothNames(parent),
+      ],
       parentPersonId: raw['parentPersonId'] as String,
       // Once connected, a newcomer has a person of their own.
       childPersonId: raw['childPersonId'] as String? ??
@@ -51,13 +72,7 @@ class LinkRequest {
           (raw['childPersonId'] == null && childName != null && childName.isNotEmpty)
               ? childName
               : null,
-      parentNames: {
-        if (raw['parentNames'] case final Map names)
-          for (final language in const ['ne', 'en'])
-            if (names[language] case final String name
-                when name.trim().isNotEmpty)
-              language: name.trim(),
-      },
+      parentNames: bothNames(raw['parentNames']),
       viewerSide: side,
       parentRole: raw['parentRole'] as String,
       status: raw['status'] as String,
@@ -67,6 +82,13 @@ class LinkRequest {
   }
 
   final String id;
+
+  /// 'parent_child', or 'spouse' or 'sibling' when a newcomer asked a member as
+  /// such: the member is then on the parent side.
+  final String kind;
+
+  /// For the member asked by a brother or sister: the parents they would share.
+  final List<Map<String, String>> commonParents;
   final String parentPersonId;
 
   /// Null while a child who is not yet in the tree is asking to join it.
@@ -115,6 +137,12 @@ String linkRequestFailure(BuildContext context, Object error) {
     'PARENT_NOT_LINKED' => copy(
         ne: 'अभिभावकको खाता वंशावलीसँग जोडिएको हुनुपर्छ। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
         en: 'The parent needs an account linked to the family tree. Use a change request.'),
+    'COMMON_PARENT_MISSING' => copy(
+        ne: 'तपाईंहरूको साझा अभिभावक अझै वंशवृक्षमा छैन। पहिले उहाँलाई थप्न आफ्नो आफन्तलाई भन्नुहोस्।',
+        en: 'Your common parent is not in the family tree yet. Ask your relative to add them first.'),
+    'ALREADY_IN_FAMILY' => copy(
+        ne: 'तपाईं पहिल्यै वंशवृक्षमा हुनुहुन्छ।',
+        en: 'You are already in the family tree.'),
     'UNCLAIMED_PERSON_OUT_OF_SCOPE' => copy(
         ne: 'ती व्यक्तिको खाता छैन। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
         en: 'That person has no account. Use a change request.'),
@@ -239,7 +267,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     try {
       // Asked together; none of them needs another's answer.
       final mine = widget.api.getMyProfile();
-      final linked = widget.api.requestJson('/genealogy/link-requests')..ignore();
+      final linked = widget.api.requestJson(linkRequestsPath)..ignore();
       final waiting = widget.api.requestJson('/change-requests/to-confirm')
         ..ignore();
       final profile = await mine;
@@ -331,6 +359,20 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         en: 'This person is not in the family tree yet and gave this name themselves. Confirm only if you know them.',
       );
 
+  /// Whom a brother or sister would be placed under, for the member who confirms.
+  String? _commonParentNote(LinkRequest request) {
+    final nepali = context.usesNepali;
+    final names = [
+      for (final parent in request.commonParents)
+        (nepali ? parent['ne'] ?? parent['en'] : parent['en'] ?? parent['ne']) ??
+            '',
+    ].where((name) => name.isNotEmpty).toList();
+    if (request.kind != 'sibling' || names.isEmpty) return null;
+    return context.launchText(
+        ne: 'उहाँ ${names.join(' र ')}को सन्तानको रूपमा थपिनुहुन्छ। यो ठीक छैन भने पुष्टि नगर्नुहोस्।',
+        en: 'They will be added as a child of ${names.join(' and ')}. Do not confirm if that is not right.');
+  }
+
   String? _name(LinkRequest request) {
     if (_usesSelfReportedName(request)) return request.childName;
     final name = _names[request.otherPersonId];
@@ -344,6 +386,14 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final copy = context.launchText;
     final name = _name(request) ??
         copy(ne: 'नाम उपलब्ध नभएको व्यक्ति', en: 'A person with no name shown');
+    if (request.kind == 'spouse') {
+      return copy(ne: '$name तपाईंको जीवनसाथी', en: '$name is your spouse');
+    }
+    if (request.kind == 'sibling') {
+      return copy(
+          ne: '$name तपाईंको दाजुभाइ वा दिदीबहिनी',
+          en: '$name is your brother or sister');
+    }
     final role = switch (request.parentRole) {
       'BIOLOGICAL' => copy(ne: 'जैविक', en: 'biological'),
       'ADOPTIVE' => copy(ne: 'दत्तक', en: 'adoptive'),
@@ -416,6 +466,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: _usesSelfReportedName(request)
             ? Column(
@@ -426,6 +477,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                   const SizedBox(height: 8),
                   Text(_selfReportedNote(),
                       style: Theme.of(context).textTheme.bodySmall),
+                  if (_commonParentNote(request) case final note?
+                      when action == 'accept') ...[
+                    const SizedBox(height: 8),
+                    Text(note),
+                  ],
                 ],
               )
             : Text(relationship),
@@ -622,6 +678,9 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                   child: Text(_selfReportedNote(),
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
+              if (_commonParentNote(request) case final note? when canConfirm)
+                Padding(
+                    padding: const EdgeInsets.only(top: 4), child: Text(note)),
               const SizedBox(height: 8),
               _statusPill(request),
               const SizedBox(height: 8),

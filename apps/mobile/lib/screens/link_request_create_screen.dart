@@ -24,8 +24,8 @@ class LinkRequestCreateScreen extends StatefulWidget {
       this.query = ''});
   final GenealogyApiService api;
 
-  /// Null for an account that is not yet in the tree; the server then only
-  /// lets it ask for a parent.
+  /// Null for an account that is not yet in the tree; the server then lets it
+  /// ask for a parent, and with invitations on for a spouse, brother or sister.
   final String? ownPersonId;
 
   /// Open with "My child" already chosen. Ignored outside the tree.
@@ -58,6 +58,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
   Timer? _debounce;
   bool _nobody = false;
   bool _codesOn = false;
+  bool _moreRelations = false;
   late bool _codeAccepted;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -72,8 +73,12 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     }
     _codeAccepted = widget.codeAccepted;
     widget.api.capabilities().then((capabilities) {
-      if (_current && capabilities.familyCodes) {
-        setState(() => _codesOn = true);
+      if (_current) {
+        setState(() {
+          _codesOn = capabilities.familyCodes;
+          _moreRelations =
+              capabilities.relativeInvites && widget.ownPersonId == null;
+        });
       }
     });
     if (widget.query.trim().isNotEmpty) {
@@ -192,13 +197,16 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
         16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
+  bool get _parentChild =>
+      _relation == 'PARENT_OF_ME' || _relation == 'CHILD_OF_ME';
+
   Future<void> _send() async {
     final person = _selected;
     if (!_current || _busy || person == null) return;
     final body = <String, dynamic>{
       'targetPersonId': person.id,
       'relation': _relation,
-      'parentRole': _role,
+      if (_parentChild) 'parentRole': _role,
     };
     // Same request, same key; any change is a new request.
     final identity = '${person.id}|$_relation|$_role';
@@ -233,7 +241,13 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
       if (mounted && _current) {
         setState(() {
           _busy = false;
-          _error = linkRequestFailure(context, error);
+          _error = !_parentChild &&
+                  error is ApiRequestException &&
+                  error.errorCode == 'PARENT_NOT_LINKED'
+              ? context.launchText(
+                  ne: 'उहाँ अझै एपमा हुनुहुन्न। एप चलाउने अर्को आफन्तलाई रोज्नुहोस्।',
+                  en: 'They are not in the app yet. Choose a relative who is.')
+              : linkRequestFailure(context, error);
         });
       }
     }
@@ -296,6 +310,20 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       copy(ne: 'मेरो सन्तान', en: 'My child'),
                       _relation == 'CHILD_OF_ME',
                       () => _relation = 'CHILD_OF_ME'),
+                if (_moreRelations) ...[
+                  choice(
+                      'link-relation-spouse',
+                      copy(ne: 'मेरो जीवनसाथी', en: 'My spouse'),
+                      _relation == 'SPOUSE_OF_ME',
+                      () => _relation = 'SPOUSE_OF_ME'),
+                  choice(
+                      'link-relation-sibling',
+                      copy(
+                          ne: 'मेरो दाजुभाइ वा दिदीबहिनी',
+                          en: 'My brother or sister'),
+                      _relation == 'SIBLING_OF_ME',
+                      () => _relation = 'SIBLING_OF_ME'),
+                ],
               ]),
               const SizedBox(height: 12),
               TextField(
@@ -362,7 +390,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                           }),
                 ),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, children: [
+              if (_parentChild) Wrap(spacing: 8, children: [
                 choice(
                     'link-role-biological',
                     copy(ne: 'जैविक', en: 'Biological'),
@@ -376,7 +404,15 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
               ]),
               if (selected != null) ...[
                 HeritageHeading(copy(ne: 'जाँच्नुहोस्', en: 'Review')),
-                Text(_relation == 'PARENT_OF_ME'
+                if (_relation == 'SPOUSE_OF_ME')
+                  Text(copy(
+                      ne: '${_name(selected)} तपाईंको जीवनसाथी',
+                      en: '${_name(selected)} is your spouse'))
+                else if (_relation == 'SIBLING_OF_ME')
+                  Text(copy(
+                      ne: '${_name(selected)} तपाईंको दाजुभाइ वा दिदीबहिनी',
+                      en: '${_name(selected)} is your brother or sister'))
+                else Text(_relation == 'PARENT_OF_ME'
                     ? copy(
                         ne: '${_name(selected)} तपाईंको अभिभावक (${_role == 'ADOPTIVE' ? 'दत्तक' : 'जैविक'})',
                         en: '${_name(selected)} is your parent (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')

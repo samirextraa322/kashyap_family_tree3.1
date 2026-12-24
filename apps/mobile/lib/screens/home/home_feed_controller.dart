@@ -142,11 +142,11 @@ class HomeFeedController extends ChangeNotifier {
     final epoch = _requestEpoch;
     try {
       final asked = api.requestJson(
-        '/genealogy/link-requests',
+        linkRequestsPath,
         boundAccountId: api.chatAccountId,
       )..ignore();
       if (_incomingLinks.isEmpty && _outgoingLinks.isEmpty) {
-        final saved = await api.lastSeen.get('/genealogy/link-requests');
+        final saved = await api.lastSeen.get(linkRequestsPath);
         if (!_current || epoch != _requestEpoch) return;
         if (saved != null) {
           final parsed = parseLinkRequestsResponse(saved.value);
@@ -165,7 +165,7 @@ class HomeFeedController extends ChangeNotifier {
       _notify();
     } catch (_) {
       if (!_current || epoch != _requestEpoch) return;
-      final saved = await api.lastSeen.get('/genealogy/link-requests');
+      final saved = await api.lastSeen.get(linkRequestsPath);
       if (!_current || epoch != _requestEpoch) return;
       if (saved != null) {
         final parsed = parseLinkRequestsResponse(saved.value);
