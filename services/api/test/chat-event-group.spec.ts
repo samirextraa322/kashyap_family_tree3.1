@@ -198,7 +198,9 @@ describe('ChatService event group & organizer chat rules (unit, EVT-10, AC-EVT-1
         // 7. Insert owner
         .mockResolvedValueOnce({ rows: [] })
         // 8. Insert member (adultInviteeId only)
-        .mockResolvedValueOnce({ rows: [] });
+        .mockResolvedValueOnce({ rows: [] })
+        // 9. Going/Maybe who are not in it
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] });
 
       const result = await createEventGroup(eventId, user);
       expect(result).toEqual({
@@ -211,6 +213,7 @@ describe('ChatService event group & organizer chat rules (unit, EVT-10, AC-EVT-1
         myRole: 'OWNER',
         version: 1,
         memberCount: 2,
+        leftOutCount: 1,
       });
       expect(audit.recordAuditIntent).toHaveBeenCalledWith(
         expect.objectContaining({

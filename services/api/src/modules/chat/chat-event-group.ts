@@ -10,6 +10,11 @@ export interface EventGroupResponse {
   myRole: string | null;
   version: number;
   memberCount: number;
+  /**
+   * Only when the group was just made: how many who said Going or Maybe are not in it, for whatever reason (no
+   * account, not shown to be an adult, a block). One number, so it never says which reason is whose.
+   */
+  leftOutCount?: number;
 }
 
 export interface DerivedEventMemberRow {

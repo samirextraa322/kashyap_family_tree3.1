@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
@@ -57,7 +58,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
     return switch (_errorKey) {
-      'sessionChanged' => calendarSessionChangedMessage(nepali: context.usesNepali),
+      'sessionChanged' =>
+        calendarSessionChangedMessage(nepali: context.usesNepali),
       'eventUnavailable' => copy(
           ne: 'कार्यक्रम उपलब्ध छैन वा हेर्ने अनुमति छैन।',
           en: 'Event unavailable or access denied.',
@@ -75,7 +77,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           ne: 'आयोजकसँग कुराकानी उपलब्ध छैन।',
           en: 'Organizer conversation unavailable.',
         ),
-      'eventGroupError' => _eventGroupErrorMessage(context, _eventGroupErrorStatus),
+      'eventGroupError' =>
+        _eventGroupErrorMessage(context, _eventGroupErrorStatus),
       'shareFailed' => copy(
           ne: 'पठाउने विकल्प खुल्न सकेन। फेरि प्रयास गर्नुहोस्।',
           en: 'Could not open sharing. Please try again.',
@@ -83,6 +86,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       _ => null,
     };
   }
+
   @override
   void initState() {
     super.initState();
@@ -114,7 +118,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         final saved = await widget.api.lastSeen.get(key);
         if (!checkCalendarSession() || epoch != _epoch) return;
         if (saved != null) {
-          setState(() => _event = Map<String, dynamic>.from(saved.value as Map));
+          setState(
+              () => _event = Map<String, dynamic>.from(saved.value as Map));
         }
       }
       final event = await widget.api.getCalendarEvent(widget.eventId);
@@ -208,27 +213,46 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       Future<void> Function(Map<String, dynamic>) action) async {
     if (_busy || _event == null || !checkCalendarSession()) return;
     setState(() => _busy = true);
-    try { await action(_event!); if (checkCalendarSession()) await _load(); }
-    catch (error) { if (checkCalendarSession()) setState(() { _busy=false; _errorKey=isConnectionProblem(error) ? 'offline' : 'actionFailed'; }); }
+    try {
+      await action(_event!);
+      if (checkCalendarSession()) await _load();
+    } catch (error) {
+      if (checkCalendarSession()) {
+        setState(() {
+          _busy = false;
+          _errorKey = isConnectionProblem(error) ? 'offline' : 'actionFailed';
+        });
+      }
+    }
   }
 
   Future<void> _messageOrganizer() async {
     final userId = widget.api.chatAccountId;
     if (_busy || userId == null || !checkCalendarSession()) return;
-    setState(() { _busy = true; _errorKey = null; _eventGroupErrorStatus = null; });
+    setState(() {
+      _busy = true;
+      _errorKey = null;
+      _eventGroupErrorStatus = null;
+    });
     try {
       final conversation = await widget.api.requestJson(
-        '/chat/event-organizers/${Uri.encodeComponent(widget.eventId)}', method: 'POST',
+        '/chat/event-organizers/${Uri.encodeComponent(widget.eventId)}',
+        method: 'POST',
         boundAccountId: userId,
       );
       if (!mounted || !checkCalendarSession()) return;
-      if (conversation is! Map || conversation['id'] is! String ||
-          conversation['type'] != 'DIRECT' || conversation['isParticipant'] != true) {
+      if (conversation is! Map ||
+          conversation['id'] is! String ||
+          conversation['type'] != 'DIRECT' ||
+          conversation['isParticipant'] != true) {
         throw const FormatException('Organizer conversation unavailable');
       }
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatConversationScreen(
-        api: widget.api, conversation: conversation, userId: userId,
-      )));
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ChatConversationScreen(
+                api: widget.api,
+                conversation: conversation,
+                userId: userId,
+              )));
       if (checkCalendarSession()) await _load();
     } catch (_) {
       if (checkCalendarSession()) {
@@ -260,6 +284,33 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     };
   }
 
+  /// A number and the possible reasons together, never who has which: that
+  /// could give away somebody's age.
+  Future<void> _sayWhoIsMissing(int count) => showDialog<void>(
+        context: context,
+        builder: (dialog) {
+          final copy = dialog.launchText;
+          return AlertDialog(
+            key: const ValueKey('event-group-left-out'),
+            scrollable: true,
+            title: Text(copy(
+                ne: '${dialog.bsNumber(count)} जना यो कुराकानीमा छैनन्',
+                en: count == 1
+                    ? '1 person is not in this chat'
+                    : '$count people are not in this chat')),
+            content: Text(copy(
+                ne: 'आउँछु वा सायद भन्नेलाई मात्र थपिन्छ। एप नचलाउने, जन्म मिति नराखेका वा कुराकानी प्रयोग गर्न नमिल्ने मानिस छुट्छन्। उनीहरूलाई आफैँ खबर गर्नुहोस्। छुटेका आफन्तले आफ्नो प्रोफाइलमा जन्म मिति राखेपछि तपाईंले उनीहरूलाई थप्न सक्नुहुन्छ।',
+                en: 'People who said Going or Maybe are added. Someone is left out when they do not use the app, have no birth date on their record, or cannot use chat. Please tell them yourself. Once a relative has added their birth date in their profile, you may be able to add them.')),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(copy(ne: 'ठीक छ', en: 'OK')),
+              ),
+            ],
+          );
+        },
+      );
+
   Future<void> _createEventGroup() async {
     final userId = widget.api.chatAccountId;
     if (_busy || userId == null || !checkCalendarSession()) return;
@@ -290,6 +341,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         );
         if (!mounted || !checkCalendarSession()) return;
         resolved['isParticipant'] = true;
+      }
+      final leftOut = resolved.remove('leftOutCount');
+      if (leftOut is int && leftOut > 0) {
+        await _sayWhoIsMissing(leftOut);
+        if (!mounted || !checkCalendarSession()) return;
       }
       await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ChatConversationScreen(
@@ -356,9 +412,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final event = _event;
     final cancelled = event?['lifecycleState'] == 'CANCELLED';
     final overPhoto = hero && !_pastPhoto;
-    final round = roundIconStyle(context, overPhoto ? context.colors.background : context.colors.stone);
+    final round = roundIconStyle(
+        context, overPhoto ? context.colors.background : context.colors.stone);
     return AppBar(
-        backgroundColor: overPhoto ? Colors.transparent : context.colors.background,
+        backgroundColor:
+            overPhoto ? Colors.transparent : context.colors.background,
         leading: Navigator.canPop(context)
             ? Center(child: BackButton(style: round))
             : null,
@@ -430,7 +488,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 tooltip: shareLabel,
                 style: IconButton.styleFrom(
                     minimumSize: const Size(52, 52),
-                    side: BorderSide(color: context.colors.outline, width: 1.5)),
+                    side:
+                        BorderSide(color: context.colors.outline, width: 1.5)),
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],
@@ -532,8 +591,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       ),
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
-            size: 20, color: context.colors.muted),
+        Icon(
+            scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
+            size: 20,
+            color: context.colors.muted),
         const SizedBox(width: 12),
         Expanded(
             child: Text(calendarAudienceText(context, scope),
@@ -554,28 +615,31 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         }
         return false;
       },
-      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: EdgeInsets.zero, children: [
-        Stack(children: [
-          Image.asset('assets/heritage/window.jpg',
-              height: photo,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -.3),
-              excludeFromSemantics: true,
-              errorBuilder: (_, __, ___) =>
-                  Container(height: photo, color: context.colors.stone)),
-          Container(
-            margin: EdgeInsets.only(top: photo - 28),
-            padding: EdgeInsets.fromLTRB(
-                20, 22, 20, 20 + MediaQuery.paddingOf(context).bottom),
-            decoration: BoxDecoration(
-                color: context.colors.background,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(28))),
-            child: _details(context, event),
-          ),
-        ]),
-      ]),
+      child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            Stack(children: [
+              Image.asset('assets/heritage/window.jpg',
+                  height: photo,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -.3),
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, __, ___) =>
+                      Container(height: photo, color: context.colors.stone)),
+              Container(
+                margin: EdgeInsets.only(top: photo - 28),
+                padding: EdgeInsets.fromLTRB(
+                    20, 22, 20, 20 + MediaQuery.paddingOf(context).bottom),
+                decoration: BoxDecoration(
+                    color: context.colors.background,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(28))),
+                child: _details(context, event),
+              ),
+            ]),
+          ]),
     );
   }
 
@@ -588,16 +652,22 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         appBar: _appBar(context, hero: hero),
         body: !calendarSessionCurrent
             ? Center(
-                child: Text(calendarSessionChangedMessage(
-                    nepali: context.usesNepali)))
+                child: Text(
+                    calendarSessionChangedMessage(nepali: context.usesNepali)))
             : PullToRefresh(
-                onRefresh: () async { if (!_busy && calendarSessionCurrent) await _load(); },
-                label: context.launchText(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Refresh'),
+                onRefresh: () async {
+                  if (!_busy && calendarSessionCurrent) await _load();
+                },
+                label: context.launchText(
+                    ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Refresh'),
                 child: event != null
-                ? _page(context, event)
-                : ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
-                    if (_busy) const LinearProgressIndicator(),
-                    ..._errorBlock(context),
-                  ])));
+                    ? _page(context, event)
+                    : ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                            if (_busy) const LinearProgressIndicator(),
+                            ..._errorBlock(context),
+                          ])));
   }
 }

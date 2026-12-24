@@ -366,6 +366,9 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
       memberCount: 3,
     });
 
+    // Maya (not shown to be an adult), Kamala (no account) and the one who blocked: a number, never who or why.
+    expect([res1.body.leftOutCount, res2.body.leftOutCount].filter((n) => n !== undefined)).toEqual([3]);
+
     const groupId = res1.body.id as string;
     const convRows = (await db.query('SELECT * FROM chat_conversations WHERE event_id=$1', [created.id])).rows;
     expect(convRows).toHaveLength(1);

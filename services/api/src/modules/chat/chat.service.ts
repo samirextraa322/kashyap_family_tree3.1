@@ -424,6 +424,19 @@ export class ChatService {
     );
    }
 
+   const leftOut = (
+    await client.query<{ count: number }>(
+     `SELECT count(DISTINCT COALESCE(p.id,i.invited_user_id))::int AS count
+        FROM event_invitations i
+        LEFT JOIN user_accounts iu ON iu.id=i.invited_user_id
+        LEFT JOIN persons p ON p.id=COALESCE(i.invited_person_id,iu.person_id)
+       WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.rsvp_status IN ('GOING','MAYBE','ATTENDING')
+         AND NOT EXISTS(SELECT 1 FROM chat_participants m JOIN user_accounts u ON u.id=m.user_id
+           WHERE m.conversation_id=$2 AND (u.id=i.invited_user_id OR u.person_id=p.id OR u.id=p.claimed_user_id))`,
+     [id, createdRow.id],
+    )
+   ).rows[0];
+
    await this.audit.recordAuditIntent(
     {
      action: 'CHAT_GROUP_CREATED',
@@ -447,6 +460,7 @@ export class ChatService {
      myRole: 'OWNER',
      version: createdRow.version,
      memberCount: 1 + memberIds.length,
+     leftOutCount: leftOut.count,
     },
    };
   });
