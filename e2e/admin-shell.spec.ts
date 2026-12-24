@@ -11,6 +11,8 @@ const mockUser = {
 const MENU_ROUTES = [
   '/',
   '/people',
+  '/members',
+  '/removal-requests',
   '/tree',
   '/claims',
   '/change-requests',
@@ -65,6 +67,18 @@ async function mockSignedInSession(page: import('@playwright/test').Page) {
       }),
     }),
   );
+  await page.route('**/audit/attention', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [{ key: 'claims', count: 2 }, { key: 'changes', count: 1 }],
+        generatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    }),
+  );
+  await page.route('**/admin/removal-requests**', (route) => route.fulfill({ json: { items: [] } }));
+  await page.route('**/admin/members**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 25 } }));
   await page.route('**/genealogy/branches', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -218,7 +232,7 @@ test('signed-in shell has no Devanagari, marks current page, shows pending count
   await page.goto('/');
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.getByRole('heading', { name: 'Executive dashboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home dashboard', exact: true })).toBeVisible();
 
   const nav = page.getByRole('navigation', { name: 'Administration navigation' });
   await expect(nav).toBeVisible();

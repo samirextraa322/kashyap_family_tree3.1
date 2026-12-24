@@ -54,12 +54,12 @@ test('private group creation, admin promotion, settings, removal and transfer pe
   await dialog.getByLabel('Group title',{exact:true}).fill(title+' edited');
   await dialog.getByRole('button',{name:/Save group settings/}).click();
   await expect(dialog.getByText(title+' edited',{exact:false}).first()).toBeVisible();
-  page.once('dialog',d=>d.accept());await memberRow.getByRole('button',{name:/Remove/}).click();
+  await memberRow.getByRole('button',{name:/Remove/}).click();await page.getByRole('dialog').last().getByRole('button',{name:'Remove',exact:true}).click();
   await expect(memberRow).toHaveCount(0);
   const denied=await page.request.get(`${API}/chat/conversations/${group.id}/messages`,{headers:{Authorization:`Bearer ${member.token}`}});expect(denied.status()).toBe(404);
   await dialog.getByLabel(/Find group members/).fill(label+'Member');await dialog.getByRole('button',{name:/Search members/}).click();
   await dialog.getByRole('button',{name:new RegExp(`Add member.*${member.name}`)}).click();await expect(memberRow).toContainText('Member');
-  page.once('dialog',d=>d.accept());await memberRow.getByRole('button',{name:/Transfer ownership/}).click();await expect(memberRow).toContainText('Owner');
+  await memberRow.getByRole('button',{name:/Transfer ownership/}).click();await page.getByRole('dialog').last().getByRole('button',{name:'Transfer ownership',exact:true}).click();await expect(memberRow).toContainText('Owner');
   await dialog.getByRole('button',{name:/Close/}).click();await page.reload();
   await page.getByRole('button',{name:new RegExp(title+' edited')}).click();await page.getByRole('button',{name:/Group information/}).click();
   await expect(dialog.locator(`[data-user-id="${owner.id}"]`)).toContainText('Admin');

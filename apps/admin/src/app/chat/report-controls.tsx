@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatEnumLabel } from '../../lib/format';
 import { Alert, Badge, Button, Card, CardContent, Field, Textarea } from '../../components/ui';
+import { useAsk } from '../../components/confirm';
 
 interface ChatReportRow {
   id: string;
@@ -24,6 +25,7 @@ export function ChatReports({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [selected, setSelected] = useState('');
+  const ask = useAsk();
   const [busy, setBusy] = useState(false);
 
   if (!roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r))) {
@@ -127,8 +129,8 @@ export function ChatReports({
                 size="sm"
                 variant="danger"
                 disabled={busy || !note.trim()}
-                onClick={() => {
-                  if (confirm('Remove the reported message for all participants?')) {
+                onClick={async () => {
+                  if ((await ask({ title: 'Remove the reported message for all participants?', confirmLabel: 'Remove message', danger: true })) !== null) {
                     void resolve('REMOVED');
                   }
                 }}

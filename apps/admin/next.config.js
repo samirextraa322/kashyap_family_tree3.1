@@ -12,6 +12,18 @@ if (apiOrigin && !/^https:\/\/[^/\s@?#]+$/.test(apiOrigin)) {
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@kashyap/contracts', '@kashyap/localization', '@kashyap/design-tokens'],
+  async headers() {
+    // Never shown inside another site's frame, no content-type guessing, and no page addresses sent elsewhere.
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      ],
+    }];
+  },
   async rewrites() {
     return apiOrigin ? [{ source: '/backend/:path*', destination: `${apiOrigin}/:path*` }] : [];
   },

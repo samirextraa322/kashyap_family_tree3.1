@@ -21,6 +21,7 @@ import {
   Select,
   Skeleton,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 interface Follow {
   id: string;
@@ -57,7 +58,7 @@ export default function FollowsPage() {
 
   const request = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const response = await fetch(`${base}/notifications/follows${path}`, {
+      const response = await apiFetch(`${base}/notifications/follows${path}`, {
         method,
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

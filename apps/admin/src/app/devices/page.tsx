@@ -17,6 +17,7 @@ import {
   PageHeader,
   Skeleton,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 type Device = {
@@ -52,7 +53,7 @@ export default function DevicesPage() {
       setBusy(true);
       setMessage('');
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `${API}/auth/sessions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
           { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store', signal: abort.signal },
         );
@@ -97,7 +98,7 @@ export default function DevicesPage() {
     setBusy(true);
     setMessage('');
     try {
-      const response = await fetch(`${API}/auth/sessions/${selected}/revoke`, {
+      const response = await apiFetch(`${API}/auth/sessions/${selected}/revoke`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}` },
         cache: 'no-store',

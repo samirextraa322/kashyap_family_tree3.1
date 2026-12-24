@@ -4,14 +4,12 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { Alert, Button, Card, CardContent, Field, Input, PageContainer, PageHeader, Skeleton } from '../../components/ui';
+import { apiFetch, safeNext } from '../../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
 function destination() {
-  const next = new URLSearchParams(window.location.search).get('next');
-  return next === '/cultural' || next === '/lookup' || next === '/branches' || next === '/imports'
-    ? next
-    : '/';
+  return safeNext(new URLSearchParams(window.location.search).get('next')) ?? '/';
 }
 
 export default function VerificationPage() {
@@ -46,11 +44,11 @@ export default function VerificationPage() {
     setError('');
     if (isLoading) return;
     if (!accessToken) {
-      router.replace(destination() === '/' ? '/login' : `/login?next=${destination()}`);
+      router.replace(destination() === '/' ? '/login' : `/login?next=${encodeURIComponent(destination())}`);
       return;
     }
     const controller = new AbortController();
-    fetch(`${API}/auth/mfa/status`, {
+    apiFetch(`${API}/auth/mfa/status`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       credentials: 'include',
       cache: 'no-store',
@@ -89,7 +87,7 @@ export default function VerificationPage() {
     setBusy(true);
     setError('');
     try {
-      const response = await fetch(`${API}/auth/mfa/${operation}`, {
+      const response = await apiFetch(`${API}/auth/mfa/${operation}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         credentials: 'include',

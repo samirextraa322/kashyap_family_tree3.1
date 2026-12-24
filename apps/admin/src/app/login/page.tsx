@@ -6,7 +6,13 @@ import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Role } from '@kashyap/contracts';
 import { ApiClient } from '../../lib/api-client';
 import { useAuth } from '../../context/auth-context';
+import { safeNext } from '../../lib/session';
 import { Alert, Button, Card, CardContent } from '../../components/ui';
+
+function afterSignIn(next: string | null) {
+  const path = safeNext(next);
+  return path && path !== '/' ? `/mfa?next=${encodeURIComponent(path)}` : '/mfa';
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -20,6 +26,10 @@ export default function LoginPage() {
   const [otpSessionId, setOtpSessionId] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    setExpired(new URLSearchParams(window.location.search).get('expired') === '1');
+  }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingUserPhone, setPendingUserPhone] = useState<string | null>(null);
   const phoneInput = useRef<HTMLInputElement>(null);
@@ -36,11 +46,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (user && isAdmin) {
       const next = new URLSearchParams(window.location.search).get('next');
-      router.push(
-        next === '/cultural' || next === '/lookup' || next === '/branches' || next === '/imports'
-          ? `/mfa?next=${next}`
-          : '/mfa',
-      );
+      router.push(afterSignIn(next));
     }
   }, [user, isAdmin, router]);
 
@@ -114,11 +120,7 @@ export default function LoginPage() {
 
       login(session);
       const next = new URLSearchParams(window.location.search).get('next');
-      router.push(
-        next === '/cultural' || next === '/lookup' || next === '/branches' || next === '/imports'
-          ? `/mfa?next=${next}`
-          : '/mfa',
-      );
+      router.push(afterSignIn(next));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Verification failed');
     } finally {
@@ -161,6 +163,11 @@ export default function LoginPage() {
 
       <Card className="w-full max-w-md shadow-sm">
         <CardContent className="p-6 sm:p-8">
+          {expired && !error && (
+            <Alert variant="info" className="mb-6">
+              Please sign in again. You will return to the page you were on.
+            </Alert>
+          )}
           {error && (
             <Alert id="login-error" variant="error" title="Error" className="mb-6">
               {error}

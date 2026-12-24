@@ -40,7 +40,7 @@ test('Rejected intents stop automatic retries and can be explicitly discarded',a
  await room(page);let attempts=0;await page.route(posts,route=>{if(route.request().method()!=='POST')return route.continue();attempts++;return route.fulfill({status:403,contentType:'application/json',body:'{"message":"No longer allowed"}'});});
  const content=`Rejected fictional intent ${randomUUID()}`;await compose(page,content);const card=page.locator('[data-queued-id]').filter({hasText:content});
  await expect(card).toContainText('Sending stopped');await page.reload();await expect(card).toContainText('Sending stopped');expect(attempts).toBe(1);
- page.once('dialog',dialog=>dialog.accept());await card.getByRole('button',{name:/Discard queued message/}).click();await expect(card).toHaveCount(0);expect(attempts).toBe(1);
+ await card.getByRole('button',{name:/Discard queued message/}).click();await page.getByRole('dialog').getByRole('button',{name:'Discard',exact:true}).click();await expect(card).toHaveCount(0);expect(attempts).toBe(1);
 });
 
 test('Logout purges encrypted pending messages in every tab',async({page})=>{

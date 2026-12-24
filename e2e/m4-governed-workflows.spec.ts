@@ -151,6 +151,7 @@ test.describe('Milestone 4: real API/browser governed workflow acceptance', () =
       const delayed=page.waitForResponse(r=>new URL(r.url()).pathname==='/change-requests'&&r.status()===401);
       const approval = page.waitForResponse(r => r.url().endsWith(`/change-requests/${request.id}/review`) && r.request().method() === 'POST');
       await page.getByRole('button', { name: /Approve and apply/ }).click();
+      await page.getByRole('button', { name: 'Yes, approve', exact: true }).click();
       expect((await approval).ok()).toBeTruthy();
       await expect(page.getByText('Change request approved successfully')).toBeVisible();
       release();await (await delayed).finished();await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));

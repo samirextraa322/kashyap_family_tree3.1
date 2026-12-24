@@ -35,14 +35,30 @@ import {
   IssuePersonInvitationDto,
   PersonInvitationReceiptDto,
 } from '@kashyap/contracts';
+import { apiFetch } from './session';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string | undefined, message: string) { super(message); }
+}
 
 export class SessionRefreshError extends Error {
   constructor(public status:number,message:string){super(message);}
 }
 
 export class ApiClient {
+  /** A JSON call to the API that keeps the server's status and error code for the page to explain. */
+  static async json<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
+    const response = await apiFetch(`${API_BASE}${path}`, {
+      method, headers: this.getHeaders(token), credentials: 'include', cache: 'no-store',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new ApiError(response.status, data.errorCode, data.message || 'That did not work. Try again.');
+    return data as T;
+  }
+
   static async issuePersonInvitation(body: IssuePersonInvitationDto, token: string): Promise<PersonInvitationReceiptDto> {
     return this.personInvitationRequest('', body, token);
   }
@@ -52,7 +68,7 @@ export class ApiClient {
   }
 
   static async listPendingPersonInvitations(personId: string, token: string): Promise<PersonInvitationReceiptDto[]> {
-    const response = await fetch(`${API_BASE}/person-invitations/person/${encodeURIComponent(personId)}`, {
+    const response = await apiFetch(`${API_BASE}/person-invitations/person/${encodeURIComponent(personId)}`, {
       headers: this.getHeaders(token), credentials: 'include', cache: 'no-store',
     });
     if (!response.ok) throw new SessionRefreshError(response.status, 'Pending invitations could not be loaded');
@@ -60,7 +76,7 @@ export class ApiClient {
   }
 
   private static async personInvitationRequest<T>(path: string, body: unknown, token: string): Promise<T> {
-    const response = await fetch(`${API_BASE}/person-invitations${path}`, {
+    const response = await apiFetch(`${API_BASE}/person-invitations${path}`, {
       method: 'POST', headers: this.getHeaders(token), credentials: 'include',
       cache: 'no-store', body: JSON.stringify(body),
     });
@@ -69,50 +85,50 @@ export class ApiClient {
   }
 
   static async calendarRecurrences<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/calendar/recurrences${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/calendar/recurrences${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Recurring reminder request failed');return data;
   }
 
   static async genealogyImports<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/admin/genealogy-imports${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/admin/genealogy-imports${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Genealogy staging request failed');return data;
   }
 
   static async branchAdministration<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/admin/branches${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/admin/branches${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Branch administration request failed');return data;
   }
   static async applicationSettings<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/admin/settings${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/admin/settings${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Settings request failed');return data;
   }
 
   static async exactLookup(type:string,id:string,token:string):Promise<{type:string;id:string;result:Record<string,unknown>}>{
-    const response=await fetch(`${API_BASE}/admin/lookup?${new URLSearchParams({type,id})}`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
+    const response=await apiFetch(`${API_BASE}/admin/lookup?${new URLSearchParams({type,id})}`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Lookup failed');return data;
   }
 
   static async culturalRuleProposals<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/cultural/rule-proposals${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/cultural/rule-proposals${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     if(!response.ok)throw new Error('Cultural proposal action unconfirmed');
     return response.json();
   }
 
   static async cultural<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
-    const response=await fetch(`${API_BASE}/cultural/content${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/cultural/content${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Cultural content request failed');return data;
   }
 
   static async profilePhoto(path:string,token:string,method='GET',body?:unknown):Promise<any> {
-    const response=await fetch(`${API_BASE}/profile${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await apiFetch(`${API_BASE}/profile${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Photo request failed');return data;
   }
   static async profileImage(assetId:string,token:string):Promise<Blob> {
-    const response=await fetch(`${API_BASE}/profile/media/${assetId}?variant=thumbnail`,{headers:{Authorization:`Bearer ${token}`},credentials:'include',cache:'no-store'});
+    const response=await apiFetch(`${API_BASE}/profile/media/${assetId}?variant=thumbnail`,{headers:{Authorization:`Bearer ${token}`},credentials:'include',cache:'no-store'});
     if(!response.ok)throw new Error('Photo is not ready');return response.blob();
   }
   static async community<T = unknown>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
-    const response = await fetch(`${API_BASE}/community${path}`, {
+    const response = await apiFetch(`${API_BASE}/community${path}`, {
       method, headers: this.getHeaders(token), credentials: 'include', cache: 'no-store',
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -122,7 +138,7 @@ export class ApiClient {
   }
 
   static async communityImage(postId:string,assetId:string,token:string,variant='display'):Promise<Blob>{
-    const response=await fetch(`${API_BASE}/community/posts/${postId}/media/${assetId}?variant=${variant}`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
+    const response=await apiFetch(`${API_BASE}/community/posts/${postId}/media/${assetId}?variant=${variant}`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
     if(!response.ok)throw new Error(response.status===503?'Image is processing. Try again shortly.':'Image unavailable');
     return response.blob();
   }
@@ -136,7 +152,7 @@ export class ApiClient {
   }
 
   static async requestOtp(dto: RequestOtpDto | { email: string }): Promise<RequestOtpResponse> {
-    const res = await fetch(`${API_BASE}/auth/${'email' in dto ? 'email/request' : 'otp/request'}`, {
+    const res = await apiFetch(`${API_BASE}/auth/${'email' in dto ? 'email/request' : 'otp/request'}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -151,7 +167,7 @@ export class ApiClient {
   }
 
   static async verifyOtp(dto: VerifyOtpDto, email = false): Promise<AuthSessionDto> {
-    const res = await fetch(`${API_BASE}/auth/${email ? 'email/verify' : 'otp/verify'}`, {
+    const res = await apiFetch(`${API_BASE}/auth/${email ? 'email/verify' : 'otp/verify'}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -166,7 +182,7 @@ export class ApiClient {
   }
 
   static async refreshToken(dto?: RefreshTokenDto): Promise<AuthSessionDto> {
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    const res = await apiFetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -182,7 +198,7 @@ export class ApiClient {
 
   static async logout(dto?: LogoutDto, token?: string): Promise<void> {
     try {
-      await fetch(`${API_BASE}/auth/logout`, {
+      await apiFetch(`${API_BASE}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
         headers: this.getHeaders(token),
@@ -194,7 +210,7 @@ export class ApiClient {
   }
 
   static async getMe(token: string): Promise<UserAccountDto> {
-    const res = await fetch(`${API_BASE}/auth/me`, {
+    const res = await apiFetch(`${API_BASE}/auth/me`, {
       credentials: 'include',
       headers: this.getHeaders(token),
     });
@@ -218,7 +234,7 @@ export class ApiClient {
     if (query.page) params.append('page', String(query.page));
     if (query.limit) params.append('limit', String(query.limit));
 
-    const res = await fetch(`${API_BASE}/genealogy/search?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/search?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -228,7 +244,7 @@ export class ApiClient {
   }
 
   static async getPerson(id: string, token?: string): Promise<PersonDetailDto> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${id}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${id}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -243,7 +259,7 @@ export class ApiClient {
     descendantGenerations = 2,
     token?: string,
   ): Promise<TreeNodeDto> {
-    const res = await fetch(
+    const res = await apiFetch(
       `${API_BASE}/genealogy/people/${id}/tree?ancestorGenerations=${ancestorGenerations}&descendantGenerations=${descendantGenerations}`,
       {
         headers: this.getHeaders(token),
@@ -256,14 +272,14 @@ export class ApiClient {
   }
 
   static async listBranches(): Promise<Array<{ id: string; nameNepali: string; nameEnglish: string; code: string }>> {
-    const res = await fetch(`${API_BASE}/genealogy/branches`);
+    const res = await apiFetch(`${API_BASE}/genealogy/branches`);
     const data = await res.json();
     if (!res.ok) throw new Error('Failed to load branches');
     return data;
   }
 
   static async createPerson(dto: AdminCreatePersonDto, token: string): Promise<PersonDetailDto> {
-    const res = await fetch(`${API_BASE}/genealogy/people`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -275,7 +291,7 @@ export class ApiClient {
   }
 
   static async updatePerson(id: string, dto: AdminUpdatePersonDto, token: string): Promise<PersonDetailDto> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${id}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${id}`, {
       method: 'PATCH',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -287,7 +303,7 @@ export class ApiClient {
   }
 
   static async archivePerson(id: string, dto: AdminArchivePersonDto, token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${id}/archive`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${id}/archive`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -303,7 +319,7 @@ export class ApiClient {
     parentType: ParentType = ParentType.BIOLOGICAL,
     token: string,
   ): Promise<void> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${childId}/parents`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${childId}/parents`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -314,7 +330,7 @@ export class ApiClient {
   }
 
   static async removeParentLink(childId: string, parentId: string, token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${childId}/parents/${parentId}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${childId}/parents/${parentId}`, {
       method: 'DELETE',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -330,7 +346,7 @@ export class ApiClient {
     marriageDateBs: string | undefined,
     token: string,
   ): Promise<void> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${personId}/spouses`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${personId}/spouses`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -341,7 +357,7 @@ export class ApiClient {
   }
 
   static async removeSpouseLink(personId: string, spouseId: string, token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/genealogy/people/${personId}/spouses/${spouseId}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/people/${personId}/spouses/${spouseId}`, {
       method: 'DELETE',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -352,7 +368,7 @@ export class ApiClient {
 
   // --- Duplicate Detection & Merge ---
   static async evaluateDuplicates(dto: EvaluatePersonDto, token: string): Promise<any[]> {
-    const res = await fetch(`${API_BASE}/genealogy/duplicates/evaluate`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/duplicates/evaluate`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -373,7 +389,7 @@ export class ApiClient {
     if (query.page) params.append('page', String(query.page));
     if (query.limit) params.append('limit', String(query.limit));
 
-    const res = await fetch(`${API_BASE}/genealogy/duplicates/candidates?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/duplicates/candidates?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -391,7 +407,7 @@ export class ApiClient {
     const params = new URLSearchParams({ personAId, personBId });
     if (candidateId) params.append('candidateId', candidateId);
 
-    const res = await fetch(`${API_BASE}/genealogy/duplicates/compare?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/duplicates/compare?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -405,7 +421,7 @@ export class ApiClient {
     dto: ResolveDuplicateCandidateDto,
     token: string,
   ): Promise<DuplicateCandidateDto> {
-    const res = await fetch(`${API_BASE}/genealogy/duplicates/candidates/${candidateId}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/duplicates/candidates/${candidateId}`, {
       method: 'PATCH',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -417,7 +433,7 @@ export class ApiClient {
   }
 
   static async mergePersons(dto: MergePersonsDto, token: string): Promise<MergeResultDto> {
-    const res = await fetch(`${API_BASE}/genealogy/duplicates/merge`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/duplicates/merge`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -435,7 +451,7 @@ export class ApiClient {
     if (query.generationEnd) params.append('generationEnd', String(query.generationEnd));
     if (query.format) params.append('format', query.format);
 
-    const res = await fetch(`${API_BASE}/genealogy/export?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/genealogy/export?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -450,7 +466,7 @@ export class ApiClient {
     if (options?.status) params.append('status', options.status);
     if (options?.branchId) params.append('branchId', options.branchId);
 
-    const res = await fetch(`${API_BASE}/claims?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/claims?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -460,31 +476,31 @@ export class ApiClient {
   }
 
   static async tier1Review(token: string, claimId: string, dto: { decision: 'VOUCHED' | 'REJECTED' | 'CORRECTION_REQUESTED' | 'CORRECTION_REQUIRED'; notes?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE}/claims/${claimId}/tier1-review`, {
+    const res = await apiFetch(`${API_BASE}/claims/${claimId}/tier1-review`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Tier 1 review failed');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Tier 1 review failed');
     return data;
   }
 
   static async tier2Review(token: string, claimId: string, dto: { decision: 'APPROVED' | 'REJECTED' | 'CORRECTION_REQUESTED' | 'CORRECTION_REQUIRED'; notes?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE}/claims/${claimId}/tier2-review`, {
+    const res = await apiFetch(`${API_BASE}/claims/${claimId}/tier2-review`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Tier 2 approval failed');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Tier 2 approval failed');
     return data;
   }
 
   static async listClaimDisputes(token: string, claimId: string): Promise<ClaimDisputeDetailDto[]> {
-    const res = await fetch(`${API_BASE}/claims/${encodeURIComponent(claimId)}/disputes`, {
+    const res = await apiFetch(`${API_BASE}/claims/${encodeURIComponent(claimId)}/disputes`, {
       headers: this.getHeaders(token), credentials: 'include', cache: 'no-store',
     });
     if (!res.ok) throw new Error('Claim disputes unavailable');
@@ -492,7 +508,7 @@ export class ApiClient {
   }
 
   static async resolveDispute(token: string, disputeId: string, dto: ResolveClaimDisputeDto): Promise<ClaimDisputeDetailDto> {
-    const res = await fetch(`${API_BASE}/claims/disputes/${disputeId}/resolve`, {
+    const res = await apiFetch(`${API_BASE}/claims/disputes/${disputeId}/resolve`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -505,7 +521,7 @@ export class ApiClient {
 
   // --- Milestone 4: Change Requests ---
   static async getChangeRequest(token: string, id: string, signal: AbortSignal): Promise<ChangeRequestDetailDto> {
-    const response = await fetch(`${API_BASE}/change-requests/${encodeURIComponent(id)}`, {
+    const response = await apiFetch(`${API_BASE}/change-requests/${encodeURIComponent(id)}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
       cache: 'no-store',
@@ -520,7 +536,7 @@ export class ApiClient {
     if (options?.status) params.append('status', options.status);
     if (options?.branchId) params.append('branchId', options.branchId);
 
-    const res = await fetch(`${API_BASE}/change-requests?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/change-requests?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -530,24 +546,24 @@ export class ApiClient {
   }
 
   static async reviewChangeRequest(token: string, id: string, dto: { status: 'APPROVED' | 'REJECTED'; reviewNotes?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE}/change-requests/${id}/review`, {
+    const res = await apiFetch(`${API_BASE}/change-requests/${id}/review`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
       body: JSON.stringify(dto),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || data.messageNepali || 'Change request review failed');
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Change request review failed');
     return data;
   }
 
   static async policyRequest(token:string,body?:unknown):Promise<any>{
-    const res=await fetch(`${API_BASE}/me/policies${body===undefined?'':'/acknowledgements'}`,{method:body===undefined?'GET':'POST',headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const res=await apiFetch(`${API_BASE}/me/policies${body===undefined?'':'/acknowledgements'}`,{method:body===undefined?'GET':'POST',headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     if(!res.ok)throw new Error('Policy action unconfirmed');return res.json();
   }
 
   static async calendarRequest(token: string, path: string, method = 'GET', body?: unknown): Promise<any> {
-    const res = await fetch(`${API_BASE}/calendar/${path}`, {method, headers: this.getHeaders(token), credentials:'include',
+    const res = await apiFetch(`${API_BASE}/calendar/${path}`, {method, headers: this.getHeaders(token), credentials:'include',
       cache:'no-store', ...(body === undefined ? {} : {body:JSON.stringify(body)})});
     const data = await res.json();
     if(!res.ok)throw new Error(data.message || 'Calendar action failed');
@@ -556,7 +572,7 @@ export class ApiClient {
 
   // --- Milestone 4: Calendar Events ---
   static async rsvpCalendarEvent(token: string, id: string, response: 'GOING' | 'MAYBE' | 'DECLINED'): Promise<void> {
-    const res = await fetch(`${API_BASE}/calendar/events/${encodeURIComponent(id)}/rsvp`, {
+    const res = await apiFetch(`${API_BASE}/calendar/events/${encodeURIComponent(id)}/rsvp`, {
       method: 'POST', headers: this.getHeaders(token), credentials: 'include',
       body: JSON.stringify({ response }),
     });
@@ -568,7 +584,7 @@ export class ApiClient {
 
   static async changeRequestEvidence(token: string, requestId: string, signal: AbortSignal, assetId?: string) {
     const path = `/change-requests/${encodeURIComponent(requestId)}/evidence`;
-    const response = await fetch(`${API_BASE}${path}${assetId ? `/${encodeURIComponent(assetId)}` : ''}`, {
+    const response = await apiFetch(`${API_BASE}${path}${assetId ? `/${encodeURIComponent(assetId)}` : ''}`, {
       headers: { Authorization: `Bearer ${token}` },
       credentials: 'include',
       cache: 'no-store',
@@ -581,7 +597,7 @@ export class ApiClient {
   static async downloadClaimEvidence(token: string, assetId: string): Promise<Blob> {
     // The current authenticated reviewer is authorized by the API. Do not reuse
     // claimant-bound signatures or navigate to a URL without the bearer token.
-    const res = await fetch(`${API_BASE}/claims/evidence/${encodeURIComponent(assetId)}`, {
+    const res = await apiFetch(`${API_BASE}/claims/evidence/${encodeURIComponent(assetId)}`, {
       headers: { Authorization: `Bearer ${token}` }, credentials: 'include', cache: 'no-store',
     });
     if (!res.ok) {
@@ -596,7 +612,7 @@ export class ApiClient {
     if (options?.yearBs) params.append('yearBs', String(options.yearBs));
     if (options?.monthBs) params.append('monthBs', String(options.monthBs));
 
-    const res = await fetch(`${API_BASE}/calendar/events?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/calendar/events?${params.toString()}`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -606,7 +622,7 @@ export class ApiClient {
   }
 
   static async createCalendarEvent(token: string, dto: any): Promise<CalendarEventDetailDto> {
-    const res = await fetch(`${API_BASE}/calendar/events`, {
+    const res = await apiFetch(`${API_BASE}/calendar/events`, {
       method: 'POST',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -619,7 +635,7 @@ export class ApiClient {
 
   // --- Milestone 4: Profile & Privacy ---
   static async updateProfile(token: string, dto: UpdateProfileDto): Promise<any> {
-    const res = await fetch(`${API_BASE}/profile/profile`, {
+    const res = await apiFetch(`${API_BASE}/profile/profile`, {
       method: 'PATCH',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -631,7 +647,7 @@ export class ApiClient {
   }
 
   static async getProfile(token: string): Promise<any> {
-    const res = await fetch(`${API_BASE}/profile/me`, {
+    const res = await apiFetch(`${API_BASE}/profile/me`, {
       headers: this.getHeaders(token),
       credentials: 'include',
     });
@@ -641,7 +657,7 @@ export class ApiClient {
   }
 
   static async updatePrivacySettings(token: string, dto: PrivacySettingsDto): Promise<PrivacySettingsDto> {
-    const res = await fetch(`${API_BASE}/profile/privacy`, {
+    const res = await apiFetch(`${API_BASE}/profile/privacy`, {
       method: 'PUT',
       headers: this.getHeaders(token),
       credentials: 'include',
@@ -653,7 +669,7 @@ export class ApiClient {
   }
 
   static async updateNotificationPreferences(token: string, dto: Partial<NotificationPreferencesDto>): Promise<NotificationPreferencesDto> {
-    const res = await fetch(`${API_BASE}/profile/preferences`, {
+    const res = await apiFetch(`${API_BASE}/profile/preferences`, {
       method: 'PUT',
       headers: this.getHeaders(token),
       credentials: 'include',

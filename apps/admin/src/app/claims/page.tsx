@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ChevronRight, RefreshCw, UserCheck } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
-import { ApiClient } from '../../lib/api-client';
-import { formatEnumLabel } from '../../lib/format';
+import { ApiClient, ApiError } from '../../lib/api-client';
+import { useReveal } from '../../components/useReveal';
+import { formatDateOnly, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -22,7 +23,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import ClaimDisputesPanel from './claim-disputes-panel';
-import { ClaimDetailDto, Role } from '@kashyap/contracts';
+import { ClaimDetailDto, ClaimReviewBlock, ErrorCode, Role } from '@kashyap/contracts';
 
 const STATUS_FILTERS = [
   { id: 'ALL', label: 'All' },
@@ -31,7 +32,42 @@ const STATUS_FILTERS = [
   { id: 'APPROVED', label: 'Approved' },
   { id: 'DISPUTED', label: 'Disputed' },
   { id: 'CORRECTION_REQUESTED', label: 'Correction requested' },
+  { id: 'RESUBMITTED', label: 'Sent again' },
+  { id: 'REJECTED', label: 'Rejected' },
 ];
+
+const STATUS_LABELS: Record<string, string> = {
+  PENDING_TIER1: 'Waiting for first review',
+  PENDING_TIER2: 'Waiting for final approval',
+  RESUBMITTED: 'Sent again, waiting for first review',
+};
+const statusLabel = (status: string) => STATUS_LABELS[status] ?? formatEnumLabel(status);
+
+const BLOCKED: Record<ClaimReviewBlock, string> = {
+  OWN_CLAIM: 'This is your own claim, so someone else has to decide it.',
+  CLOSE_FAMILY: 'This claim is about your close family, so another administrator has to decide it.',
+  FIRST_REVIEWER: 'You gave the first approval. A different Super Admin has to give the final approval.',
+  SUPER_ADMIN_ONLY: 'The final approval can only be given by a Super Admin.',
+  OTHER_BRANCH: 'This claim belongs to a branch you do not look after.',
+};
+
+function reviewError(error: unknown): string {
+  const code = error instanceof ApiError ? error.code : undefined;
+  if (code === ErrorCode.SEPARATION_OF_DUTIES_VIOLATION) return BLOCKED.FIRST_REVIEWER;
+  if (code === ErrorCode.SELF_VERIFICATION_PROHIBITED) return 'You cannot decide this claim: it is your own, or it is about your close family.';
+  if (code === ErrorCode.INVALID_CLAIM_STATE) return 'This claim has already moved on. Press Refresh to see where it stands.';
+  if (code === ErrorCode.BRANCH_MISMATCH) return BLOCKED.OTHER_BRANCH;
+  if (code === ErrorCode.FORBIDDEN) return 'Your account is not allowed to do this step.';
+  return 'That did not save. Press Refresh and try again.';
+}
+
+/** The family members the person typed; older records may hold objects. */
+function typedMembers(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => (typeof item === 'string' ? item : (item as { name?: string })?.name ?? '')).filter(Boolean);
+}
+
+const askedBy = (claim: ClaimDetailDto) => claim.claimantName || claim.claimantEmail || claim.claimantPhoneNumber || 'Name not given';
 
 export default function ClaimsAdminPage() {
   const { accessToken, user, hasRole, isLoading } = useAuth();
@@ -119,9 +155,9 @@ export default function ClaimsAdminPage() {
       setMessage({ type: 'success', text: `First review recorded: ${formatEnumLabel(decision)}` });
       setReviewNotes('');
       await loadClaims();
-    } catch {
+    } catch (error) {
       if (scopeRef.current !== scope) return;
-      setMessage({ type: 'error', text: 'Claim action unavailable; reload to retry.' });
+      setMessage({ type: 'error', text: reviewError(error) });
     } finally {
       if (scopeRef.current === scope) setActionLoading(false);
     }
@@ -140,9 +176,9 @@ export default function ClaimsAdminPage() {
       });
       setReviewNotes('');
       await loadClaims();
-    } catch {
+    } catch (error) {
       if (scopeRef.current !== scope) return;
-      setMessage({ type: 'error', text: 'Claim action unavailable; reload to retry.' });
+      setMessage({ type: 'error', text: reviewError(error) });
     } finally {
       if (scopeRef.current === scope) setActionLoading(false);
     }
@@ -178,6 +214,7 @@ export default function ClaimsAdminPage() {
   }
 
   const visibleClaims = loadedScope === scope ? claims : [];
+  const detailsRef = useReveal(activeClaim?.id);
   const activeIndex = activeClaim ? visibleClaims.findIndex((c) => c.id === activeClaim.id) : -1;
   const nextClaim =
     activeIndex >= 0 && activeIndex + 1 < visibleClaims.length
@@ -295,12 +332,12 @@ export default function ClaimsAdminPage() {
                         </p>
                       </div>
                       <Badge variant={badgeVariant(claim.status)}>
-                        {formatEnumLabel(claim.status)}
+                        {statusLabel(claim.status)}
                       </Badge>
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
-                      <span className="truncate">{claim.targetPerson.branchName || 'Unavailable'}</span>
-                      <span className="shrink-0 font-mono">{claim.claimantPhoneNumber}</span>
+                      <span className="truncate">Asked by {askedBy(claim)}</span>
+                      <span className="shrink-0">{formatDateOnly(claim.createdAt)}</span>
                     </div>
                   </button>
                 );
@@ -310,6 +347,7 @@ export default function ClaimsAdminPage() {
 
           {/* Right review workspace */}
           {activeClaim ? (
+            <div ref={detailsRef} className="min-w-0 scroll-mt-20">
             <Card className="flex flex-col overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
@@ -318,7 +356,7 @@ export default function ClaimsAdminPage() {
                       <span lang="ne">{activeClaim.targetPerson.primaryNameNepali}</span>
                     </h2>
                     <Badge variant={badgeVariant(activeClaim.status)}>
-                      {formatEnumLabel(activeClaim.status)}
+                      {statusLabel(activeClaim.status)}
                     </Badge>
                   </div>
                   <p className="text-sm text-slate-600">
@@ -346,15 +384,25 @@ export default function ClaimsAdminPage() {
               <CardContent className="flex-1 space-y-6">
                 <dl className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">Claimant phone</dt>
-                    <dd className="mt-0.5 font-mono text-slate-900">
-                      {activeClaim.claimantPhoneNumber}
+                    <dt className="text-xs font-medium text-slate-500">Who is asking</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900">
+                      {activeClaim.claimantName || 'Name not given'}
                     </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Email or phone</dt>
+                    <dd className="mt-0.5 break-all text-slate-900">
+                      {[activeClaim.claimantEmail, activeClaim.claimantPhoneNumber].filter(Boolean).join(' · ') || 'Not available'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Asked on</dt>
+                    <dd className="mt-0.5 text-slate-900">{formatDateOnly(activeClaim.createdAt)}</dd>
                   </div>
                   <div>
                     <dt className="text-xs font-medium text-slate-500">Current stage</dt>
                     <dd className="mt-0.5 font-semibold text-maroon-800">
-                      {formatEnumLabel(activeClaim.status)}
+                      {statusLabel(activeClaim.status)}
                     </dd>
                   </div>
                   <div>
@@ -373,6 +421,23 @@ export default function ClaimsAdminPage() {
                       {activeClaim.relationshipDescription || 'Unavailable'}
                     </dd>
                   </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-medium text-slate-500">Family members they typed</dt>
+                    <dd className="mt-0.5 break-words text-slate-800">
+                      {typedMembers(activeClaim.knownFamilyMembers).join(', ') || 'None typed'}
+                    </dd>
+                  </div>
+                  {activeClaim.tier1ReviewedAt && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs font-medium text-slate-500">
+                        First review by {activeClaim.tier1ReviewerName || 'another administrator'},{' '}
+                        {formatDateOnly(activeClaim.tier1ReviewedAt)}
+                      </dt>
+                      <dd className="mt-0.5 whitespace-pre-wrap break-words text-slate-800">
+                        {activeClaim.tier1Notes || 'No note was written'}
+                      </dd>
+                    </div>
+                  )}
                   {activeClaim.correctionRequestNotes && (
                     <div className="sm:col-span-2">
                       <dt className="text-xs font-medium text-amber-800">Correction request</dt>
@@ -438,6 +503,9 @@ export default function ClaimsAdminPage() {
 
               {/* Anchored decision footer */}
               <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-slate-50 p-5">
+                {activeClaim.reviewBlock ? (
+                  <Alert variant="info">{BLOCKED[activeClaim.reviewBlock]}</Alert>
+                ) : (<>
                 <div className="space-y-1.5">
                   <label
                     htmlFor="claim-review-notes"
@@ -457,7 +525,7 @@ export default function ClaimsAdminPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">
-                    {activeClaim.status === 'PENDING_TIER1' && (
+                    {(activeClaim.status === 'PENDING_TIER1' || activeClaim.status === 'RESUBMITTED') && (
                       <>
                         <Button
                           variant="primary"
@@ -516,16 +584,19 @@ export default function ClaimsAdminPage() {
                     )}
 
                     {activeClaim.status !== 'PENDING_TIER1' &&
+                      activeClaim.status !== 'RESUBMITTED' &&
                       activeClaim.status !== 'PENDING_TIER2' && (
                         <p className="text-xs text-slate-600">
                           No decision buttons are available for status{' '}
-                          <strong>{formatEnumLabel(activeClaim.status)}</strong>.
+                          <strong>{statusLabel(activeClaim.status)}</strong>.
                         </p>
                       )}
                   </div>
                 </div>
+                </>)}
               </div>
             </Card>
+            </div>
           ) : (
             <EmptyState
               icon={UserCheck}

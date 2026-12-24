@@ -68,7 +68,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
 
     // 5. Verify redirection to dashboard
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
 
     // 6. Verify refresh token cookie security properties
@@ -84,7 +84,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
 
     // 7. Session Restoration across page reload
     await page.reload();
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
 
     // 8. Logout
@@ -123,12 +123,12 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     // Refresh token credential MUST be omitted from browser JSON response
     expect(verifyJson.refreshToken).toBeUndefined();
 
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
 
     // 2. Open Tab 2 in the same browser context (shares HttpOnly cookie)
     const page2 = await context.newPage();
     await page2.goto('/');
-    await expect(page2.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page2.locator('text=Home dashboard')).toBeVisible();
 
     // 3. Count refresh network requests across both tabs during concurrent execution
     let refreshRequestCount = 0;
@@ -185,8 +185,8 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     expect(refreshJson.refreshToken).toBeUndefined();
 
     // Assert session continuity on both tabs
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
-    await expect(page2.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
+    await expect(page2.locator('text=Home dashboard')).toBeVisible();
 
     // 4. Test cross-tab logout WITHOUT requiring a manual reload
     // Tab 1 initiates logout -> BroadcastChannel/storage event notifies Tab 2 -> Tab 2 automatically navigates to /login
@@ -216,7 +216,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
     const { otp } = await otpRes.json();
     await page.fill('input[type="text"]', otp);
     await page.click('button[type="submit"]');
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
 
     // 2. Capture the initial refresh token credential before rotation using Playwright test tooling
     const cookiesBefore = await context.cookies(API_BASE);

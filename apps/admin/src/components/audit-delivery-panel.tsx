@@ -7,6 +7,7 @@ import { formatEnumLabel } from '../lib/format';
 import { Alert, Button, Card, CardContent } from './ui';
 import { AuditRecoveryPanel } from './audit-recovery-panel';
 import { PushInvestigationPanel } from './push-investigation-panel';
+import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 const pushMetrics = [
@@ -129,7 +130,7 @@ export function AuditDeliveryPanel() {
     setError('');
     setData(null);
     try {
-      const response = await fetch(`${API}/audit/delivery`, {
+      const response = await apiFetch(`${API}/audit/delivery`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         cache: 'no-store',
         signal: controller.signal,

@@ -6,6 +6,7 @@ import { Role } from '@kashyap/contracts';
 import { useAuth } from '../context/auth-context';
 import { formatEnumLabel } from '../lib/format';
 import { Alert, Button, Card, CardContent } from './ui';
+import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -146,7 +147,7 @@ export function PushInvestigationPanel() {
       setPage(null);
       setDetail(null);
       try {
-        const r = await fetch(
+        const r = await apiFetch(
           `${API}/audit/delivery/pushes${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
           {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -191,7 +192,7 @@ export function PushInvestigationPanel() {
     setDetail(null);
     setError('');
     try {
-      const r = await fetch(`${API}/audit/delivery/pushes/${id}`, {
+      const r = await apiFetch(`${API}/audit/delivery/pushes/${id}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         cache: 'no-store',
         signal: controller.signal,

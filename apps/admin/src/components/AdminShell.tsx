@@ -27,11 +27,15 @@ import {
   Upload,
   UserCheck,
   UserCircle,
+  UserCog,
+  UserMinus,
   Users,
   X,
 } from 'lucide-react';
 import { cn } from '../lib/format';
 import { AdminHeader } from './AdminHeader';
+import { useAuth } from '../context/auth-context';
+import { mayOpen } from '../lib/nav-roles';
 import {
   DashboardCountsProvider,
   useDashboardCounts,
@@ -62,15 +66,17 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Family records',
     items: [
       { label: 'People', href: '/people', icon: Users },
+      { label: 'Members', href: '/members', icon: UserCog },
       { label: 'Tree', href: '/tree', icon: Network },
-      { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'pendingClaims' },
+      { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'claims' },
       {
         label: 'Change requests',
         href: '/change-requests',
         icon: FileCheck2,
-        countKey: 'pendingChanges',
+        countKey: 'changes',
       },
-      { label: 'Duplicates', href: '/duplicates', icon: Copy },
+      { label: 'Duplicates', href: '/duplicates', icon: Copy, countKey: 'duplicates' },
+      { label: 'Removal requests', href: '/removal-requests', icon: UserMinus, countKey: 'removals' },
       { label: 'Branches', href: '/branches', icon: GitBranch },
       { label: 'Imports', href: '/imports', icon: Upload },
       { label: 'ID lookup', href: '/lookup', icon: Search },
@@ -85,7 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Notices', href: '/broadcasts', icon: Megaphone },
       { label: 'Calendar', href: '/calendar', icon: Calendar },
       { label: 'Culture', href: '/cultural', icon: BookOpen },
-      { label: 'Household map', href: '/map', icon: MapPin, countKey: 'pendingLocations' },
+      { label: 'Household map', href: '/map', icon: MapPin, countKey: 'locations' },
       { label: 'Following', href: '/follows', icon: HeartHandshake },
     ],
   },
@@ -163,6 +169,9 @@ function SidebarContent({
   closeButton?: React.ReactNode;
 }) {
   const { counts } = useDashboardCounts();
+  const { user } = useAuth();
+  const roles = user?.roles ?? [];
+  const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => mayOpen(item.href, roles)) }));
   const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
@@ -196,7 +205,7 @@ function SidebarContent({
         aria-label="Administration navigation"
         className="flex-1 space-y-4 overflow-y-auto px-3 py-4"
       >
-        {NAV_GROUPS.map((group) => {
+        {groups.map((group) => {
           const isOverview = group.id === 'overview';
           const isCollapsed = !isOverview && Boolean(collapsedGroups[group.id]);
           const groupPendingTotal = group.items.reduce((sum, item) => {
@@ -297,7 +306,7 @@ function SidebarContent({
 
       <div className="shrink-0 border-t border-maroon-800 px-4 py-3 text-xs text-maroon-200/80">
         <p className="font-semibold text-maroon-100">Jyphra Technology</p>
-        <p>Release 1.0 (Baseline v1.1)</p>
+        <p>Family administration</p>
       </div>
     </div>
   );

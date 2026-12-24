@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '../context/auth-context';
 import { AdminShell } from '../components/AdminShell';
+import { ConfirmProvider } from '../components/confirm';
 
 export const metadata: Metadata = {
   title: 'Nepali Bansawali Administration Portal',
@@ -20,7 +21,9 @@ export default function RootLayout({
           Skip to main content
         </a>
         <AuthProvider>
-          <AdminShell>{children}</AdminShell>
+          <ConfirmProvider>
+            <AdminShell>{children}</AdminShell>
+          </ConfirmProvider>
         </AuthProvider>
       </body>
     </html>

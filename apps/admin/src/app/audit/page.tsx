@@ -26,6 +26,7 @@ import {
   TableRow,
   TableWrapper,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -73,7 +74,7 @@ export default function AuditPage() {
           ...(to ? { to: new Date(to).toISOString() } : {}),
           ...(cursor ? { cursor } : {}),
         });
-        const r = await fetch(`${API}/audit?${q}`, {
+        const r = await apiFetch(`${API}/audit?${q}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
         const data = await r.json();
@@ -94,7 +95,7 @@ export default function AuditPage() {
     setBusy(true);
     setError('');
     try {
-      const r = await fetch(`${API}/audit/integrity`, {
+      const r = await apiFetch(`${API}/audit/integrity`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const data = await r.json();

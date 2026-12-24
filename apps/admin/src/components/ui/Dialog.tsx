@@ -121,6 +121,9 @@ export function Dialog({
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // When one dialog opens over another, only the one on top answers the keyboard.
+      const open = document.querySelectorAll('[role="dialog"]');
+      if (panelRef.current && open[open.length - 1] !== panelRef.current) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

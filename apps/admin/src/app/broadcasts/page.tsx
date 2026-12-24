@@ -24,6 +24,7 @@ import {
   Skeleton,
   Textarea,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 type Scope = 'ALL' | 'BRANCH' | 'GENERATION' | 'DEFINED';
@@ -66,7 +67,7 @@ export default function BroadcastsPage() {
 
   const request = useCallback(
     async (path: string, method = 'GET', data?: unknown) => {
-      const res = await fetch(`${BASE}${path}`, {
+      const res = await apiFetch(`${BASE}${path}`, {
         method,
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),

@@ -6,6 +6,7 @@ import { Role } from '@kashyap/contracts';
 import { useAuth } from '../context/auth-context';
 import { formatEnumLabel } from '../lib/format';
 import { Alert, Button, Card, CardContent, Field, Select } from './ui';
+import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -40,7 +41,7 @@ export function AuditRecoveryPanel() {
     setData(null);
     setError('');
     try {
-      const r = await fetch(`${API}/audit/delivery/recovery`, {
+      const r = await apiFetch(`${API}/audit/delivery/recovery`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         cache: 'no-store',
         signal: controller.signal,
@@ -79,7 +80,7 @@ export function AuditRecoveryPanel() {
     setError('');
     setNotice('');
     try {
-      const r = await fetch(`${API}${url}`, {
+      const r = await apiFetch(`${API}${url}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

@@ -1,5 +1,7 @@
 'use client';
 
+import { apiFetch } from './session';
+
 export interface QueuedChatMessage {id:string;conversationId:string;content:string;createdAt:number;attempts:number;nextAttemptAt:number;state:'queued'|'failed';status?:number;attachment?:{mimeType:string;dataBase64:string}}
 interface Envelope {epoch:string;owner:string;api:string;key:CryptoKey;iv:Uint8Array;data:ArrayBuffer}
 const DB='kashyap_chat_outbox_v1',STORE='state',STORAGE_LOCK='kashyap_chat_outbox_storage',PUMP_LOCK='kashyap_chat_outbox_pump',CHANNEL='kashyap_chat_outbox_changed';
@@ -61,7 +63,7 @@ export class BrowserChatOutbox {
  private async post(row:QueuedChatMessage){
  this.controller=new AbortController();const timer=setTimeout(()=>this.controller?.abort(),20000);
  try{
- const send=()=>fetch(`${this.api}/chat/conversations/${row.conversationId}/${row.attachment?'attachments':'messages'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.token()}`},body:JSON.stringify({content:row.content,clientMessageId:row.id,...row.attachment}),signal:this.controller!.signal,cache:'no-store'});
+ const send=()=>apiFetch(`${this.api}/chat/conversations/${row.conversationId}/${row.attachment?'attachments':'messages'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.token()}`},body:JSON.stringify({content:row.content,clientMessageId:row.id,...row.attachment}),signal:this.controller!.signal,cache:'no-store'});
  let response=await send();this.token();
  if(response.status===401){const refreshed=await this.options.refresh();this.token();if(!refreshed)throw new SendFailure(503);response=await send();}
  if(!response.ok)throw new SendFailure(response.status);

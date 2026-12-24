@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel } from '../../lib/format';
 import { Alert, Button } from '../../components/ui';
+import { useAsk } from '../../components/confirm';
 
 interface CommentCase {
   sequence: string;
@@ -20,6 +21,7 @@ interface CommentCase {
 }
 
 export function CommentCases({ token, postId }: { token: string; postId: string }) {
+  const ask = useAsk();
   const [page, setPage] = useState<{ items: CommentCase[]; nextBefore: string | null } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,8 +45,8 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
   }
 
   async function review(sequence: string, decision: string) {
-    const notes = window.prompt('Comment case review notes (at least 5 characters)');
-    if (!notes) return;
+    const notes = await ask({ title: 'Comment review', confirmLabel: 'Save review', reason: { label: 'Your notes', minLength: 5 } });
+    if (notes === null) return;
     setBusy(true);
     setError('');
     try {
@@ -63,8 +65,8 @@ export function CommentCases({ token, postId }: { token: string; postId: string 
   }
 
   async function restore(c: CommentCase) {
-    const reason = window.prompt('Comment restoration reason (at least 5 characters)');
-    if (!reason) return;
+    const reason = await ask({ title: 'Restore this comment?', confirmLabel: 'Restore comment', reason: { label: 'Why restore it?', minLength: 5 } });
+    if (reason === null) return;
     setBusy(true);
     setError('');
     try {

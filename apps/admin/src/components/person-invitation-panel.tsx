@@ -6,6 +6,7 @@ import type { IssuePersonInvitationDto, PersonInvitationReceiptDto } from '@kash
 import { ApiClient, SessionRefreshError } from '../lib/api-client';
 import { formatEnumLabel } from '../lib/format';
 import { Alert, Button, Card, CardContent, Field, Input, Select, Textarea } from './ui';
+import { formatDateTimeNepal } from '../lib/format';
 
 export function PersonInvitationPanel({
   personId,
@@ -144,7 +145,7 @@ export function PersonInvitationPanel({
                       : `Invitation status: ${formatEnumLabel(receipt.status).toLowerCase()}.`}
                   </p>
                   <p className="text-sm text-slate-600">
-                    Expires {new Date(receipt.expiresAt).toLocaleString()}
+                    Expires {formatDateTimeNepal(receipt.expiresAt)}
                   </p>
                   {receipt.status === 'PENDING' &&
                     (receipt.token ? (
@@ -197,7 +198,7 @@ export function PersonInvitationPanel({
                   )}
                   {pendingList.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-center gap-2">
-                      <span>Expires {new Date(item.expiresAt).toLocaleString()}</span>
+                      <span>Expires {formatDateTimeNepal(item.expiresAt)}</span>
                       <Button size="sm" variant="outline" onClick={() => setReceipt(item)}>
                         Manage invitation {item.id.slice(0, 8)}
                       </Button>

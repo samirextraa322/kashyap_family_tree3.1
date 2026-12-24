@@ -21,7 +21,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('text=Executive dashboard')).toBeVisible();
+    await expect(page.locator('text=Home dashboard')).toBeVisible();
     await expect(page.locator('text=Super Admin')).toBeVisible();
 
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
@@ -274,6 +274,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     const mergeBtn = page.locator('button:has-text("Merge records")');
     await expect(mergeBtn).toBeVisible();
     await mergeBtn.click();
+    await page.getByRole('button', { name: 'Merge for good' }).click();
 
     // 6. Assert merge confirmation notice appears
     await expect(page.getByText('Records merged successfully.')).toBeVisible({ timeout: 10000 });

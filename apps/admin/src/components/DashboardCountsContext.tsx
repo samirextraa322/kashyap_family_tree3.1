@@ -1,12 +1,9 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useState } from 'react';
+import type { AttentionKey } from '@kashyap/contracts';
 
-export interface DashboardPendingCounts {
-  pendingClaims?: number;
-  pendingChanges?: number;
-  pendingLocations?: number;
-}
+export type DashboardPendingCounts = Partial<Record<AttentionKey, number>>;
 
 interface DashboardCountsContextValue {
   counts: DashboardPendingCounts;
@@ -22,20 +19,7 @@ export function DashboardCountsProvider({ children }: { children: React.ReactNod
   const [counts, setCountsState] = useState<DashboardPendingCounts>({});
 
   const setCounts = useCallback((next: DashboardPendingCounts) => {
-    setCountsState((prev) => {
-      if (
-        prev.pendingClaims === next.pendingClaims &&
-        prev.pendingChanges === next.pendingChanges &&
-        prev.pendingLocations === next.pendingLocations
-      ) {
-        return prev;
-      }
-      return {
-        pendingClaims: next.pendingClaims,
-        pendingChanges: next.pendingChanges,
-        pendingLocations: next.pendingLocations,
-      };
-    });
+    setCountsState((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, []);
 
   return (
