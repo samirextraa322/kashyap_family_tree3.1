@@ -286,7 +286,8 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
     return Scaffold(
         appBar: AppBar(title: Text(labels['title']!), actions: [
           IconButton(
-              tooltip: copy(ne: 'मेरा विवाद', en: 'My disputes'),
+              tooltip: copy(
+                  ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
               icon: const Icon(Icons.flag_outlined),
               onPressed: _current
                   ? () => Navigator.push(

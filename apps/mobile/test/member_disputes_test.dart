@@ -47,7 +47,7 @@ void main(){
   expect(tester.widget<OutlinedButton>(recovery).onPressed,isNotNull);
   await tester.ensureVisible(recovery);await tester.tap(recovery);await tester.pumpAndSettle();
   expect(resolutions,1);expect(api.hasPendingDispute,isFalse);
-  expect(find.textContaining('Recorded dispute recovered'),findsOneWidget);
+  expect(find.textContaining('Your message had already arrived'),findsOneWidget);
   expect(find.text(disputeStatuses()['OPEN']!),findsOneWidget);
  });
 
@@ -60,6 +60,7 @@ void main(){
   }))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:MemberDisputesScreen(api:api,personId:person)));await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional closed claim');
+  await tester.pumpAndSettle();
   await tester.ensureVisible(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('dispute-confirm')));await tester.pumpAndSettle();
   final submit=find.widgetWithText(ElevatedButton,disputeLabels()['submit']!);
@@ -111,7 +112,7 @@ void main(){
   expect(tester.widget<OutlinedButton>(button).onPressed,isNull);
   await tester.tap(find.byKey(const ValueKey('dispute-close-confirm')));await tester.pumpAndSettle();
   await tester.tap(button);await tester.pumpAndSettle();expect(api.hasPendingDispute,isFalse);
-  expect(find.textContaining('Original submission permanently closed'),findsOneWidget);
+  expect(find.textContaining('The message was removed'),findsOneWidget);
  });
 
  testWidgets('Person entry discards a late private response after account replacement',(tester)async{
@@ -120,7 +121,7 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:PersonDetailScreen(personId:person,apiService:api)));await tester.pump();
   api.setAuthToken(token('replacement'));
   response.complete(jsonResponse({'id':person,'primaryNameNepali':'PRIVATE OLD PERSON','primaryNameEnglish':'PRIVATE OLD PERSON','isClaimed':true}));await tester.pumpAndSettle();
-  expect(find.text('PRIVATE OLD PERSON'),findsNothing);expect(find.byTooltip('Dispute claim'),findsNothing);
+  expect(find.text('PRIVATE OLD PERSON'),findsNothing);expect(find.byTooltip('Wrong person linked'),findsNothing);
  });
  testWidgets('Person entry clears displayed private data when the session changes',(tester)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'id':person,'primaryNameNepali':'PRIVATE OLD PERSON','primaryNameEnglish':'PRIVATE OLD PERSON','isClaimed':true})))..setAuthToken(token('owner'));addTearDown(api.dispose);

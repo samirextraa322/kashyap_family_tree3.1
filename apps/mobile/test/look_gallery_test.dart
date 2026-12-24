@@ -18,6 +18,7 @@ import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_editors.dart';
+import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
 import 'package:kashyap_mobile/screens/device_sessions_screen.dart';
 import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
@@ -527,6 +528,18 @@ void main() {
                             child: const Text('Edit'))))),
             locale: locale));
         await tester.tap(find.byKey(const Key('open-edit')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '63-wrong-link',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+            MemberDisputesScreen(
+                api: api, personId: GalleryFixture.bishnuPersonId),
+            locale: locale));
         await tester.pumpAndSettle();
       },
     );

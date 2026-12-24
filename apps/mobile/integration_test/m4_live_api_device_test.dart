@@ -727,8 +727,8 @@ void main() {
 
     addTearDown(()async{try{await service.logout();}finally{service.dispose();}});
     await tester.pumpWidget(MaterialApp(home:PersonDetailScreen(personId:target['id'] as String,apiService:service)));
-    await until(tester,find.byTooltip('Dispute claim'));
-    await press(tester,find.byTooltip('Dispute claim'));
+    await until(tester,find.byTooltip('Wrong person linked'));
+    await press(tester,find.byTooltip('Wrong person linked'));
     await until(tester,find.byKey(const ValueKey('dispute-reason')));
     for(final decision in ['DISMISSED','RESOLVED']){
       final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
@@ -798,7 +798,7 @@ void main() {
     final recovery=find.widgetWithText(OutlinedButton,disputeLabels()['resolve']!);
     await until(tester,recovery,ready:()=>tester.widget<OutlinedButton>(recovery).onPressed!=null);
     await press(tester,recovery);
-    await until(tester,find.textContaining('Original submission permanently closed'));expect(service.hasPendingDispute,isFalse);
+    await until(tester,find.textContaining('The message was removed'));expect(service.hasPendingDispute,isFalse);
     final late=await http.post(Uri.parse('$base/claims/people/${target['id']}/dispute'),headers:{'Content-Type':'application/json','Authorization':'Bearer ${service.authToken}'},body:jsonEncode(lateBody));
     expect(late.statusCode,409);expect(((await api('/claims/disputes/mine',token:service.authToken))['items'] as List).length,2);
     debugPrint('[MEMBER DISPUTE DEVICE] Real Person initiation, lost-response recovery, independent decisions, permanent closure and retained genealogy verified');

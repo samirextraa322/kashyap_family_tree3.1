@@ -5,31 +5,31 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 
 const _disputeLabelsNe = <String, String>{
-  'title': 'मेरा विवाद',
-  'reason': 'विवादको कारण',
-  'confirm': 'स्वतन्त्र समीक्षा चाहन्छु; यसले खाता स्वतः सार्दैन।',
-  'submit': 'विवाद पेश गर्नुहोस्',
-  'retry': 'मूल विवाद पुनः प्रयास',
-  'resolve': 'मूल अनुरोध समाधान',
+  'title': 'गलत व्यक्ति जोडिएको',
+  'reason': 'तपाईंलाई कसरी थाहा भयो?',
+  'confirm': 'यो जाँचका लागि पठाउन चाहन्छु',
+  'submit': 'जाँचका लागि पठाउनुहोस्',
+  'retry': 'फेरि पठाउनुहोस्',
+  'resolve': 'यो सन्देश हटाउनुहोस्',
   'closeConfirm':
-      'पहिले दर्ता भएको विवाद पुनः प्राप्त गर्नुहोस्; नभए मूल अनुरोध स्थायी बन्द गर्नुहोस्। कुनै दर्ता भएको विवाद फिर्ता हुँदैन।',
-  'refresh': 'विवाद स्थिति पुनः लोड',
-  'older': 'अघिल्ला विवाद',
+      'यो नपठाई हटाउन चाहन्छु। पहिले नै पुगेको भए जाँच जारी रहन्छ।',
+  'refresh': 'ताजा गर्नुहोस्',
+  'older': 'पुराना हेर्नुहोस्',
   'unavailable':
-      'विवाद कार्य पुष्टि भएन। मूल अनुरोध पुनः प्रयास वा स्थिति पुनः लोड गर्नुहोस्।',
+      'पुग्यो कि पुगेन थाहा भएन। फेरि पठाउनुहोस् वा ताजा गर्नुहोस्।',
 };
 
 const _disputeLabelsEn = <String, String>{
-  'title': 'My disputes',
-  'reason': 'Dispute reason',
-  'confirm': 'Request independent review; no automatic account transfer.',
-  'submit': 'Submit dispute',
-  'retry': 'Retry original dispute',
-  'resolve': 'Resolve original submission',
+  'title': 'Wrong person linked',
+  'reason': 'How do you know?',
+  'confirm': 'I want this to be checked',
+  'submit': 'Send to be checked',
+  'retry': 'Send again',
+  'resolve': 'Remove this message',
   'closeConfirm':
-      'Recover a recorded dispute; otherwise permanently close this submission. Existing disputes are never withdrawn.',
+      'Remove it without sending. If it already arrived, it will still be checked.',
   'refresh': 'Refresh',
-  'older': 'Older disputes',
+  'older': 'Show older',
   'unavailable': 'That may not have been sent. Try again or refresh.',
 };
 
@@ -39,15 +39,15 @@ Map<String, String> disputeLabels({bool nepali = false}) =>
 const _disputeStatusesNe = <String, String>{
   'OPEN': 'समीक्षा बाँकी',
   'UNDER_REVIEW': 'समीक्षामा',
-  'DISMISSED': 'विवाद खारेज',
-  'RESOLVED': 'विवाद स्वीकार',
+  'DISMISSED': 'जोडाइ ठीक रहेछ',
+  'RESOLVED': 'जोडाइ गलत रहेछ',
 };
 
 const _disputeStatusesEn = <String, String>{
-  'OPEN': 'Open',
-  'UNDER_REVIEW': 'Under review',
-  'DISMISSED': 'Dismissed',
-  'RESOLVED': 'Upheld',
+  'OPEN': 'Waiting to be checked',
+  'UNDER_REVIEW': 'Being checked',
+  'DISMISSED': 'The link was right',
+  'RESOLVED': 'The link was wrong',
 };
 
 Map<String, String> disputeStatuses({bool nepali = false}) =>
@@ -113,6 +113,8 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
     if(!_current||_saving||_loading||_uploading)return;
     final retry=_api.hasPendingDispute;
     if(!retry&&(!_confirm||widget.personId==null||_reason.text.trim().isEmpty||_reason.text.length>4000))return;
+    // Close the keyboard so the outcome at the top of the page is visible.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState((){_saving=true;_errorKey=null;_resultNoticeKey=null;});
     var confirmed=false;
     try{
@@ -149,12 +151,18 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         ? cLabels['uploadFailed']
         : (_errorKey == null ? null : labels[_errorKey]);
     final noticeMessage = _resultNoticeKey == 'abandoned'
-        ? copy(ne: 'मूल अनुरोध स्थायी बन्द भयो; दर्ता भएको कुनै विवाद फिर्ता भएको छैन।', en: 'Original submission permanently closed; no recorded dispute was withdrawn.')
+        ? copy(ne: 'सन्देश हटाइयो। केही पठाइएको छैन।', en: 'The message was removed. Nothing was sent.')
         : _resultNoticeKey == 'recovered'
-            ? copy(ne: 'दर्ता भएको विवाद पुनः प्राप्त भयो।', en: 'Recorded dispute recovered.')
+            ? copy(ne: 'तपाईंको सन्देश पहिले नै पुगेको रहेछ।', en: 'Your message had already arrived.')
             : null;
+    final evidenceTypes = {
+      'family_photo': copy(ne: 'पारिवारिक फोटो', en: 'Family photo'),
+      'event_invitation': copy(ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
+      'clan_record': copy(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
+    };
+    const gap = SizedBox(height: 16);
     return Scaffold(appBar:AppBar(title:Text(labels['title']!)),
-    body:!_current?Center(child:Text(cLabels['session']!)):ListView(controller:_scroll,padding:const EdgeInsets.all(16),children:[
+    body:!_current?Center(child:Text(cLabels['session']!)):SingleChildScrollView(controller:_scroll,padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(_loading||_saving||_uploading)const Center(child:CircularProgressIndicator()),
       if(errorMessage!=null)Semantics(liveRegion:true,child:Text(errorMessage)),
       if(noticeMessage!=null)Semantics(liveRegion:true,child:Text(noticeMessage)),
@@ -164,24 +172,31 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         OutlinedButton(onPressed:_closeConfirmed&&!_saving&&!_loading&&!_uploading?_resolve:null,child:Text(labels['resolve']!)),
       ],
       if(widget.personId!=null&&!_api.hasPendingDispute)...[
+        Text(copy(ne:'यो प्रोफाइल गलत मानिसको खातामा जोडिएको छ?',en:'Is this profile linked to the wrong person?'),style:Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height:8),
+        Text(copy(ne:'हामीलाई भन्नुहोस्। परिवारको अर्को जिम्मेवार व्यक्तिले जाँच गर्नुहुन्छ। निर्णय नभएसम्म केही बदलिँदैन।',en:'Tell us. Another trusted person will check it. Nothing changes until they decide.')),
+        gap,
         TextField(key:const ValueKey('dispute-reason'),controller:_reason,enabled:_editable,maxLength:4000,maxLines:3,decoration:InputDecoration(labelText:labels['reason'])),
-        CheckboxListTile(key:const ValueKey('dispute-confirm'),value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
+        gap,
+        Text(copy(ne:'फोटो पठाउने (ऐच्छिक)',en:'Add a photo (optional)'),style:Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height:8),
         Text(cLabels['notice']!),
         CheckboxListTile(key:const ValueKey('dispute-evidence-notice'),value:_notice,onChanged:_editable?(value){if(_editable)setState(()=>_notice=value??false);}:null,title:Text(cLabels['noticeCheck']!)),
         DropdownButtonFormField<String>(isExpanded: true, initialValue:_type,decoration:InputDecoration(labelText:cLabels['evidenceCategory']),items:[
-          DropdownMenuItem(value:'family_photo',child:Text(copy(ne:'पारिवारिक फोटो',en:'Family photo'))),
-          DropdownMenuItem(value:'event_invitation',child:Text(copy(ne:'कार्यक्रम निमन्त्रणा',en:'Event invitation'))),
-          DropdownMenuItem(value:'clan_record',child:Text(copy(ne:'पारिवारिक अभिलेख',en:'Family record'))),
+          for(final type in evidenceTypes.entries)DropdownMenuItem(value:type.key,child:Text(type.value)),
         ],onChanged:_editable?(value){if(_editable&&value!=null)setState(()=>_type=value);}:null),
+        const SizedBox(height:12),
         OutlinedButton(onPressed:_editable&&_notice&&_evidence.length<5?_upload:null,child:Text(cLabels['upload']!)),
-        for(final item in _evidence)ListTile(title:Text('${cLabels['additionalEvidence']}: ${item['documentType']}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
+        for(final item in _evidence)ListTile(title:Text('${evidenceTypes[item['documentType']]}'),trailing:IconButton(tooltip:cLabels['remove'],onPressed:_editable?(){if(_editable)setState(()=>_evidence.remove(item));}:null,icon:const Icon(Icons.remove_circle_outline))),
+        CheckboxListTile(key:const ValueKey('dispute-confirm'),value:_confirm,onChanged:_editable?(value){if(_editable)setState(()=>_confirm=value??false);}:null,title:Text(labels['confirm']!)),
         ElevatedButton(onPressed:_editable&&_confirm&&!_loading?_submit:null,child:Text(labels['submit']!)),
+        gap,
       ],
       OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(),child:Text(labels['refresh']!)),
       for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(statuses[item['status']]!),Text(item['reason'] as String),if(item['resolutionNotes']!=null)Text(item['resolutionNotes'] as String),
       ]))),
       if(_cursor!=null)OutlinedButton(onPressed:_loading||_saving||_uploading?null:()=>_load(_cursor),child:Text(labels['older']!)),
-    ]));
+    ])));
   }
 }

@@ -1074,6 +1074,9 @@ class GalleryApi extends GenealogyApiService {
         'expiresInSeconds': 300,
       });
     }
+    if (path == '/claims/disputes/mine') {
+      return _json({'items': const <Object>[], 'nextCursor': null});
+    }
     if (path == '/capabilities') {
       return _json({
         'communityReels': false,

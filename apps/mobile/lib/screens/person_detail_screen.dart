@@ -286,7 +286,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           if (p.isClaimed && widget.apiService.authToken != null)
             IconButton(
               icon: const Icon(Icons.flag_outlined),
-              tooltip: copy(ne: 'दाबी विवाद', en: 'Dispute claim'),
+              tooltip: copy(
+                  ne: 'गलत व्यक्ति जोडिएको', en: 'Wrong person linked'),
               onPressed: () {
                 if (_current) {
                   Navigator.push(
