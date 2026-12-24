@@ -25,6 +25,7 @@ class _Server {
   int? failWith;
   String errorCode = '';
   final calls = <String>[];
+  int asked = 0;
   final bodies = <Map<String, dynamic>>[];
 
   GenealogyApiService api() {
@@ -33,6 +34,7 @@ class _Server {
       client: MockClient((request) async {
         final path = request.url.path;
         if (path == '/capabilities') {
+          asked++;
           return _json({'shraddhaReminders': enabled});
         }
         if (!path.startsWith('/life/shraddha')) return _json({});
@@ -237,9 +239,14 @@ void main() {
     }
   });
 
-  test('the Home list is empty while off', () async {
+  test('while off, asking again costs one capabilities request and no more',
+      () async {
     final server = _Server()..enabled = false;
-    expect(await server.api().shraddhaUpcoming(), isEmpty);
+    final api = server.api();
+    for (var i = 0; i < 3; i++) {
+      expect(await api.shraddhaUpcoming(), isEmpty);
+    }
+    expect(server.asked, 1);
     expect(server.calls, isEmpty);
   });
 

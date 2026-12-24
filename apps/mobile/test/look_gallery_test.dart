@@ -39,6 +39,7 @@ import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
+import 'package:kashyap_mobile/screens/memorial/shraddha_card.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_claims_screen.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
@@ -1629,10 +1630,14 @@ void main() {
         await show(tester, api,
             PersonSearchScreen(apiService: api, onLanguageSelected: (_) {}));
         await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
-        // The card sits above the birthdays and events.
+        // The card sits above the birthdays and events; small phones scroll.
         await tester.scrollUntilVisible(
             find.byKey(const ValueKey('shraddha-reply-DECLINED')), 120,
             scrollable: find.byType(Scrollable).first);
+        await Scrollable.ensureVisible(
+            tester.element(find.byType(ShraddhaCard)),
+            alignment: 0);
+        await tester.pumpAndSettle();
       },
     );
 
@@ -1646,9 +1651,10 @@ void main() {
         draw: (tester, fixture, _) async {
           final api = _ShraddhaGalleryApi(fixture: fixture, given: given);
           await show(tester, api, person(api));
-          await tester.scrollUntilVisible(
-              find.byKey(Key(given ? 'shraddha-correct' : 'shraddha-enter')), 120,
-              scrollable: find.byType(Scrollable).first);
+          await Scrollable.ensureVisible(
+              tester.element(find.byKey(const Key('shraddha-section'))),
+              alignment: 0);
+          await tester.pumpAndSettle();
         },
       );
     }
@@ -1659,9 +1665,8 @@ void main() {
       draw: (tester, fixture, _) async {
         final api = _ShraddhaGalleryApi(fixture: fixture);
         await show(tester, api, person(api));
-        await tester.scrollUntilVisible(
-            find.byKey(const Key('shraddha-correct')), 120,
-            scrollable: find.byType(Scrollable).first);
+        await tester.ensureVisible(find.byKey(const Key('shraddha-correct')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('shraddha-correct')));
         await tester.pumpAndSettle();
       },

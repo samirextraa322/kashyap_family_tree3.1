@@ -141,6 +141,7 @@ class _ShraddhaSectionState extends State<ShraddhaSection> {
               personId: widget.personId,
               name: widget.name,
               photoVersion: widget.photoVersion,
+              portrait: false,
               day: day,
               busy: _busy,
               onReply: (response) => _change(

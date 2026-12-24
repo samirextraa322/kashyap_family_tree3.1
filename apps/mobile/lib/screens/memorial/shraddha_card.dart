@@ -52,7 +52,11 @@ class ShraddhaCard extends StatelessWidget {
     this.onReply,
     this.onCorrect,
     this.busy = false,
+    this.portrait = true,
   });
+
+  /// Left out on the person's own page, where their portrait is already above.
+  final bool portrait;
 
   final GenealogyApiService api;
   final String personId, name;
@@ -101,8 +105,9 @@ class ShraddhaCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Center(
-              child: ArchFrame(
+            if (portrait) ...[
+              Center(
+                child: ArchFrame(
                 width: 84,
                 height: 104,
                 lineColor: muted,
@@ -119,7 +124,8 @@ class ShraddhaCard extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+              const SizedBox(height: 10),
+            ],
             Center(child: AppIcon(AppGlyph.diyo, size: 26, color: muted)),
             line(copy(ne: '$nameको सम्झनामा', en: 'In memory of $name'),
                 style: text.titleMedium),
