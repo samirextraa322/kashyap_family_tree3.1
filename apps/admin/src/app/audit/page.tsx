@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, ChevronDown } from 'lucide-react';
 import { AuditDeliveryPanel } from '../../components/audit-delivery-panel';
+import { mayOpen } from '../../lib/nav-roles';
 import { useAuth } from '../../context/auth-context';
 import { formatDateTimeNepal, formatEnumLabel, formatPlainLabel } from '../../lib/format';
 import {
@@ -25,6 +26,7 @@ import {
   TableHeaderCell,
   TableRow,
   TableWrapper,
+  Alert,
 } from '../../components/ui';
 import { apiFetch } from '../../lib/session';
 
@@ -63,7 +65,7 @@ export default function AuditPage() {
 
   const load = useCallback(
     async (cursor?: string) => {
-      if (isLoading || !accessToken) return;
+      if (isLoading || !accessToken || !mayOpen('/audit', user?.roles ?? [])) return;
       setBusy(true);
       setError('');
       try {
@@ -111,6 +113,15 @@ export default function AuditPage() {
   useEffect(() => {
     void load();
   }, [accessToken, isLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (user && !mayOpen('/audit', user.roles)) {
+    return (
+      <PageContainer width="reading">
+        <PageHeader title="Audit history" />
+        <Alert variant="info">Only a Super Admin or Central Admin can see the audit history.</Alert>
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer>

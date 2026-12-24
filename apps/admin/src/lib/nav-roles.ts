@@ -10,6 +10,8 @@ export const PAGE_ROLES: Record<string, Role[]> = {
   '/removal-requests': [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN],
   '/imports': [Role.SUPER_ADMIN, Role.BRANCH_ADMIN],
   '/audit': [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN],
+  '/media-operations': [Role.SUPER_ADMIN],
+  '/settings': [Role.SUPER_ADMIN],
 };
 
 export const mayOpen = (href: string, roles: string[]) =>

@@ -237,7 +237,13 @@ export default function ClaimsAdminPage() {
     }
   }
 
-  const visibleClaims = loadedScope === scope ? claims : [];
+  // What still needs an answer comes first, the longest wait at the top.
+  const isWaiting = (status: string) => ['PENDING_TIER1', 'RESUBMITTED', 'PENDING_TIER2', 'DISPUTED'].includes(status);
+  const visibleClaims = loadedScope === scope
+    ? [...claims].sort((a, b) => Number(isWaiting(b.status)) - Number(isWaiting(a.status))
+        || (isWaiting(a.status) ? +new Date(a.createdAt) - +new Date(b.createdAt) : 0))
+    : [];
+  const waitingCount = visibleClaims.filter((c) => isWaiting(c.status)).length;
   const detailsRef = useReveal(activeClaim?.id);
   const activeIndex = activeClaim ? visibleClaims.findIndex((c) => c.id === activeClaim.id) : -1;
   const nextClaim =
@@ -323,7 +329,7 @@ export default function ClaimsAdminPage() {
           {/* Left queue */}
           <Card className="overflow-hidden">
             <CardHeader className="py-3">
-              <CardTitle className="text-sm">Queue ({visibleClaims.length})</CardTitle>
+              <CardTitle className="text-sm">{waitingCount} waiting · {visibleClaims.length} listed</CardTitle>
             </CardHeader>
             <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
               {visibleClaims.map((claim) => {

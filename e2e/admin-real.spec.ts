@@ -109,3 +109,26 @@ test('rejecting a claim asks first and names the person', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(decisions).toBe(0);
 });
+
+test('a branch admin is not offered pages that would refuse them', async ({ page }) => {
+  await signIn(page, 'BRANCH_ADMIN');
+  await page.goto('/audit');
+  await expect(page.getByText('Only a Super Admin or Central Admin can see the audit history.')).toBeVisible();
+  for (const name of ['Audit history', 'Media operations', 'Settings']) {
+    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
+  }
+});
+
+test('claims that need an answer come first and are counted', async ({ page }) => {
+  await signIn(page);
+  const claim = (id: string, status: string, name: string) => ({
+    id, status, claimantName: name, resubmissionCount: 0, version: 1, createdAt: '2026-01-01T00:00:00.000Z',
+    evidenceAttachments: [], targetPerson: { id, primaryNameNepali: 'काल्पनिक', primaryNameEnglish: name },
+  });
+  await page.route(/:\d+\/claims\?/, (route) =>
+    route.fulfill({ json: [claim('c1', 'APPROVED', 'Done Person'), claim('c2', 'PENDING_TIER1', 'Waiting Person')] }),
+  );
+  await page.goto('/claims');
+  await expect(page.getByText('1 waiting · 2 listed')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Asked by/ }).first()).toContainText('Waiting Person');
+});

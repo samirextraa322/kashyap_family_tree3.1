@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive } from 'lucide-react';
+import { mayOpen } from '../../lib/nav-roles';
 import { useAuth } from '../../context/auth-context';
 import { formatDateTimeNepal, formatEnumLabel } from '../../lib/format';
 import {
@@ -185,6 +186,14 @@ export default function MediaOperations() {
     return (
       <PageContainer width="reading">
         <Alert variant="info">Sign in to continue.</Alert>
+      </PageContainer>
+    );
+  }
+  if (!mayOpen('/media-operations', user.roles)) {
+    return (
+      <PageContainer width="reading">
+        <PageHeader title="Media operations" />
+        <Alert variant="info">Only a Super Admin can check photo and file storage.</Alert>
       </PageContainer>
     );
   }
