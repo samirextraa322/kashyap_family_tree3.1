@@ -70,7 +70,7 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
 
   const makeAccount = async (
     phone: string,
-    opts: { dobAd?: string; fullName?: string; role?: Role; branchId?: string; inviteIssuerPersonId?: string } = {},
+    opts: { dobAd?: string; fullName?: string; role?: Role; branchId?: string; inviteIssuerPersonId?: string; calendar?: 'AD' | 'BS' } = {},
   ) => {
     const acct = await users.findOrCreateByPhone(phone);
     await users.setPhoneVerified(acct.id, true);
@@ -85,7 +85,7 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
           personalProfile: {
             fullName: opts.fullName,
             nameLanguage: 'en',
-            birthDate: { calendar: 'AD', value: opts.dobAd },
+            birthDate: { calendar: opts.calendar ?? 'AD', value: opts.dobAd },
           },
         }),
         acct.id,
@@ -393,6 +393,36 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
     // Cleanup unclaimed child so next newcomer test runs cleanly
     await db.query('DELETE FROM parent_links WHERE parent_id = $1 AND child_id = $2', [anilPersonId, existingUnclaimedRaviId]);
     await db.query('UPDATE persons SET is_archived = TRUE WHERE id = $1', [existingUnclaimedRaviId]);
+  });
+
+  it('joins a newcomer with a BS birth date to an elder recorded with a birth year only, but never a child', async () => {
+    const elderAccountId = await makeAccount('+9779844000071', { role: Role.VERIFIED_MEMBER, branchId: branch1Id });
+    const elderPersonId = await makePerson('Year Only Elder', {
+      branchId: branch1Id, generation: 4, gender: Gender.FEMALE, birthYearBs: 2020, claimedUserId: elderAccountId,
+    });
+    const elderToken = await tokenFor(elderAccountId);
+    const join = async (phone: string, fullName: string, dobAd: string) => {
+      const id = await makeAccount(phone, { dobAd, fullName, calendar: 'BS', inviteIssuerPersonId: elderPersonId });
+      const token = await tokenFor(id);
+      return { id, token, res: await request(app.getHttpServer()).post('/genealogy/link-requests')
+        .set('Authorization', `Bearer ${token}`).send({ targetPersonId: elderPersonId, relation: 'PARENT_OF_ME' }) };
+    };
+
+    // 12 Shrawan 2050 BS is 27 July 1993.
+    const adult = await join('+9779844000072', 'Newa Adhikari', '2050-04-12');
+    expect(adult.res.status).toBe(201);
+    expect(adult.res.body.status).not.toBe('needs_review');
+    const accept = (token: string) => request(app.getHttpServer())
+      .post(`/genealogy/link-requests/${adult.res.body.id}/accept`).set('Authorization', `Bearer ${token}`).expect(200);
+    await accept(adult.token);
+    const done = await accept(elderToken);
+    expect(done.body.status).toBe('committed');
+    const saved = await db.query<{ dob: string }>('SELECT birth_date_ad::text AS dob FROM persons WHERE id = $1', [done.body.createdPersonId]);
+    expect(saved.rows[0].dob).toBe('1993-07-27');
+
+    const child = await join('+9779844000073', 'Sano Adhikari', '2070-04-12');
+    expect(child.res.status).toBe(403);
+    expect(child.res.body.code ?? child.res.body.errorCode).toBe('MINOR_NOT_ALLOWED');
   });
 
   it('AC-GEN-06-1: newcomer second acceptance atomically creates Person, claim, edge, 1 audit, sample, bumps graph_version, records analytics, updates RELATIVES & calendar audience', async () => {

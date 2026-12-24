@@ -44,6 +44,8 @@ import { FAMILY_SUGGESTIONS_MAX_DISTANCE, nptDayWindow } from './family-suggesti
 import {
   evaluateMutualConsentInvariants,
   ExistingVerifiedParent,
+  accountBirthRange,
+  BirthRange,
   extractAccountAdDob,
   selectLinkSample,
   splitFullNameParts,
@@ -378,7 +380,7 @@ export class LinkService {
     account: AccountEligibilityRow | null,
     person: PersonRow | null,
     side: 'caller' | 'counterpart',
-  ): Promise<string> {
+  ): Promise<BirthRange> {
     if (!account || !account.is_active || account.is_suspended || account.deleted_at) {
       if (side === 'caller') {
         throw new ForbiddenException({
@@ -425,8 +427,8 @@ export class LinkService {
       });
     }
 
-    const dobAd = extractAccountAdDob(account.unlinked_profile, person?.birth_date_ad_text ?? null);
-    if (!dobAd) {
+    const birth = accountBirthRange(account.unlinked_profile, person);
+    if (!birth) {
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: 'DOB_REQUIRED',
@@ -434,7 +436,7 @@ export class LinkService {
         message: 'Both accounts must have a recorded date of birth for mutual-consent linking',
       });
     }
-    return dobAd;
+    return birth;
   }
 
   private async canProposerSeeTarget(
@@ -979,8 +981,10 @@ export class LinkService {
       const matchScore = await this.computeProposalMatchScore(tx, parentPerson, childAccount, childPerson);
 
       const check = evaluateMutualConsentInvariants({
-        parentDobAd: parentDob,
-        childDobAd: childDob,
+        parentDobAd: parentDob.earliest,
+        parentDobLatestAd: parentDob.latest,
+        childDobAd: childDob.earliest,
+        childDobLatestAd: childDob.latest,
         parentSex: parentPerson.gender,
         parentRole,
         existingVerifiedParents: existingParents,
@@ -1398,7 +1402,7 @@ export class LinkService {
       return failReview('PARENT_MINOR_NOT_ALLOWED');
     }
 
-    const parentDob = extractAccountAdDob(parentAccount.unlinked_profile, parentPerson.birth_date_ad_text);
+    const parentDob = accountBirthRange(parentAccount.unlinked_profile, parentPerson);
     if (!parentDob) {
       return failReview('MISSING_DAY_PRECISION_DOB');
     }
@@ -1444,7 +1448,9 @@ export class LinkService {
       }
     }
 
-    const childDob = extractAccountAdDob(childAccount.unlinked_profile, childPerson?.birth_date_ad_text ?? null);
+    // A new family record needs the exact day; an existing one may have only the year.
+    const childDay = extractAccountAdDob(childAccount.unlinked_profile, childPerson?.birth_date_ad_text ?? null);
+    const childDob = childPerson ? accountBirthRange(childAccount.unlinked_profile, childPerson) : childDay ? { earliest: childDay, latest: childDay } : null;
     if (!childDob) {
       return failReview('MISSING_DAY_PRECISION_DOB');
     }
@@ -1472,8 +1478,10 @@ export class LinkService {
       : false;
 
     const invariantCheck = evaluateMutualConsentInvariants({
-      parentDobAd: parentDob,
-      childDobAd: childDob,
+      parentDobAd: parentDob.earliest,
+      parentDobLatestAd: parentDob.latest,
+      childDobAd: childDob.earliest,
+      childDobLatestAd: childDob.latest,
       parentSex: parentPerson.gender,
       parentRole: row.parent_role,
       existingVerifiedParents: existingParents,
@@ -1540,7 +1548,7 @@ export class LinkService {
         [parentPerson.id],
       );
 
-      const childBirthYearAd = Number(childDob.slice(0, 4));
+      const childBirthYearAd = Number(childDob.earliest.slice(0, 4));
       const matchedCandidates: Array<{ personId: string; score: number; signals: Record<string, unknown> }> = [];
       for (const candidate of unclaimedChildren.rows) {
         const result = scoreMatch(
@@ -1610,7 +1618,7 @@ export class LinkService {
                        'self_claim', 'VERIFIED_COMMUNITY', FALSE, TRUE, $4,
                        $4, $4, 1)
              RETURNING id`,
-            [parentPerson.branch_id, generation, childDob, childAccount.id],
+            [parentPerson.branch_id, generation, childDob.earliest, childAccount.id],
           )
         ).rows[0];
         createdPersonId = insertedPerson.id;

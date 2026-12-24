@@ -1,3 +1,6 @@
+import { bsToAdApproved } from '@kashyap/localization';
+import { selfReportedAdBirthDate, todayInNepal } from '../profile/minor-policy';
+
 export type ClearMatchFailureReason =
   | 'MATCH_SCORE_BELOW_THRESHOLD'
   | 'MISSING_DAY_PRECISION_DOB'
@@ -20,6 +23,9 @@ export interface ClearMatchEvaluationInput {
   autoProposeThreshold: number;
   parentDobAd: string | null;
   childDobAd: string | null;
+  /** Last possible day when only the birth year is known; the first is then in parentDobAd/childDobAd. */
+  parentDobLatestAd?: string | null;
+  childDobLatestAd?: string | null;
   parentSex: string | null | undefined;
   parentRole?: 'BIOLOGICAL' | 'ADOPTIVE';
   existingVerifiedParents: ExistingVerifiedParent[];
@@ -69,7 +75,11 @@ export function evaluateMutualConsentInvariants(
   if (!isValidIsoAdDate(input.parentDobAd) || !isValidIsoAdDate(input.childDobAd)) {
     return { eligible: false, routeToReview: true, reason: 'MISSING_DAY_PRECISION_DOB' };
   }
-  if (!isParentAgeGapValid(input.parentDobAd, input.childDobAd)) {
+  // With only a year known, both ends must fit, so an uncertain gap still goes to a reviewer.
+  if (
+    !isParentAgeGapValid(input.parentDobAd, input.childDobLatestAd ?? input.childDobAd) ||
+    !isParentAgeGapValid(input.parentDobLatestAd ?? input.parentDobAd, input.childDobAd)
+  ) {
     return { eligible: false, routeToReview: true, reason: 'AGE_GAP_OUT_OF_RANGE' };
   }
   if (input.wouldCycle) {
@@ -141,10 +151,30 @@ export function extractAccountAdDob(
   const pp = (parsed as { personalProfile?: unknown }).personalProfile;
   if (!pp || typeof pp !== 'object') return null;
   const bd = (pp as { birthDate?: { calendar?: unknown; value?: unknown } }).birthDate;
-  if (bd && bd.calendar === 'AD' && typeof bd.value === 'string' && isValidIsoAdDate(bd.value)) {
-    return bd.value;
-  }
-  return null;
+  const day = selfReportedAdBirthDate(bd);
+  return isValidIsoAdDate(day) ? day : null;
+}
+
+export interface BirthRange {
+  earliest: string;
+  latest: string;
+}
+
+/**
+ * When the account was born: one day when it is known, else the whole BS year on the family record.
+ * Many elders are recorded with a year only.
+ */
+export function accountBirthRange(
+  unlinkedProfile: unknown,
+  person?: { birth_date_ad_text: string | null; birth_year_bs: number | null } | null,
+): BirthRange | null {
+  const day = extractAccountAdDob(unlinkedProfile, person?.birth_date_ad_text ?? null);
+  if (day) return { earliest: day, latest: day };
+  const year = person?.birth_year_bs === null || person?.birth_year_bs === undefined ? NaN : Number(person.birth_year_bs);
+  if (!Number.isInteger(year)) return null;
+  const first = bsToAdApproved(year, 1, 1);
+  const last = [32, 31, 30, 29].map((d) => bsToAdApproved(year, 12, d)).find(Boolean);
+  return first && last ? { earliest: todayInNepal(first), latest: todayInNepal(last) } : null;
 }
 
 /** Splits a full name into first/middle/last tokens for person_names insertion. */

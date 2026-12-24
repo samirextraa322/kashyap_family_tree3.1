@@ -1,5 +1,6 @@
 import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import { VisibilityScope } from '@kashyap/contracts';
+import { bsToAdApproved } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 
@@ -34,7 +35,7 @@ function reached(birthDate: string, todayNepal: string, years: number): boolean 
 
 /**
  * True when under 18 on `todayNepal`, false when 18 or older, null when the age cannot be known
- * (no AD date of birth, e.g. BS-only). Never guesses or converts calendars. A birth date in the
+ * (no date of birth). Never guesses. A birth date in the
  * future is treated as unknown, not as a minor.
  */
 export function isMinor(birthDate: string | null | undefined, todayNepal: string): boolean | null {
@@ -62,8 +63,22 @@ export function minorVisibilityLocked(fields: string[]): ForbiddenException {
 export type Queryable = { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> };
 
 /**
- * The stored AD date of birth of an account: the linked Person's `birth_date_ad`, else the self-reported
- * onboarding date. Returns null when neither exists (including BS-only), never a derived value.
+ * The self-reported onboarding date as an AD day. A BS date is converted with the approved calendar
+ * table only; null when there is no date, or its year is not approved for conversion.
+ */
+export function selfReportedAdBirthDate(birthDate: { calendar?: unknown; value?: unknown } | null | undefined): string | null {
+  const value = birthDate?.value;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  if (birthDate?.calendar === 'AD') return value;
+  if (birthDate?.calendar !== 'BS') return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const converted = bsToAdApproved(year, month, day);
+  return converted ? todayInNepal(converted) : null;
+}
+
+/**
+ * The date of birth of an account in AD: the linked Person's `birth_date_ad`, else the self-reported
+ * onboarding date. A member who entered a BS date is protected as a minor like anyone else.
  */
 export async function loadAccountBirthDate(runner: Queryable, userId: string): Promise<{ birthDate: string | null; joinedDay: string | null; ackAt: Date | null; attestedAt: Date | null }> {
   const res = await runner.query(
@@ -76,7 +91,7 @@ export async function loadAccountBirthDate(runner: Queryable, userId: string): P
   let profile: unknown = row.unlinked_profile;
   if (typeof profile === 'string') { try { profile = JSON.parse(profile); } catch { profile = {}; } }
   const self = (profile as { personalProfile?: { birthDate?: { calendar?: string; value?: string } } } | null)?.personalProfile?.birthDate;
-  const selfDob = self?.calendar === 'AD' && typeof self.value === 'string' ? self.value : null;
+  const selfDob = selfReportedAdBirthDate(self);
   const attestedAt = (row.min_age_attested_at as Date | null) ?? null;
   const created = (attestedAt ?? (row.created_at as Date | null)) ?? null;
   return {
