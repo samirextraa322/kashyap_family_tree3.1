@@ -386,6 +386,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Retry search'), findsOneWidget);
     expect(find.textContaining('internal search detail'), findsNothing);
+    await tester.ensureVisible(find.text('Retry search'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Retry search'));
     await tester.pumpAndSettle();
     expect(find.textContaining('No matching records'), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/widgets/look/quiet_loading.dart';
 import 'package:kashyap_mobile/screens/authenticator_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
@@ -39,7 +40,7 @@ void main() {
     final api = SecurityApi()..required = false;
     await tester.pumpWidget(MaterialApp(home: AuthenticatorScreen(apiService: api,
       child: () => const Scaffold(body: Text('Protected home')))));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(StartPage), findsOneWidget);
     expect(find.text('Extra sign-in check'), findsNothing);
     expect(find.text('Protected home'), findsNothing);
     await tester.pumpAndSettle();

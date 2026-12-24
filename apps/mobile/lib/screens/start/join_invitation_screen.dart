@@ -9,6 +9,7 @@ import '../../services/relative_invitations.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/arch_frame.dart';
+import '../../widgets/look/quiet_loading.dart';
 
 enum _Step { opening, asking, waiting, notMe, noLongerWorks, alreadyIn, failed }
 
@@ -253,7 +254,7 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
             title: Text(context.launchText(ne: 'निम्तो', en: 'Invitation'))),
         body: SafeArea(
           child: _step == _Step.opening
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingPerson()
               : ListView(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
                   children: _step == _Step.asking

@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/look/quiet_loading.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -97,8 +98,7 @@ void main() {
       ));
       await tester.pump();
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Loading memorial…'), findsOneWidget);
+      expect(find.byType(LoadingPerson), findsOneWidget);
 
       gate.complete(jsonResponse(_memorialJson()));
       await tester.pumpAndSettle();

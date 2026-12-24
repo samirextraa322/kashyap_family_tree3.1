@@ -1168,6 +1168,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final copy = context.launchText;
     final name = _nodeName(context, node);
     final number = context.bsNumber(count);
+    final colors = _drawLight ? AppColors.light : context.colors;
     final openThere = _isLoading ? null : () => _loadTree(focus: node.id);
     return Semantics(
       button: true,
@@ -1184,8 +1185,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       child: TextButton.icon(
         key: ValueKey('tree-more-${up ? 'up' : 'down'}-${node.id}'),
         style: TextButton.styleFrom(
-          backgroundColor: context.colors.field,
-          foregroundColor: context.colors.text,
+          // The shared picture is taken one frame later: no fading of colours.
+          animationDuration: _drawLight ? Duration.zero : null,
+          backgroundColor: colors.field,
+          foregroundColor: colors.text,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 12),
         ),
