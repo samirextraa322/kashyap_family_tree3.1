@@ -140,7 +140,7 @@ void main() {
     await tester.ensureVisible(scope);
     await tester.tap(scope);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Verified immediate family').last);
+    await tester.tap(find.text('Close family only').last);
     await tester.pumpAndSettle();
     final save = find.byKey(const Key('profile-privacy-save'));
     await tester.ensureVisible(save);
@@ -167,7 +167,7 @@ void main() {
     await tester
         .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
     await tester.pumpAndSettle();
-    expect(find.text('Relatives'), findsOneWidget);
+    expect(find.text('My relatives'), findsOneWidget);
     expect(find.textContaining('up to a set number of generations'), findsWidgets);
     expect(find.textContaining('N generations'), findsNothing);
 
@@ -177,14 +177,15 @@ void main() {
     await tester.pumpAndSettle();
 
     final familyY =
-        tester.getTopLeft(find.text('Verified immediate family').last).dy;
-    final relativesY = tester.getTopLeft(find.text('Relatives').last).dy;
+        tester.getTopLeft(find.text('Close family only').last).dy;
+    final relativesY = tester.getTopLeft(find.text('My relatives').last).dy;
     final communityY =
-        tester.getTopLeft(find.text('Verified community').last).dy;
-    expect(familyY, lessThan(relativesY));
-    expect(relativesY, lessThan(communityY));
+        tester.getTopLeft(find.text('Everyone in this family app').last).dy;
+    // Widest first: everyone, relatives, close family, only me.
+    expect(communityY, lessThan(relativesY));
+    expect(relativesY, lessThan(familyY));
 
-    await tester.tap(find.text('Relatives').last);
+    await tester.tap(find.text('My relatives').last);
     await tester.pumpAndSettle();
     final save = find.byKey(const Key('profile-privacy-save'));
     await tester.ensureVisible(save);
@@ -221,13 +222,52 @@ void main() {
     await tester.ensureVisible(address);
     await tester.tap(address);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Relatives').last);
+    await tester.tap(find.text('My relatives').last);
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(api.writes.last['privacy'], {'addressVisibility': 'RELATIVES'});
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the four plain choices include the birthday', (tester) async {
+    final profile = privateProfile('A')
+      ..remove('avatarAssetId')
+      ..['privacy'] = {
+        'profileVisibility': 'VERIFIED_COMMUNITY',
+        'contactVisibility': 'PUBLIC',
+        'addressVisibility': 'PRIVATE',
+        'dobVisibility': 'VERIFIED_COMMUNITY',
+      };
+    final api = SessionProfileApi(() async => profile)
+      ..setAuthToken(accountToken('A'));
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    for (final title in [
+      'My name and details',
+      'My phone number',
+      'My address',
+      'My birthday',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    expect(find.text('Anyone, even without signing in'), findsNothing);
+    final birthday = find.byKey(const ValueKey('dobVisibility'));
+    await tester.ensureVisible(birthday);
+    await tester.tap(birthday);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Only me').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no birthday reminder is sent'), findsOneWidget);
+    final save = find.byKey(const Key('profile-privacy-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.writes.single['privacy'], {'dobVisibility': 'PRIVATE'});
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -250,7 +290,7 @@ void main() {
       home: ProfilePrivacyScreen(apiService: api),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('नातेदार'), findsOneWidget);
+    expect(find.text('मेरा नातेदार'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -492,6 +492,7 @@ class GalleryFixture {
         'privacy': const {
           'profileVisibility': 'VERIFIED_COMMUNITY',
           'contactVisibility': 'IMMEDIATE_FAMILY',
+          'dobVisibility': 'RELATIVES',
           'addressVisibility': 'PRIVATE',
         },
         'onboarding': const {
