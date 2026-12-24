@@ -11,6 +11,7 @@ import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
@@ -1060,7 +1061,25 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             ],
           ],
           if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          if(needsReload) Text(labels['reloadRequired']!),
+          if(needsReload) ...[
+            Text(copy(
+                ne: 'यो कार्यक्रम अरू कसैले बदलेको हुन सक्छ। तपाईंले लेखेको यहीँ छ। कपी गरेर राख्न सक्नुहुन्छ।',
+                en: 'Someone else may have changed this event. What you typed is still here, so you can copy it.')),
+            TextButton.icon(
+              key: const ValueKey('calendar-copy-typed'),
+              icon: const Icon(Icons.copy_outlined),
+              onPressed: () async {
+                final typed = [
+                  title.text.trim(),
+                  if (_wallText(start.text) case final picked? when timeChanged)
+                    friendlyWall(picked, nepali: context.usesNepali),
+                  location.text.trim(),
+                  description.text.trim(),
+                ].where((line) => line.isNotEmpty).join('\n');
+                await Clipboard.setData(ClipboardData(text: typed));
+              },
+              label: Text(copy(ne: 'मैले लेखेको कपी गर्नुहोस्', en: 'Copy what I typed'))),
+          ],
         ]),
         actions: [SizedBox(width: double.maxFinite, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           FilledButton(onPressed: busy || needsReload ? null : () async {
@@ -1095,13 +1114,21 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               if(!checkCalendarSession()) return;
               if(dialogContext.mounted) Navigator.pop(dialogContext);
               await _loadEvents();
-            } catch(_) {
+            } catch(failure) {
               if(dialogContext.mounted && checkCalendarSession()) {
-                setState(() => _blockedEdits.add(event['id'] as String));
-                update(() {busy=false; needsReload=true; error=labels['editFailed'];});
+                // Only a change somebody else made (or access taken away)
+                // needs a reload. Anything else: keep the words, try again.
+                if(const {403, 404, 409}.contains(failureStatus(failure))) {
+                  setState(() => _blockedEdits.add(event['id'] as String));
+                  update(() {busy=false; needsReload=true; error=labels['editFailed'];});
+                } else {
+                  update(() {busy=false; error=friendlyError(failure, nepali: context.usesNepali);});
+                }
               }
             }
-          }, child: Text(cancel ? copy(ne: 'कार्यक्रम रद्द गर्नुहोस्', en: 'Cancel the event') : labels['save']!)),
+          }, child: Text(error != null && !needsReload
+              ? copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')
+              : cancel ? copy(ne: 'कार्यक्रम रद्द गर्नुहोस्', en: 'Cancel the event') : labels['save']!)),
           TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.pop(dialogContext);},
               child: Text(cancel ? copy(ne: 'रद्द नगर्ने', en: 'Keep it') : labels['close']!)),
           if(needsReload) TextButton(onPressed: busy ? null : () async {

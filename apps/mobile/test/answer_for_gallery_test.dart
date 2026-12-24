@@ -302,6 +302,7 @@ void main() {
                 ),
                 const SizedBox(height: 20),
                 HomeNeedsReplySection(
+                  onAnswerEvent: (_, __) async => true,
                   api: _api(sampleEvent),
                   onAnswered: () {},
                   items: [
