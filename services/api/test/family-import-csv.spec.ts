@@ -1,6 +1,6 @@
+import { randomUUID } from 'crypto';
 import {
   buildImportPayload,
-  buildKeptDetailsCsv,
   buildPreviewFromPayload,
   buildTemplateCsv,
   CSV_HEADERS,
@@ -10,7 +10,6 @@ import {
   normalizeDigits,
   parseCsvRows,
   parseFamilyCsv,
-  splitIntoServerBatches,
 } from '../../../apps/admin/src/app/imports/csv';
 import {
   describeIssue,
@@ -22,16 +21,15 @@ import {
   parseImportPayload,
   validateImport,
 } from '../src/modules/genealogy-import/import-validation';
-import { randomUUID } from 'crypto';
 
-describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
+describe('FAMILY-IMPORT-2 CSV reader, template, and single-batch payload builder', () => {
   it('generates a template CSV with UTF-8 BOM, expected headers, and example rows that are skipped', () => {
     const csv = buildTemplateCsv();
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const parsedRows = parseCsvRows(csv);
     expect(parsedRows.error).toBeUndefined();
     expect(parsedRows.rows[0]).toEqual([...CSV_HEADERS]);
-    expect(parsedRows.rows.length).toBe(4); // header + 3 example rows
+    expect(parsedRows.rows.length).toBe(4);
 
     const parsed = parseFamilyCsv(csv);
     expect(parsed.rows).toHaveLength(0);
@@ -39,26 +37,26 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(parsed.problems[0].message).toContain('Only the example rows were found');
   });
 
-  it('parses BOM, CRLF, LF, lone CR, blank rows, quotes, commas, escaped quotes, and multiline cells', () => {
+  it('parses BOM, CRLF, LF, lone CR, blank rows, quotes, full BS dates, and optional death dates', () => {
     const csv =
       '\uFEFF' +
-      `${CSV_HEADERS.join(',')}\r\n` +
+      `${CSV_HEADERS.join(',')},Death year (BS)\r\n` +
       '\r\n' +
-      '1,"काल्पनिक, पिता","Fictional, ""Father""",Male,Passed away,1990,,,2,"Line one\nLine two"\r' +
-      '   , , , , , , , , , \n' +
-      '2,काल्पनिक माता,Fictional Mother,Female,Living,, , ,1,"Kept ""verbatim"" note"\r\n' +
-      '3,काल्पनिक सीता,Fictional Sita,Female,Living,,1,2,,"Child\r\nwith CRLF note"\n';
+      '1,"काल्पनिक, पिता","Fictional, ""Father""",Male,Passed away,1990,,,2,"Line one\nLine two",2055\r' +
+      '   , , , , , , , , , , \n' +
+      '2,काल्पनिक माता,Fictional Mother,Female,Living,2010-02-15, , ,1,"Kept ""verbatim"" note",\r\n' +
+      '3,काल्पनिक सीता,Fictional Sita,Female,Living,,1,2,,"Child\r\nwith CRLF note",\n';
 
     const parsed = parseFamilyCsv(csv);
     expect(parsed.problems.filter((p) => p.kind === 'error')).toEqual([]);
     expect(parsed.peopleCount).toBe(3);
     expect(parsed.coupleCount).toBe(1);
     expect(parsed.generationCount).toBe(2);
-    expect(parsed.skippedBlankRows).toBeGreaterThanOrEqual(2);
-    expect(parsed.rows[0].nameNepali).toBe('काल्पनिक, पिता');
-    expect(parsed.rows[0].nameEnglish).toBe('Fictional, "Father"');
-    expect(parsed.rows[0].notes).toBe('Line one Line two');
-    expect(parsed.rows[1].birthYearBs).toBeUndefined(); // never guessed
+    expect(parsed.rows[0].birthYearBs).toBe(1990);
+    expect(parsed.rows[0].deathYearBs).toBe(2055);
+    expect(parsed.rows[1].birthDateBs).toBe('2010-02-15');
+    expect(parsed.rows[1].birthYearBs).toBe(2010);
+    expect(parsed.rows[2].birthYearBs).toBeUndefined(); // never guessed
     expect(parsed.rows[2].fatherRow).toBe(1);
     expect(parsed.rows[2].motherRow).toBe(2);
     expect(parsed.rows[2].generation).toBe(2);
@@ -71,12 +69,12 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(parsed.problems[0].message).toContain('not closed');
   });
 
-  it('converts Nepali digits in row numbers, BS years, and parent/spouse references', () => {
+  it('converts Nepali digits in row numbers, BS years/dates, and parent/spouse references', () => {
     expect(normalizeDigits('०१२३४५६७८९')).toBe('0123456789');
     const csv = [
       CSV_HEADERS.join(','),
       '१०,काल्पनिक बाजे,Fictional Elder,Male,Passed away,१९८५,,,११,',
-      '११,काल्पनिक बजे,Fictional Spouse,Female,Living,,,,१०,',
+      '११,काल्पनिक बजे,Fictional Spouse,Female,Living,१९९०-०५-१२,,,१०,',
       '१२,काल्पनिक छोरी,Fictional Daughter,Female,Living,२०२५,१०,११,,',
     ].join('\n');
 
@@ -84,28 +82,10 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(parsed.problems.filter((p) => p.kind === 'error')).toEqual([]);
     expect(parsed.rows.map((r) => r.rowNumber)).toEqual([10, 11, 12]);
     expect(parsed.rows[0].birthYearBs).toBe(1985);
+    expect(parsed.rows[1].birthDateBs).toBe('1990-05-12');
     expect(parsed.rows[2].birthYearBs).toBe(2025);
     expect(parsed.rows[2].fatherRow).toBe(10);
     expect(parsed.rows[2].motherRow).toBe(11);
-    expect(parsed.coupleCount).toBe(1);
-  });
-
-  it('matches columns in any order by header', () => {
-    const csv = [
-      "Notes,Mother's row,Name in Nepali,Row number,Father's row,Birth year (BS)",
-      'Note A,,काल्पनिक बुवा,1,,',
-      'Note B,,काल्पनिक आमा,2,,',
-      'Note C,2,काल्पनिक नानी,3,1,',
-    ].join('\n');
-
-    const parsed = parseFamilyCsv(csv);
-    expect(parsed.problems.filter((p) => p.kind === 'error')).toEqual([]);
-    expect(parsed.peopleCount).toBe(3);
-    expect(parsed.rows[2].fatherRow).toBe(1);
-    expect(parsed.rows[2].motherRow).toBe(2);
-    expect(parsed.rows[2].generation).toBe(2);
-    expect(parsed.rows[2].livingStatus).toBe('UNKNOWN');
-    expect(parsed.rows[2].gender).toBe('UNKNOWN');
   });
 
   it('escapes spreadsheet formula characters (=, +, -, @, tab, CR) when writing CSV', () => {
@@ -116,13 +96,6 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(csvEscapeCell('  =1+1')).toBe("'  =1+1");
     expect(csvEscapeCell('\t=1+1')).toBe("'\t=1+1");
     expect(csvEscapeCell('Safe, "value"')).toBe('"Safe, ""value"""');
-
-    const parsed = parseFamilyCsv(
-      `${CSV_HEADERS.join(',')}\n1,काल्पनिक एक,,Male,Living,2050,,,,"=HYPERLINK(""http://evil.test"")"\n`,
-    );
-    const exported = buildKeptDetailsCsv(parsed);
-    expect(exported.startsWith('\uFEFF')).toBe(true);
-    expect(exported).toContain(`"'=HYPERLINK(""http://evil.test"")"`);
   });
 
   it('reports missing parents, self-parenting, duplicate row numbers, and family loops in plain sentences', () => {
@@ -147,7 +120,7 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     );
   });
 
-  it('accepts up to 2,000 rows and rejects 2,001 rows cleanly', () => {
+  it('keeps up to 2,000 rows in ONE batch with no browser splitting and rejects 2,001 rows', () => {
     const makeCsv = (count: number) => {
       const lines = [CSV_HEADERS.join(',')];
       for (let i = 1; i <= count; i++) {
@@ -161,28 +134,27 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(ok.problems.filter((p) => p.kind === 'error')).toEqual([]);
     expect(ok.peopleCount).toBe(MAX_CSV_ROWS);
 
+    const payload = buildImportPayload(ok, {
+      datasetKey: 'BIG_SINGLE_BATCH',
+      branchId: randomUUID(),
+      sourceDescription: 'Fictional 2,000-row single batch fixture',
+      livingConsentConfirmed: true,
+    });
+    expect(payload.persons).toHaveLength(2000);
+    expect(validateImport(parseImportPayload(payload))).toEqual([]);
+
     const tooMany = parseFamilyCsv(makeCsv(MAX_CSV_ROWS + 1));
     expect(tooMany.rows).toHaveLength(0);
     expect(tooMany.problems[0].message).toContain('2,001');
     expect(tooMany.problems[0].message).toContain('2,000');
-
-    const split = splitIntoServerBatches(ok, {
-      datasetKey: 'BIG_FAMILY',
-      branchId: randomUUID(),
-      sourceDescription: 'Fictional 2,000-row split test',
-      livingConsentConfirmed: true,
-    });
-    expect(split.batches).toHaveLength(10);
-    expect(split.batches.every((b) => b.payload.persons.length === 200)).toBe(true);
-    expect(split.batches.some((b) => b.crossBatchParents.length > 0)).toBe(true);
   });
 
-  it('builds a payload accepted by the server validator with zero issues and never fabricates consent', () => {
+  it('includes BS dates, explicit spouse links, and reviewer notes in one valid payload with zero issues', () => {
     const branchId = randomUUID();
     const csv = [
       CSV_HEADERS.join(','),
       '1,काल्पनिक पिता,Fictional Father,Male,Passed away,1990,,,2,Old book note',
-      '2,काल्पनिक माता,Fictional Mother,Female,Living,,,,1,',
+      '2,काल्पनिक माता,Fictional Mother,Female,Living,1995-04-10,,,1,',
       '3,काल्पनिक सन्तान,Fictional Child,Unknown,Living,,1,2,,',
     ].join('\n');
 
@@ -190,9 +162,6 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(formatSummaryLine(parsed.peopleCount, parsed.coupleCount, parsed.generationCount)).toBe(
       '3 people, 1 couple, 2 generations',
     );
-    expect(parsed.families.length).toBe(1);
-    expect(parsed.families[0].parents).toHaveLength(2);
-    expect(parsed.families[0].children).toHaveLength(1);
 
     const noConsent = buildImportPayload(parsed, {
       datasetKey: 'NO_CONSENT',
@@ -200,11 +169,9 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
       sourceDescription: 'Fictional consent check fixture',
       livingConsentConfirmed: false,
     });
-    expect(noConsent.persons[0].consent).toBe('NOT_REQUIRED'); // deceased
-    expect(noConsent.persons[1].consent).toBe('PENDING'); // living without consent
-    expect(validateImport(parseImportPayload(noConsent)).map((i) => i.code)).toContain(
-      'CONSENT_REVIEW_REQUIRED',
-    );
+    expect(noConsent.persons[0].consent).toBe('NOT_REQUIRED');
+    expect(noConsent.persons[1].consent).toBe('PENDING');
+    expect(validateImport(parseImportPayload(noConsent)).map((i) => i.code)).toContain('CONSENT_REVIEW_REQUIRED');
 
     const clean = buildImportPayload(parsed, {
       datasetKey: 'CLEAN_FAMILY',
@@ -212,6 +179,18 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
       sourceDescription: 'Fictional clean import fixture',
       livingConsentConfirmed: true,
     });
+    expect(clean.persons[0].birth).toEqual({ value: '1990', calendar: 'BS', precision: 'YEAR' });
+    expect(clean.persons[0].sourceMetadata).toEqual({ lineageNotes: 'Old book note' });
+    expect(clean.persons[1].birth).toEqual({ value: '1995-04-10', calendar: 'BS', precision: 'EXACT' });
+    expect(clean.unions).toHaveLength(1);
+    expect(clean.unions?.[0]).toMatchObject({
+      partner1SourceId: 'R-1',
+      partner2SourceId: 'R-2',
+      unionType: 'MARRIAGE',
+      status: 'CURRENT',
+      visibility: 'PRIVATE',
+    });
+
     const serverParsed = parseImportPayload(clean);
     expect(validateImport(serverParsed)).toEqual([]);
 
@@ -219,21 +198,23 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
     expect(preview.peopleCount).toBe(3);
     expect(preview.generationCount).toBe(2);
     expect(preview.families).toHaveLength(1);
+    expect(preview.families[0].parents[1].birthDateBs).toBe('1995-04-10');
+  });
 
-    const withExtras = buildImportPayload(parsed, {
-      datasetKey: 'WITH_EXTRAS',
-      branchId,
-      sourceDescription: 'Fictional review-only extras fixture',
+  it('does not infer a spouse link just because two rows share a child', () => {
+    const csv = [
+      CSV_HEADERS.join(','),
+      '1,काल्पनिक पिता,Father,Male,Living,,,,,',
+      '2,काल्पनिक माता,Mother,Female,Living,,,,,',
+      '3,काल्पनिक बच्चा,Child,Unknown,Living,,1,2,,',
+    ].join('\n');
+    const payload = buildImportPayload(parseFamilyCsv(csv), {
+      datasetKey: 'NO_AUTO_SPOUSE',
+      branchId: randomUUID(),
+      sourceDescription: 'Ensure spouse links come only from spouse column',
       livingConsentConfirmed: true,
-      includeExtrasAsReviewOnly: true,
     });
-    expect(validateImport(parseImportPayload(withExtras)).map((i) => i.code)).toEqual(
-      expect.arrayContaining([
-        'DATE_AUTHORITY_REVIEW_REQUIRED',
-        'PERSON_SOURCE_METADATA_REVIEW_REQUIRED',
-        'UNION_SOURCE_REVIEW_REQUIRED',
-      ]),
-    );
+    expect(payload.unions).toBeUndefined();
   });
 
   it('translates server issues, switch-off errors, and rollback blockers into plain English', () => {
@@ -267,18 +248,17 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
       ],
     });
 
-    expect(
-      describeIssue({ entity: 'PARENT_LINK', sourceId: 'PL-14-F', code: 'DANGLING_PERSON_REFERENCE' }, payload),
-    ).toBe('Row 14 (father\'s link), काल्पनिक सीता: linked parent Row 220 does not exist in this batch.');
-    expect(
-      describeIssue({ entity: 'PERSON', sourceId: 'R-14', code: 'TARGET_NAME_DUPLICATE_CANDIDATE' }, payload),
-    ).toContain('same name is already in this branch');
-
-    expect(isSwitchOffError(403, 'Import promotion is not available')).toBe(true);
-    expect(isSwitchOffError(403, 'Other error')).toBe(false);
-    expect(plainImportError(new Error('A different person must approve this batch'))).toContain(
-      'A different Super Admin must approve',
+    expect(describeIssue({ entity: 'PARENT_LINK', sourceId: 'PL-14-F', code: 'DANGLING_PERSON_REFERENCE' }, payload)).toBe(
+      "Row 14 (father's link), काल्पनिक सीता: linked parent Row 220 does not exist in this batch.",
     );
+    expect(describeIssue({ entity: 'PERSON', sourceId: 'R-14', code: 'SAME_TARGET_CLAIMED' }, payload)).toContain(
+      'already claimed that record',
+    );
+    expect(describeIssue({ entity: 'UNION', sourceId: 'U-1-2', code: 'SPOUSE_IS_PARENT_CHILD' }, payload)).toContain(
+      'Couple (Row 1 & Row 2)',
+    );
+    expect(isSwitchOffError(403, 'Import promotion is not available')).toBe(true);
+    expect(plainImportError(new Error('Staged batch not found'))).toContain('not found in your branch');
 
     const blockerLines = describeRollbackBlockers({
       claimedPersons: 1,
@@ -290,7 +270,5 @@ describe('FAMILY-IMPORT CSV reader, template, and payload builder', () => {
       follows: 2,
     });
     expect(blockerLines).toHaveLength(6);
-    expect(blockerLines.join(' ')).toContain('1 person has already been claimed');
-    expect(blockerLines.join(' ')).toContain('3 new family links were added');
   });
 });

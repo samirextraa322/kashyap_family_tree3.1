@@ -14,6 +14,8 @@ import {
 import {
   GenealogyImportBatch,
   GenealogyImportDetail,
+  GenealogyImportDuplicateMatch,
+  GenealogyImportMatchDecisionValue,
   GenealogyImportPromotionResult,
   GenealogyImportPromotionState,
   GenealogyImportPromotionStatus,
@@ -49,12 +51,11 @@ import {
   type BadgeVariant,
 } from '../../components/ui';
 import {
-  buildKeptDetailsCsv,
+  buildImportPayload,
   buildPreviewFromPayload,
   buildTemplateCsv,
   formatSummaryLine,
   parseFamilyCsv,
-  splitIntoServerBatches,
   TEMPLATE_FILENAME,
   type ParsedFamilySpreadsheet,
 } from './csv';
@@ -68,7 +69,9 @@ import { FamilyPreview } from './FamilyPreview';
 
 type Page = { items: GenealogyImportBatch[]; nextAfter: string | null };
 type Runs = { items: GenealogyImportRun[]; nextBefore: number | null };
+type DuplicatesResponse = { batchId: string; sourceHash: string; items: GenealogyImportDuplicateMatch[] };
 type Branch = { id: string; nameEnglish: string; nameNepali?: string };
+type DraftDecision = { decision: GenealogyImportMatchDecisionValue; targetPersonId: string | null };
 
 const STATE_BADGE: Record<GenealogyImportPromotionState, { label: string; variant: BadgeVariant }> = {
   NOT_STARTED: { label: 'Ready to send', variant: 'info' },
@@ -106,22 +109,39 @@ function checkRunLabel(
   return STATE_BADGE[promotion.state];
 }
 
+function formatBirthSummary(row: {
+  birthDateBs?: string | null;
+  birthYearBs?: number | null;
+  birthDateAd?: string | null;
+  birthYearAd?: number | null;
+}): string {
+  if (row.birthDateBs) return `${row.birthDateBs} BS`;
+  if (row.birthYearBs) return `${row.birthYearBs} BS`;
+  if (row.birthDateAd) return `${row.birthDateAd} AD`;
+  if (row.birthYearAd) return `${row.birthYearAd} AD`;
+  return 'Not recorded';
+}
+
 export default function ImportsPage() {
   const { accessToken, user, isLoading } = useAuth();
   const ask = useAsk();
   const tokenRef = useRef(accessToken);
   const epoch = useRef(0);
+  const listEpoch = useRef(0);
   tokenRef.current = accessToken;
 
   const isSuperAdmin = Boolean(user?.roles.includes(Role.SUPER_ADMIN));
   const isBranchAdmin = Boolean(user?.roles.includes(Role.BRANCH_ADMIN));
   const permitted = isSuperAdmin || isBranchAdmin;
   const valid = (token: string, e: number) => tokenRef.current === token && epoch.current === e;
+  const validList = (token: string, e: number) => tokenRef.current === token && listEpoch.current === e;
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [catalog, setCatalog] = useState<Page>({ items: [], nextAfter: null });
   const [detail, setDetail] = useState<GenealogyImportDetail | null>(null);
   const [runs, setRuns] = useState<Runs>({ items: [], nextBefore: null });
+  const [duplicates, setDuplicates] = useState<GenealogyImportDuplicateMatch[]>([]);
+  const [draftDecisions, setDraftDecisions] = useState<Record<string, DraftDecision>>({});
   const [promotion, setPromotion] = useState<GenealogyImportPromotionStatus | null>(null);
   const [switchOff, setSwitchOff] = useState(false);
 
@@ -130,8 +150,6 @@ export default function ImportsPage() {
   const [error, setError] = useState('');
   const [blockerLines, setBlockerLines] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ type: 'success' | 'info' | 'warning'; text: string } | null>(null);
-
-  const [lookupBatchId, setLookupBatchId] = useState('');
 
   // Upload drawer state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -143,7 +161,6 @@ export default function ImportsPage() {
   const [parsedSheet, setParsedSheet] = useState<ParsedFamilySpreadsheet | null>(null);
   const [skippedRows, setSkippedRows] = useState<Set<number>>(new Set());
   const [livingConsentConfirmed, setLivingConsentConfirmed] = useState(false);
-  const [includeExtras, setIncludeExtras] = useState(false);
 
   // Advanced JSON tab
   const [sourceJson, setSourceJson] = useState('');
@@ -164,23 +181,52 @@ export default function ImportsPage() {
   );
 
   const loadBatches = useCallback(() => {
-    if (!accessToken || !isSuperAdmin) return;
-    const e = ++epoch.current;
+    if (!accessToken || !permitted) return;
+    const e = ++listEpoch.current;
     const token = accessToken;
     setBusy(true);
     setError('');
     setBlockerLines([]);
     ApiClient.genealogyImports<Page>('', token)
       .then((c) => {
-        if (valid(token, e)) setCatalog(c);
+        if (validList(token, e)) setCatalog(c);
       })
       .catch((x: unknown) => {
-        if (valid(token, e)) setError(plainImportError(x, 'Unable to load imports.'));
+        if (validList(token, e)) setError(plainImportError(x, 'Unable to load imports.'));
       })
       .finally(() => {
-        if (valid(token, e)) setBusy(false);
+        if (validList(token, e)) setBusy(false);
       });
-  }, [accessToken, isSuperAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadDuplicates = useCallback(
+    async (batchId: string, token: string, e: number) => {
+      try {
+        const res = await ApiClient.genealogyImports<DuplicatesResponse>(
+          `/${encodeURIComponent(batchId)}/duplicates`,
+          token,
+        );
+        if (!valid(token, e)) return;
+        setDuplicates(res.items);
+        const draft: Record<string, DraftDecision> = {};
+        for (const item of res.items) {
+          if (item.decision) {
+            draft[item.sourceId] = {
+              decision: item.decision,
+              targetPersonId: item.selectedTargetPersonId,
+            };
+          }
+        }
+        setDraftDecisions(draft);
+      } catch {
+        if (valid(token, e)) {
+          setDuplicates([]);
+          setDraftDecisions({});
+        }
+      }
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const loadPromotionStatus = useCallback(
     async (batchId: string, token: string, e: number) => {
@@ -215,6 +261,8 @@ export default function ImportsPage() {
       const e = ++epoch.current;
       setDetail(null);
       setRuns({ items: [], nextBefore: null });
+      setDuplicates([]);
+      setDraftDecisions({});
       setPromotion(null);
       setEraseReason('');
       setEraseConfirmed(false);
@@ -224,40 +272,26 @@ export default function ImportsPage() {
       requestKey.current = null;
       setBusy(true);
       try {
-        if (isSuperAdmin) {
-          const [d, r] = await Promise.all([
-            ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(id)}`, token),
-            ApiClient.genealogyImports<Runs>(`/${encodeURIComponent(id)}/runs`, token),
-          ]);
-          if (!valid(token, e)) return;
-          setDetail(d);
-          setRuns(r);
-          await loadPromotionStatus(id, token, e);
-        } else {
-          const status = await ApiClient.genealogyImports<GenealogyImportPromotionStatus>(
-            `/${encodeURIComponent(id)}/promotion`,
-            token,
-          );
-          if (valid(token, e)) {
-            setPromotion(status);
-            setSwitchOff(false);
-          }
-        }
-      } catch (x: unknown) {
+        const [d, r] = await Promise.all([
+          ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(id)}`, token),
+          ApiClient.genealogyImports<Runs>(`/${encodeURIComponent(id)}/runs`, token),
+        ]);
         if (!valid(token, e)) return;
-        const status = x instanceof ApiError ? x.status : undefined;
-        const msg = x instanceof Error ? x.message : '';
-        if (isSwitchOffError(status, msg)) {
-          setSwitchOff(true);
-          setPromotion(null);
-        } else {
+        setDetail(d);
+        setRuns(r);
+        await Promise.all([
+          loadPromotionStatus(id, token, e),
+          loadDuplicates(id, token, e),
+        ]);
+      } catch (x: unknown) {
+        if (valid(token, e)) {
           setError(plainImportError(x, 'Unable to load this import.'));
         }
       } finally {
         if (valid(token, e)) setBusy(false);
       }
     },
-    [accessToken, isSuperAdmin, loadPromotionStatus], // eslint-disable-line react-hooks/exhaustive-deps
+    [accessToken, loadPromotionStatus, loadDuplicates], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   useEffect(() => {
@@ -274,6 +308,8 @@ export default function ImportsPage() {
     setCatalog({ items: [], nextAfter: null });
     setDetail(null);
     setRuns({ items: [], nextBefore: null });
+    setDuplicates([]);
+    setDraftDecisions({});
     setPromotion(null);
     setSwitchOff(false);
     setError('');
@@ -283,21 +319,17 @@ export default function ImportsPage() {
     const params =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const requestedBatch = params?.get('batch');
-    if (isSuperAdmin) {
-      loadBatches();
-    }
+    loadBatches();
     if (requestedBatch) {
-      setLookupBatchId(requestedBatch);
       void select(requestedBatch);
     }
-  }, [accessToken, permitted, isSuperAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function resetUploadForm() {
     setCsvFileName('');
     setParsedSheet(null);
     setSkippedRows(new Set());
     setLivingConsentConfirmed(false);
-    setIncludeExtras(false);
     setDatasetTitle('');
     setSourceDescription('');
     setSourceJson('');
@@ -313,8 +345,8 @@ export default function ImportsPage() {
     setCheckingSheet(true);
     setCsvFileName(file.name);
     try {
-      if (file.size > 5 * 1024 * 1024) {
-        setError('This file is larger than 5 MB. Save it as a plain CSV and try again.');
+      if (file.size > 8 * 1024 * 1024) {
+        setError('This file is larger than 8 MB. Save it as a plain CSV and try again.');
         return;
       }
       const text = await file.text();
@@ -336,8 +368,8 @@ export default function ImportsPage() {
 
   async function handleJsonSelect(file?: File) {
     if (!file) return;
-    if (file.size > 1048576) {
-      setError('This JSON file is larger than 1 MB.');
+    if (file.size > 8 * 1024 * 1024) {
+      setError('This JSON file is larger than 8 MB.');
       return;
     }
     try {
@@ -366,37 +398,10 @@ export default function ImportsPage() {
   const needsConsent = activeRows.some((r) => r.livingStatus !== 'DECEASED');
   const csvErrors = parsedSheet ? parsedSheet.problems.filter((p) => p.kind === 'error') : [];
   const csvWarnings = parsedSheet ? parsedSheet.problems.filter((p) => p.kind === 'warning') : [];
-  const hasExtras = Boolean(
-    parsedSheet &&
-      (parsedSheet.extrasCount.birthYears > 0 ||
-        parsedSheet.extrasCount.couples > 0 ||
-        parsedSheet.extrasCount.notes > 0),
-  );
-  const splitPreview = useMemo(() => {
-    if (!parsedSheet || !selectedBranchId || activeRows.length === 0) return null;
-    return splitIntoServerBatches(parsedSheet, {
-      datasetKey: datasetTitle || 'FAMILY_IMPORT',
-      branchId: selectedBranchId,
-      sourceDescription: sourceDescription || `Spreadsheet import from ${csvFileName || 'upload'}`,
-      livingConsentConfirmed,
-      includeExtrasAsReviewOnly: includeExtras,
-      skipRows: skippedRows,
-    });
-  }, [
-    parsedSheet,
-    selectedBranchId,
-    datasetTitle,
-    sourceDescription,
-    csvFileName,
-    livingConsentConfirmed,
-    includeExtras,
-    skippedRows,
-    activeRows.length,
-  ]);
 
   async function stageFromCsv(event: FormEvent) {
     event.preventDefault();
-    if (!accessToken || !parsedSheet || !splitPreview) return;
+    if (!accessToken || !parsedSheet) return;
     if (csvErrors.length > 0) {
       setError('Fix the spreadsheet problems listed above before uploading.');
       return;
@@ -417,32 +422,35 @@ export default function ImportsPage() {
     setNotice(null);
 
     try {
-      const created: GenealogyImportBatch[] = [];
-      for (const part of splitPreview.batches) {
-        const batch = await ApiClient.genealogyImports<GenealogyImportBatch>(
-          '',
-          token,
-          'POST',
-          part.payload,
-        );
-        await ApiClient.genealogyImports<GenealogyImportRun>(
-          `/${encodeURIComponent(batch.id)}/dry-runs`,
-          token,
-          'POST',
-          {
-            sourceHash: batch.sourceHash,
-            requestKey: crypto.randomUUID(),
-            reason: 'Automatic check after spreadsheet upload',
-          },
-        );
-        created.push(batch);
-      }
+      const payload = buildImportPayload(parsedSheet, {
+        datasetKey: datasetTitle || 'FAMILY_IMPORT',
+        branchId: selectedBranchId,
+        sourceDescription: sourceDescription || `Spreadsheet import from ${csvFileName || 'upload'}`,
+        livingConsentConfirmed,
+        skipRows: skippedRows,
+      });
 
-      const lastBatch = created[created.length - 1];
+      const batch = await ApiClient.genealogyImports<GenealogyImportBatch>(
+        '',
+        token,
+        'POST',
+        payload,
+      );
+      await ApiClient.genealogyImports<GenealogyImportRun>(
+        `/${encodeURIComponent(batch.id)}/dry-runs`,
+        token,
+        'POST',
+        {
+          sourceHash: batch.sourceHash,
+          requestKey: crypto.randomUUID(),
+          reason: 'Automatic check after spreadsheet upload',
+        },
+      );
+
       const [c, d, r] = await Promise.all([
         ApiClient.genealogyImports<Page>('', token),
-        ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(lastBatch.id)}`, token),
-        ApiClient.genealogyImports<Runs>(`/${encodeURIComponent(lastBatch.id)}/runs`, token),
+        ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(batch.id)}`, token),
+        ApiClient.genealogyImports<Runs>(`/${encodeURIComponent(batch.id)}/runs`, token),
       ]);
       if (!valid(token, e)) return;
       setCatalog(c);
@@ -450,14 +458,16 @@ export default function ImportsPage() {
       setRuns(r);
       setUploadOpen(false);
       resetUploadForm();
+      await Promise.all([
+        loadPromotionStatus(batch.id, token, e),
+        loadDuplicates(batch.id, token, e),
+      ]);
       setNotice({
-        type: 'success',
-        text:
-          created.length === 1
-            ? 'Spreadsheet uploaded and checked. Review the results below.'
-            : `Uploaded and checked in ${created.length} parts (the server accepts up to 200 people per batch).`,
+        type: r.items[0]?.report.validationPassed ? 'success' : 'warning',
+        text: r.items[0]?.report.validationPassed
+          ? 'Spreadsheet uploaded as one batch and passed every check.'
+          : 'Spreadsheet uploaded as one batch. Review the items below before sending.',
       });
-      await loadPromotionStatus(lastBatch.id, token, e);
     } catch (x: unknown) {
       if (valid(token, e)) setError(plainImportError(x, 'Upload failed.'));
     } finally {
@@ -474,8 +484,8 @@ export default function ImportsPage() {
     setError('');
     setBlockerLines([]);
     try {
-      if (new TextEncoder().encode(sourceJson).length > 1048576) {
-        throw new Error('This JSON file is larger than 1 MB.');
+      if (new TextEncoder().encode(sourceJson).length > 8 * 1024 * 1024) {
+        throw new Error('This JSON file is larger than 8 MB.');
       }
       const b = await ApiClient.genealogyImports<GenealogyImportBatch>(
         '',
@@ -494,7 +504,10 @@ export default function ImportsPage() {
       setUploadOpen(false);
       resetUploadForm();
       setNotice({ type: 'success', text: 'Batch uploaded. Run a check to review it.' });
-      await loadPromotionStatus(b.id, token, e);
+      await Promise.all([
+        loadPromotionStatus(b.id, token, e),
+        loadDuplicates(b.id, token, e),
+      ]);
     } catch (x: unknown) {
       if (valid(token, e)) setError(plainImportError(x, 'Upload failed.'));
     } finally {
@@ -529,7 +542,10 @@ export default function ImportsPage() {
       if (!valid(token, e)) return;
       setRuns(r);
       requestKey.current = null;
-      await loadPromotionStatus(detail.id, token, e);
+      await Promise.all([
+        loadPromotionStatus(detail.id, token, e),
+        loadDuplicates(detail.id, token, e),
+      ]);
       setNotice({
         type: r.items[0]?.report.validationPassed ? 'success' : 'warning',
         text: r.items[0]?.report.validationPassed
@@ -543,17 +559,68 @@ export default function ImportsPage() {
     }
   }
 
-  async function sendForApproval() {
-    if (!accessToken) return;
-    const batchId = detail?.id ?? promotion?.batchId;
-    const hash = detail?.sourceHash;
-    if (!batchId || !hash) {
-      setError('Open this import batch from a Super Admin link that includes its source check.');
+  async function saveChoicesAndCheck() {
+    if (!detail || !accessToken) return;
+    const decisions = Object.entries(draftDecisions).map(([sourceId, d]) => ({
+      sourceId,
+      decision: d.decision,
+      ...(d.decision === 'SAME' && d.targetPersonId ? { targetPersonId: d.targetPersonId } : {}),
+    }));
+    if (decisions.length === 0) {
+      setError('Choose "Same person" or "Different person" for at least one row first.');
       return;
     }
+    const token = accessToken;
+    const e = ++epoch.current;
+    setBusy(true);
+    setError('');
+    setBlockerLines([]);
+    setNotice(null);
+    try {
+      await ApiClient.genealogyImports(
+        `/${encodeURIComponent(detail.id)}/match-decisions`,
+        token,
+        'POST',
+        { sourceHash: detail.sourceHash, decisions },
+      );
+      await ApiClient.genealogyImports<GenealogyImportRun>(
+        `/${encodeURIComponent(detail.id)}/dry-runs`,
+        token,
+        'POST',
+        {
+          sourceHash: detail.sourceHash,
+          requestKey: crypto.randomUUID(),
+          reason: 'Re-checked after same-or-different choices',
+        },
+      );
+      const r = await ApiClient.genealogyImports<Runs>(
+        `/${encodeURIComponent(detail.id)}/runs`,
+        token,
+      );
+      if (!valid(token, e)) return;
+      setRuns(r);
+      await Promise.all([
+        loadPromotionStatus(detail.id, token, e),
+        loadDuplicates(detail.id, token, e),
+      ]);
+      setNotice({
+        type: r.items[0]?.report.validationPassed ? 'success' : 'warning',
+        text: r.items[0]?.report.validationPassed
+          ? 'Choices saved and check passed. Ready to send for approval.'
+          : 'Choices saved. Some problems still need attention below.',
+      });
+    } catch (x: unknown) {
+      if (valid(token, e)) setError(plainImportError(x, 'Could not save your choices.'));
+    } finally {
+      if (valid(token, e)) setBusy(false);
+    }
+  }
+
+  async function sendForApproval() {
+    if (!accessToken || !detail) return;
     const answer = await ask({
       title: 'Send this import for approval?',
-      message: 'A different Super Admin will need to approve it before anyone is added to the family tree.',
+      message: 'A different Super Admin will need to check and approve it before anyone is added to the family tree.',
       confirmLabel: 'Send for approval',
     });
     if (answer === null) return;
@@ -564,10 +631,10 @@ export default function ImportsPage() {
     setBlockerLines([]);
     try {
       const next = await ApiClient.genealogyImports<GenealogyImportPromotionStatus>(
-        `/${encodeURIComponent(batchId)}/promotion/review`,
+        `/${encodeURIComponent(detail.id)}/promotion/review`,
         token,
         'POST',
-        { sourceHash: hash },
+        { sourceHash: detail.sourceHash },
       );
       if (valid(token, e)) {
         setPromotion(next);
@@ -584,7 +651,7 @@ export default function ImportsPage() {
     if (!accessToken || !detail) return;
     const answer = await ask({
       title: 'Approve this family import?',
-      message: 'You are confirming you checked the preview. Nobody is added yet — you can add everything in the next step.',
+      message: 'You are confirming you checked the preview and any same-or-different choices. Nobody is added yet — you can add everything in the next step.',
       confirmLabel: 'Approve import',
     });
     if (answer === null) return;
@@ -615,7 +682,7 @@ export default function ImportsPage() {
     if (!accessToken || !detail) return;
     const answer = await ask({
       title: 'Add everyone to the family tree?',
-      message: 'All people and parent-child links in this batch will be added together as private records. Nobody gets a notification. You can undo this import within 30 days if nothing else depends on it.',
+      message: 'All people, parent-child links, and spouse links in this batch will be added together as private records. Nobody gets a notification. You can undo this import within 30 days if nothing else depends on it.',
       confirmLabel: 'Add to family tree',
     });
     if (answer === null) return;
@@ -635,7 +702,7 @@ export default function ImportsPage() {
       await loadPromotionStatus(detail.id, token, e);
       setNotice({
         type: 'success',
-        text: `Added ${result.createdPersons} ${result.createdPersons === 1 ? 'person' : 'people'} and ${result.createdParentLinks} parent-child ${result.createdParentLinks === 1 ? 'link' : 'links'}. Nobody was notified.`,
+        text: `Added ${result.createdPersons} ${result.createdPersons === 1 ? 'person' : 'people'}, ${result.createdParentLinks} parent-child ${result.createdParentLinks === 1 ? 'link' : 'links'}, and ${result.createdSpouseLinks ?? 0} couple ${(result.createdSpouseLinks ?? 0) === 1 ? 'link' : 'links'}. Nobody was notified.`,
       });
     } catch (x: unknown) {
       if (valid(token, e)) setError(plainImportError(x, 'Could not add this import.'));
@@ -648,7 +715,7 @@ export default function ImportsPage() {
     if (!accessToken || !detail) return;
     const reason = await ask({
       title: 'Undo this import?',
-      message: 'This archives the people added by this batch and removes its parent-child links. Existing people are never touched.',
+      message: 'This archives the people added by this batch and removes its parent-child and couple links. Existing people are never touched.',
       confirmLabel: 'Undo this import',
       danger: true,
       reason: { label: 'Why are you undoing this import?', minLength: 10 },
@@ -670,7 +737,7 @@ export default function ImportsPage() {
       await loadPromotionStatus(detail.id, token, e);
       setNotice({
         type: 'info',
-        text: `Import undone: archived ${result.archivedPersons} ${result.archivedPersons === 1 ? 'person' : 'people'} and removed ${result.removedParentLinks} parent-child ${result.removedParentLinks === 1 ? 'link' : 'links'}.`,
+        text: `Import undone: archived ${result.archivedPersons} ${result.archivedPersons === 1 ? 'person' : 'people'}, removed ${result.removedParentLinks} parent-child ${result.removedParentLinks === 1 ? 'link' : 'links'}, and removed ${result.removedSpouseLinks} couple ${result.removedSpouseLinks === 1 ? 'link' : 'links'}.`,
       });
     } catch (x: unknown) {
       if (!valid(token, e)) return;
@@ -697,10 +764,12 @@ export default function ImportsPage() {
       });
       if (valid(token, e)) {
         setDetail(null);
+        setDuplicates([]);
+        setDraftDecisions({});
         setPromotion(null);
         setEraseReason('');
         setEraseConfirmed(false);
-        setNotice({ type: 'info', text: 'The staged copy was permanently removed. Past check summaries remain.' });
+        setNotice({ type: 'info', text: 'The staged copy and reviewer notes were permanently removed. Past check summaries remain.' });
       }
     } catch (x: unknown) {
       if (valid(token, e)) setError(plainImportError(x, 'Could not remove the staged copy.'));
@@ -735,15 +804,26 @@ export default function ImportsPage() {
     () => (detail ? buildPreviewFromPayload(detail.payload) : null),
     [detail],
   );
-  const duplicateIssues = useMemo(
-    () =>
-      latestRun?.report.issues.filter((i) => i.code === 'TARGET_NAME_DUPLICATE_CANDIDATE') ?? [],
-    [latestRun],
-  );
   const otherIssues = useMemo(
     () =>
       latestRun?.report.issues.filter((i) => i.code !== 'TARGET_NAME_DUPLICATE_CANDIDATE') ?? [],
     [latestRun],
+  );
+  const notesCount = useMemo(
+    () => detail?.payload.persons.filter((p) => Boolean(p.sourceMetadata?.lineageNotes)).length ?? 0,
+    [detail],
+  );
+  const sameChoicesCount = useMemo(
+    () => duplicates.filter((d) => d.decision === 'SAME').length,
+    [duplicates],
+  );
+  const differentChoicesCount = useMemo(
+    () => duplicates.filter((d) => d.decision === 'DIFFERENT').length,
+    [duplicates],
+  );
+  const undecidedCount = useMemo(
+    () => duplicates.filter((d) => !d.decision).length,
+    [duplicates],
   );
 
   if (isLoading) {
@@ -782,14 +862,12 @@ export default function ImportsPage() {
 
   const currentStatus = checkRunLabel(latestRun, promotion);
   const isSameSteward = Boolean(promotion?.stewardId && user?.id === promotion.stewardId);
+  const canEditBatch = promotion?.state !== 'PROMOTED' && promotion?.state !== 'ROLLED_BACK';
   const canSendForApproval =
-    isBranchAdmin &&
+    permitted &&
     !switchOff &&
     Boolean(latestRun?.report.validationPassed) &&
-    (!promotion ||
-      promotion.state === 'NOT_STARTED' ||
-      promotion.state === 'STEWARD_REVIEWED' ||
-      promotion.state === 'APPROVED');
+    (!promotion || promotion.state === 'NOT_STARTED');
   const canApprove =
     isSuperAdmin && !switchOff && promotion?.state === 'STEWARD_REVIEWED' && !isSameSteward;
   const canPromote =
@@ -802,7 +880,7 @@ export default function ImportsPage() {
       <PageHeader
         eyebrow="Family records"
         title="Import a family from a spreadsheet"
-        description="Download the template, fill in rows from the family book, check everything safely, then have a second person approve before anyone is added to the tree."
+        description="Upload up to 2,000 people as one batch — BS birth dates, husband/wife links, and reviewer notes included. Two different people must check and approve before anyone is added."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -857,7 +935,7 @@ export default function ImportsPage() {
           <ErrorState
             title="Could not complete that action"
             message={error}
-            onRetry={isSuperAdmin ? loadBatches : undefined}
+            onRetry={loadBatches}
           />
         )
       )}
@@ -877,138 +955,94 @@ export default function ImportsPage() {
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <p className="font-semibold text-slate-900">1. Fill in rows</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Keep row numbers unique. Nepali digits (०१२३) are understood. Leave birth year blank
-              if you do not know it — never guess.
+              Up to 2,000 people in one file. BS birth year (e.g. 2040) or full BS date (2040-05-12)
+              is saved as given — never converted. Leave blank if unknown.
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <p className="font-semibold text-slate-900">2. Link families by row</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Put a parent&apos;s row number in Father&apos;s row or Mother&apos;s row. Example rows
-              in the template are skipped automatically.
+              Put row numbers in Father&apos;s row, Mother&apos;s row, and Husband/wife&apos;s row.
+              Notes stay with the batch for reviewers only.
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <p className="font-semibold text-slate-900">3. Two people approve</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              A Branch Admin sends the checked batch; a different Super Admin approves it and adds
-              everyone together. Added records stay private and nobody is notified.
+              A Branch Admin or Super Admin checks and sends; a different Super Admin approves and
+              adds everyone together. Records stay private and nobody is notified.
             </p>
           </div>
         </CardContent>
       </Card>
 
-      {/* Branch-admin-only view */}
-      {!isSuperAdmin && isBranchAdmin && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Review an import for your branch</CardTitle>
-            <CardDescription>
-              Uploading spreadsheets and viewing the full batch list require a Super Admin. Paste a
-              batch ID shared with you to check its status.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (lookupBatchId.trim()) void select(lookupBatchId.trim());
-              }}
-            >
-              <Field label="Import batch ID" htmlFor="branch-batch-id" className="min-w-0 flex-1 basis-56">
-                <Input
-                  id="branch-batch-id"
-                  value={lookupBatchId}
-                  onChange={(e) => setLookupBatchId(e.target.value)}
-                  placeholder="Paste the batch ID"
-                />
-              </Field>
-              <Button type="submit" variant="primary" disabled={busy || !lookupBatchId.trim()}>
-                Open batch
-              </Button>
-            </form>
-            {promotion && (
-              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-slate-900">Status</span>
-                  <Badge variant={STATE_BADGE[promotion.state].variant}>
-                    {STATE_BADGE[promotion.state].label}
-                  </Badge>
-                </div>
-                {promotion.stewardAt && (
-                  <p className="text-xs text-slate-600">
-                    Sent by {actorLabel(promotion.stewardId, user?.id)} on{' '}
-                    {formatDateTimeNepal(promotion.stewardAt)}
-                  </p>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Super Admin batch list */}
-      {isSuperAdmin && (
-        busy && catalog.items.length === 0 ? (
-          <div className="space-y-3" aria-label="Loading import batches">
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-          </div>
-        ) : catalog.items.length === 0 ? (
+      {/* Saved batches (scoped to own branch for Branch Admins) */}
+      {busy && catalog.items.length === 0 ? (
+        <div className="space-y-3" aria-label="Loading import batches">
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+        </div>
+      ) : catalog.items.length === 0 ? (
+        detail ? null : (
           <EmptyState
             icon={FileSpreadsheet}
             title="No family imports yet"
-            description="Download the spreadsheet template above, enter a family, and upload the CSV to check it safely."
+            description={
+              isSuperAdmin
+                ? 'Download the spreadsheet template above, enter a family, and upload the CSV to check it safely.'
+                : 'No import batches are waiting for your branch yet.'
+            }
             action={
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  resetUploadForm();
-                  setUploadTab('csv');
-                  setUploadOpen(true);
-                }}
-              >
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                Upload spreadsheet
-              </Button>
+              isSuperAdmin ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    resetUploadForm();
+                    setUploadTab('csv');
+                    setUploadOpen(true);
+                  }}
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  Upload spreadsheet
+                </Button>
+              ) : undefined
             }
           />
-        ) : (
-          <div className="space-y-2.5" aria-label="Saved import batches">
-            {catalog.items.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                disabled={busy}
-                onClick={() => void select(b.id)}
-                className={`flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3.5 text-left text-sm transition disabled:opacity-50 ${
-                  detail?.id === b.id
-                    ? 'border-maroon-500 bg-maroon-50/50'
-                    : 'border-slate-200 bg-white hover:border-maroon-300'
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-900">{b.datasetKey}</p>
-                  <p className="truncate text-xs text-slate-500">
-                    {branchName(b.branchId)} · {formatDateTimeNepal(b.createdAt)}
-                  </p>
-                </div>
-                <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                  <Badge variant="neutral">{b.persons} people</Badge>
-                  <Badge variant="neutral">{b.parentLinks} links</Badge>
-                </span>
-              </button>
-            ))}
-            {catalog.nextAfter && (
-              <Button disabled={busy} variant="outline" size="sm" onClick={() => void loadMore()}>
-                Load more imports
-              </Button>
-            )}
-          </div>
         )
+      ) : (
+        <div className="space-y-2.5" aria-label="Saved import batches">
+          {catalog.items.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void select(b.id)}
+              className={`flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3.5 text-left text-sm transition disabled:opacity-50 ${
+                detail?.id === b.id
+                  ? 'border-maroon-500 bg-maroon-50/50'
+                  : 'border-slate-200 bg-white hover:border-maroon-300'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-slate-900">{b.datasetKey}</p>
+                <p className="truncate text-xs text-slate-500">
+                  {branchName(b.branchId)} · {formatDateTimeNepal(b.createdAt)}
+                </p>
+              </div>
+              <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <Badge variant="neutral">{b.persons} people</Badge>
+                <Badge variant="neutral">{b.parentLinks} links</Badge>
+              </span>
+            </button>
+          ))}
+          {catalog.nextAfter && (
+            <Button disabled={busy} variant="outline" size="sm" onClick={() => void loadMore()}>
+              Load more imports
+            </Button>
+          )}
+        </div>
       )}
 
       {/* Selected batch details */}
@@ -1090,9 +1124,65 @@ export default function ImportsPage() {
                 </ol>
               </div>
 
+              {/* What the approver should look at when waiting for approval */}
+              {promotion?.state === 'STEWARD_REVIEWED' && (
+                <div
+                  className="rounded-xl border border-amber-200 bg-amber-50/70 p-4"
+                  aria-label="What to check before approving"
+                >
+                  <h3 className="text-sm font-semibold text-amber-950">
+                    Waiting for approval — what to check
+                  </h3>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">New people to add</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {latestRun ? latestRun.report.unmappedPersons : detail.persons}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">Matched as same person</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {sameChoicesCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">Marked different</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {differentChoicesCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">Parent-child links</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {detail.parentLinks}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">Husband/wife links</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {detail.payload.unions?.length ?? 0}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5">
+                      <dt className="text-slate-500">Reviewer notes (private)</dt>
+                      <dd className="mt-0.5 text-base font-semibold text-slate-900">
+                        {notesCount}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="mt-2.5 text-xs text-amber-900">
+                    Sent by {actorLabel(promotion.stewardId, user?.id)} on{' '}
+                    {promotion.stewardAt ? formatDateTimeNepal(promotion.stewardAt) : ''}. Everyone
+                    added stays private and nobody receives a notification. Living people without a
+                    birth date, and anyone under 18, get minor protection automatically.
+                  </p>
+                </div>
+              )}
+
               {/* Action bar */}
               <div className="flex flex-wrap items-center gap-2">
-                {promotion?.state !== 'PROMOTED' && promotion?.state !== 'ROLLED_BACK' && (
+                {canEditBatch && (
                   <Button
                     type="button"
                     variant="outline"
@@ -1158,7 +1248,6 @@ export default function ImportsPage() {
                 )}
               </div>
 
-              {/* Helpful plain-language guidance for dual approval */}
               {!switchOff && promotion?.state === 'STEWARD_REVIEWED' && isSameSteward && (
                 <Alert variant="info">
                   You sent this import for approval. A different Super Admin must sign in and
@@ -1166,85 +1255,226 @@ export default function ImportsPage() {
                 </Alert>
               )}
 
-              {!switchOff &&
-                latestRun?.report.validationPassed &&
-                !isBranchAdmin &&
-                (!promotion || promotion.state === 'NOT_STARTED') && (
-                  <Alert variant="info">
-                    This batch passed every check. Next, a Branch Admin for{' '}
-                    <strong>{branchName(detail.branchId)}</strong> must open this page and click{' '}
-                    <strong>Send for approval</strong>. Share this link with them:{' '}
-                    <span className="break-all font-mono text-xs">/imports?batch={detail.id}</span>
-                  </Alert>
-                )}
+              {/* Added / Undone state callout */}
+              {promotion?.state === 'PROMOTED' && (
+                <Alert variant="success">
+                  <strong>Added to the family tree.</strong> Nobody was notified and every new
+                  record stays private.{' '}
+                  {promotion.rollbackDeadline && (
+                    <>You can undo this import until {formatDateTimeNepal(promotion.rollbackDeadline)} if nothing later depends on it.</>
+                  )}
+                </Alert>
+              )}
 
-              {/* Problems from the latest server check */}
-              {latestRun && !latestRun.report.validationPassed && (
-                <div className="space-y-3" aria-label="Problems found">
-                  {duplicateIssues.length > 0 && (
-                    <Alert variant="warning">
-                      <p className="font-semibold">
-                        Possible same person already in this branch ({duplicateIssues.length})
+              {promotion?.state === 'ROLLED_BACK' && (
+                <Alert variant="info">
+                  <strong>This import was undone.</strong> People added by this batch were archived
+                  and its parent-child and couple links were removed. Existing people were not
+                  touched.
+                </Alert>
+              )}
+
+              {/* Possible same person — side-by-side comparison and decision */}
+              {duplicates.length > 0 && (
+                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 sm:p-4" aria-label="Possible same person">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-amber-950">
+                        Possible same person ({duplicates.length})
+                      </h3>
+                      <p className="mt-0.5 text-xs text-amber-900">
+                        {undecidedCount > 0
+                          ? `Choose "Same person" or "Different person" for ${undecidedCount === 1 ? 'this row' : `all ${undecidedCount} undecided rows`} before sending.`
+                          : 'Every match has a decision recorded.'}
                       </p>
-                      <p className="mt-1 text-xs">
-                        The server does not send the existing person&apos;s details or allow marking
-                        a match as &ldquo;different person&rdquo; from here, so these rows are
-                        blocked. Nothing will ever be merged automatically.
-                      </p>
-                      <div className="mt-3 space-y-2">
-                        {duplicateIssues.map((issue, idx) => {
-                          const p = detail.payload.persons.find(
-                            (person) => person.sourceId === issue.sourceId,
-                          );
-                          return (
-                            <div
-                              key={`${issue.sourceId}-${idx}`}
-                              className="grid grid-cols-1 gap-2 rounded-lg border border-amber-200 bg-white p-3 text-xs sm:grid-cols-2"
-                            >
-                              <div>
-                                <p className="font-semibold text-slate-500">In your spreadsheet</p>
-                                <p className="mt-0.5 text-sm font-semibold text-slate-900">
-                                  {p?.nameNepali ?? issue.sourceId}
-                                </p>
-                                {p?.nameEnglish && (
-                                  <p className="text-slate-600">{p.nameEnglish}</p>
+                    </div>
+                    {canEditBatch && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={busy || Object.keys(draftDecisions).length === 0}
+                        onClick={() => void saveChoicesAndCheck()}
+                      >
+                        Save choices &amp; check
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    {duplicates.map((item) => {
+                      const draft = draftDecisions[item.sourceId];
+                      return (
+                        <div
+                          key={item.sourceId}
+                          className="rounded-lg border border-amber-200 bg-white p-3 text-xs"
+                        >
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {/* Source row */}
+                            <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                In your spreadsheet · {item.sourceId}
+                              </p>
+                              <p className="mt-1 break-words text-sm font-semibold text-slate-900">
+                                {item.sourceRow.nameNepali}
+                              </p>
+                              {item.sourceRow.nameEnglish && (
+                                <p className="break-words text-slate-600">{item.sourceRow.nameEnglish}</p>
+                              )}
+                              <dl className="mt-1.5 space-y-0.5 text-slate-600">
+                                <div>Born: {formatBirthSummary(item.sourceRow)}</div>
+                                <div>
+                                  Status:{' '}
+                                  {item.sourceRow.livingStatus === 'DECEASED'
+                                    ? 'Passed away'
+                                    : item.sourceRow.livingStatus === 'LIVING'
+                                      ? 'Living'
+                                      : 'Unknown'}
+                                </div>
+                                <div>
+                                  Parents:{' '}
+                                  {item.sourceRow.parentNames.length > 0
+                                    ? item.sourceRow.parentNames.join(', ')
+                                    : 'Not listed'}
+                                </div>
+                                {item.sourceRow.notes && (
+                                  <div className="break-words">
+                                    Note: {item.sourceRow.notes}
+                                  </div>
                                 )}
-                              </div>
-                              <div>
-                                <p className="font-semibold text-slate-500">Already in the tree</p>
-                                <p className="mt-0.5 text-slate-700">
-                                  Same name exists in {branchName(detail.branchId)}. Check the{' '}
-                                  <Link href="/people" className="font-medium underline">
-                                    People list
-                                  </Link>{' '}
-                                  to compare them, then remove or rename this row in your
-                                  spreadsheet.
-                                </p>
-                              </div>
+                              </dl>
                             </div>
-                          );
-                        })}
-                      </div>
-                    </Alert>
-                  )}
 
-                  {otherIssues.length > 0 && (
-                    <Alert variant="error">
-                      <p className="font-semibold">
-                        {otherIssues.length}{' '}
-                        {otherIssues.length === 1 ? 'problem needs' : 'problems need'} fixing before
-                        this import can continue:
-                      </p>
-                      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
-                        {otherIssues.map((issue, idx) => (
-                          <li key={`${issue.sourceId}-${issue.code}-${idx}`}>
-                            {describeIssue(issue, detail.payload)}
-                          </li>
-                        ))}
-                      </ul>
-                    </Alert>
-                  )}
+                            {/* Candidate existing people */}
+                            <div className="min-w-0 space-y-2">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                Already in {branchName(detail.branchId)}
+                              </p>
+                              {item.candidates.map((cand) => {
+                                const isSelected =
+                                  draft?.decision === 'SAME' &&
+                                  draft.targetPersonId === cand.personId.toLowerCase();
+                                return (
+                                  <div
+                                    key={cand.personId}
+                                    className={`rounded-md border p-2.5 ${
+                                      isSelected
+                                        ? 'border-maroon-500 bg-maroon-50/40'
+                                        : 'border-slate-200 bg-white'
+                                    }`}
+                                  >
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="break-words text-sm font-semibold text-slate-900">
+                                        {cand.nameNepali ?? cand.nameEnglish ?? 'Unnamed record'}
+                                      </span>
+                                      {cand.isClaimed && (
+                                        <Badge variant="warning">Claimed by member</Badge>
+                                      )}
+                                    </div>
+                                    {cand.nameEnglish && cand.nameNepali && (
+                                      <p className="break-words text-slate-600">{cand.nameEnglish}</p>
+                                    )}
+                                    <dl className="mt-1 space-y-0.5 text-slate-600">
+                                      <div>Born: {formatBirthSummary(cand)}</div>
+                                      <div>
+                                        Status:{' '}
+                                        {cand.livingStatus === 'DECEASED'
+                                          ? 'Passed away'
+                                          : cand.livingStatus === 'LIVING'
+                                            ? 'Living'
+                                            : 'Unknown'}
+                                      </div>
+                                      <div>
+                                        Parents:{' '}
+                                        {cand.parentNames.length > 0
+                                          ? cand.parentNames.join(', ')
+                                          : 'Not listed'}
+                                      </div>
+                                    </dl>
+                                    {canEditBatch && (
+                                      <div className="mt-2">
+                                        {cand.isClaimed ? (
+                                          <p className="text-[11px] text-amber-800">
+                                            A member has already claimed this record, so they must
+                                            confirm new parent, child, or spouse links themselves.
+                                          </p>
+                                        ) : (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={isSelected ? 'primary' : 'outline'}
+                                            onClick={() =>
+                                              setDraftDecisions((prev) => ({
+                                                ...prev,
+                                                [item.sourceId]: {
+                                                  decision: 'SAME',
+                                                  targetPersonId: cand.personId.toLowerCase(),
+                                                },
+                                              }))
+                                            }
+                                          >
+                                            {isSelected ? 'Selected: Same person' : 'Same person'}
+                                          </Button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                              {canEditBatch && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={draft?.decision === 'DIFFERENT' ? 'primary' : 'outline'}
+                                  onClick={() =>
+                                    setDraftDecisions((prev) => ({
+                                      ...prev,
+                                      [item.sourceId]: {
+                                        decision: 'DIFFERENT',
+                                        targetPersonId: null,
+                                      },
+                                    }))
+                                  }
+                                >
+                                  {draft?.decision === 'DIFFERENT'
+                                    ? 'Selected: Different person'
+                                    : 'Different person (add as new)'}
+                                </Button>
+                              )}
+
+                              {!canEditBatch && item.decision && (
+                                <Badge variant={item.decision === 'SAME' ? 'info' : 'neutral'}>
+                                  {item.decision === 'SAME'
+                                    ? 'Marked same person'
+                                    : 'Marked different person'}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
+
+              {/* Other problems from the latest server check */}
+              {latestRun && otherIssues.length > 0 && (
+                <Alert variant="error">
+                  <p className="font-semibold">
+                    {otherIssues.length}{' '}
+                    {otherIssues.length === 1 ? 'problem needs' : 'problems need'} fixing before
+                    this import can continue:
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                    {otherIssues.map((issue, idx) => (
+                      <li key={`${issue.sourceId}-${issue.code}-${idx}`}>
+                        {describeIssue(issue, detail.payload)}
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
               )}
 
               {/* Family-by-family preview */}
@@ -1253,46 +1483,49 @@ export default function ImportsPage() {
                 <FamilyPreview families={stagedPreview.families} />
               </div>
 
-              {/* Remove staged copy (kept secondary) */}
-              <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                <summary className="cursor-pointer font-medium text-slate-700">
-                  Remove staged copy
-                </summary>
-                <div className="mt-3 space-y-3">
-                  <p className="text-slate-600">
-                    Permanently erases the uploaded file from staging. Check summaries stay for
-                    record-keeping. This does not remove anyone already added to the family tree.
-                  </p>
-                  <Field label="Reason" htmlFor="erase-reason" hint="At least 10 characters.">
-                    <Textarea
-                      id="erase-reason"
-                      rows={2}
-                      minLength={10}
-                      maxLength={1000}
-                      value={eraseReason}
-                      onChange={(e) => setEraseReason(e.target.value)}
-                    />
-                  </Field>
-                  <label className="flex items-start gap-2 text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={eraseConfirmed}
-                      onChange={(e) => setEraseConfirmed(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-maroon-700 focus:ring-maroon-600"
-                    />
-                    <span>I understand the staged file cannot be restored.</span>
-                  </label>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    disabled={busy || !eraseConfirmed || eraseReason.trim().length < 10}
-                    onClick={() => void erasePayload()}
-                  >
-                    Remove staged copy
-                  </Button>
-                </div>
-              </details>
+              {/* Remove staged copy (Super Admin only, kept secondary) */}
+              {isSuperAdmin && (
+                <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-slate-700">
+                    Remove staged copy and reviewer notes
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    <p className="text-slate-600">
+                      Permanently erases the uploaded file and reviewer notes from staging. Check
+                      summaries stay for record-keeping. This does not remove anyone already added
+                      to the family tree.
+                    </p>
+                    <Field label="Reason" htmlFor="erase-reason" hint="At least 10 characters.">
+                      <Textarea
+                        id="erase-reason"
+                        rows={2}
+                        minLength={10}
+                        maxLength={1000}
+                        value={eraseReason}
+                        onChange={(e) => setEraseReason(e.target.value)}
+                      />
+                    </Field>
+                    <label className="flex items-start gap-2 text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={eraseConfirmed}
+                        onChange={(e) => setEraseConfirmed(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-maroon-700 focus:ring-maroon-600"
+                      />
+                      <span>I understand the staged file cannot be restored.</span>
+                    </label>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={busy || !eraseConfirmed || eraseReason.trim().length < 10}
+                      onClick={() => void erasePayload()}
+                    >
+                      Remove staged copy
+                    </Button>
+                  </div>
+                </details>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1303,7 +1536,7 @@ export default function ImportsPage() {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         title="Upload a family spreadsheet"
-        description="Nothing changes in the live family tree until a second person approves and adds it."
+        description="Everything in your file uploads as one batch. Nothing changes in the live family tree until a second person approves and adds it."
         variant="drawer"
         size="lg"
         isDirty={Boolean(parsedSheet || sourceJson.trim())}
@@ -1331,7 +1564,7 @@ export default function ImportsPage() {
                 accept=".csv,text/csv"
                 disabled={busy || checkingSheet}
                 label="Choose CSV file"
-                helperText="Up to 2,000 rows. UTF-8 CSV from Excel or Google Sheets."
+                helperText="Up to 2,000 people in one batch. UTF-8 CSV from Excel or Google Sheets."
                 fileName={csvFileName}
                 onChange={(e) => void handleCsvSelect(e.target.files?.[0])}
                 onClear={resetUploadForm}
@@ -1350,6 +1583,9 @@ export default function ImportsPage() {
                       )}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
+                      BS birth dates, husband/wife links, and reviewer notes are included in this
+                      single batch. Notes stay private for reviewers and are never published on the
+                      person.{' '}
                       {parsedSheet.skippedExamples > 0 &&
                         `${parsedSheet.skippedExamples} example row${parsedSheet.skippedExamples === 1 ? '' : 's'} skipped. `}
                       {parsedSheet.skippedBlankRows > 0 &&
@@ -1394,61 +1630,6 @@ export default function ImportsPage() {
                           </li>
                         ))}
                       </ul>
-                    </Alert>
-                  )}
-
-                  {hasExtras && (
-                    <Alert variant="info">
-                      <p className="font-semibold">
-                        Extra details kept safe ({parsedSheet.extrasCount.birthYears} birth{' '}
-                        {parsedSheet.extrasCount.birthYears === 1 ? 'year' : 'years'},{' '}
-                        {parsedSheet.extrasCount.couples}{' '}
-                        {parsedSheet.extrasCount.couples === 1 ? 'couple' : 'couples'},{' '}
-                        {parsedSheet.extrasCount.notes}{' '}
-                        {parsedSheet.extrasCount.notes === 1 ? 'note' : 'notes'})
-                      </p>
-                      <p className="mt-1 text-xs">
-                        The server currently adds people and parent-child links automatically. BS
-                        birth years, couple links, and notes are shown in the preview below and held
-                        back unless you tick the box to stage them for manual review.
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            downloadCsv(
-                              'family-kept-details.csv',
-                              buildKeptDetailsCsv(parsedSheet),
-                            )
-                          }
-                        >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          Save copy with all notes &amp; years
-                        </Button>
-                      </div>
-                      <label className="mt-2.5 flex items-start gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={includeExtras}
-                          onChange={(e) => setIncludeExtras(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 text-maroon-700 focus:ring-maroon-600"
-                        />
-                        <span>
-                          Include BS years, couples, and notes in the staged file (marks those rows
-                          for manual review before adding).
-                        </span>
-                      </label>
-                    </Alert>
-                  )}
-
-                  {splitPreview && splitPreview.batches.length > 1 && (
-                    <Alert variant="warning">
-                      This file has {activeRows.length} people. The server accepts up to 200 people
-                      per batch, so it will be uploaded as {splitPreview.batches.length} separate
-                      batches in generation order. Parent links across parts must be linked after
-                      the earlier part is added.
                     </Alert>
                   )}
 
@@ -1556,7 +1737,7 @@ export default function ImportsPage() {
                 accept=".json,application/json"
                 disabled={busy}
                 label="Choose JSON file"
-                helperText="Maximum size: 1 MB"
+                helperText="Maximum size: 8 MB"
                 fileName={sourceJsonFileName}
                 onChange={(e) => void handleJsonSelect(e.target.files?.[0])}
                 onClear={() => {
@@ -1570,7 +1751,7 @@ export default function ImportsPage() {
                   required
                   disabled={busy}
                   value={sourceJson}
-                  maxLength={1048576}
+                  maxLength={8388608}
                   onChange={(e) => setSourceJson(e.target.value)}
                   rows={8}
                   className="font-mono text-xs"

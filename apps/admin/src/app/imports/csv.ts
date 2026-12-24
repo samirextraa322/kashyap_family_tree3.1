@@ -6,8 +6,9 @@ import type {
 } from '@kashyap/contracts';
 
 export const MAX_CSV_ROWS = 2000;
-export const SERVER_MAX_PERSONS_PER_BATCH = 200;
-export const SERVER_MAX_LINKS_PER_BATCH = 400;
+export const SERVER_MAX_PERSONS_PER_BATCH = 2000;
+export const SERVER_MAX_LINKS_PER_BATCH = 4000;
+export const SERVER_MAX_UNIONS_PER_BATCH = 2000;
 export const TEMPLATE_FILENAME = 'family-import-template.csv';
 
 export const CSV_HEADERS = [
@@ -30,6 +31,7 @@ export type CsvColumnKey =
   | 'gender'
   | 'livingStatus'
   | 'birthYearBs'
+  | 'deathYearBs'
   | 'fatherRow'
   | 'motherRow'
   | 'spouseRow'
@@ -50,9 +52,20 @@ const HEADER_ALIASES: Record<CsvColumnKey, string[]> = {
   birthYearBs: [
     'birth year (bs)',
     'birth year bs',
+    'birth date (bs)',
+    'birth date bs',
     'birth year',
     'bs birth year',
     'born (bs)',
+  ],
+  deathYearBs: [
+    'death year (bs)',
+    'death year bs',
+    'death date (bs)',
+    'death date bs',
+    'death year',
+    'bs death year',
+    'died (bs)',
   ],
   fatherRow: ["father's row", 'fathers row', 'father row', 'father'],
   motherRow: ["mother's row", 'mothers row', 'mother row', 'mother'],
@@ -78,6 +91,9 @@ export interface SpreadsheetPersonRow {
   gender: 'MALE' | 'FEMALE' | 'OTHER' | 'UNKNOWN';
   livingStatus: 'LIVING' | 'DECEASED' | 'UNKNOWN';
   birthYearBs?: number;
+  birthDateBs?: string;
+  deathYearBs?: number;
+  deathDateBs?: string;
   fatherRow?: number;
   motherRow?: number;
   spouseRow?: number;
@@ -591,6 +607,7 @@ export function parseFamilyCsv(rawText: string): ParsedFamilySpreadsheet {
       gender: cell(cells, 'gender'),
       livingStatus: cell(cells, 'livingStatus'),
       birthYearBs: cell(cells, 'birthYearBs'),
+      deathYearBs: cell(cells, 'deathYearBs'),
       fatherRow: cell(cells, 'fatherRow'),
       motherRow: cell(cells, 'motherRow'),
       spouseRow: cell(cells, 'spouseRow'),
@@ -679,21 +696,73 @@ export function parseFamilyCsv(rawText: string): ParsedFamilySpreadsheet {
       });
     }
 
-    let birthYearBs: number | undefined;
-    const rawBirth = values.birthYearBs.trim();
-    if (rawBirth) {
-      const parsedYear = parsePositiveInt(rawBirth);
+    const parseBsDateOrYear = (
+      raw: string,
+      label: string,
+    ): { year?: number; exact?: string } => {
+      const normalized = normalizeDigits(raw).trim();
+      if (!normalized) return {};
+      const fullMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
+      if (fullMatch) {
+        const y = Number(fullMatch[1]);
+        const m = Number(fullMatch[2]);
+        const d = Number(fullMatch[3]);
+        if (y < 1500 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 32) {
+          problems.push({
+            rowNumber,
+            lineNumber,
+            name: displayName,
+            kind: 'error',
+            message: `${rowLabel(rowNumber, displayName)}: ${label} "${normalized}" is not a valid Bikram Sambat date (YYYY-MM-DD).`,
+          });
+          return {};
+        }
+        return { year: y, exact: normalized };
+      }
+      const parsedYear = parsePositiveInt(normalized);
       if (parsedYear === null || parsedYear < 1500 || parsedYear > 2200) {
         problems.push({
           rowNumber,
           lineNumber,
           name: displayName,
           kind: 'error',
-          message: `${rowLabel(rowNumber, displayName)}: Birth year (BS) "${rawBirth}" must be a year between 1500 and 2200, or leave blank.`,
+          message: `${rowLabel(rowNumber, displayName)}: ${label} "${raw.trim()}" must be a BS year (1500–2200) or full BS date (YYYY-MM-DD), or leave blank.`,
         });
-      } else {
-        birthYearBs = parsedYear;
+        return {};
       }
+      return { year: parsedYear };
+    };
+
+    const parsedBirth = parseBsDateOrYear(values.birthYearBs, 'Birth year/date (BS)');
+    const birthYearBs = parsedBirth.year;
+    const birthDateBs = parsedBirth.exact;
+    const parsedDeath = parseBsDateOrYear(values.deathYearBs, 'Death year/date (BS)');
+    const deathYearBs = parsedDeath.year;
+    const deathDateBs = parsedDeath.exact;
+
+    if (birthYearBs !== undefined && deathYearBs !== undefined) {
+      const invalidOrder =
+        birthDateBs && deathDateBs
+          ? deathDateBs < birthDateBs
+          : deathYearBs < birthYearBs;
+      if (invalidOrder) {
+        problems.push({
+          rowNumber,
+          lineNumber,
+          name: displayName,
+          kind: 'error',
+          message: `${rowLabel(rowNumber, displayName)}: death date cannot be earlier than birth date.`,
+        });
+      }
+    }
+    if ((deathYearBs !== undefined || deathDateBs !== undefined) && living.value === 'LIVING') {
+      problems.push({
+        rowNumber,
+        lineNumber,
+        name: displayName,
+        kind: 'error',
+        message: `${rowLabel(rowNumber, displayName)}: has a death date while marked as Living.`,
+      });
     }
 
     const parseRef = (raw: string, label: string): number | undefined => {
@@ -748,6 +817,9 @@ export function parseFamilyCsv(rawText: string): ParsedFamilySpreadsheet {
       gender: gender.value,
       livingStatus: living.value,
       ...(birthYearBs !== undefined ? { birthYearBs } : {}),
+      ...(birthDateBs !== undefined ? { birthDateBs } : {}),
+      ...(deathYearBs !== undefined ? { deathYearBs } : {}),
+      ...(deathDateBs !== undefined ? { deathDateBs } : {}),
       ...(fatherRow !== undefined ? { fatherRow } : {}),
       ...(motherRow !== undefined ? { motherRow } : {}),
       ...(spouseRow !== undefined ? { spouseRow } : {}),
@@ -824,7 +896,7 @@ export function parseFamilyCsv(rawText: string): ParsedFamilySpreadsheet {
   const { couples, families } = buildCouplesAndFamilies(rows);
 
   const extrasCount = {
-    birthYears: rows.filter((r) => r.birthYearBs !== undefined).length,
+    birthYears: rows.filter((r) => r.birthYearBs !== undefined || r.birthDateBs !== undefined).length,
     couples: couples.length,
     notes: rows.filter((r) => r.notes !== undefined).length,
   };
@@ -849,7 +921,6 @@ export interface BuildPayloadOptions {
   branchId: string;
   sourceDescription: string;
   livingConsentConfirmed: boolean;
-  includeExtrasAsReviewOnly?: boolean;
   skipRows?: Set<number>;
 }
 
@@ -863,6 +934,11 @@ export function sanitizeDatasetKey(raw: string): string {
   return cleaned || `FAMILY_${Date.now()}`;
 }
 
+/**
+ * Builds ONE batch payload (up to 2,000 people, 4,000 parent links, 2,000 spouse links).
+ * Includes BS birth/death dates verbatim (never converted), explicit spouse links,
+ * and reviewer notes (kept with the batch, never published on the person).
+ */
 export function buildImportPayload(
   parsed: ParsedFamilySpreadsheet,
   opts: BuildPayloadOptions,
@@ -890,13 +966,18 @@ export function buildImportPayload(
       verification: 'VERIFIED',
       visibility: 'PRIVATE',
     };
-    if (opts.includeExtrasAsReviewOnly) {
-      if (r.birthYearBs !== undefined) {
-        person.birth = { value: String(r.birthYearBs), calendar: 'BS', precision: 'YEAR' };
-      }
-      if (r.notes) {
-        person.sourceMetadata = { lineageNotes: r.notes };
-      }
+    if (r.birthDateBs) {
+      person.birth = { value: r.birthDateBs, calendar: 'BS', precision: 'EXACT' };
+    } else if (r.birthYearBs !== undefined) {
+      person.birth = { value: String(r.birthYearBs), calendar: 'BS', precision: 'YEAR' };
+    }
+    if (r.deathDateBs) {
+      person.death = { value: r.deathDateBs, calendar: 'BS', precision: 'EXACT' };
+    } else if (r.deathYearBs !== undefined) {
+      person.death = { value: String(r.deathYearBs), calendar: 'BS', precision: 'YEAR' };
+    }
+    if (r.notes) {
+      person.sourceMetadata = { lineageNotes: r.notes };
     }
     return person;
   });
@@ -925,6 +1006,29 @@ export function buildImportPayload(
     }
   }
 
+  // Only explicit spouse rows become ordinary spouse links (never inferred from sharing a child).
+  const unionKeys = new Set<string>();
+  const unions: GenealogyImportUnion[] = [];
+  for (const r of kept) {
+    if (r.spouseRow === undefined || !keptSet.has(r.spouseRow) || r.spouseRow === r.rowNumber) continue;
+    const lo = Math.min(r.rowNumber, r.spouseRow);
+    const hi = Math.max(r.rowNumber, r.spouseRow);
+    const key = `${lo}:${hi}`;
+    if (unionKeys.has(key)) continue;
+    unionKeys.add(key);
+    if (unions.length < SERVER_MAX_UNIONS_PER_BATCH) {
+      unions.push({
+        sourceId: `U-${lo}-${hi}`,
+        partner1SourceId: `R-${lo}`,
+        partner2SourceId: `R-${hi}`,
+        unionType: 'MARRIAGE',
+        status: 'CURRENT',
+        sourceRef: 'SHEET-1',
+        visibility: 'PRIVATE',
+      });
+    }
+  }
+
   const payload: GenealogyImportPayload = {
     schemaVersion: 1,
     datasetKey: sanitizeDatasetKey(opts.datasetKey),
@@ -932,133 +1036,10 @@ export function buildImportPayload(
     sourceDescription: opts.sourceDescription.trim().slice(0, 1000),
     persons,
     parentLinks,
+    ...(unions.length > 0 ? { unions } : {}),
   };
 
-  if (opts.includeExtrasAsReviewOnly && parsed.couples.length > 0) {
-    const unions: GenealogyImportUnion[] = parsed.couples
-      .filter((c) => keptSet.has(c.partnerA) && keptSet.has(c.partnerB))
-      .slice(0, 200)
-      .map((c) => ({
-        sourceId: `U-${c.partnerA}-${c.partnerB}`,
-        partner1SourceId: `R-${c.partnerA}`,
-        partner2SourceId: `R-${c.partnerB}`,
-        unionType: 'MARRIAGE',
-        status: 'CURRENT',
-        sourceRef: 'SHEET-1',
-        visibility: 'PRIVATE',
-      }));
-    if (unions.length > 0) payload.unions = unions;
-  }
-
   return payload;
-}
-
-export interface SplitBatchResult {
-  batches: Array<{
-    partNumber: number;
-    totalParts: number;
-    payload: GenealogyImportPayload;
-    rowNumbers: number[];
-    crossBatchParents: Array<{ childRow: number; parentRow: number; role: 'father' | 'mother' }>;
-  }>;
-}
-
-/**
- * Splits a parsed spreadsheet (up to 2,000 rows) into server-sized batches
- * of at most 200 people and 400 parent links in generation order (parents first).
- * Reports any parent link that crosses a batch boundary so nothing is silently dropped.
- */
-export function splitIntoServerBatches(
-  parsed: ParsedFamilySpreadsheet,
-  opts: BuildPayloadOptions,
-): SplitBatchResult {
-  const skip = opts.skipRows ?? new Set<number>();
-  const ordered = parsed.rows
-    .filter((r) => !skip.has(r.rowNumber))
-    .slice()
-    .sort((a, b) => a.generation - b.generation || a.rowNumber - b.rowNumber);
-
-  const chunks: SpreadsheetPersonRow[][] = [];
-  for (let i = 0; i < ordered.length; i += SERVER_MAX_PERSONS_PER_BATCH) {
-    chunks.push(ordered.slice(i, i + SERVER_MAX_PERSONS_PER_BATCH));
-  }
-
-  const totalParts = Math.max(1, chunks.length);
-  const batches = chunks.map((chunk, idx) => {
-    const partNumber = idx + 1;
-    const chunkRowSet = new Set(chunk.map((r) => r.rowNumber));
-    const subset: ParsedFamilySpreadsheet = {
-      ...parsed,
-      rows: chunk,
-      couples: parsed.couples.filter((c) => chunkRowSet.has(c.partnerA) && chunkRowSet.has(c.partnerB)),
-    };
-    const crossBatchParents: Array<{
-      childRow: number;
-      parentRow: number;
-      role: 'father' | 'mother';
-    }> = [];
-    for (const r of chunk) {
-      if (r.fatherRow !== undefined && !skip.has(r.fatherRow) && !chunkRowSet.has(r.fatherRow)) {
-        crossBatchParents.push({ childRow: r.rowNumber, parentRow: r.fatherRow, role: 'father' });
-      }
-      if (r.motherRow !== undefined && !skip.has(r.motherRow) && !chunkRowSet.has(r.motherRow)) {
-        crossBatchParents.push({ childRow: r.rowNumber, parentRow: r.motherRow, role: 'mother' });
-      }
-    }
-    const baseKey = sanitizeDatasetKey(opts.datasetKey);
-    const datasetKey = totalParts === 1 ? baseKey : `${baseKey.slice(0, 62)}_P${partNumber}`;
-    return {
-      partNumber,
-      totalParts,
-      payload: buildImportPayload(subset, { ...opts, datasetKey, skipRows: new Set() }),
-      rowNumbers: chunk.map((r) => r.rowNumber),
-      crossBatchParents,
-    };
-  });
-
-  return { batches };
-}
-
-/**
- * Exports rows (including BS birth years, spouse links, and notes) as a safe CSV
- * with BOM and formula-injection escaping so nothing is lost when sending
- * promotable people + parent links to the server.
- */
-export function buildKeptDetailsCsv(parsed: ParsedFamilySpreadsheet): string {
-  const lines = [CSV_HEADERS.map(csvEscapeCell).join(',')];
-  for (const r of parsed.rows) {
-    const genderLabel =
-      r.gender === 'MALE'
-        ? 'Male'
-        : r.gender === 'FEMALE'
-          ? 'Female'
-          : r.gender === 'OTHER'
-            ? 'Other'
-            : '';
-    const livingLabel =
-      r.livingStatus === 'LIVING'
-        ? 'Living'
-        : r.livingStatus === 'DECEASED'
-          ? 'Passed away'
-          : '';
-    lines.push(
-      [
-        r.rowNumber,
-        r.nameNepali,
-        r.nameEnglish ?? '',
-        genderLabel,
-        livingLabel,
-        r.birthYearBs ?? '',
-        r.fatherRow ?? '',
-        r.motherRow ?? '',
-        r.spouseRow ?? '',
-        r.notes ?? '',
-      ]
-        .map(csvEscapeCell)
-        .join(','),
-    );
-  }
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
 export function formatSummaryLine(people: number, couples: number, generations: number): string {
@@ -1086,9 +1067,17 @@ export function buildPreviewFromPayload(payload: GenealogyImportPayload): {
 
   const rows: SpreadsheetPersonRow[] = payload.persons.map((p, idx) => {
     const rowNumber = idToRow.get(p.sourceId) ?? idx + 1;
+    const birthDateBs =
+      p.birth?.calendar === 'BS' && p.birth.precision === 'EXACT' ? p.birth.value : undefined;
     const birthYearBs =
-      p.birth?.calendar === 'BS' && /^\d{4}$/.test(p.birth.value)
-        ? Number(p.birth.value)
+      p.birth?.calendar === 'BS' && /^\d{4}/.test(p.birth.value)
+        ? Number(p.birth.value.slice(0, 4))
+        : undefined;
+    const deathDateBs =
+      p.death?.calendar === 'BS' && p.death.precision === 'EXACT' ? p.death.value : undefined;
+    const deathYearBs =
+      p.death?.calendar === 'BS' && /^\d{4}/.test(p.death.value)
+        ? Number(p.death.value.slice(0, 4))
         : undefined;
     const gender: SpreadsheetPersonRow['gender'] =
       p.gender === 'MALE' || p.gender === 'FEMALE' || p.gender === 'OTHER'
@@ -1106,6 +1095,9 @@ export function buildPreviewFromPayload(payload: GenealogyImportPayload): {
       gender,
       livingStatus,
       ...(birthYearBs !== undefined ? { birthYearBs } : {}),
+      ...(birthDateBs !== undefined ? { birthDateBs } : {}),
+      ...(deathYearBs !== undefined ? { deathYearBs } : {}),
+      ...(deathDateBs !== undefined ? { deathDateBs } : {}),
       ...(p.sourceMetadata?.lineageNotes ? { notes: p.sourceMetadata.lineageNotes } : {}),
       generation: p.generation,
       sourceId: p.sourceId,

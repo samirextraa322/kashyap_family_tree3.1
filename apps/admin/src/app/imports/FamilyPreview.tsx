@@ -14,6 +14,17 @@ function PersonChip({ person }: { person: SpreadsheetPersonRow }) {
       : person.livingStatus === 'LIVING'
         ? 'Living'
         : null;
+  const birthLabel = person.birthDateBs
+    ? `b. ${person.birthDateBs} BS`
+    : person.birthYearBs
+      ? `b. ${person.birthYearBs} BS`
+      : null;
+  const deathLabel = person.deathDateBs
+    ? `d. ${person.deathDateBs} BS`
+    : person.deathYearBs
+      ? `d. ${person.deathYearBs} BS`
+      : null;
+
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -24,9 +35,8 @@ function PersonChip({ person }: { person: SpreadsheetPersonRow }) {
         {person.nameEnglish && (
           <span className="break-words text-xs text-slate-600">({person.nameEnglish})</span>
         )}
-        {person.birthYearBs && (
-          <Badge variant="neutral">b. {person.birthYearBs} BS</Badge>
-        )}
+        {birthLabel && <Badge variant="neutral">{birthLabel}</Badge>}
+        {deathLabel && <Badge variant="neutral">{deathLabel}</Badge>}
         {status && (
           <Badge variant={person.livingStatus === 'DECEASED' ? 'neutral' : 'info'}>
             {status}
@@ -34,7 +44,9 @@ function PersonChip({ person }: { person: SpreadsheetPersonRow }) {
         )}
       </div>
       {person.notes && (
-        <p className="mt-0.5 break-words text-xs text-slate-500">{person.notes}</p>
+        <p className="mt-0.5 break-words text-xs text-slate-500">
+          <span className="font-medium text-slate-600">Reviewer note:</span> {person.notes}
+        </p>
       )}
     </div>
   );

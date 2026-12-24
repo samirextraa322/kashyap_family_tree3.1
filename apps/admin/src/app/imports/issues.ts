@@ -9,32 +9,48 @@ const ISSUE_SENTENCES: Record<string, string> = {
   COMBINED_TARGET_PARENT_CYCLE:
     'creates a family loop with people already in the family tree.',
   SELF_PARENT: 'cannot be listed as their own parent.',
-  DANGLING_PERSON_REFERENCE: 'points to a parent row that does not exist in this batch.',
+  SELF_UNION: 'cannot be listed as their own husband or wife.',
+  DANGLING_PERSON_REFERENCE: 'points to a row that does not exist in this spreadsheet.',
   CONSENT_REVIEW_REQUIRED:
     'needs confirmation that this living person agreed to be added.',
   VERIFICATION_REQUIRED: 'needs to be verified before adding to the family tree.',
   RELATIONSHIP_VERIFICATION_REQUIRED: 'has a parent-child link that needs verification.',
   PRIVACY_REVIEW_REQUIRED: 'must stay private when added.',
   TARGET_NAME_DUPLICATE_CANDIDATE:
-    'someone with this same name is already in this branch. The server cannot merge automatically or show both records here, so this row is blocked.',
+    'someone with this same name is already in this branch. Choose "Same person" or "Different person" below before sending.',
   SOURCE_NAME_DUPLICATE_CANDIDATE:
     'another row in this spreadsheet has the same Nepali name.',
   TARGET_INELIGIBLE: 'the linked person in the tree is archived or in another branch.',
   TARGET_NOT_FOUND: 'the linked person could not be found in the family tree.',
   DUPLICATE_SOURCE_ID: 'this row number appears more than once.',
   DUPLICATE_PARENT_PAIR: 'the same parent-child link appears twice.',
+  DUPLICATE_UNION_PAIR: 'this couple is already linked (in this spreadsheet or in the family tree).',
   DUPLICATE_TARGET_MAPPING: 'two rows point to the same existing person.',
   UNSUPPORTED_GENDER: 'has an unrecognised gender value.',
   UNSUPPORTED_LIVING_STATUS: 'has an unrecognised living status value.',
   DEATH_STATUS_CONFLICT: 'has a death date while marked as living.',
   DATE_AUTHORITY_REVIEW_REQUIRED:
-    'BS or approximate dates are held for manual review and are not added automatically yet.',
-  INVALID_AD_DATE: 'has an invalid calendar date.',
+    'uses a date type (such as Tithi or approximate) held for manual review.',
+  INVALID_AD_DATE: 'has an invalid Gregorian calendar date.',
+  INVALID_BS_DATE: 'has an invalid Bikram Sambat (BS) date.',
+  BIRTH_DATE_IN_FUTURE: 'has a birth date in the future.',
+  DEATH_DATE_IN_FUTURE: 'has a death date in the future.',
   DEATH_BEFORE_BIRTH: 'has a death date earlier than the birth date.',
+  SAME_TARGET_CLAIMED:
+    'cannot be linked as the same person because a member has already claimed that record. The member must confirm new family links themselves.',
+  PARENT_CHILD_AGE_GAP: 'has a parent-child age gap outside 15 to 60 years.',
+  SAME_SEX_BIOLOGICAL_PARENT:
+    'already has a biological parent of the same kind (both male or both female).',
+  SECOND_BIOLOGICAL_PARENT_UNCERTAIN:
+    'cannot confirm a second biological parent because one parent has no gender recorded.',
+  TOO_MANY_PARENTS: 'would have more than two biological parents.',
+  SPOUSE_IS_PARENT_CHILD:
+    'cannot be linked as husband/wife because they are already linked as parent and child.',
+  MULTIPLE_CURRENT_SPOUSES: 'already has a current husband or wife recorded.',
   UNION_SOURCE_REVIEW_REQUIRED:
-    'couple links are held for manual review — they are not added automatically yet.',
+    'carries ceremony, date, or type claims held for manual review.',
   PERSON_SOURCE_METADATA_REVIEW_REQUIRED:
-    'notes are held for manual review — they are not added automatically yet.',
+    'contains extra source details held for manual review.',
   CROSS_BATCH_SOURCE_ID_RECONCILIATION_REQUIRED:
     'this row number was already used in another batch for this branch.',
   CROSS_BATCH_TARGET_MAPPING_RECONCILIATION_REQUIRED:
@@ -54,6 +70,10 @@ function rowFromSourceId(sourceId: string): string | null {
   if (linkMatch) {
     const role = linkMatch[2] === 'F' ? "father's link" : "mother's link";
     return `Row ${linkMatch[1]} (${role})`;
+  }
+  const unionMatch = /^U-(\d+)-(\d+)$/.exec(sourceId);
+  if (unionMatch) {
+    return `Couple (Row ${unionMatch[1]} & Row ${unionMatch[2]})`;
   }
   return null;
 }
@@ -134,8 +154,11 @@ export function plainImportError(err: unknown, fallback = 'That did not work. Pl
   if (msg.includes('A different person must approve')) {
     return 'A different Super Admin must approve this import. The person who sent it cannot approve their own batch.';
   }
-  if (msg.includes('Data steward authority for this branch required')) {
-    return 'Only a Branch Admin assigned to this branch can send this import for approval.';
+  if (msg.includes('Staged batch not found')) {
+    return 'This import batch was not found in your branch.';
+  }
+  if (msg.includes('already claimed their own record')) {
+    return 'This person has already claimed their own record. A member must confirm new parent, child, or spouse links themselves, so this row cannot be linked as the same person here.';
   }
   if (msg.includes('Import promotion is not available')) {
     return 'Adding imported families to the live tree is currently turned off. You can still upload and check spreadsheets.';
