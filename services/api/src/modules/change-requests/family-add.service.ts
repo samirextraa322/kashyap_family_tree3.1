@@ -6,7 +6,7 @@ import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
-import { accountBirthRange, DuplicateService, LinkService, minorFromBirthFacts } from '../genealogy';
+import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts } from '../genealogy';
 import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
 import type { ChangeRequestRecord } from './change-requests.service';
@@ -370,8 +370,13 @@ export class FamilyAddService {
           birthSource: 'self_reported',
           trust: 'mutual_consent',
           minorProtected:
-            proposal.type !== 'ADD_PARENT' && changes.livingStatus !== 'DECEASED' &&
-            minorFromBirthFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs)) !== false,
+            proposal.type !== 'ADD_PARENT' &&
+            isMinorProtectedOnCreate({
+              livingStatus: changes.livingStatus,
+              birthDateAd: changes.birthDateAd,
+              birthDateBs: changes.birthDateBs,
+              birthYearBs: bsYear(changes.birthDateBs, changes.birthYearBs),
+            }),
         },
       });
       await client.query(
