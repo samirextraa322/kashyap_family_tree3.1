@@ -170,7 +170,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _conversations = [];
   final _query = TextEditingController();
   SocialAccess _access = SocialAccess.checking;
@@ -179,6 +179,12 @@ class _ChatScreenState extends State<ChatScreen> {
   String _userId = '';
   late final int _session;
   int _loadRevision = 0;
+  // Nothing tells the phone that someone made a group or wrote first, so the
+  // open list asks again by itself.
+  static const _refreshEvery = Duration(seconds: 8);
+  Timer? _refresher;
+  bool _refreshing = false;
+  bool _foreground = true;
 
   bool get _current => mounted &&
       widget.apiService.pushSessionGeneration == _session;
@@ -188,7 +194,36 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _session = widget.apiService.pushSessionGeneration;
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _refresher = Timer.periodic(_refreshEvery, (_) => unawaited(_refresh()));
     _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) unawaited(_refresh());
+  }
+
+  /// Quietly: no spinner, and a failure keeps the list already on screen.
+  Future<void> _refresh() async {
+    if (!_current || !_foreground || _refreshing || _busy ||
+        _access != SocialAccess.admitted ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _refreshing = true;
+    final revision = _loadRevision;
+    try {
+      final rows = await widget.apiService.requestJson('/chat/conversations',
+          boundAccountId: widget.apiService.chatAccountId);
+      if (!_current || revision != _loadRevision || rows is! List) return;
+      setState(() => _conversations = rows.cast<Map<String, dynamic>>());
+    } catch (_) {
+      // The next turn, or pulling down, asks again.
+    } finally {
+      _refreshing = false;
+    }
   }
 
   void _sessionChanged() {
@@ -204,6 +239,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _refresher?.cancel();
     _query.dispose();
     super.dispose();
   }
