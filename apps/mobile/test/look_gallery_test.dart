@@ -288,6 +288,61 @@ class _CodeGalleryApi extends GalleryApi {
   }
 }
 
+/// The server with remembrance days on. Made-up names, days and places.
+class _ShraddhaGalleryApi extends GalleryApi {
+  _ShraddhaGalleryApi({required super.fixture, this.given = true});
+
+  final bool given;
+
+  @override
+  Future<Capabilities> capabilities() async =>
+      const Capabilities(bsConversionApproved: true, shraddhaReminders: true);
+
+  @override
+  Future<dynamic> requestJson(String path,
+      {String method = 'GET',
+      Map<String, dynamic>? data,
+      String? boundAccountId}) async {
+    final day = <String, dynamic>{
+      'id': 'day-1',
+      'version': 1,
+      'calendar': 'BS',
+      'dateBs': '2083-09-14',
+      'dateAd': '2026-12-29',
+      'daysAway': 5,
+      'time': '10:30',
+      'place': fixture.nepali ? 'पाटनको घर' : 'The house in Patan',
+      'note': fixture.nepali
+          ? 'आउन सक्नेहरू बिहानै आउनुहोला।'
+          : 'Those who can, please come in the morning.',
+      'audience': 'RELATIVES',
+      'myReply': 'GOING',
+      'canReply': true,
+      'replies': {'going': 6, 'maybe': 2, 'declined': 1},
+      'personId': GalleryFixture.bishnuPersonId,
+      'displayNameNepali': 'विष्णु अधिकारी',
+      'displayNameEnglish': 'Bishnu Adhikari',
+    };
+    if (path == '/life/shraddha/upcoming') {
+      return {
+        'enabled': true,
+        'items': [if (given) day]
+      };
+    }
+    if (path.startsWith('/life/shraddha/')) {
+      return {
+        'available': true,
+        'remember': true,
+        'canManage': true,
+        'waiting': !given,
+        'day': given ? day : null,
+      };
+    }
+    return super.requestJson(path,
+        method: method, data: data, boundAccountId: boundAccountId);
+  }
+}
+
 /// A big family: parts are folded, and one distant relative is a name only.
 class _FoldedTreeApi extends GalleryApi {
   _FoldedTreeApi({required super.fixture});
@@ -1549,6 +1604,82 @@ void main() {
                 (widget) => widget is Scaffold && widget.drawer != null))
             .openDrawer();
         await tester.pumpAndSettle();
+      },
+    );
+  }
+
+  for (final code in const ['en', 'ne']) {
+    Future<void> show(WidgetTester tester, _ShraddhaGalleryApi api,
+        Widget screen) async {
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_galleryShell(screen, locale: Locale(code)));
+      await tester.pumpAndSettle();
+    }
+
+    Widget person(_ShraddhaGalleryApi api) => PersonDetailScreen(
+        personId: GalleryFixture.bishnuPersonId,
+        apiService: api,
+        viewerPersonId: GalleryFixture.mePersonId);
+
+    _registerShot(
+      name: '90-shraddha-home',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _ShraddhaGalleryApi(fixture: fixture);
+        await show(tester, api,
+            PersonSearchScreen(apiService: api, onLanguageSelected: (_) {}));
+        await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+        // The card sits above the birthdays and events.
+        await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('shraddha-reply-DECLINED')), 120,
+            scrollable: find.byType(Scrollable).first);
+      },
+    );
+
+    for (final (name, given) in const [
+      ('91-shraddha-person', true),
+      ('92-shraddha-waiting', false),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        draw: (tester, fixture, _) async {
+          final api = _ShraddhaGalleryApi(fixture: fixture, given: given);
+          await show(tester, api, person(api));
+          await tester.scrollUntilVisible(
+              find.byKey(Key(given ? 'shraddha-correct' : 'shraddha-enter')), 120,
+              scrollable: find.byType(Scrollable).first);
+        },
+      );
+    }
+
+    _registerShot(
+      name: '93-shraddha-form',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _ShraddhaGalleryApi(fixture: fixture);
+        await show(tester, api, person(api));
+        await tester.scrollUntilVisible(
+            find.byKey(const Key('shraddha-correct')), 120,
+            scrollable: find.byType(Scrollable).first);
+        await tester.tap(find.byKey(const Key('shraddha-correct')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '94-shraddha-memorial',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _ShraddhaGalleryApi(fixture: fixture);
+        await show(
+            tester,
+            api,
+            MemorialPage(
+              api: api,
+              personId: GalleryFixture.bishnuPersonId,
+              name: _tabLabel(code, 'Bishnu Adhikari', 'विष्णु अधिकारी'),
+            ));
       },
     );
   }

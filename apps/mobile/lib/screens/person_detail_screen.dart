@@ -16,6 +16,7 @@ import 'kinship_path_sheet.dart';
 import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
 import 'memorial/memorial_page.dart';
+import 'memorial/shraddha_section.dart';
 import 'read_only_tree_screen.dart';
 
 class PersonDetailScreen extends StatefulWidget {
@@ -343,6 +344,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             _header(context, p, displayName),
             const SizedBox(height: 20),
             ..._actions(context, p, displayName),
+            if (isDeceased)
+              ShraddhaSection(
+                  api: _api,
+                  personId: p.id,
+                  name: displayName,
+                  photoVersion: p.photoVersion,
+                  padding: const EdgeInsets.only(top: 16, bottom: 4)),
             if (infoRows.isNotEmpty) ...[
               _heading(context, copy(ne: 'विवरण', en: 'Details')),
               ...infoRows,

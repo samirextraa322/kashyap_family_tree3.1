@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -63,6 +63,21 @@ class _GlyphPainter extends CustomPainter {
 
 /// Outline shape (tinted) and extra lines, in a 24 by 24 box.
 final Map<AppGlyph, (Path?, Path?)> _paths = {
+  // An oil lamp: a shallow clay bowl and one flame.
+  AppGlyph.diyo: (
+    Path()
+      ..moveTo(3, 14)
+      ..quadraticBezierTo(12, 16, 21, 14)
+      ..cubicTo(19.6, 18.4, 16, 20.5, 12, 20.5)
+      ..cubicTo(8, 20.5, 4.4, 18.4, 3, 14)
+      ..close(),
+    Path()
+      ..moveTo(12, 3.5)
+      ..cubicTo(15, 7, 14.8, 11, 12, 11.5)
+      ..cubicTo(9.2, 11, 9, 7, 12, 3.5)
+      ..moveTo(12, 11.5)
+      ..lineTo(12, 14.6),
+  ),
   AppGlyph.home: (
     Path()
       ..moveTo(4, 11.2)

@@ -13,6 +13,7 @@ import '../calendar_event_detail_screen.dart';
 import '../calendar_events_screen.dart';
 import 'memorial_data.dart';
 import 'memorial_form.dart';
+import 'shraddha_section.dart';
 
 enum _MemorialLoadState {
   loading,
@@ -72,9 +73,17 @@ class _MemorialPageState extends State<MemorialPage> {
       identical(widget.api, _api) &&
       _api.pushSessionGeneration == _generation;
 
+  /// The yearly remembrance replaces the one-off "add a day" button.
+  bool _yearly = false;
+
   @override
   void initState() {
     super.initState();
+    widget.api.capabilities().then((capabilities) {
+      if (mounted && capabilities.shraddhaReminders) {
+        setState(() => _yearly = true);
+      }
+    });
     _api = widget.api;
     _generation = _api.pushSessionGeneration;
     _api.sessionChanges.addListener(_onSessionChanged);
@@ -247,6 +256,12 @@ class _MemorialPageState extends State<MemorialPage> {
     );
   }
 
+  Widget _yearlySection() => ShraddhaSection(
+      api: _api,
+      personId: widget.personId,
+      name: widget.name,
+      padding: const EdgeInsets.only(top: 28));
+
   Widget _buildBody(BuildContext context) {
     return switch (_state) {
       _MemorialLoadState.loading => const _MemorialLoadingView(),
@@ -256,7 +271,8 @@ class _MemorialPageState extends State<MemorialPage> {
           memorial: _memorial!,
           birthDateLabel: widget.birthDateLabel,
           deathDateLabel: widget.deathDateLabel,
-          onAddDay: _api.authToken == null ? null : _addDay,
+          onAddDay: _api.authToken == null || _yearly ? null : _addDay,
+          yearly: _yearlySection(),
         ),
       _MemorialLoadState.notFound => _MemorialEmptyView(
           name: widget.name,
@@ -265,6 +281,7 @@ class _MemorialPageState extends State<MemorialPage> {
           canPropose:
               widget.canPropose && _api.authToken != null && !_proposalSent,
           onPropose: _openProposeForm,
+          yearly: _yearlySection(),
         ),
       _MemorialLoadState.personNotFound => _MemorialStatusView(
           message: context.launchText(
@@ -391,6 +408,7 @@ class _MemorialContentView extends StatelessWidget {
     this.birthDateLabel,
     this.deathDateLabel,
     this.onAddDay,
+    required this.yearly,
   });
 
   final String name;
@@ -399,6 +417,7 @@ class _MemorialContentView extends StatelessWidget {
   final String? birthDateLabel;
   final String? deathDateLabel;
   final VoidCallback? onAddDay;
+  final Widget yearly;
 
   String? _datesLine(BuildContext context) {
     final deathBs = memorial.deathDateBs;
@@ -440,6 +459,7 @@ class _MemorialContentView extends StatelessWidget {
                 photo: photo,
                 datesLine: _datesLine(context),
               ),
+              yearly,
               if (tithi != null) ...[
                 const SizedBox(height: 28),
                 _DeathTithiCard(tithi: tithi),
@@ -570,6 +590,7 @@ class _MemorialEmptyView extends StatelessWidget {
     required this.canPropose,
     required this.proposalSent,
     required this.onPropose,
+    required this.yearly,
     this.photo,
   });
 
@@ -578,6 +599,7 @@ class _MemorialEmptyView extends StatelessWidget {
   final bool canPropose;
   final bool proposalSent;
   final VoidCallback onPropose;
+  final Widget yearly;
 
   @override
   Widget build(BuildContext context) {
@@ -591,6 +613,7 @@ class _MemorialEmptyView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _MemorialHeader(name: name, photo: photo),
+              yearly,
               const SizedBox(height: 28),
               Container(
                 padding: const EdgeInsets.all(20),

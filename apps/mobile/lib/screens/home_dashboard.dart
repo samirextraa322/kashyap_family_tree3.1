@@ -28,6 +28,9 @@ import 'home/tree_gap_store.dart';
 import 'home_cards.dart';
 import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
+import 'memorial/shraddha_card.dart';
+import 'memorial/shraddha_data.dart';
+import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
 
 class HomeDashboard extends StatefulWidget {
@@ -113,6 +116,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   bool _profileStale = false, _datesStale = false;
   bool _wishing = false;
   int _datesRequest = 0;
+  List<ShraddhaDay> _remembrances = const [];
+  bool _remembranceBusy = false;
   bool _checkingFamily = false;
   String? _claimStatus;
   late final HomeFeedController _feed;
@@ -158,6 +163,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       setState(() {
         _profile = null;
         _dates = null;
+        _remembrances = const [];
         _family = [];
         _hasParent = null;
         _claimStatus = null;
@@ -311,6 +317,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _loadDates() async {
     final request = ++_datesRequest;
     bool latest() => _current && request == _datesRequest;
+    _loadRemembrances(request);
     final asked =
         loadUpcomingFamilyDates(widget.api, now: widget.now?.call());
     if (_dates == null) {
@@ -335,6 +342,43 @@ class _HomeDashboardState extends State<HomeDashboard>
       _datesAt = kept?.at ?? DateTime.now();
       _datesStale = kept != null;
     });
+  }
+
+  /// Remembrance days of the coming week; nothing while the server has them off.
+  Future<void> _loadRemembrances(int request) async {
+    try {
+      final days = await widget.api.shraddhaUpcoming();
+      if (_current && request == _datesRequest) {
+        setState(() => _remembrances = days);
+      }
+    } catch (_) {
+      // No signal: what is on screen stays.
+    }
+  }
+
+  Future<void> _replyRemembrance(ShraddhaDay day, String response) async {
+    if (_remembranceBusy || !_current) return;
+    setState(() => _remembranceBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = context.launchText(
+        ne: 'जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
+        en: 'Your reply was not saved. Please try again.');
+    try {
+      await widget.api.shraddhaReply(day.id, response);
+    } catch (_) {
+      if (_current) messenger.showSnackBar(SnackBar(content: Text(failed)));
+    }
+    if (_current) await _loadRemembrances(_datesRequest);
+    if (_current) setState(() => _remembranceBusy = false);
+  }
+
+  Future<void> _openRemembrance(ShraddhaDay day) async {
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => PersonDetailScreen(
+                apiService: widget.api, personId: day.personId!)));
+    if (_current) await _loadRemembrances(_datesRequest);
   }
 
   /// The older of the copies still on screen.
@@ -681,6 +725,25 @@ class _HomeDashboardState extends State<HomeDashboard>
           HomeSection.notices => null,
           HomeSection.culture => authenticated ? null : _culture(context),
         };
+        // A remembrance comes above the family's birthdays and events.
+        if (entry.section == HomeSection.nextInFamily) {
+          for (final day in _remembrances) {
+            topBlocks.add(Padding(
+              key: ValueKey('home-remembrance-${day.id}'),
+              padding: const EdgeInsets.only(bottom: 20),
+              child: ShraddhaCard(
+                api: widget.api,
+                personId: day.personId!,
+                name: (usesNepali ? day.nameNepali : day.nameEnglish) ??
+                    context.launchText(ne: 'नातेदार', en: 'a relative'),
+                day: day,
+                busy: _remembranceBusy,
+                onOpen: () => _openRemembrance(day),
+                onReply: (response) => _replyRemembrance(day, response),
+              ),
+            ));
+          }
+        }
         if (section == null) continue;
         // Keys keep the search box (and its keyboard focus) while others hide.
         topBlocks.add(Padding(

@@ -20,6 +20,9 @@ class Capabilities {
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
+
+  /// The yearly remembrance day. While off the app shows none of it.
+  final bool shraddhaReminders;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
@@ -27,6 +30,7 @@ class Capabilities {
     this.bsConversionApproved = false,
     this.familyCodes = false,
     this.accessInvitesEnforced = false,
+    this.shraddhaReminders = false,
   });
   static const none = Capabilities();
 
@@ -37,6 +41,7 @@ class Capabilities {
           chatVoiceMessages: body['chatVoiceMessages'] == true,
           bsConversionApproved: body['bsConversionApproved'] == true,
           familyCodes: body['familyCodes'] == true,
-          accessInvitesEnforced: body['accessInvitesEnforced'] == true)
+          accessInvitesEnforced: body['accessInvitesEnforced'] == true,
+          shraddhaReminders: body['shraddhaReminders'] == true)
       : none;
 }

@@ -6,7 +6,14 @@ import '../../theme/app_theme.dart';
 /// window. For a birthday or an event, one per screen.
 class ArchFrame extends StatelessWidget {
   const ArchFrame(
-      {super.key, required this.child, this.width = 132, this.height = 168});
+      {super.key,
+      required this.child,
+      this.width = 132,
+      this.height = 168,
+      this.lineColor = AppTheme.gold});
+
+  /// Gold, except where the moment is a quiet one.
+  final Color lineColor;
 
   /// Usually a [HeritageAvatar] with `arch: true`; it is clipped to the arch.
   final Widget child;
@@ -16,7 +23,7 @@ class ArchFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-        painter: const _ArchLines(),
+        painter: _ArchLines(lineColor),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
               _gap * _lines, _gap * _lines, _gap * _lines, 0),
@@ -32,7 +39,9 @@ class ArchFrame extends StatelessWidget {
 }
 
 class _ArchLines extends CustomPainter {
-  const _ArchLines();
+  const _ArchLines(this.color);
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -48,12 +57,12 @@ class _ArchLines extends CustomPainter {
                 radius: Radius.circular(radius))
             ..lineTo(size.width - inset, size.height),
           Paint()
-            ..color = AppTheme.gold.withValues(alpha: line == 0 ? .45 : .9)
+            ..color = color.withValues(alpha: line == 0 ? .45 : .9)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4);
     }
   }
 
   @override
-  bool shouldRepaint(_ArchLines oldDelegate) => false;
+  bool shouldRepaint(_ArchLines oldDelegate) => oldDelegate.color != color;
 }

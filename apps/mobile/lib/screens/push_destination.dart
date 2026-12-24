@@ -8,6 +8,7 @@ import 'family_events_screen.dart';
 import 'link_requests_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'official_notices_screen.dart';
+import 'person_detail_screen.dart';
 
 /// The page a tapped notification is about, or null for the inbox.
 ///
@@ -45,6 +46,10 @@ Future<WidgetBuilder?> pushDestination(
         }
         if (targetKind == 'event' && targetId != null) {
           return (_) => CalendarEventDetailScreen(api: api, eventId: targetId);
+        }
+        if (targetKind == 'remembrance' && targetId != null) {
+          return (_) =>
+              PersonDetailScreen(apiService: api, personId: targetId);
         }
         if (targetKind == 'chat' && targetId != null) {
           if (account == null) return null;
@@ -90,6 +95,8 @@ Future<WidgetBuilder?> pushDestination(
   try {
     switch (kind) {
       case PushKind.other:
+      // Without the server's answer there is no knowing whose: the inbox.
+      case PushKind.remembrance:
         return null;
       case PushKind.linkRequest:
         return (_) => LinkRequestsScreen(api: api);
