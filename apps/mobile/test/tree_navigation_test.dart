@@ -7,6 +7,7 @@ import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'tree_look_test.dart' show showGenerations;
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 // ignore: depend_on_referenced_packages
@@ -46,7 +47,9 @@ Widget screen(TreeApi api, {String root = 'root', double scale = 1}) => Material
 ));
 
 Future<void> listView(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('List view'));
+  await tester.tap(find.byKey(const ValueKey('tree-menu')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('tree-list')));
   await tester.pumpAndSettle();
 }
 
@@ -76,6 +79,8 @@ Future<void> tapNode(WidgetTester tester, String cardId, String key) async {
 void main() {
   testWidgets('nested grandparents render, bounded refocus reaches siblings, history and profile remain usable', (tester) async {
     final api = TreeApi();
+    await tester.binding.setSurfaceSize(const Size(800, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(screen(api));
     await tester.pumpAndSettle();
     expect(find.text('grandparent'), findsOneWidget);
@@ -90,7 +95,7 @@ void main() {
     expect(api.details, ['sibling']);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Previous focus'));
+    await tester.tap(find.byTooltip('Go back'));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'root');
     await tester.pumpWidget(const SizedBox());
@@ -142,7 +147,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('fresh-child'), findsOneWidget);
-    await tester.tap(find.byTooltip('Previous focus'));
+    await tester.tap(find.byTooltip('Go back'));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'root');
     await tester.pumpWidget(const SizedBox());
@@ -235,7 +240,7 @@ void main() {
     expect(find.text('Your family'), findsNothing);
     expect(find.textContaining('Seen from'), findsNothing);
     // Nothing runs off the right edge.
-    expect(tester.getBottomRight(find.byKey(const ValueKey('tree-depth'))).dx, lessThanOrEqualTo(320));
+    expect(tester.getBottomRight(find.byKey(const ValueKey('tree-find-me'))).dx, lessThanOrEqualTo(320));
     await listView(tester);
     for (final heading in ['You', 'Your parent', 'Parent of mother', 'Your child']) {
       expect(find.text(heading), findsOneWidget, reason: heading);
@@ -243,8 +248,7 @@ void main() {
     await tapNode(tester, 'mother', 'tree-focus-mother');
     expect(find.textContaining('Seen from mother'), findsOneWidget);
     expect(find.text('You · Child of mother'), findsOneWidget);
-    await tester.tap(find.byTooltip('Tree view'));
-    await tester.pumpAndSettle();
+    await listView(tester);
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Child'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -257,12 +261,7 @@ void main() {
     await tester.pumpWidget(screen(api));
     await tester.pumpAndSettle();
     expect(api.calls.last, (id: 'root', ancestors: 2, descendants: 2));
-    await tester.ensureVisible(find.byKey(const ValueKey('tree-depth')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tree-depth')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tree-depth-4')));
-    await tester.pumpAndSettle();
+    await showGenerations(tester, 4);
     expect(api.calls.last, (id: 'root', ancestors: 4, descendants: 4));
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(screen(api, root: 'other'));
@@ -300,6 +299,8 @@ void main() {
     ]);
     await tester.pumpWidget(screen(api));
     await tester.pumpAndSettle();
+    // Asked for by hand, so all of them are drawn.
+    await showGenerations(tester, 3);
     expect(find.byType(TreePerson), findsNWidgets(301));
     final frames = <int>[];
     for (var i = 0; i < 20; i++) {

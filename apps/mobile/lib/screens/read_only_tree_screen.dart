@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
@@ -22,6 +23,8 @@ import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 import 'tree_picture_sheet.dart';
+import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
@@ -68,10 +71,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   final Map<String, GlobalKey> _personKeys = {};
   late final AnimationController _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: const Duration(milliseconds: 300),
   )..addListener(_step);
-  _Opening? _opening;
+  _Move? _opening;
   bool _openPending = false;
+
+  /// Generations drawn around the person in focus. Fewer than were asked for
+  /// when they do not fit at a readable size; a choice of the member's own is
+  /// kept as it is.
+  int _drawn = TreeDepth.highest;
+  bool _ownDepth = false;
+
+  /// The words beside the buttons, on the first visit only.
+  bool _hints = false;
+  Offset _tapped = Offset.zero;
 
   @override
   void initState() {
@@ -85,16 +98,30 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   Future<void> _start() async {
     final request = _request;
+    _readHints();
     final depth = await TreeDepth.read();
     if (!mounted || request != _request) return;
     _depth = depth;
+    _ownDepth = depth != TreeDepth.usual;
     await _loadTree();
+  }
+
+  static const _hintsKey = 'tree_hints_seen_v1';
+
+  Future<void> _readHints() async {
+    try {
+      final prefs = SharedPreferencesAsync();
+      if (await prefs.getBool(_hintsKey) ?? false) return;
+      await prefs.setBool(_hintsKey, true);
+      if (mounted) setState(() => _hints = true);
+    } catch (_) {}
   }
 
   void _setDepth(int generations) {
     if (!_current() || generations == _depth) return;
     TreeDepth.write(generations);
     _depth = generations;
+    _ownDepth = true;
     _loadTree();
   }
 
@@ -153,6 +180,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _transform.value = Matrix4.identity();
       _personKeys.clear();
       _openPending = true;
+      _drawn = _depth;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
   }
@@ -339,7 +367,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-focus-${node.id}'),
                   leading: const AppIcon(AppGlyph.target),
                   title: Text(
-                    copy(ne: 'यहाँबाट हेर्नुहोस्', en: 'Centre here'),
+                    copy(ne: 'यहाँबाट वंशवृक्ष हेर्नुहोस्', en: 'Show the tree from here'),
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -351,13 +379,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-ancestors-${node.id}'),
                   leading: const Icon(Icons.expand_less),
                   title: Text(
-                      copy(ne: 'पुर्खा देखाउनुहोस्', en: 'Show ancestors')),
+                      copy(ne: 'आमाबुबातिर देखाउनुहोस्', en: 'Show parents and before')),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     if (node.hasMoreAncestors) {
                       _loadTree(focus: node.id);
                     } else {
-                      setState(() => _direction = 'Ancestors');
+                      _setDirection('Ancestors');
                     }
                   },
                 ),
@@ -366,14 +394,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-descendants-${node.id}'),
                   leading: const Icon(Icons.expand_more),
                   title: Text(
-                    copy(ne: 'सन्तान देखाउनुहोस्', en: 'Show descendants'),
+                    copy(ne: 'छोराछोरीतिर देखाउनुहोस्', en: 'Show children and after'),
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     if (node.hasMoreDescendants) {
                       _loadTree(focus: node.id);
                     } else {
-                      setState(() => _direction = 'Descendants');
+                      _setDirection('Descendants');
                     }
                   },
                 ),
@@ -407,23 +435,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       appBar: AppBar(
         title: Text(copy(ne: 'वंशवृक्ष', en: 'Family Tree')),
         actions: [
-          IconButton(
-            tooltip: copy(ne: 'अघिल्लो केन्द्र', en: 'Previous focus'),
-            onPressed: _isLoading || _expired || _history.isEmpty
-                ? null
-                : () => _loadTree(focus: _history.last, back: true),
-            icon: const Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: _listView
-                ? copy(ne: 'वंशवृक्ष दृश्य', en: 'Tree view')
-                : copy(ne: 'सूची दृश्य', en: 'List view'),
-            onPressed:
-                _expired ? null : () => setState(() => _listView = !_listView),
-            icon: _listView
-                ? const AppIcon(AppGlyph.tree)
-                : const Icon(Icons.list),
-          ),
+          if (_history.isNotEmpty)
+            IconButton(
+              tooltip: copy(ne: 'अघिल्लो व्यक्तिमा फर्कनुहोस्', en: 'Go back'),
+              onPressed: _isLoading || _expired
+                  ? null
+                  : () => _loadTree(focus: _history.last, back: true),
+              icon: const Icon(Icons.undo),
+            ),
+          _menu(context),
           ...widget.actions,
         ],
       ),
@@ -434,7 +454,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   Widget _body(BuildContext context, String? errorMessage) {
     final copy = context.launchText;
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingTree();
     }
     if (errorMessage != null) {
       return Center(
@@ -465,62 +485,124 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 onRetry: () => _refresh(_focusId, _request)),
           ),
         if (_away) _seenFrom(context),
-        _directionChips(context),
         Expanded(
-          child: _listView
-              ? ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: _listNodes(context, _treeRoot!, null),
-                )
-              : _graph(context),
-        ),
-        ConstrainedBox(
-          // A short screen keeps the tree; this strip then scrolls.
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height < 500 ? 64 : 172),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.apiService.authToken != null &&
-                    _treeRoot?.nameOnly != true)
-                  FilledButton.icon(
-                    key: const ValueKey('tree-add'),
-                    onPressed: _treeRoot == null
-                        ? null
-                        : () => _addRelative(_treeRoot!),
-                    icon: const Icon(Icons.person_add_alt),
-                    label: Text(
-                        copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative'),
-                        textAlign: TextAlign.center),
-                  ),
-                // The phone side that writes the file is Android only.
-                if (defaultTargetPlatform == TargetPlatform.android)
-                  TextButton(
-                    key: const ValueKey('tree-book'),
-                    onPressed: () => _open(FamilyBookScreen(
-                        apiService: widget.apiService, focusId: _focusId)),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.menu_book_outlined),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            copy(
-                                ne: 'वंशावली पुस्तक बनाउनुहोस्',
-                                en: 'Make a family book'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+          child: Stack(children: [
+            Positioned.fill(
+              child: _listView
+                  ? ListView(
+                      // The last row can be scrolled clear of the buttons.
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 160),
+                      children: _listNodes(context, _treeRoot!, null),
+                    )
+                  : _graph(context),
             ),
-          ),
+            Positioned(right: 16, bottom: 16, child: _floating(context)),
+          ]),
         ),
+      ],
+    );
+  }
+
+  /// The two things done most, above the drawing.
+  Widget _floating(BuildContext context) {
+    final copy = context.launchText;
+    final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
+    final canAdd =
+        widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
+    final room = MediaQuery.sizeOf(context).width - 32;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (canAdd)
+          _hints
+              ? ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: room),
+                  child: FloatingActionButton.extended(
+                    key: const ValueKey('tree-add'),
+                    heroTag: null,
+                    onPressed: () => _addRelative(_treeRoot!),
+                    icon: const AppIcon(AppGlyph.plus,
+                        size: 24, color: Colors.white),
+                    label: Flexible(child: Text(add)),
+                  ),
+                )
+              : FloatingActionButton(
+                  key: const ValueKey('tree-add'),
+                  heroTag: null,
+                  tooltip: add,
+                  onPressed: () => _addRelative(_treeRoot!),
+                  child: const AppIcon(AppGlyph.plus,
+                      size: 24, color: Colors.white),
+                ),
+        if (!_listView) ...[
+          const SizedBox(height: 12),
+          FloatingActionButton.small(
+            key: const ValueKey('tree-find-me'),
+            heroTag: null,
+            backgroundColor: context.colors.sheet,
+            foregroundColor: context.colors.text,
+            tooltip: widget.myPersonId == null
+                ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
+                : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+            onPressed: () =>
+                _away ? _loadTree(focus: widget.myPersonId) : _fit(),
+            child: const AppIcon(AppGlyph.target),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Everything done now and then, in words.
+  Widget _menu(BuildContext context) {
+    final copy = context.launchText;
+    final ready = !_isLoading && !_expired && _treeRoot != null;
+    PopupMenuItem<VoidCallback> item(
+            Key key, Widget icon, String words, VoidCallback act) =>
+        PopupMenuItem(
+          key: key,
+          value: act,
+          child: Row(children: [
+            icon,
+            const SizedBox(width: 16),
+            Flexible(child: Text(words)),
+          ]),
+        );
+    return PopupMenuButton<VoidCallback>(
+      key: const ValueKey('tree-menu'),
+      tooltip: copy(ne: 'थप', en: 'More'),
+      enabled: ready,
+      onSelected: (act) => act(),
+      itemBuilder: (_) => [
+        item(
+            const ValueKey('tree-list'),
+            _listView
+                ? const AppIcon(AppGlyph.tree)
+                : const Icon(Icons.format_list_bulleted),
+            _listView
+                ? copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'See as a tree')
+                : copy(ne: 'सूचीमा हेर्नुहोस्', en: 'See as a list'),
+            () => setState(() => _listView = !_listView)),
+        item(
+            const ValueKey('tree-show'),
+            const AppIcon(AppGlyph.people),
+            copy(ne: 'कसलाई देखाउने?', en: 'Who to show'),
+            _chooseShown),
+        if (!_listView)
+          item(
+              const ValueKey('tree-share'),
+              const AppIcon(AppGlyph.share),
+              copy(ne: 'तस्बिर पठाउनुहोस्', en: 'Share a picture'),
+              _sharePicture),
+        // The phone side that writes the file is Android only.
+        if (defaultTargetPlatform == TargetPlatform.android)
+          item(
+              const ValueKey('tree-book'),
+              const Icon(Icons.menu_book_outlined),
+              copy(ne: 'वंशावली पुस्तक बनाउनुहोस्', en: 'Make a family book'),
+              () => _open(FamilyBookScreen(
+                  apiService: widget.apiService, focusId: _focusId))),
       ],
     );
   }
@@ -537,13 +619,21 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   Widget _seenFrom(BuildContext context) {
     final name = _nodeName(context, _treeRoot!);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-      child: Text(
-        context.launchText(
-            ne: '$name बाट हेर्दा: अभिभावक, सन्तान भनेको $name को हो।',
-            en: 'Seen from $name: parent, child and so on mean $name’s.'),
-        key: const ValueKey('tree-seen-from'),
-        style: Theme.of(context).textTheme.bodyMedium,
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            context.launchText(
+                ne: '$name बाट हेर्दा: अभिभावक, सन्तान भनेको $name को हो।',
+                en: 'Seen from $name: parent, child and so on mean $name’s.'),
+            key: const ValueKey('tree-seen-from'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          _backToMe(context),
+        ],
       ),
     );
   }
@@ -556,27 +646,75 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         onPressed: () => _loadTree(focus: widget.myPersonId),
       );
 
-  /// How many generations up and down are drawn at once.
-  Widget _depthChoice(BuildContext context) {
-    String label(int n) => context.launchText(
-        ne: '${context.bsNumber(n)} पुस्ता',
-        en: n == 1 ? '1 generation' : '$n generations');
-    return PopupMenuButton<int>(
-      key: const ValueKey('tree-depth'),
-      tooltip: context.launchText(
-          ne: 'कति पुस्ता देखाउने?', en: 'How many generations to show'),
-      initialValue: _depth,
-      onSelected: _setDepth,
-      itemBuilder: (_) => [
-        for (var n = TreeDepth.lowest; n <= TreeDepth.highest; n++)
-          PopupMenuItem(
-              key: ValueKey('tree-depth-$n'), value: n, child: Text(label(n))),
-      ],
-      child: Chip(
-        label: Text(label(_depth)),
-        avatar: const Icon(Icons.unfold_more, size: 18),
-      ),
+  /// Which side of the family is drawn, and how far.
+  void _chooseShown() {
+    if (!_current()) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) {
+        final copy = context.launchText;
+        final theme = Theme.of(sheet).textTheme;
+        Widget choice(Key key, String words, bool chosen, VoidCallback act) =>
+            ChoiceChip(
+                key: key,
+                label: Text(words),
+                selected: chosen,
+                onSelected: (_) {
+                  Navigator.pop(sheet);
+                  act();
+                });
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(copy(ne: 'कसलाई देखाउने?', en: 'Who to show'),
+                    style: theme.titleLarge),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final (direction, words) in [
+                    ('All', copy(ne: 'सबै', en: 'Everyone')),
+                    (
+                      'Ancestors',
+                      copy(ne: 'आमाबुबातिर', en: 'Parents and before')
+                    ),
+                    (
+                      'Descendants',
+                      copy(ne: 'छोराछोरीतिर', en: 'Children and after')
+                    ),
+                  ])
+                    choice(ValueKey('tree-direction-$direction'), words,
+                        _direction == direction, () => _setDirection(direction)),
+                ]),
+                const SizedBox(height: 24),
+                Text(copy(ne: 'कति पुस्तासम्म?', en: 'How many generations'),
+                    style: theme.titleLarge),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (var n = TreeDepth.lowest; n <= TreeDepth.highest; n++)
+                    choice(ValueKey('tree-depth-$n'), context.bsNumber(n),
+                        _depth == n, () => _setDepth(n)),
+                ]),
+              ],
+            ),
+          ),
+        );
+      },
     );
+  }
+
+  void _setDirection(String direction) {
+    if (!_current()) return;
+    setState(() {
+      _direction = direction;
+      _openPending = true;
+      _drawn = _depth;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
   }
 
   void _addRelative(TreeNode node) {
@@ -587,147 +725,89 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         personName: _nodeName(context, node));
   }
 
-  Widget _directionChips(BuildContext context) {
-    final copy = context.launchText;
-    final labels = {
-      'All': copy(ne: 'सबै', en: 'All'),
-      'Ancestors': copy(ne: 'पुर्खा', en: 'Ancestors'),
-      'Descendants': copy(ne: 'सन्तान', en: 'Descendants'),
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      // They go on to a second line rather than off the edge. With very large
-      // text the strip scrolls, so the tree keeps most of the screen.
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height < 500
-                ? 48
-                : MediaQuery.sizeOf(context).height / 4),
-        child: SingleChildScrollView(
-          child: SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              spacing: 8,
-              children: [
-                if (_away) _backToMe(context),
-                for (final direction in labels.keys)
-                  ChoiceChip(
-                    label: Text(labels[direction]!),
-                    selected: _direction == direction,
-                    onSelected: (_) => setState(() => _direction = direction),
-                  ),
-                _depthChoice(context),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _graph(BuildContext context) {
     final links = <TreeLink>[];
     final tree = _buildTree(context, _treeRoot!, links, path: '0', level: 0);
-    return Stack(
-      children: [
-        // The buttons keep their own strip below, so they never cover anyone.
+    final copy = context.launchText;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      customSemanticsActions: {
+        CustomSemanticsAction(label: copy(ne: 'ठूलो पार्नुहोस्', en: 'Zoom in')):
+            () => _zoomBy(1.4),
+        CustomSemanticsAction(
+            label: copy(ne: 'सानो पार्नुहोस्', en: 'Zoom out')): () => _zoomBy(
+            1 / 1.4),
+      },
+      child: Stack(children: [
         Positioned.fill(
           key: _viewportKey,
-          bottom: 60,
-          child: InteractiveViewer(
-            transformationController: _transform,
-            constrained: false,
-            boundaryMargin: const EdgeInsets.all(240),
-            minScale: 0.35,
-            maxScale: 2.5,
-            onInteractionStart: (_) => _motion.stop(),
-            child: Padding(
-              key: _graphKey,
-              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
-              child: Theme(
-                data: _drawLight ? AppTheme.light : Theme.of(context),
-                child: RepaintBoundary(
-                  key: _pictureKey,
-                  child: CustomPaint(
-                    key: _linesKey,
-                    painter: TreeLinesPainter(links, _linesKey,
-                        branch: _drawLight
-                            ? AppColors.light.branch
-                            : context.colors.branch),
-                    child: RepaintBoundary(child: tree),
+          child: GestureDetector(
+            key: const ValueKey('tree-double-tap'),
+            onDoubleTapDown: (details) => _tapped = details.localPosition,
+            onDoubleTap: _toggleZoom,
+            child: InteractiveViewer(
+              transformationController: _transform,
+              constrained: false,
+              boundaryMargin: const EdgeInsets.all(240),
+              minScale: _lowestScale,
+              maxScale: _highestScale,
+              onInteractionStart: (_) => _motion.stop(),
+              // Out of sight until it has its size and place.
+              child: Opacity(
+                opacity: _openPending ? 0 : 1,
+                child: Padding(
+                  key: _graphKey,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  child: Theme(
+                    data: _drawLight ? AppTheme.light : Theme.of(context),
+                    child: RepaintBoundary(
+                      key: _pictureKey,
+                      child: CustomPaint(
+                        key: _linesKey,
+                        painter: TreeLinesPainter(links, _linesKey,
+                            branch: _drawLight
+                                ? AppColors.light.branch
+                                : context.colors.branch),
+                        child: RepaintBoundary(child: tree),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-        Positioned(right: 12, bottom: 8, child: _zoomButtons(context)),
-        Positioned(
-          left: 12,
-          bottom: 8,
-          child: IconButton(
-            key: const ValueKey('tree-share'),
-            style: IconButton.styleFrom(
-              backgroundColor: context.colors.field,
-              foregroundColor: context.colors.text,
-              minimumSize: const Size(48, 48),
+        if (_hints)
+          Positioned(
+            left: 16,
+            bottom: 24,
+            right: 96,
+            child: IgnorePointer(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SoftPill(
+                    copy(
+                        ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
+                        en: 'Tap twice to make it bigger'),
+                    background: context.colors.field),
+              ),
             ),
-            tooltip: context.launchText(
-                ne: 'वंशवृक्ष पठाउनुहोस्', en: 'Share family tree'),
-            onPressed: _sharePicture,
-            icon: const AppIcon(AppGlyph.share, size: 22),
           ),
-        ),
-      ],
+      ]),
     );
   }
 
-  Widget _zoomButtons(BuildContext context) {
-    final copy = context.launchText;
-    Widget button(String tooltip, VoidCallback onPressed, Widget icon) =>
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 8),
-          child: IconButton(
-            style: IconButton.styleFrom(
-              backgroundColor: context.colors.field,
-              foregroundColor: context.colors.text,
-              minimumSize: const Size(48, 48),
-            ),
-            tooltip: tooltip,
-            onPressed: onPressed,
-            icon: icon,
-          ),
-        );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        button(
-          copy(ne: 'ठूलो पार्नुहोस्', en: 'Zoom in'),
-          () => _zoom(1.2),
-          const Icon(Icons.add),
-        ),
-        button(
-          copy(ne: 'सानो पार्नुहोस्', en: 'Zoom out'),
-          () => _zoom(1 / 1.2),
-          const Icon(Icons.remove),
-        ),
-        button(
-          copy(ne: 'वंशवृक्ष केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
-          () => _fit(whole: true),
-          const AppIcon(AppGlyph.target),
-        ),
-      ],
-    );
-  }
-
-  /// Opens close enough to read the names, around the person in focus. The
-  /// centre button shows the [whole] family.
-  void _fit({bool whole = false}) {
+  /// Opens with every name readable, around the person in focus.
+  void _fit() {
     if (!mounted) return;
     final open = _openPending;
-    _openPending = false;
     _motion.stop();
-    if (_listView || _treeRoot == null) return;
+    if (_listView || _treeRoot == null) {
+      _openPending = false;
+      return;
+    }
     final graph = _graphKey.currentContext?.findRenderObject() as RenderBox?;
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
@@ -737,13 +817,18 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         !viewport.hasSize) {
       return;
     }
-    final scale = math
-        .min(
-          (viewport.size.width - 32) / graph.size.width,
-          (viewport.size.height - 40) / graph.size.height,
-        )
-        .clamp(whole ? .35 : _readableScale, 1.0)
-        .toDouble();
+    final fits = math.min(
+      (viewport.size.width - 16) / graph.size.width,
+      (viewport.size.height - 16) / graph.size.height,
+    );
+    // Rather fewer generations than small names or half faces.
+    if (open && !_ownDepth && fits < _readableScale && _drawn > 1) {
+      setState(() => _drawn--);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+      return;
+    }
+    if (open) setState(() => _openPending = false);
+    final scale = fits.clamp(_readableScale, 1.0).toDouble();
     final face = _personKeys['0']?.currentContext?.findRenderObject();
     final middle = face is RenderBox
         ? face.localToGlobal(face.size.center(Offset.zero), ancestor: graph)
@@ -759,9 +844,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       ),
       scale,
     );
-    if (!open ||
-        face is! RenderBox ||
-        MediaQuery.disableAnimationsOf(context)) {
+    if (!open || face is! RenderBox) {
+      _glide(_transform.value.clone(), target);
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
       _transform.value = target;
       return;
     }
@@ -784,17 +871,45 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _transform.value = opening.at(Curves.easeOutCubic.transform(_motion.value));
   }
 
-  void _zoom(double factor) {
-    _motion.stop();
-    final scale = _transform.value.getMaxScaleOnAxis();
-    final next = scale * factor;
-    if (next >= .35 && next <= 2.5) {
-      _transform.value = _transform.value.clone()
-        ..multiply(Matrix4.diagonal3Values(factor, factor, factor));
+  static const _lowestScale = .35, _highestScale = 2.5;
+
+  /// Names are 17, so they are never drawn below 14 on opening.
+  static const _readableScale = .83;
+
+  /// Closer to the place that was tapped, or back to where it opened.
+  void _toggleZoom() {
+    if (_transform.value.getMaxScaleOnAxis() > 1.25) {
+      _fit();
+    } else {
+      _zoomBy(1.7, at: _tapped);
     }
   }
 
-  static const _readableScale = .78;
+  void _zoomBy(double factor, {Offset? at}) {
+    final viewport =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null || !viewport.hasSize) return;
+    _motion.stop();
+    final from = _transform.value.clone();
+    final now = from.getMaxScaleOnAxis();
+    final next = (now * factor).clamp(_lowestScale, _highestScale);
+    final point = at ?? viewport.size.center(Offset.zero);
+    final move = from.getTranslation();
+    // The point under the finger stays under the finger.
+    final target = _matrix(
+        point - (point - Offset(move.x, move.y)) * (next / now), next);
+    _glide(from, target);
+  }
+
+  void _glide(Matrix4 from, Matrix4 target) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _transform.value = target;
+      return;
+    }
+    _opening = _Glide(from, target);
+    _motion.forward(from: 0);
+  }
+
   bool _picturing = false;
 
   /// The tree is drawn light for the moment its picture is taken.
@@ -859,29 +974,39 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final spouseSize = focus ? closeFace : otherFace;
     final me = _personKey(path);
     final row = _personKey('$path/row');
-    final showUp = _direction != 'Descendants' && node.ancestors.isNotEmpty;
-    final showDown = _direction != 'Ancestors' && node.children.isNotEmpty;
+    final room = '.'.allMatches(path).length < _drawn;
+    final up = _direction != 'Descendants' && node.ancestors.isNotEmpty;
+    final down = _direction != 'Ancestors' && node.children.isNotEmpty;
+    final showUp = room && up, showDown = room && down;
+    // Someone reached from below has their parents to show, not the way back.
+    final cutUp = up && !room && !path.contains('.c');
+    final cutDown = down && !room && !path.contains('.a');
 
     final parents = <Widget>[];
     if (showUp) {
       for (var i = 0; i < node.ancestors.length; i++) {
         final next = '$path.a$i';
-        final up = level != null && level >= 0 ? level + 1 : null;
+        final above = level != null && level >= 0 ? level + 1 : null;
         links.add(TreeLink.branch(
           _personKey(next),
           me,
           row: _personKey('$next/row'),
-          own: up != null,
+          own: above != null,
         ));
         parents.add(Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: _buildTree(context, node.ancestors[i], links,
-              path: next, level: up),
+              path: next, level: above),
         ));
       }
     }
 
-    final couple = <Widget>[_person(context, node, me, size, level: level)];
+    final couple = <Widget>[
+      _person(context, node, me, size,
+          level: level,
+          cutUp: cutUp ? node.ancestors.length : 0,
+          cutDown: cutDown ? node.children.length : 0)
+    ];
     for (var i = 0; i < node.spouses.length; i++) {
       final key = _personKey('$path.s$i');
       links.add(TreeLink.spouse(me, key, fromFace: size, toFace: spouseSize));
@@ -895,7 +1020,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     if (showDown) {
       for (var i = 0; i < node.children.length; i++) {
         final next = '$path.c$i';
-        final down = level != null && level <= 0 ? level - 1 : null;
+        final below = level != null && level <= 0 ? level - 1 : null;
         links.add(TreeLink.branch(
           me,
           _personKey(next),
@@ -905,7 +1030,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         children.add(Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: _buildTree(context, node.children[i], links,
-              path: next, level: down),
+              path: next, level: below),
         ));
       }
     }
@@ -952,8 +1077,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       2 => copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
       -1 => copy(ne: 'सन्तान', en: 'Child'),
       -2 => copy(ne: 'नाति/नातिनी', en: 'Grandchild'),
-      > 2 => copy(ne: 'पुर्खा', en: 'Ancestor'),
-      _ => copy(ne: 'सन्तान', en: 'Descendant'),
+      > 2 => copy(ne: 'अघिल्लो पुस्ता', en: 'Older generation'),
+      _ => copy(ne: 'पछिल्लो पुस्ता', en: 'Younger generation'),
     };
   }
 
@@ -964,6 +1089,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     double size, {
     int? level,
     bool spouse = false,
+    int cutUp = 0,
+    int cutDown = 0,
   }) {
     final focus = node.id == _treeRoot?.id;
     final deceased = node.livingStatus == LivingStatus.deceased;
@@ -973,7 +1100,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
             : _relation(context, level);
     final generation =
-        focus || node.nameOnly ? _generationText(context, node) : null;
+        relation == null && (focus || node.nameOnly)
+            ? _generationText(context, node)
+            : null;
     final person = KeyedSubtree(
       key: key,
       child: TreePerson(
@@ -985,7 +1114,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           personId: node.id,
           photoVersion: node.photoVersion,
           name: _nodeName(context, node),
-          size: size - 6,
+          size: size - 8,
           deceased: deceased,
         ),
         lines: [
@@ -998,7 +1127,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         onTap: () => _showNodeActions(context, node, focus: focus),
       ),
     );
-    final more = _folded(context, node);
+    final more = _folded(context, node, cutUp: cutUp, cutDown: cutDown);
     if (more.isEmpty) return person;
     // Under the person and outside their key, so the lines still meet the face.
     return Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1009,11 +1138,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   /// "+12 more": parts of the family that are not drawn yet. One opens there.
-  List<Widget> _folded(BuildContext context, TreeNode node) => [
-        if (_direction != 'Descendants' && (node.hiddenAncestors ?? 0) > 0)
-          _more(context, node, node.hiddenAncestors!, up: true),
-        if (_direction != 'Ancestors' && (node.hiddenChildren ?? 0) > 0)
-          _more(context, node, node.hiddenChildren!, up: false),
+  List<Widget> _folded(BuildContext context, TreeNode node,
+          {int cutUp = 0, int cutDown = 0}) =>
+      [
+        if (_direction != 'Descendants' &&
+            (node.hiddenAncestors ?? 0) + cutUp > 0)
+          _more(context, node, (node.hiddenAncestors ?? 0) + cutUp, up: true),
+        if (_direction != 'Ancestors' &&
+            (node.hiddenChildren ?? 0) + cutDown > 0)
+          _more(context, node, (node.hiddenChildren ?? 0) + cutDown, up: false),
       ];
 
   Widget _more(BuildContext context, TreeNode node, int count,
@@ -1103,7 +1236,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         padding: const EdgeInsets.only(top: 12),
         child: heading.isEmpty
             ? null
-            : Text(heading.join(' · '), style: const TextStyle(fontSize: 14)),
+            : Text(heading.join(' · '), style: Theme.of(context).textTheme.bodySmall),
       ),
       _listRow(context, node),
       ..._folded(context, node).map((more) => Padding(
@@ -1196,9 +1329,25 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 }
 
+/// How the drawing moves.
+abstract class _Move {
+  Matrix4 at(double t);
+}
+
+/// From one place and size to another.
+class _Glide implements _Move {
+  _Glide(this.from, this.target);
+
+  final Matrix4 from, target;
+
+  @override
+  Matrix4 at(double t) =>
+      t >= 1 ? target : Matrix4Tween(begin: from, end: target).transform(t);
+}
+
 /// The opening zoom: it starts close on the focus person and ends exactly on
 /// the fitted [target].
-class _Opening {
+class _Opening implements _Move {
   _Opening({
     required this.focus,
     required this.centre,
@@ -1212,6 +1361,7 @@ class _Opening {
   final double scale;
   final Matrix4 target;
 
+  @override
   Matrix4 at(double t) {
     if (t >= 1) return target;
     final move = target.getTranslation();

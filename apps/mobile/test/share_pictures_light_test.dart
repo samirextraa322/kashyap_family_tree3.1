@@ -69,6 +69,8 @@ void main() {
           rootPersonId: GalleryFixture.mePersonId, apiService: api),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tree-share')));
     // The tree is redrawn light, photographed, then the sheet opens.
     for (var i = 0; i < 4; i++) {

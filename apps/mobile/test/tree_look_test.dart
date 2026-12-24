@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/models/person.dart';
@@ -6,6 +7,7 @@ import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/person_avatar.dart';
 import 'tree_navigation_test.dart' show TreeApi;
 
 TreeNode _person(String id,
@@ -52,6 +54,18 @@ Matrix4 _view(WidgetTester tester) => tester
     .value
     .clone();
 
+/// Chooses how many generations are drawn, from the menu.
+Future<void> showGenerations(WidgetTester tester, int count) async {
+  await tester.tap(find.byKey(const ValueKey('tree-menu')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('tree-show')));
+  await tester.pumpAndSettle();
+  final choice = find.byKey(ValueKey('tree-depth-$count'));
+  await tester.ensureVisible(choice);
+  await tester.tap(choice);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   Future<TreeApi> open(WidgetTester tester,
       {String language = 'en', bool still = false}) async {
@@ -81,38 +95,92 @@ void main() {
       expect(find.text(other), findsNothing);
       expect(find.text(language == 'ne' ? 'स्मृतिमा' : 'In memory'),
           findsOneWidget);
+      // What does not fit at a readable size is folded, not made tiny.
+      expect(find.textContaining(' gran'), findsNothing);
+      expect(find.byKey(const ValueKey('tree-more-up-dad')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('only the focus line is drawn thicker', (tester) async {
+  testWidgets('every line is as thick, and my own line is gold', (tester) async {
     await open(tester);
     await tester.pumpAndSettle();
+    await showGenerations(tester, 3);
     final painter = tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((paint) => paint.painter)
         .whereType<TreeLinesPainter>()
         .single;
-    // Two ancestor lines and one child line; spouse and grandchild stay thin.
+    // Two lines up and one to the child; spouse and grandchild are not mine.
     expect(painter.links.where((link) => link.own).length, 3);
     expect(painter.links.where((link) => !link.own).length, 2);
-    expect(TreeLinesPainter.ownWidth, greaterThan(TreeLinesPainter.otherWidth));
+    expect(TreeLinesPainter.lineWidth, 2);
   });
 
-  testWidgets('opens readable, and Centre shows the whole family', (tester) async {
+  testWidgets('opens with readable names and whole faces', (tester) async {
     await open(tester);
-    await tester.pump();
-    await tester.pump();
-    final start = _view(tester);
     await tester.pumpAndSettle();
-    final end = _view(tester);
-    expect(start, isNot(end));
-    // The opening stays close enough to read; Centre shows the whole family.
-    expect(end.getMaxScaleOnAxis(), greaterThanOrEqualTo(.78));
-    await tester.tap(find.byTooltip('Center family tree'));
-    await tester.pump();
-    expect(_view(tester).getMaxScaleOnAxis(),
-        lessThanOrEqualTo(end.getMaxScaleOnAxis()));
+    final scale = _view(tester).getMaxScaleOnAxis();
+    final name = tester
+        .widget<Text>(find.text('Hari Prasad Bahadur Adhikari Kashyap root'))
+        .style!
+        .fontSize!;
+    expect(name * scale, greaterThanOrEqualTo(14));
+    final page = tester.getRect(find.byType(InteractiveViewer));
+    for (final id in ['root', 'dad', 'kid']) {
+      final face = tester.getRect(find
+          .descendant(
+              of: find.byKey(ValueKey('tree-node-$id')),
+              matching: find.byType(PersonAvatar))
+          .first);
+      expect(page.contains(face.topLeft) && page.contains(face.bottomRight),
+          isTrue,
+          reason: id);
+    }
+  });
+
+  testWidgets('tapping twice comes closer and twice again goes back',
+      (tester) async {
+    await open(tester, still: true);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Zoom in'), findsNothing);
+    final start = _view(tester).getMaxScaleOnAxis();
+    Future<void> twice(Finder at) async {
+      await tester.tap(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(at, warnIfMissed: false);
+      await tester.pumpAndSettle();
+    }
+
+    // On a face: the page about the person does not open.
+    final face = find.byKey(const ValueKey('tree-node-root'));
+    final before = tester.getCenter(face);
+    await twice(face);
+    expect(_view(tester).getMaxScaleOnAxis(), greaterThan(start * 1.5));
+    expect(find.byKey(const ValueKey('tree-detail-root')), findsNothing);
+    // What was tapped stays under the finger.
+    expect((tester.getCenter(face) - before).distance, lessThan(3));
+    await twice(face);
+    expect(_view(tester).getMaxScaleOnAxis(), closeTo(start, .01));
+    // One tap still opens it.
+    await tester.tap(face);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tree-detail-root')), findsOneWidget);
+  });
+
+  testWidgets('a screen reader can still make the tree bigger', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester, still: true);
+    await tester.pumpAndSettle();
+    final labels = tester
+        .widgetList<Semantics>(find.byType(Semantics))
+        .expand((s) =>
+            s.properties.customSemanticsActions?.keys ??
+            const <CustomSemanticsAction>[])
+        .map((action) => action.label);
+    expect(labels, containsAll(['Zoom in', 'Zoom out']));
+    semantics.dispose();
   });
 
   testWidgets('reduce motion opens the tree without a zoom', (tester) async {

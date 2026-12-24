@@ -1229,7 +1229,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('tree-share')));
+        await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-share')));
         // In dark the tree is redrawn light before it is photographed.
         for (var i = 0; i < 4; i++) {
           await tester.pump();
@@ -1523,7 +1525,9 @@ void main() {
               locale: locale));
           await tester.pumpAndSettle();
           if (!list) return;
-          await tester.tap(find.byIcon(Icons.list));
+          await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-list')));
           await tester.pumpAndSettle();
           final far = find.byKey(const ValueKey('tree-node-p-far'));
           await tester.scrollUntilVisible(far, 150,

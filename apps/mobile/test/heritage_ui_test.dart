@@ -293,8 +293,8 @@ void main() {
         shell(ReadOnlyTreeScreen(rootPersonId: 'root', apiService: api)));
     await tester.pumpAndSettle();
     await capture(tester, 'tree');
-    await tester.tap(find.byTooltip('Zoom out'));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tree-find-me')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }
