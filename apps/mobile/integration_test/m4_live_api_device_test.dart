@@ -153,6 +153,20 @@ Future<void> press(WidgetTester tester, Finder finder) async {
   await tester.pump();
 }
 
+// The keyboard can still be closing when the box is tapped, so confirm the tick
+// registered instead of assuming it. A box that never ticks fails right here.
+Future<void> tickDisputeConfirmation(WidgetTester tester) async {
+  final box = find.byKey(const ValueKey('dispute-confirm'));
+  bool ticked() => tester.widget<CheckboxListTile>(box).value == true;
+  for (var attempt = 0; attempt < 3; attempt++) {
+    await press(tester, box);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+    if (box.evaluate().isNotEmpty && ticked()) return;
+    debugPrint('[MEMBER DISPUTE BOUNDARY] confirmation tap ${attempt + 1} did not register');
+  }
+  fail('The dispute confirmation box could not be ticked');
+}
+
 Future<void> back(WidgetTester tester) async {
   await press(tester, find.byTooltip('Back'));
   await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
@@ -694,9 +708,11 @@ void main() {
       final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
       tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional device dispute $decision');
-      await press(tester,find.byKey(const ValueKey('dispute-confirm')));
+      await tickDisputeConfirmation(tester);
       final submit=find.text(disputeLabels()['submit']!);
       await tester.scrollUntilVisible(submit,200,scrollable:scroll);
+      final send=find.ancestor(of:submit,matching:find.byType(ElevatedButton));
+      await until(tester,send,ready:()=>tester.widget<ElevatedButton>(send).onPressed!=null);
       await press(tester,submit);
       if(decision=='DISMISSED'){
         await until(tester,find.text(disputeLabels()['resolve']!));
@@ -743,8 +759,10 @@ void main() {
     final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
     tester.state<ScrollableState>(scroll).position.jumpTo(0);await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('dispute-reason')),'Fictional unavailable claim closure');
-    await press(tester,find.byKey(const ValueKey('dispute-confirm')));
-    final submit=find.text(disputeLabels()['submit']!);await tester.scrollUntilVisible(submit,200,scrollable:scroll);await press(tester,submit);
+    await tickDisputeConfirmation(tester);
+    final submit=find.text(disputeLabels()['submit']!);await tester.scrollUntilVisible(submit,200,scrollable:scroll);
+      final send=find.ancestor(of:submit,matching:find.byType(ElevatedButton));
+      await until(tester,send,ready:()=>tester.widget<ElevatedButton>(send).onPressed!=null);await press(tester,submit);
     await until(tester,find.text(disputeLabels()['resolve']!));expect(service.hasPendingDispute,isTrue);
     final lateBody=Map<String,dynamic>.from(transport.lastSubmission!);
     final confirmation=find.byKey(const ValueKey('dispute-close-confirm'));
