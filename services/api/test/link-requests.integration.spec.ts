@@ -487,7 +487,7 @@ describe('E3-3 Mutual-consent link requests (hosted integration)', () => {
     const gitaRes = await request(app.getHttpServer())
       .get(`/genealogy/people/${gitaPersonId}`)
       .set('Authorization', `Bearer ${raviToken}`)
-      .expect(403);
+      .expect(404);
     expect(gitaRes.body.occupation).toBeUndefined();
 
     // Withdraw succeeds for proposer and blocks subsequent accept with 409

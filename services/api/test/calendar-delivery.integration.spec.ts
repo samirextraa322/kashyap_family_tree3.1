@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -44,6 +45,7 @@ describe('Versioned events, private invitations and durable reminder scheduling 
       return {id:u.id,token,personId:person,roles:[Role.VERIFIED_MEMBER],roleAssignments:[{role:Role.VERIFIED_MEMBER,branchId:branch}]};
     }
     host=await user('+9779847333331');guest=await user('+9779847333332');other=await user('+9779847333333');
+    await makeSiblings(db,[host.personId,guest.personId,other.personId]);
   },60000);
   afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
   async function outbox(id:string,action='CALENDAR_EVENT_CREATED'){

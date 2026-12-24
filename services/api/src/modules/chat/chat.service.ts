@@ -6,7 +6,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
 import { PoolClient } from 'pg';
 import { GenealogyService } from '../genealogy/genealogy.service';
-import { PersonPhotoService } from '../genealogy';
+import { PersonPhotoService, type ViewerContext } from '../genealogy';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
@@ -117,9 +117,7 @@ export class ChatService {
   if(body.memberPersonIds!==undefined||body.description!==undefined)throw new BadRequestException('Private group fields require GROUP');
   if(body.type==='DIRECT'){
    if(body.branchId||body.title)throw new BadRequestException('Direct chat title and participants are derived from profiles');
-   const person=await this.genealogy.getPersonById(uuid(body.personId,'person'),{
-    userId:user.id,personId:user.personId,roles:user.roles,roleAssignments:user.roleAssignments,branchIds:user.branchIds,isVerifiedMember:true,
-   });
+   const person=await this.genealogy.getOpenPerson(uuid(body.personId,'person'),this.viewer(user));
    const target=(await this.db.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON p.id=u.person_id WHERE u.person_id=$1 AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
    if(!target||target.account_id===user.id||this.privacy.isMinorOrUncertainAge(target))throw new BadRequestException('This profile is unavailable for direct chat');
    return this.db.transaction(client => this.openDirectConversation(user.id, target.account_id, client));
@@ -156,12 +154,14 @@ export class ChatService {
        AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED' AND ${eventVisibility()}`, [id, user.id])).rows[0];
    if (!event) throw new NotFoundException('Organizer conversation is unavailable');
    return this.openDirectConversation(user.id, event.host_user_id, client, async () => {
-    const organizer = (await client.query<{ person_id: string }>('SELECT person_id FROM user_accounts WHERE id=$1', [event.host_user_id])).rows[0];
+    const organizer = (await client.query<{ person_id: string; profile_visibility: string }>('SELECT p.id AS person_id,p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=u.person_id AND NOT p.is_archived WHERE u.id=$1', [event.host_user_id])).rows[0];
     const viewer = (await client.query<{ person_id: string }>('SELECT person_id FROM user_accounts WHERE id=$1', [user.id])).rows[0];
-    if (!organizer?.person_id || !viewer?.person_id || !await this.genealogy.canSeeContactRecord(organizer.person_id, {
+    // The organizer invited them, so a distant relative may still write back; a page the organizer closed stays closed.
+    const reachable = organizer?.person_id && ['PUBLIC', 'VERIFIED_COMMUNITY', 'RELATIVES'].includes(organizer.profile_visibility);
+    if (!organizer?.person_id || !viewer?.person_id || !(reachable || await this.genealogy.canSeeContactRecord(organizer.person_id, {
      userId: user.id, personId: viewer.person_id, roles: user.roles, roleAssignments: user.roleAssignments,
      branchIds: user.branchIds, isVerifiedMember: true,
-    }, client)) throw new ForbiddenException('Organizer conversation is unavailable');
+    }, client))) throw new ForbiddenException('Organizer conversation is unavailable');
    });
   });
   this.analytics?.record(AnalyticsEventName.CHAT_FROM_EVENT, user.id, { action: 'message_organizer' });
@@ -707,13 +707,18 @@ export class ChatService {
 
  /** Group authority is conversation-specific. Platform administrators cannot
   * inspect or manage a private group without active membership. */
- private async eligiblePerson(personId:string,user:AuthenticatedUser,client:PoolClient){
-  const person=await this.genealogy.getPersonById(uuid(personId,'person'),{
-   userId:user.id,personId:user.personId,roles:user.roles,roleAssignments:user.roleAssignments,branchIds:user.branchIds,isVerifiedMember:true,
-  });
+ private viewer(user:AuthenticatedUser):ViewerContext{
+  return {userId:user.id,personId:user.personId,roles:user.roles,roleAssignments:user.roleAssignments,branchIds:user.branchIds,isVerifiedMember:true};
+ }
+ private async eligiblePerson(personId:string,viewer:ViewerContext,client:PoolClient){
+  const person=await this.genealogy.getOpenPerson(uuid(personId,'person'),viewer);
+  return this.adultMember(person.id,client);
+ }
+ /** No family rule: used for someone who is in the group already. */
+ private async adultMember(personId:string,client:PoolClient){
   const row=(await client.query(`SELECT p.*,u.id AS account_id FROM user_accounts u JOIN persons p ON p.id=u.person_id
    WHERE p.id=$1 AND p.is_archived=FALSE AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-    AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
+    AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[personId])).rows[0];
   if(!row||this.privacy.isMinorOrUncertainAge(row))throw new BadRequestException('This profile is unavailable for group chat');
   return row;
  }
@@ -741,10 +746,11 @@ export class ChatService {
   return this.db.transaction(async client=>{
    const self=(await client.query('SELECT person_id FROM user_accounts WHERE id=$1',[user.id])).rows[0];
    if(!self?.person_id)throw new ForbiddenException('A verified adult profile is required to create a group');
-   await this.eligiblePerson(self.person_id,user,client);
+   await this.adultMember(self.person_id,client);
+   const viewer=await this.genealogy.withCircles(this.viewer(user),client)??this.viewer(user);
    const members=[];
    for(const id of ids){
-    const target=await this.eligiblePerson(id,user,client);
+    const target=await this.eligiblePerson(id,viewer,client);
     if(target.account_id===user.id)throw new BadRequestException('The creator is already the group owner');
     if(members.includes(target.account_id))throw new BadRequestException('Select distinct eligible members; merged profiles may identify the same account');
     if((await client.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)throw new ForbiddenException('Group invitation is blocked');
@@ -809,7 +815,7 @@ export class ChatService {
   allowedFields(body,['version','personId']);uuid(body.personId,'person');
   return this.tx(id,'membership',async client=>{
    const row=await this.groupAuthority(id,user,client,body.version);
-   const target=await this.eligiblePerson(body.personId,user,client);
+   const target=await this.eligiblePerson(body.personId,this.viewer(user),client);
    if(row.branch_id&&!(await client.query(`SELECT 1 FROM user_roles WHERE user_id=$1 AND
     (branch_id=$2 OR role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AND role NOT IN ('GUEST','REGISTERED_USER')`,[target.account_id,row.branch_id])).rows.length)throw new ForbiddenException('Member is outside the group branch');
    if((await client.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)throw new ForbiddenException('Group invitation is blocked');
@@ -842,7 +848,7 @@ export class ChatService {
    if(body.role==='ADMIN'){
     const target=(await client.query('SELECT u.person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id WHERE p.conversation_id=$1 AND p.user_id=$2 AND p.left_at IS NULL',[id,targetId])).rows[0];
     if(!target?.person_id)throw new NotFoundException('Eligible current member not found');
-    await this.eligiblePerson(target.person_id,user,client);
+    await this.adultMember(target.person_id,client);
     if(row.branch_id&&!(await client.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND (branch_id=$2 OR role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AND role NOT IN ('GUEST','REGISTERED_USER')",[targetId,row.branch_id])).rows.length)throw new ForbiddenException('Member is outside the group branch');
    }
    const changed=(await client.query(`UPDATE chat_participants SET group_role=$3 WHERE conversation_id=$1 AND user_id=$2
@@ -859,7 +865,7 @@ export class ChatService {
    const target=(await client.query(`SELECT u.person_id FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id
     WHERE p.conversation_id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL`,[id,body.userId])).rows[0];
    if(!target?.person_id)throw new NotFoundException('Eligible current member not found');
-   await this.eligiblePerson(target.person_id,user,client);
+   await this.adultMember(target.person_id,client);
    if(row.branch_id&&!(await client.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND (branch_id=$2 OR role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AND role NOT IN ('GUEST','REGISTERED_USER')",[body.userId,row.branch_id])).rows.length)throw new ForbiddenException('Member is outside the group branch');
    await client.query("UPDATE chat_participants SET group_role='ADMIN' WHERE conversation_id=$1 AND user_id=$2",[id,user.id]);
    await client.query("UPDATE chat_participants SET group_role='OWNER' WHERE conversation_id=$1 AND user_id=$2",[id,body.userId]);

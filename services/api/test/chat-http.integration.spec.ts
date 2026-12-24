@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -33,6 +34,7 @@ describe('Chat persistent membership, messages and receipts (real PostgreSQL)',(
    return {id:u.id,personId:person.id,sessionId:session.id,token,roles:[role],branchIds:[b],roleAssignments:[{role,branchId:b}]};
   }
   author=await user('+9779847300001',Role.BRANCH_ADMIN,branch);reader=await user('+9779847300002',Role.VERIFIED_MEMBER,branch);outsider=await user('+9779847300003',Role.BRANCH_ADMIN,otherBranch);
+  await makeSiblings(db,[author.personId,reader.personId,outsider.personId]);
  });
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
  it('requires JWT and rejects spoofed participant creation',async()=>{
@@ -135,7 +137,7 @@ describe('Chat persistent membership, messages and receipts (real PostgreSQL)',(
   if(reason==='protected')await db.query('UPDATE persons SET is_minor_protected=TRUE WHERE id=$1',[author.personId]);
   if(reason==='unlinked')await db.query('UPDATE user_accounts SET person_id=NULL WHERE id=$1',[author.id]);
   try{
-   await request(app.getHttpServer()).post('/chat/conversations').set('Authorization',auth(author)).send({type:'DIRECT',personId:outsider.personId}).expect(403);
+   await request(app.getHttpServer()).post('/chat/conversations').set('Authorization',auth(author)).send({type:'DIRECT',personId:outsider.personId}).expect(reason==='unlinked'?404:403);
    expect((await db.query('SELECT count(*)::int AS count FROM chat_conversations')).rows[0].count).toBe(before);
   }finally{
    await db.query('UPDATE persons SET birth_year_bs=2040,is_minor_protected=FALSE WHERE id=$1',[author.personId]);

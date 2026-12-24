@@ -45,6 +45,8 @@ describe('RSVP on behalf of an invited Person (PostgreSQL/HTTP)',()=>{
     bishnu=(await db.query("INSERT INTO persons(gender,living_status,generation,branch_id,birth_year_bs,is_claimed) VALUES('MALE','LIVING',2,$1,2010,false) RETURNING id",[branch])).rows[0].id;
     await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED'),($2,$3,'VERIFIED')",[kamala,bishnu,anil.personId]);
     await db.query("INSERT INTO spouse_links(person_id,spouse_id,status,confidence) VALUES($1,$2,'CURRENT','VERIFIED')",[hari.personId,kamala]);
+    // Hari is married to Anil's grandmother; the host is Anil's brother, so he may invite both.
+    await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')",[bishnu,host.personId]);
     event=await calendar.createEvent(host.id,{title:'Fictional proxy gathering',eventType:'GENERAL_EVENT',audienceScope:EventAudienceScope.BRANCH,branchId:branch,
       startsAt:new Date(Date.now()+86400000*2).toISOString(),reminderOffsets:[60],invitedUserIds:[hari.id,anil.id]});
     await db.query("INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status) VALUES($1,$2,'INVITED')",[event.id,kamala]);

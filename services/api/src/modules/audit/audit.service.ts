@@ -4,6 +4,7 @@ import { canModerate } from '../auth';
 import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
+import { WAITING_MARRIAGES_SQL, disputedMarriageSql } from '../../database/repositories/marriages';
 
 @Injectable()
 export class AuditService {
@@ -66,6 +67,7 @@ export class AuditService {
     WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[]))`);
   await add('duplicates',central,reviewer,`FROM duplicate_candidates d JOIN persons a ON a.id=d.person_a_id JOIN persons b ON b.id=d.person_b_id
     WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR a.branch_id=ANY($2::uuid[]) OR b.branch_id=ANY($2::uuid[]))`);
+  await add('marriages',central,reviewer,`${WAITING_MARRIAGES_SQL} AND NOT ${disputedMarriageSql('m.a_id','m.b_id')}`);
   await add('disputes',superAdmin,[],`FROM profile_claims WHERE status='DISPUTED' AND ($1 OR id=ANY($2::uuid[]))`);
   await add('posts',moderatorAll,moderator,`FROM community_posts p WHERE p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[]))
     AND (p.status='PENDING' OR EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id=p.id AND r.status='OPEN'))`);

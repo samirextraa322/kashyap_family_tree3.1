@@ -157,10 +157,11 @@ class BookLoader {
         for (final child in current.children) {
           queue.add((child, level + 1));
         }
-        if (level < depth || asked.contains(current.id)) continue;
+        if (asked.contains(current.id)) continue;
+        // A big family is folded in the middle of an answer, not only at its edge.
         if (current.hasMoreDescendants) {
           waiting.add(current.id);
-        } else if (current.spouses.isEmpty) {
+        } else if (level >= depth && current.spouses.isEmpty) {
           edgeOnly.add(current.id);
         }
       }

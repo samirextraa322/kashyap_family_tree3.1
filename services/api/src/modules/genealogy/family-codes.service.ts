@@ -61,7 +61,7 @@ const toDto = (row: CodeRow): FamilyCodeDto => ({
   useCount: row.use_count,
 });
 
-/** JOIN-CODE: family codes a linked adult member sends to a relative who is not yet in the tree. */
+/** JOIN-CODE: family codes a linked adult member sends to a relative who is not yet in the tree, or in a tree not yet joined. */
 @Injectable()
 export class FamilyCodesService {
   constructor(
@@ -180,7 +180,7 @@ export class FamilyCodesService {
     const input = (body as { code?: unknown }).code;
     if (typeof input !== 'string') throw invalidCode();
     const hashKey = this.hashKey();
-    await this.assertUnlinked(this.db, actor.id);
+    await this.activePersonId(this.db, actor.id);
 
     // Counted before the code is looked at, so parallel guesses cannot pass the limit; given back on success.
     const keys = [`family-code:tries:account:${actor.id}`, `family-code:tries:ip:${ip}`];
@@ -190,7 +190,7 @@ export class FamilyCodesService {
 
     await this.db.transaction(async (tx) => {
       await tx.query("SET LOCAL lock_timeout = '5s'");
-      await this.assertUnlinked(tx, actor.id, true);
+      const personId = await this.activePersonId(tx, actor.id, true);
       // The row lock keeps max_uses exact when many redeem at once.
       const row = (await tx.query<{ id: string; issuer_person_id: string; use_count: number; max_uses: number }>(
         `SELECT c.id, c.issuer_person_id, c.use_count, c.max_uses
@@ -202,14 +202,17 @@ export class FamilyCodesService {
           FOR UPDATE OF c`,
         [familyCodeDigest(code, hashKey)],
       )).rows[0];
-      if (!row) throw invalidCode();
-      const already = await tx.query('SELECT 1 FROM family_code_uses WHERE code_id = $1 AND account_id = $2', [row.id, actor.id]);
-      if (already.rows.length > 0) return;
+      // One's own code opens nothing new.
+      if (!row || row.issuer_person_id === personId) throw invalidCode();
+      // Used before: the time does not start again, but the use now belongs to where the account stands today.
+      const already = await tx.query(
+        'UPDATE family_code_uses SET account_person_id = $3 WHERE code_id = $1 AND account_id = $2', [row.id, actor.id, personId]);
+      if (already.rowCount) return;
       if (row.use_count >= row.max_uses) throw invalidCode();
       await tx.query('UPDATE family_codes SET use_count = use_count + 1 WHERE id = $1', [row.id]);
       await tx.query(
-        'INSERT INTO family_code_uses (code_id, account_id, issuer_person_id) VALUES ($1, $2, $3)',
-        [row.id, actor.id, row.issuer_person_id],
+        'INSERT INTO family_code_uses (code_id, account_id, issuer_person_id, account_person_id) VALUES ($1, $2, $3, $4)',
+        [row.id, actor.id, row.issuer_person_id, personId],
       );
       await this.audit.recordAuditIntent(
         {
@@ -226,14 +229,13 @@ export class FamilyCodesService {
     return { redeemed: true };
   }
 
-  private async assertUnlinked(runner: PoolClient | DatabaseService, accountId: string, lock = false): Promise<void> {
+  /** The Person of an active account, or null outside the tree. */
+  private async activePersonId(runner: PoolClient | DatabaseService, accountId: string, lock = false): Promise<string | null> {
     const sql = `SELECT person_id, is_active, is_suspended, deleted_at FROM user_accounts WHERE id = $1${lock ? ' FOR SHARE' : ''}`;
     const row = (await (runner as PoolClient).query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null }>(
       sql, [accountId])).rows[0];
     if (!row || !row.is_active || row.is_suspended || row.deleted_at) throw new ForbiddenException('Active account required');
-    if (row.person_id) {
-      throw new ConflictException({ errorCode: 'FAMILY_CODE_ALREADY_LINKED', message: 'You are already in the family tree' });
-    }
+    return row.person_id;
   }
 
   private async reserveTry(keys: string[]): Promise<void> {

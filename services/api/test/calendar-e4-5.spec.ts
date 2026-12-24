@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { CalendarAudienceService } from '../src/modules/calendar/calendar-audience.service';
 
 describe('E4-5 Default audience & Both Families preset selection validation (unit)', () => {
-  const service = new CalendarAudienceService({} as never, {} as never, {} as never);
+  const service = new CalendarAudienceService({} as never, {} as never, {} as never, {} as never);
 
   it('AC-EVT-02-1: accepts DEFAULT preset with optional normalized includes/excludes and rejects unknown fields', () => {
     const id1 = randomUUID().toUpperCase();

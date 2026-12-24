@@ -33,6 +33,8 @@ export interface PersonSummaryDto {
   isArchived?: boolean;
   version?: number;
   isMinorProtected?: boolean;
+  /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
+  nameOnly?: boolean;
 }
 
 export interface PersonDetailDto extends PersonSummaryDto {
@@ -83,6 +85,8 @@ export interface PersonDetailDto extends PersonSummaryDto {
     person: PersonSummaryDto;
   }>;
   canonicalPersonId?: string; // Populated if this ID was merged
+  /** Whether distant relatives see the name. Only for those who may edit the record, and only without an account. */
+  showInFamilyLine?: boolean;
 }
 
 export interface TreeNodeDto {
@@ -100,6 +104,12 @@ export interface TreeNodeDto {
   ancestors?: TreeNodeDto[];
   hasMoreAncestors: boolean;
   hasMoreDescendants: boolean;
+  /** Children this viewer may see who are not in this answer. Counts only people the viewer may see. */
+  hiddenChildren?: number;
+  /** The same for parents. */
+  hiddenAncestors?: number;
+  /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
+  nameOnly?: boolean;
 }
 
 export interface TreeQueryDto {
@@ -169,6 +179,8 @@ export interface AdminUpdatePersonDto {
   addressVisibility?: PrivacyVisibility;
   dobVisibility?: PrivacyVisibility;
   isMinorProtected?: boolean;
+  /** Only for a record without an account; a member decides this for themself. */
+  showInFamilyLine?: boolean;
   justificationReason: string;
   version: number;
 }
@@ -233,6 +245,10 @@ export interface PersonSearchItemDto {
   similarityScore?: number;
   version: number;
   photoVersion?: string;
+  /** A distant relative on the family line: only the name and generation are given, and there is no page to open. */
+  nameOnly?: boolean;
+  /** Found only through a relative's invitation or family code: a link can be asked for, the page is closed. */
+  askOnly?: boolean;
 }
 
 export interface PersonSearchResponseDto {

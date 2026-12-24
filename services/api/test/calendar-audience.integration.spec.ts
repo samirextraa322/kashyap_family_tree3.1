@@ -1,3 +1,4 @@
+import { FamilyCirclesService } from '../src/modules/genealogy';
 import { ApplicationSettingsService } from '../src/modules/application-settings/application-settings.service';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -55,8 +56,8 @@ describe('Verified genealogy audience previews and atomic send snapshots (Postgr
   await request(app.getHttpServer()).post('/calendar/events/preview').set(auth(host)).send({audienceSelection:{type:'BRANCH',branchId:randomUUID()}}).expect(403);
  });
  it('resolves branch/generation against current Person branch and verified account membership',async()=>{
-  const b=await preview({type:'BRANCH',branchId:branch});expect(b.recipients.map((r:any)=>r.userId).sort()).toEqual([host.id,child.id,grand.id,unverified.id,leaf.id].sort());
-  const g=await preview({type:'GENERATION',branchId:branch,generation:2});expect(g.recipients.map((r:any)=>r.userId).sort()).toEqual([child.id,unverified.id].sort());
+  const b=await preview({type:'BRANCH',branchId:branch});expect(b.recipients.map((r:any)=>r.userId).sort()).toEqual([host.id,child.id,grand.id,leaf.id].sort());
+  const g=await preview({type:'GENERATION',branchId:branch,generation:2});expect(g.recipients.map((r:any)=>r.userId).sort()).toEqual([child.id].sort());
   await request(app.getHttpServer()).post('/calendar/events/preview').set(auth(host)).send({audienceSelection:selection(),invitedUserIds:[child.id]}).expect(400);
  });
  it('requires an actor-bound, unchanged, unexpired preview and rejects graph/role changes before sending',async()=>{
@@ -94,11 +95,11 @@ describe('Verified genealogy audience previews and atomic send snapshots (Postgr
   expect((await request(app.getHttpServer()).get(`/calendar/events/${e.id}`).set(auth(child)).expect(200)).body.audienceSelection).toBeUndefined();
   await expect(db.query("UPDATE calendar_audience_previews SET basis='{}' WHERE id=$1",[p.previewId])).rejects.toThrow('immutable');
   await expect(db.query('DELETE FROM calendar_audience_previews WHERE id=$1',[p.previewId])).rejects.toThrow('cannot be deleted');
-  const restarted=new CalendarAudienceService(db,audit,app.get(ApplicationSettingsService));await expect(db.transaction(tx=>restarted.confirm(host.id,body,tx))).rejects.toThrow('unavailable');
+  const restarted=new CalendarAudienceService(db,audit,app.get(ApplicationSettingsService),app.get(FamilyCirclesService));await expect(db.transaction(tx=>restarted.confirm(host.id,body,tx))).rejects.toThrow('unavailable');
   const fresh=await preview({type:'GENERATION',branchId:branch,generation:2});
   await request(app.getHttpServer()).patch(`/calendar/events/${e.id}`).set(auth(host)).send({version:1,audienceScope:'COMMUNITY'}).expect(400);
   const replaced=(await request(app.getHttpServer()).patch(`/calendar/events/${e.id}`).set(auth(host)).send({version:1,audienceSelection:fresh.selection,audiencePreviewId:fresh.previewId}).expect(200)).body;
-  expect(replaced.invitedUserIds.sort()).toEqual([child.id,unverified.id].sort());
+  expect(replaced.invitedUserIds.sort()).toEqual([child.id].sort());
   const history=(await request(app.getHttpServer()).get(`/calendar/events/${e.id}/history`).set(auth(host)).expect(200)).body;
   expect(history[0].audienceEvidence.previewId).toBe(fresh.previewId);expect(history[1].audienceEvidence.previewId).toBe(p.previewId);
  });
@@ -134,9 +135,10 @@ describe('Verified genealogy audience previews and atomic send snapshots (Postgr
   try{
    await db.query('UPDATE user_accounts u SET person_id=p.id FROM persons p WHERE p.claimed_user_id=u.id AND u.id=ANY($1::uuid[])',[userIds]);
    await db.query("INSERT INTO user_roles(user_id,role,branch_id) SELECT UNNEST($1::uuid[]),'VERIFIED_MEMBER',$2",[userIds,branch]);
+   await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) SELECT $1,UNNEST($2::uuid[]),'VERIFIED'",[host.personId,personIds]);
    await request(app.getHttpServer()).post('/calendar/events/preview').set(auth(host)).send({audienceSelection:{type:'GENERATION',branchId:branch,generation:99}}).expect(400);
   }finally{
-   await db.query('UPDATE user_accounts SET person_id=NULL WHERE id=ANY($1::uuid[])',[userIds]);await db.query('DELETE FROM user_roles WHERE user_id=ANY($1::uuid[])',[userIds]);
+   await db.query('DELETE FROM parent_links WHERE child_id=ANY($1::uuid[])',[personIds]);await db.query('UPDATE user_accounts SET person_id=NULL WHERE id=ANY($1::uuid[])',[userIds]);await db.query('DELETE FROM user_roles WHERE user_id=ANY($1::uuid[])',[userIds]);
    await db.query('DELETE FROM persons WHERE id=ANY($1::uuid[])',[personIds]);await db.query('DELETE FROM user_accounts WHERE id=ANY($1::uuid[])',[userIds]);
   }
  });

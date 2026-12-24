@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/services/family_book/book_graph.dart';
 import 'package:kashyap_mobile/services/family_book/book_layout.dart';
 import 'package:kashyap_mobile/services/family_book/book_loader.dart';
+import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
 import 'support/book_families.dart';
@@ -218,6 +219,15 @@ void main() {
     expect(couples(graph), couples(whole));
   });
 
+  test('a part folded in the middle of an answer is asked for, not left out',
+      () async {
+    final graph =
+        await BookLoader(_FoldingApi(smallFamily()), pause: Duration.zero)
+            .load('g');
+    expect(graph.people.keys, containsAll(['g', 'gw', 'f', 'fw', 'm', 'r']));
+    expect(graph.truncated, isFalse);
+  });
+
   test('the limits are stated in the book, not silently passed', () async {
     final graph = await _load(largeFamily(), 'p0', maxPeople: 40);
     expect(graph.people.length, 40);
@@ -270,4 +280,27 @@ void main() {
     expect(starts.map((s) => s.id), containsAll(['mg', 'm', 'f']));
     expect(starts.first.stepsUp, 2);
   });
+}
+
+/// Answers like a server that folds the grandchildren of a big family.
+class _FoldingApi extends BookApi {
+  _FoldingApi(super.family);
+
+  @override
+  Future<TreeNode> getTree(String id,
+      {int ancestors = 2, int descendants = 2}) async {
+    final node = await super
+        .getTree(id, ancestors: ancestors, descendants: descendants);
+    TreeNode copy(TreeNode n, List<TreeNode> children) => TreeNode(
+        id: n.id,
+        nameNepali: n.nameNepali,
+        nameEnglish: n.nameEnglish,
+        gender: n.gender,
+        livingStatus: n.livingStatus,
+        spouses: n.spouses,
+        children: children,
+        hasMoreDescendants: children.isEmpty && n.children.isNotEmpty,
+        hiddenChildren: children.isEmpty ? n.children.length : 0);
+    return copy(node, [for (final c in node.children) copy(c, const [])]);
+  }
 }

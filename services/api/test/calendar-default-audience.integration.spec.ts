@@ -331,7 +331,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     if (iso) await iso.drop();
   });
 
-  it('AC-EVT-02-1: D-03 default preview resolves paternal & maternal grandparents descendants + spouses (ex-spouses 1 hop), omits hidden/unverified/deceased, and reports unclaimed count', async () => {
+  it('AC-EVT-02-1: D-03 default preview resolves paternal & maternal grandparents descendants + spouses (current marriages only), omits hidden/unverified/deceased, and reports unclaimed count', async () => {
     // Omitted audience defaults to D-03
     const omittedRes = await request(app.getHttpServer())
       .post('/calendar/events/preview')
@@ -362,7 +362,6 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
       gita.id,
       gitaSpouse.id,
       mCousin.id,
-      mCousinEx.id, // ex-spouse counts as 1 hop
     ].sort();
 
     expect(omittedRes.body.recipientCount).toBe(expectedRecipientIds.length);
@@ -386,6 +385,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     expect(serialized).not.toContain(greatUncle.personId!);
     expect(serialized).not.toContain(bikash.personId!);
     expect(serialized).not.toContain(spouseEx.personId!);
+    expect(serialized).not.toContain(mCousinEx.personId!); // a former spouse is outside the family circles
     expect(serialized).not.toContain(bhaktaPersonId);
 
     // Organizer can edit the preview (exclude GitaSpouse) before publishing
@@ -478,7 +478,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     ).body;
     expect(confirmed.invitedUserIds).toContain(hari.id);
     expect(confirmed.invitedUserIds).toContain(mGrandpa.id);
-    expect(confirmed.invitedUserIds).toContain(mCousinEx.id);
+    expect(confirmed.invitedUserIds).not.toContain(mCousinEx.id);
 
     // Hari has father Bhakta (no grandparents in DB) -> falls back to Bhakta's descendants + spouses
     const hariPreview = (
@@ -544,9 +544,9 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     expect(created.invitedUserIds).toContain(customPartnerAccount.id);
     expect(created.invitedUserIds).toContain(hari.id);
 
-    // 2. Custom-included partner as an unclaimed Person
-    const personIncludePreview = (
-      await request(app.getHttpServer())
+    // 2. Custom-included partner as an unclaimed Person: only when the organizer may see them
+    const includePartner = () =>
+      request(app.getHttpServer())
         .post('/calendar/events/preview')
         .set(auth(anil))
         .send({
@@ -555,17 +555,18 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
             type: 'BOTH_FAMILIES',
             includePersonIds: [customPartnerPersonId],
           },
-        })
-        .expect(201)
-    ).body;
+        });
+    await includePartner().expect(403);
+    await db.query("UPDATE persons SET profile_visibility = 'PUBLIC' WHERE id = $1", [customPartnerPersonId]);
+    const personIncludePreview = (await includePartner().expect(201)).body;
     expect(personIncludePreview.groups).toHaveLength(2);
     expect(personIncludePreview.groups[1].unclaimedPersonIds).toEqual([customPartnerPersonId]);
     expect(personIncludePreview.unclaimedPersonIds).toContain(customPartnerPersonId);
   });
 
-  it('EVT-13: BOTH_FAMILIES with two in-tree partners unites both grandparent-descendant+spouse audiences and enforces privacy/auth boundaries', async () => {
-    const preview = (
-      await request(app.getHttpServer())
+  it('EVT-13: BOTH_FAMILIES with two in-tree partners invites the part of each family the organizer may see and enforces privacy/auth boundaries', async () => {
+    const both = () =>
+      request(app.getHttpServer())
         .post('/calendar/events/preview')
         .set(auth(anil))
         .send({
@@ -575,9 +576,11 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
             partnerAPersonId: anil.personId,
             partnerBPersonId: partnerB.personId,
           },
-        })
-        .expect(201)
-    ).body;
+        });
+    // Not married yet: her family is not his, so nobody of it is offered.
+    await both().expect(403);
+    await addSpouse(anil.personId!, partnerB.personId!, SpouseStatus.CURRENT);
+    const preview = (await both().expect(201)).body;
 
     expect(preview.groups).toHaveLength(2);
     expect(preview.groups[0].key).toBe('partner_a');
@@ -590,13 +593,12 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
         hari.id,
         mGrandpa.id,
         partnerB.id,
-        partnerBGrandpa.id,
-        partnerBCousin.id,
-        partnerBSpouse.id,
       ]),
     );
+    // A marriage opens the spouse's parents and siblings, not her grandparents and cousins.
+    for (const beyond of [partnerBGrandpa, partnerBCousin, partnerBSpouse]) expect(allUserIds).not.toContain(beyond.id);
     expect(preview.unclaimedPersonIds).toEqual(
-      expect.arrayContaining([kamalaPersonId, mGrandmaPersonId, raviPersonId, partnerBGrandmaPersonId]),
+      expect.arrayContaining([kamalaPersonId, mGrandmaPersonId, raviPersonId]),
     );
 
     // Outsider Bikash cannot probe two unrelated Persons via BOTH_FAMILIES
@@ -658,7 +660,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
     }
   });
 
-  it('E3-6 integration: deleting an edge inside a preset audience marks event stale and re-resolves cleanly; divorce keeps 1-hop ex-spouse', async () => {
+  it('E3-6 integration: deleting an edge inside a preset audience marks event stale and re-resolves cleanly; a divorce ends the invitation', async () => {
     const preview = (
       await request(app.getHttpServer())
         .post('/calendar/events/preview')
@@ -682,7 +684,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
         .expect(201)
     ).body;
 
-    // 1. Divorce Gita <-> GitaSpouse -> trigger fires, re-resolve keeps GitaSpouse (1 hop) and clears stale
+    // 1. Divorce Gita <-> GitaSpouse -> trigger fires, re-resolve removes GitaSpouse and clears stale
     await db.query(
       `UPDATE spouse_links SET status = 'DIVORCED' WHERE person_id = $1 AND spouse_id = $2`,
       [gita.personId, gitaSpouse.personId],
@@ -696,7 +698,7 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
       (await db.query('SELECT audience_stale_since FROM calendar_events WHERE id = $1', [created.id])).rows[0]
         .audience_stale_since,
     ).toBeNull();
-    await request(app.getHttpServer()).get(`/calendar/events/${created.id}`).set(auth(gitaSpouse)).expect(200);
+    await request(app.getHttpServer()).get(`/calendar/events/${created.id}`).set(auth(gitaSpouse)).expect(404);
 
     // 2. Delete spouse link Gita <-> GitaSpouse -> trigger fires, re-resolve revokes GitaSpouse -> 404
     await genealogy.removeSpouseLink(gita.personId!, gitaSpouse.personId!, {
@@ -721,6 +723,10 @@ describe('E4-5 Default audience (D-03) and Both Families marriage preset (EVT-02
         .post('/calendar/events/preview')
         .set(auth(anil))
         .send({ audienceScope: EventAudienceScope.INVITED_ONLY, audienceSelection: { type: 'PEOPLE', personIds } });
+
+    // A friend outside the family who keeps an open page.
+    await pick([bikash.personId!]).expect(403);
+    await db.query(`UPDATE persons SET profile_visibility = 'PUBLIC' WHERE id = $1`, [bikash.personId]);
 
     // The same visibility rules as every other choice: private and protected relatives cannot be named.
     await pick([gita.personId!, hiddenCousin.personId!]).expect(403);

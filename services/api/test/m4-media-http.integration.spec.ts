@@ -143,6 +143,8 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
     // A guest cannot see this person, so they are answered as if the person did not exist.
     await request(app.getHttpServer()).post('/change-requests').set('Authorization', `Bearer ${owner.token}`).send(body).expect(404);
     await db.query("INSERT INTO user_roles(user_id, role) VALUES($1, 'VERIFIED_MEMBER')", [owner.id]);
+    // A member outside this person's family sees them only on an open page.
+    await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [personId]);
     const proposal = (await request(app.getHttpServer()).post('/change-requests').set('Authorization', `Bearer ${owner.token}`)
       .send(body).expect(201)).body;
     const route = `/change-requests/${proposal.id}/evidence`;

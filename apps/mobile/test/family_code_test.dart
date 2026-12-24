@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/widgets/family_code.dart';
@@ -171,6 +172,7 @@ void main() {
     await show(tester, const SizedBox());
     await show(tester, LinkRequestsScreen(api: Server(personId: 'me').api));
     expect(find.byKey(input), findsNothing);
+    expect(find.text('Connect with a family code'), findsOneWidget);
   });
 
   group('search', () {
@@ -234,14 +236,55 @@ void main() {
       expect(find.textContaining('Code accepted'), findsOneWidget);
     });
 
-    testWidgets('a linked member is not asked for a code', (tester) async {
+    testWidgets('a member of another tree can connect with a code',
+        (tester) async {
       final server = Server(personId: 'me');
+      server.redeem = () {
+        server.found = ['Hari Test'];
+        return jsonResponse({'redeemed': true});
+      };
+      await show(tester, page(server));
+      expect(find.text('Connect with a family code'), findsOneWidget);
+      await tester.enterText(find.byKey(search), 'Hari');
+      await tester.pump(pause);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ask a relative'), findsOneWidget);
+      await press(tester, 'link-enter-code');
+      await tester.enterText(find.byKey(input), code);
+      await press(tester, 'family-code-use');
+      expect(find.byKey(const Key('link-person-Hari Test')), findsOneWidget);
+      expect(find.byKey(const Key('link-enter-code')), findsNothing);
+    });
+
+    testWidgets('nothing about codes on a server without them',
+        (tester) async {
+      final server = Server(personId: 'me', supported: false);
       await show(tester, page(server));
       await tester.enterText(find.byKey(search), 'Hari');
       await tester.pump(pause);
       await tester.pumpAndSettle();
       expect(find.textContaining('Refine the name'), findsOneWidget);
       expect(find.byKey(const Key('link-enter-code')), findsNothing);
+    });
+
+    testWidgets('the family search offers a code when nobody is found, and '
+        'someone found by code opens the link request', (tester) async {
+      final server = Server(personId: 'me');
+      server.redeem = () {
+        server.found = ['Hari Test'];
+        return jsonResponse({'redeemed': true});
+      };
+      await show(tester, PersonSearchScreen(apiService: server.api));
+      final field = find.byKey(const Key('family-search-query'));
+      await tester.scrollUntilVisible(field, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.enterText(field, 'Hari');
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await press(tester, 'link-enter-code');
+      await tester.enterText(find.byKey(input), code);
+      await press(tester, 'family-code-use');
+      expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
+      expect(find.byKey(const Key('link-person-Hari Test')), findsOneWidget);
     });
   });
 

@@ -126,7 +126,8 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     expect(await people('Laxmi Old')).toHaveLength(0);
 
     // A requester who is not close to the person has no relative route.
-    const outside = await submit(stranger, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' });
+    await expect(submit(stranger, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' })).rejects.toMatchObject({ status: 404 });
+    const outside = await submit(far, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' });
     expect(outside).toMatchObject({ confirmation: 'ADMIN' });
     expect(await ids(daughter)).not.toContain(outside.id);
   });

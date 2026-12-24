@@ -20,7 +20,8 @@ class LinkRequestCreateScreen extends StatefulWidget {
       required this.api,
       required this.ownPersonId,
       this.childFirst = false,
-      this.codeAccepted = false});
+      this.codeAccepted = false,
+      this.query = ''});
   final GenealogyApiService api;
 
   /// Null for an account that is not yet in the tree; the server then only
@@ -32,6 +33,9 @@ class LinkRequestCreateScreen extends StatefulWidget {
 
   /// A family code was just used: say so above the search.
   final bool codeAccepted;
+
+  /// A name to look for at once.
+  final String query;
   @override
   State<LinkRequestCreateScreen> createState() =>
       _LinkRequestCreateScreenState();
@@ -67,12 +71,14 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
       _relation = 'CHILD_OF_ME';
     }
     _codeAccepted = widget.codeAccepted;
-    if (widget.ownPersonId == null) {
-      widget.api.capabilities().then((capabilities) {
-        if (_current && capabilities.familyCodes) {
-          setState(() => _codesOn = true);
-        }
-      });
+    widget.api.capabilities().then((capabilities) {
+      if (_current && capabilities.familyCodes) {
+        setState(() => _codesOn = true);
+      }
+    });
+    if (widget.query.trim().isNotEmpty) {
+      _query.text = widget.query.trim();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _search());
     }
   }
 
@@ -129,26 +135,6 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     if (enough) {
       _debounce = Timer(const Duration(milliseconds: 400), _search);
     }
-  }
-
-  Future<void> _enterCode() async {
-    await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (sheet) => Padding(
-            padding: EdgeInsets.fromLTRB(
-                16, 0, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
-            child: SingleChildScrollView(
-                child: FamilyCodeBox(
-                    api: widget.api,
-                    onRedeemed: () {
-                      if (!_current) return;
-                      setState(() => _codeAccepted = true);
-                      Navigator.pop(sheet);
-                      _search();
-                    }))));
   }
 
   Future<void> _search() async {
@@ -336,18 +322,16 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                         liveRegion: true, child: Text(_searchMessage!))),
-              if (_nobody && _codesOn && !_codeAccepted)
-                Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: OutlinedButton.icon(
-                        key: const Key('link-enter-code'),
-                        style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48)),
-                        onPressed: _busy ? null : _enterCode,
-                        icon: const Icon(Icons.vpn_key_outlined),
-                        label: Text(copy(
-                            ne: 'पारिवारिक कोड लेख्नुहोस्',
-                            en: 'Enter a family code')))),
+              // A member's other relatives may be in a tree not yet joined.
+              if (!_codeAccepted &&
+                  !_busy &&
+                  (_nobody || widget.ownPersonId != null))
+                FamilyCodeButton(
+                    api: widget.api,
+                    onRedeemed: () {
+                      setState(() => _codeAccepted = true);
+                      _search();
+                    }),
               for (final person in _results)
                 ListTile(
                   key: Key('link-person-${person.id}'),

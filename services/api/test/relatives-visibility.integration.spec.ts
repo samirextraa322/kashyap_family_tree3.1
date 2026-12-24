@@ -9,21 +9,22 @@ import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
 import { ProfileService } from '../src/modules/profile/profile.service';
 import { Role } from '@kashyap/contracts';
+import { FamilyCirclesService } from '../src/modules/genealogy';
 import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
 
 /**
- * E3-7 / PRF-04 (AC-PRF-04-1..4): the RELATIVES visibility level on the live graph. Fictional data only.
- * Graph (every link VERIFIED, distances are edge counts to Gita):
- *   Anil - Ram - Hari - Shyam - Gita            (Anil is at distance 4, Shyam is Gita's parent)
- *   Gita - P1 - P2 - P3 - P4 - P5 - P6 - Bikash (Bikash is at distance 7)
+ * E3-7 / PRF-04 with TREE-CIRCLES: one answer about Gita on every page. Fictional data only.
+ * Graph (every link VERIFIED), with "relatives" set to 3 generations here:
+ *   Shyam -> Hari -> Ram -> Anil                (Shyam is their shared ancestor, 3 up from Anil: a relative)
+ *   Shyam -> Gita -> P1 -> ... -> P6 -> Bikash  (Gita is 7 up from Bikash: only on his family line)
  */
 describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => {
   let iso: DisposableDatabase, module: TestingModule, app: INestApplication, db: DatabaseService, users: UserRepository;
   let branch: string;
   const ids: Record<string, string> = {};
   const accounts: Record<string, { id: string; token: string }> = {};
-  const settingKey = 'visibility.relatives_max_distance';
+  const settingKey = 'visibility.relatives_generations';
   const reason = 'Fictional relatives distance test change';
   const server = () => app.getHttpServer();
   const auth = (who: string) => ({ Authorization: `Bearer ${accounts[who].token}` });
@@ -55,7 +56,7 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
   const link = (parent: string, child: string) => db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')", [ids[parent], ids[child]]);
   const setLevel = (column: string, level: string) => db.query(`UPDATE persons SET ${column}=$2 WHERE id=$1`, [ids.gita, level]);
   const profile = (viewer: string) => request(server()).get(`/genealogy/people/${ids.gita}`).set(auth(viewer));
-  const setDistance = async (value: number, expected = 200) => {
+  const setGenerations = async (value: number, expected = 200) => {
     const current = (await db.query('SELECT version FROM application_settings WHERE setting_key=$1', [settingKey])).rows[0].version;
     return request(server()).patch(`/admin/settings/${settingKey}`).set(auth('admin')).send({ value, version: current, reason }).expect(expected);
   };
@@ -86,35 +87,37 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
   beforeEach(async () => {
     await db.query("UPDATE persons SET profile_visibility='RELATIVES' WHERE id=$1", [ids.gita]);
     const row = (await db.query('SELECT value, version FROM application_settings WHERE setting_key=$1', [settingKey])).rows[0];
-    if (row.value !== 4) await setDistance(4);
+    if (row.value !== 3) await setGenerations(3);
   });
 
-  it('seeds the audited setting with default 4 (range 1..12) and the RELATIVES level is accepted by the database', async () => {
-    const row = (await db.query('SELECT value FROM application_settings WHERE setting_key=$1', [settingKey])).rows[0];
-    expect(row.value).toBe(4);
-    await setDistance(0, 400); await setDistance(13, 400);
+  it('seeds the audited settings (2 generations, family line without a limit) and refuses values out of range', async () => {
+    const seeded = (await db.query("SELECT setting_key,new_value FROM application_setting_revisions WHERE version=1 AND setting_key LIKE 'visibility.%generations' ORDER BY setting_key")).rows;
+    expect(seeded).toEqual([{ setting_key: 'visibility.family_line_generations', new_value: 0 }, { setting_key: settingKey, new_value: 2 }]);
+    await setGenerations(0, 400); await setGenerations(6, 400);
   });
 
-  it('AC-PRF-04-1: distance 4 sees the RELATIVES field, distance 7 gets the key omitted (not null, not hidden)', async () => {
-    const anil = await profile('anil').expect(200);
-    expect(anil.body.occupation).toBe('Fictional baker');
-    const bikash = await profile('bikash').expect(200);
-    expect(bikash.body).not.toHaveProperty('occupation');
-    expect(bikash.body).not.toHaveProperty('education');
-    expect(bikash.body).not.toHaveProperty('biography');
-    expect(JSON.stringify(bikash.body)).not.toContain('Fictional baker');
-    expect(JSON.stringify(bikash.body)).not.toContain('hidden');
-  });
-
-  it('AC-PRF-04-2: lowering the setting 4 -> 3 applies on the next request, is audited, and only a Super Admin may change it', async () => {
+  it('AC-PRF-04-1: a relative sees the RELATIVES field; on the family line Gita is not there, or a name and a generation once she agrees', async () => {
     expect((await profile('anil').expect(200)).body.occupation).toBe('Fictional baker');
-    await request(server()).patch(`/admin/settings/${settingKey}`).set(auth('anil')).send({ value: 3, version: 1, reason }).expect(403);
-    await request(server()).patch(`/admin/settings/${settingKey}`).set(auth('shyam')).send({ value: 3, version: 1, reason }).expect(403);
-    await setDistance(3);
-    expect((await profile('anil').expect(200)).body).not.toHaveProperty('occupation');
-    expect((await profile('shyam').expect(200)).body.occupation).toBe('Fictional baker'); // immediate family, independent of distance
+    const unknown = await request(server()).get(`/genealogy/people/${randomUUID()}`).set(auth('bikash')).expect(404);
+    expect((await profile('bikash').expect(404)).body).toEqual(unknown.body);
+    await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [ids.gita]);
+    expect((await profile('bikash').expect(404)).body).toEqual(unknown.body);
+    await db.query('UPDATE persons SET show_in_family_line=TRUE WHERE id=$1', [ids.gita]);
+    const line = (await profile('bikash').expect(200)).body;
+    await db.query('UPDATE persons SET show_in_family_line=FALSE WHERE id=$1', [ids.gita]);
+    expect(line).toMatchObject({ nameOnly: true, primaryNameEnglish: 'Fictional gita', generation: 3, gender: 'UNKNOWN', livingStatus: 'UNKNOWN', parents: [], children: [], spouses: [] });
+    for (const word of ['Fictional baker', 'Fictional lane', 'Fictional school', '2040', 'Fictional relatives', branch]) expect(JSON.stringify(line)).not.toContain(word);
+  });
+
+  it('AC-PRF-04-2: lowering the setting 3 -> 2 applies on the next request, is audited, and only a Super Admin may change it', async () => {
+    expect((await profile('anil').expect(200)).body.occupation).toBe('Fictional baker');
+    await request(server()).patch(`/admin/settings/${settingKey}`).set(auth('anil')).send({ value: 2, version: 1, reason }).expect(403);
+    await request(server()).patch(`/admin/settings/${settingKey}`).set(auth('shyam')).send({ value: 2, version: 1, reason }).expect(403);
+    await setGenerations(2);
+    await profile('anil').expect(404);
+    expect((await profile('shyam').expect(200)).body.occupation).toBe('Fictional baker'); // close family, whatever the setting
     const revision = (await db.query('SELECT old_value,new_value,actor_id,reason FROM application_setting_revisions WHERE setting_key=$1 ORDER BY version DESC LIMIT 1', [settingKey])).rows[0];
-    expect(revision).toMatchObject({ old_value: 4, new_value: 3, actor_id: accounts.admin.id, reason });
+    expect(revision).toMatchObject({ old_value: 3, new_value: 2, actor_id: accounts.admin.id, reason });
     const audit = (await db.query("SELECT count(*)::int AS n FROM audit_outbox WHERE action='APPLICATION_SETTING_CHANGED' AND actor_id=$1", [accounts.admin.id])).rows[0].n;
     expect(audit).toBeGreaterThan(0);
   });
@@ -123,39 +126,43 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
     expect((await profile('anil').expect(200)).body.occupation).toBe('Fictional baker');
     await db.query('DELETE FROM parent_links WHERE parent_id=$1 AND child_id=$2', [ids.ram, ids.anil]);
     try {
-      expect((await profile('anil').expect(200)).body).not.toHaveProperty('occupation');
+      await profile('anil').expect(404);
     } finally {
       await link('ram', 'anil');
     }
     expect((await profile('anil').expect(200)).body.occupation).toBe('Fictional baker');
     // An UNVERIFIED edge never counts, and neither does an archived Person on the path.
     await db.query("UPDATE parent_links SET confidence='UNVERIFIED' WHERE parent_id=$1 AND child_id=$2", [ids.hari, ids.ram]);
-    expect((await profile('anil').expect(200)).body).not.toHaveProperty('occupation');
+    await profile('anil').expect(404);
     await db.query("UPDATE parent_links SET confidence='VERIFIED' WHERE parent_id=$1 AND child_id=$2", [ids.hari, ids.ram]);
     await db.query('UPDATE persons SET is_archived=true WHERE id=$1', [ids.hari]);
-    expect((await profile('anil').expect(200)).body).not.toHaveProperty('occupation');
+    await profile('anil').expect(404);
     await db.query('UPDATE persons SET is_archived=false WHERE id=$1', [ids.hari]);
     expect((await profile('anil').expect(200)).body.occupation).toBe('Fictional baker');
   });
 
-  it('self, address and date of birth at RELATIVES follow the same rule; unlinked viewers are at infinity', async () => {
+  it('self, address and date of birth at RELATIVES follow the same rule, and an account outside the tree is not a relative', async () => {
     await db.query("UPDATE persons SET address_visibility='RELATIVES', dob_visibility='RELATIVES', birth_date_ad='1990-04-02', birth_date_bs='2047-12-20' WHERE id=$1", [ids.gita]);
     const own = (await profile('gita').expect(200)).body;
     expect(own.currentAddress).toBe('Fictional lane 7');
     const anil = (await profile('anil').expect(200)).body;
     expect(anil.currentAddress).toBe('Fictional lane 7');
-    const bikash = (await profile('bikash').expect(200)).body;
-    expect(bikash).not.toHaveProperty('currentAddress');
-    expect(bikash.birthDateAd).toBeUndefined();
-    const unlinked = await profile('unlinkedMember').expect(200);
-    expect(unlinked.body).not.toHaveProperty('occupation');
-    expect(unlinked.body).not.toHaveProperty('currentAddress');
+    await profile('bikash').expect(404);
+    await profile('unlinkedMember').expect(404);
+    // On an open page the details she keeps to relatives are still left out for everyone else.
+    await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [ids.gita]);
+    for (const viewer of ['bikash', 'unlinkedMember']) {
+      const open = (await profile(viewer).expect(200)).body;
+      expect(open.occupation).toBe('Fictional baker');
+      expect(open).not.toHaveProperty('currentAddress');
+      expect(open).not.toHaveProperty('birthDateAd');
+    }
     await db.query("UPDATE persons SET address_visibility='VERIFIED_COMMUNITY', dob_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [ids.gita]);
   });
 
   describe('AC-PRF-04-4: one decision across profile, search, tree and audience preview (levels x viewers x endpoints)', () => {
     const levels = ['PRIVATE', 'IMMEDIATE_FAMILY', 'RELATIVES', 'VERIFIED_COMMUNITY', 'PUBLIC'] as const;
-    const viewers = ['gita', 'shyam', 'anil', 'bikash', 'stranger'] as const; // self, immediate family, relative within max, member beyond max, unlinked
+    const viewers = ['gita', 'shyam', 'anil', 'bikash', 'stranger'] as const; // self, close family, relative, family line, outside the tree
     const verified = new Set(['gita', 'shyam', 'anil', 'bikash']);
     /** The ONE expected decision for "is Gita's record listed for this viewer at this level". */
     const listed = (level: string, viewer: string): boolean => {
@@ -163,8 +170,8 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
       switch (level) {
         case 'PRIVATE': return false;
         case 'IMMEDIATE_FAMILY': return viewer === 'shyam';
-        case 'RELATIVES': return viewer === 'shyam' || verified.has(viewer);
-        case 'VERIFIED_COMMUNITY': return verified.has(viewer);
+        case 'RELATIVES':
+        case 'VERIFIED_COMMUNITY': return viewer === 'shyam' || viewer === 'anil';
         default: return true;
       }
     };
@@ -200,23 +207,15 @@ describe('E3-7 RELATIVES visibility on the live graph (PostgreSQL/HTTP)', () => 
     }, 60000);
   });
 
-  it('performance guard: one walk per profile request, none when no field needs it, at most one for lists', async () => {
-    const { KinshipReadPort } = require('../src/modules/genealogy/privacy/kinship-read');
-    const port = module.get(KinshipReadPort) as { distancesFrom: (...a: unknown[]) => Promise<unknown> };
-    const spy = jest.spyOn(port, 'distancesFrom');
+  it('performance guard: the family is read once per request on every page', async () => {
+    const service = module.get(FamilyCirclesService);
+    const spy = jest.spyOn(service, 'forPerson');
     try {
-      await profile('anil').expect(200);
-      expect(spy).toHaveBeenCalledTimes(1);
-      spy.mockClear();
-      await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [ids.gita]);
-      await profile('anil').expect(200);
-      expect(spy).toHaveBeenCalledTimes(0);
-      await request(server()).get(`/genealogy/people/${ids.gita}/tree`).set(auth('anil')).expect(200);
-      await request(server()).get('/genealogy/search').query({ branchId: branch, limit: 100 }).set(auth('anil')).expect(200);
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(2);
-      spy.mockClear();
-      await request(server()).get(`/genealogy/people/${ids.gita}/tree`).set(auth('anil')).expect(200);
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+      for (const path of [`/genealogy/people/${ids.gita}`, `/genealogy/people/${ids.gita}/tree`, `/genealogy/search?branchId=${branch}&limit=100`]) {
+        spy.mockClear();
+        await request(server()).get(path).set(auth('anil')).expect(200);
+        expect([path, spy.mock.calls.length]).toEqual([path, 1]);
+      }
     } finally { spy.mockRestore(); }
   });
 

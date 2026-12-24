@@ -55,12 +55,12 @@ describe('Member disputes, real PostgreSQL/Redis/HTTP and private adjudication',
   await request(app.getHttpServer()).post(`/claims/${claimId}/dispute`).set(auth(challenger)).send({reason:'x'.repeat(4001)}).expect(400);
   await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[person]);
   try{
-   await submit(challenger).expect(403);
-   await request(app.getHttpServer()).post(`/claims/${claimId}/dispute`).set(auth(challenger)).send({reason:'Fictional known private claim UUID'}).expect(403);
+   await submit(challenger).expect(404);
+   await request(app.getHttpServer()).post(`/claims/${claimId}/dispute`).set(auth(challenger)).send({reason:'Fictional known private claim UUID'}).expect(404);
    await db.query('UPDATE user_roles SET branch_id=$1 WHERE user_id=$2 AND role=$3',[foreignBranch,branchReviewer.id,Role.BRANCH_VERIFIER]);
    try{
-    await submit(branchReviewer).expect(403);
-    await request(app.getHttpServer()).post(`/claims/${claimId}/dispute`).set(auth(branchReviewer)).send({reason:'Fictional foreign branch reviewer'}).expect(403);
+    await submit(branchReviewer).expect(404);
+    await request(app.getHttpServer()).post(`/claims/${claimId}/dispute`).set(auth(branchReviewer)).send({reason:'Fictional foreign branch reviewer'}).expect(404);
    }finally{await db.query('UPDATE user_roles SET branch_id=$1 WHERE user_id=$2 AND role=$3',[branch,branchReviewer.id,Role.BRANCH_VERIFIER]);}
   }finally{await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1",[person]);}
   expect((await db.query('SELECT status FROM profile_claims WHERE id=$1',[claimId])).rows[0].status).toBe('APPROVED');

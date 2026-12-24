@@ -165,7 +165,7 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
   expect((await inbox.list(other.id)).items.filter(n=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED')).toHaveLength(1);
   await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[target]);
   await request(app.getHttpServer()).post('/notifications/follows').set('Authorization',auth(other))
-    .send({targetType:'PERSON',personId:target}).expect(403);
+    .send({targetType:'PERSON',personId:target}).expect(404);
  });
 
  it('keeps inbox history when an external gateway fails and revokes access with the account session',async()=>{
