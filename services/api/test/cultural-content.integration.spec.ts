@@ -196,6 +196,18 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverPersonId: randomUUID() }).expect(400);
     const chosen = await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverId: who.chosen.id }).expect(201);
     d.version = chosen.body.version;
+    // The story opens for both of them, and names the person who checks it.
+    expect((await get('admin', `/documents/${d.id}`).expect(200)).body.chosenChecker).toBe('A chosen member');
+    const branch = (await db.query("INSERT INTO branches(code,name_nepali,name_english) VALUES('CULT_CHOSEN','काल्पनिक शाखा','Made-up branch') RETURNING id")).rows[0].id;
+    const person = (await db.query(
+      "INSERT INTO persons(branch_id,generation,gender,living_status) VALUES($1,2,'FEMALE','LIVING') RETURNING id", [branch])).rows[0].id;
+    await db.query(
+      `INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary)
+       VALUES($1,'en','Maya','Kalpanik','Maya Kalpanik',TRUE),($1,'ne','माया','काल्पनिक','माया काल्पनिक',TRUE)`, [person]);
+    await db.query('UPDATE user_accounts SET person_id=$2 WHERE id=$1', [who.chosen.id, person]);
+    const opened = (await get('chosen', `/documents/${d.id}`).expect(200)).body;
+    expect(opened.chosenChecker).toBe('माया काल्पनिक');
+    expect(opened.can.approve).toBe(true);
     const list = (await get('chosen', '/documents?tab=waiting').expect(200)).body.items;
     expect(list.map((x: { id: string }) => x.id)).toEqual([d.id]);
     await get('member', `/documents/${d.id}`).expect(404);
