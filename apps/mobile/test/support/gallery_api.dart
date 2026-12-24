@@ -17,7 +17,16 @@ import 'package:kashyap_mobile/services/session_store.dart';
 final DateTime galleryNow = DateTime.utc(2026, 12, 24, 6);
 
 /// Which upcoming-date scenario the Home tab renders.
-enum GalleryHomeScenario { birthdayTomorrow, quietEvent, empty }
+enum GalleryHomeScenario {
+  birthdayTomorrow,
+  quietEvent,
+  empty,
+  feedNormal,
+  feedFewRelatives,
+  feedNothingHappening,
+  feedNewUser,
+  feedWeakInternet,
+}
 
 /// Unsigned fictional token whose `sub` matches [GalleryFixture.meUserId].
 String galleryToken(String userId) =>
@@ -349,6 +358,20 @@ class GalleryFixture {
       'p-rohan' => [_rel('rel-ro-m', 'p-maya'), _rel('rel-ro-a', 'p-anil')],
       _ => <Map<String, dynamic>>[],
     };
+    if (homeScenario == GalleryHomeScenario.feedFewRelatives &&
+        id == mePersonId) {
+      return {
+        ...base,
+        'birthDateBs': birthBs,
+        'deathDateBs': deathBs,
+        'parents': [
+          _rel('rel-m-h', 'p-hari'),
+          _rel('rel-m-s', 'p-sita'),
+        ],
+        'spouses': [_rel('sp-m-a', 'p-anil', key: 'spouse')],
+        'children': const <Map<String, dynamic>>[],
+      };
+    }
     final spouses = switch (id) {
       'p-maya' => [_rel('sp-m-a', 'p-anil', key: 'spouse')],
       'p-anil' => [_rel('sp-a-m', 'p-maya', key: 'spouse')],
@@ -477,12 +500,15 @@ class GalleryFixture {
   Map<String, dynamic> get myProfile => {
         'id': meUserId,
         'userId': meUserId,
-        'personId': mePersonId,
+        'personId':
+            homeScenario == GalleryHomeScenario.feedNewUser ? null : mePersonId,
         'avatarAssetId': null,
         'phoneNumber': '+9779800000001',
         'isPhoneVerified': true,
         'roles': const ['MEMBER'],
-        'person': personDetail(mePersonId),
+        'person': homeScenario == GalleryHomeScenario.feedNewUser
+            ? null
+            : personDetail(mePersonId),
         'personalProfile': {
           'fullName': _pick('Maya Adhikari', 'माया अधिकारी'),
           'nameLanguage': nepali ? 'ne' : 'en',
@@ -610,13 +636,20 @@ class GalleryFixture {
       };
 
   List<Map<String, dynamic>> get calendarEvents => switch (homeScenario) {
-        GalleryHomeScenario.empty => <Map<String, dynamic>>[],
+        GalleryHomeScenario.empty ||
+        GalleryHomeScenario.feedNothingHappening ||
+        GalleryHomeScenario.feedNewUser =>
+          <Map<String, dynamic>>[],
+        GalleryHomeScenario.feedFewRelatives => [_pujaEvent],
         GalleryHomeScenario.quietEvent => [
             gatheringEvent,
             _pujaEvent,
             _schoolEvent,
           ],
-        GalleryHomeScenario.birthdayTomorrow => [
+        GalleryHomeScenario.birthdayTomorrow ||
+        GalleryHomeScenario.feedNormal ||
+        GalleryHomeScenario.feedWeakInternet =>
+          [
             _lunchEvent,
             gatheringEvent,
             _pujaEvent,
@@ -633,7 +666,10 @@ class GalleryFixture {
       ];
 
   Map<String, dynamic> get birthdaysResponse => switch (homeScenario) {
-        GalleryHomeScenario.birthdayTomorrow => {
+        GalleryHomeScenario.birthdayTomorrow ||
+        GalleryHomeScenario.feedNormal ||
+        GalleryHomeScenario.feedWeakInternet =>
+          {
             'enabled': true,
             'items': [
               {
@@ -650,14 +686,17 @@ class GalleryFixture {
               },
             ],
           },
-        GalleryHomeScenario.quietEvent || GalleryHomeScenario.empty => const {
+        _ => const {
             'enabled': true,
             'items': <Map<String, dynamic>>[],
           },
       };
 
   List<Map<String, dynamic>> get broadcasts => switch (homeScenario) {
-        GalleryHomeScenario.empty => <Map<String, dynamic>>[],
+        GalleryHomeScenario.empty ||
+        GalleryHomeScenario.feedNothingHappening ||
+        GalleryHomeScenario.feedNewUser =>
+          <Map<String, dynamic>>[],
         _ => [
             {
               'id': 'bc-1',
@@ -681,7 +720,69 @@ class GalleryFixture {
           ],
       };
 
-  List<Map<String, dynamic>> get communityPosts => [
+  List<Map<String, dynamic>> get cultureArticles => switch (homeScenario) {
+        GalleryHomeScenario.feedNormal ||
+        GalleryHomeScenario.feedFewRelatives ||
+        GalleryHomeScenario.feedNothingHappening ||
+        GalleryHomeScenario.feedNewUser ||
+        GalleryHomeScenario.feedWeakInternet =>
+          [
+            {
+              'id': 'cult-1',
+              'title_nepali': 'पहाडको पुरानो मन्दिर',
+              'title_english': 'A temple on the hill',
+              'content_nepali':
+                  'यो काल्पनिक कथा परिवारका पुराना अभिलेखबाट राखिएको हो।',
+              'content_english':
+                  'A fictional story kept from the family archive about morning walks to the hill temple.',
+              'provenance': _pick('Family archive', 'पारिवारिक अभिलेख'),
+              'published_at': _pastInstant(const Duration(days: 2)),
+            },
+            {
+              'id': 'cult-2',
+              'title_nepali': 'पुराना घरका बुट्टेदार झ्याल',
+              'title_english': 'The carved windows of old houses',
+              'content_nepali':
+                  'पुराना काठका झ्याल र तिनको सम्झनाको काल्पनिक विवरण।',
+              'content_english':
+                  'A fictional note about carved wooden windows and family memories around them.',
+              'provenance': _pick('Elder notes', 'जेष्ठका टिपोट'),
+              'published_at': _pastInstant(const Duration(days: 5)),
+            },
+          ],
+        _ => const <Map<String, dynamic>>[],
+      };
+
+  bool offline = false;
+
+  List<Map<String, dynamic>> get communityPosts => switch (homeScenario) {
+        GalleryHomeScenario.feedNothingHappening ||
+        GalleryHomeScenario.feedNewUser =>
+          const <Map<String, dynamic>>[],
+        GalleryHomeScenario.feedFewRelatives => [
+            {
+              'id': 'post-1',
+              'title': _pick('Morning walk to the temple', 'बिहानको मन्दिर यात्रा'),
+              'content': _pick(
+                'Morning walk to the temple before the family comes home.',
+                'परिवार घर आइपुग्नुअघि बिहान मन्दिरतर्फको शान्त हिँडाइ।',
+              ),
+              'authorNameEnglish': 'Hari Adhikari',
+              'authorNameNepali': 'हरि अधिकारी',
+              'createdAt': _pastInstant(const Duration(hours: 2)),
+              'category': 'GENERAL',
+              'moderationStatus': 'PUBLISHED',
+              'isLiked': true,
+              'likesCount': 5,
+              'commentsCount': 1,
+              'commentsEnabled': true,
+              'canModerate': false,
+              'canEdit': false,
+              'canDelete': false,
+              'version': 1,
+            },
+          ],
+        _ => [
         {
           'id': 'post-1',
           'title': _pick('Morning walk to the temple', 'बिहानको मन्दिर यात्रा'),
@@ -745,7 +846,8 @@ class GalleryFixture {
           'canDelete': true,
           'version': 1,
         },
-      ];
+      ],
+      };
 
   Map<String, dynamic> get groupConversation => {
         'id': groupConversationId,
@@ -1095,6 +1197,9 @@ class GalleryApi extends GenealogyApiService {
     GalleryFixture fixture,
     http.Request request,
   ) async {
+    if (fixture.offline) {
+      throw http.ClientException('Offline gallery mode');
+    }
     final method = request.method;
     final path = request.url.path;
 
@@ -1193,6 +1298,9 @@ class GalleryApi extends GenealogyApiService {
       return _json(fixture.personDetail(personId));
     }
     if (path == '/claims/mine') {
+      if (fixture.homeScenario == GalleryHomeScenario.feedNewUser) {
+        return _json({'items': const <Object>[], 'nextCursor': null});
+      }
       return _json({
         'items': [
           {'id': '6f0c3b1e-1111-4222-8333-444455556666', 'status': 'PENDING_TIER1', 'targetPersonName': 'Maya Adhikari'},
@@ -1408,7 +1516,7 @@ class GalleryApi extends GenealogyApiService {
       return _json({'items': fixture.invites, 'nextCursor': null});
     }
     if (path == '/cultural/content/published') {
-      return _json(const <Map<String, dynamic>>[]);
+      return _json(fixture.cultureArticles);
     }
     return _json({'message': 'Unmocked gallery route: $method $path'}, 404);
   }

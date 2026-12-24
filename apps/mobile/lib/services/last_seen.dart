@@ -244,6 +244,12 @@ Map<String, Object?> _only(Object? value, List<String> keys) => {
 final _person = RegExp(r'^/genealogy/people/([^/?]+)$');
 final _tree = RegExp(r'^/genealogy/people/([^/?]+)/tree(\?|$)');
 final _event = RegExp(r'^/calendar/events/([^/?]+)$');
+const _homeFeedPaths = {
+  '/community/posts?limit=10',
+  '/genealogy/link-requests',
+  '/notifications/broadcasts',
+  '/cultural/content/published',
+};
 
 /// Which answers are worth keeping, and what of each. Null means keep nothing;
 /// messages, photos, codes and everything unlisted fall here.
@@ -267,6 +273,7 @@ Object? lastSeenCopy(String path, Object? body) {
   }
   if (path == '/calendar/events' ||
       path == '/life/birthdays/upcoming?days=30' ||
+      _homeFeedPaths.contains(path) ||
       _person.hasMatch(path) ||
       _tree.hasMatch(path) ||
       _event.hasMatch(path)) {
@@ -281,8 +288,9 @@ bool keepsLastSeen(String path) =>
       '/profile/me',
       '/auth/mfa/status',
       '/calendar/events',
-      '/life/birthdays/upcoming?days=30'
+      '/life/birthdays/upcoming?days=30',
     }.contains(path) ||
+    _homeFeedPaths.contains(path) ||
     _person.hasMatch(path) ||
     _tree.hasMatch(path) ||
     _event.hasMatch(path);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
@@ -9,14 +10,21 @@ import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
-import 'calendar_events_screen.dart';
+import 'chat_screen.dart';
+import 'community/community_comments_screen.dart';
+import 'community/community_editors.dart';
+import 'home/elder_question_source.dart';
+import 'home/home_feed_cards.dart';
+import 'home/home_feed_controller.dart';
+import 'home/home_feed_models.dart';
+import 'home/home_feed_slivers.dart';
+import 'home/tree_gap_store.dart';
 import 'home_cards.dart';
 import 'link_requests_screen.dart';
 import 'profile_privacy_screen.dart';
@@ -42,6 +50,24 @@ class HomeDashboard extends StatefulWidget {
 
   /// Clock override for tests.
   final DateTime Function()? now;
+
+  /// Optional source for the weekly "Ask an elder" question.
+  /// Defaults to [UnavailableElderQuestionSource] until the server exists.
+  final ElderQuestionSource? elderQuestionSource;
+
+  /// Optional store for 30-day tree gap dismissals.
+  final TreeGapDismissalStore? treeGapStore;
+
+  /// Optional callback to enable push alerts on the brand-new user view.
+  final VoidCallback? onTurnOnAlerts;
+
+  /// When true, renders a lazy [CustomScrollView] with [RefreshIndicator]
+  /// and [SliverList.builder] so images load only near the viewport.
+  final bool useSliverList;
+
+  /// Extra widgets rendered after the search field while [searching] is true.
+  final List<Widget>? searchResultWidgets;
+
   const HomeDashboard(
       {super.key,
       required this.api,
@@ -61,7 +87,12 @@ class HomeDashboard extends StatefulWidget {
       this.searching = false,
       this.headerLeading,
       this.headerActions,
-      this.now});
+      this.now,
+      this.elderQuestionSource,
+      this.treeGapStore,
+      this.onTurnOnAlerts,
+      this.useSliverList = false,
+      this.searchResultWidgets});
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
 }
@@ -71,17 +102,17 @@ class _HomeDashboardState extends State<HomeDashboard>
   late final int _session;
   Map<String, dynamic>? _profile;
   FamilyDatesLoadResult? _dates;
-  List<dynamic>? _notices;
   List<PersonSummary> _family = [];
-  bool _profileFailed = false, _noticesFailed = false;
+  bool _profileFailed = false;
   /// When the profile and the dates on screen came from the server.
   DateTime? _profileAt, _datesAt;
   bool _profileStale = false, _datesStale = false;
   bool _wishing = false;
-  bool _familyLoaded = false;
   int _datesRequest = 0;
   bool _checkingFamily = false;
   String? _claimStatus;
+  late final HomeFeedController _feed;
+  final ScrollController _scrollController = ScrollController();
   static const _openClaims = {
     'PENDING_TIER1',
     'PENDING_TIER2',
@@ -95,13 +126,27 @@ class _HomeDashboardState extends State<HomeDashboard>
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    _feed = HomeFeedController(
+      api: widget.api,
+      elderQuestionSource:
+          widget.elderQuestionSource ?? const UnavailableElderQuestionSource(),
+      treeGapStore: widget.treeGapStore ?? PrefsTreeGapDismissalStore(),
+      now: widget.now,
+      isScrolledDown: () =>
+          _scrollController.hasClients && _scrollController.offset > 80,
+    )..addListener(_onFeedChanged);
     widget.api.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     if (widget.api.authToken != null) {
+      // Top loads first; feed starts right after profile determines link state.
       _loadProfile();
       _loadDates();
-      _loadNotices();
+      _feed.loadLinkRequests();
     }
+  }
+
+  void _onFeedChanged() {
+    if (mounted) setState(() {});
   }
 
   void _sessionChanged() {
@@ -109,9 +154,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       setState(() {
         _profile = null;
         _dates = null;
-        _notices = null;
         _family = [];
-        _familyLoaded = false;
         _claimStatus = null;
         _profileStale = false;
         _datesStale = false;
@@ -121,6 +164,9 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void dispose() {
+    _feed.removeListener(_onFeedChanged);
+    _feed.dispose();
+    _scrollController.dispose();
     widget.api.sessionChanges.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -150,7 +196,6 @@ class _HomeDashboardState extends State<HomeDashboard>
       _profileAt = saved.at;
       if (family != null) {
         _family = family;
-        _familyLoaded = true;
       }
     });
     widget.onMyPersonId?.call(linked ? id : null);
@@ -184,10 +229,10 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (!_current) return;
         setState(() {
           _family = family;
-          _familyLoaded = true;
           _profileAt = DateTime.now();
           _profileStale = false;
         });
+        _feed.loadFeed(linked: true, myPersonId: id);
       } else {
         setState(() {
           _profileAt = DateTime.now();
@@ -206,6 +251,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             .whereType<String>();
         final active = statuses.where(_openClaims.contains);
         setState(() => _claimStatus = active.firstOrNull);
+        _feed.loadFeed(linked: false);
       }
     } catch (error) {
       final saved = await widget.api.lastSeen.get('/profile/me');
@@ -221,13 +267,19 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (refused) {
           _profile = null;
           _family = [];
-          _familyLoaded = false;
         } else if (saved != null) {
-          _family = family ?? (_familyLoaded ? <PersonSummary>[] : _family);
+          _family = family ?? _family;
         }
         _profileStale = !refused && saved != null && _profile != null;
         _profileFailed = !_profileStale;
       });
+      if (!refused && saved != null && _profile != null) {
+        final savedId = _profile?['personId'];
+        _feed.loadFeed(
+          linked: savedId is String && savedId.isNotEmpty,
+          myPersonId: savedId is String ? savedId : null,
+        );
+      }
     } finally {
       if (_current) setState(() => _checkingFamily = false);
     }
@@ -235,8 +287,19 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Future<void> _refreshDashboard() async {
     if (!_current || _checkingFamily) return;
-    setState(() => _noticesFailed = false);
-    await Future.wait([_loadProfile(), _loadDates(), _loadNotices()]);
+    final id = _profile?['personId'];
+    final linked = id is String && id.isNotEmpty;
+    await Future.wait([
+      _loadProfile(),
+      _loadDates(),
+      _feed.loadLinkRequests(force: true),
+      if (_profile != null)
+        _feed.loadFeed(
+          linked: linked,
+          myPersonId: linked ? id : null,
+          userInitiated: true,
+        ),
+    ]);
   }
 
   Future<void> _loadDates() async {
@@ -268,24 +331,131 @@ class _HomeDashboardState extends State<HomeDashboard>
     });
   }
 
-  /// The older of the two copies still on screen.
+  /// The older of the copies still on screen.
   DateTime? get _staleAt {
     final times = [
       if (_profileStale) _profileAt,
       if (_datesStale) _datesAt,
+      if (_feed.isStale) _feed.staleAt,
     ].whereType<DateTime>().toList()
       ..sort();
     return times.firstOrNull;
   }
 
-  Future<void> _loadNotices() async {
-    try {
-      final notices = await widget.api.requestJson('/notifications/broadcasts');
-      if (notices is! List) throw const FormatException();
-      if (_current) setState(() => _notices = notices.take(1).toList());
-    } catch (_) {
-      if (_current) setState(() => _noticesFailed = true);
+  Future<void> _composePost() async {
+    final result = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
+    );
+    if (result == null || !_current) return;
+    await _feed.createPost(result);
+  }
+
+  Future<void> _openPostComments(Map<String, dynamic> post) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CommunityCommentsScreen(api: widget.api, post: post),
+      ),
+    );
+  }
+
+  Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
+    final saved = await _feed.answerEvent(item.id, response);
+    if (!saved || !_current) return;
+    final current = _dates;
+    if (current != null) {
+      setState(() {
+        _dates = FamilyDatesLoadResult(
+          items: [
+            for (final entry in current.items)
+              if (entry.id == item.id && !entry.isBirthday)
+                FamilyDateItem(
+                  kind: entry.kind,
+                  id: entry.id,
+                  title: entry.title,
+                  nepalDateYmd: entry.nepalDateYmd,
+                  daysAway: entry.daysAway,
+                  startsAt: entry.startsAt,
+                  solarDate: entry.solarDate,
+                  isAllDay: entry.isAllDay,
+                  venue: entry.venue,
+                  myRsvp: response,
+                  isPrivate: entry.isPrivate,
+                  rawEvent: entry.rawEvent == null
+                      ? null
+                      : {...entry.rawEvent!, 'myRsvp': response},
+                )
+              else
+                entry,
+          ],
+          birthdaysEnabled: current.birthdaysEnabled,
+          birthdaysFailed: current.birthdaysFailed,
+          eventsFailed: current.eventsFailed,
+        );
+      });
     }
+  }
+
+  void _openNeedsReplyItem(NeedsReplyItem item) {
+    if (item.kind == NeedsReplyKind.eventInvite && item.event != null) {
+      _openEvent(item.event!);
+    } else {
+      _openLinkRequestsAndRefresh();
+    }
+  }
+
+  void _showAllNeedsReply(List<NeedsReplyItem> items) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => HomeAllNeedsReplySheet(
+        items: items,
+        onTapItem: _openNeedsReplyItem,
+      ),
+    );
+  }
+
+  Future<void> _openLinkRequestsAndRefresh() async {
+    if (!_current) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => LinkRequestsScreen(api: widget.api),
+      ),
+    );
+    if (_current) {
+      await _feed.loadLinkRequests(force: true);
+    }
+  }
+
+  void _readCultureArticle(CultureArticle article) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => HomeCultureArticleSheet(
+        article: article,
+        onSeeAllCulture: widget.onCulture,
+      ),
+    );
+  }
+
+  Future<void> _askElder(HomeFeedItem item) async {
+    if (!_current) return;
+    final targetId = item.elderPersonId ??
+        _family.where((p) => p.livingStatus == LivingStatus.living).firstOrNull?.id;
+    final question = context.launchText(
+      ne: item.elderQuestionNe ?? '',
+      en: item.elderQuestionEn ?? '',
+    );
+    if (targetId == null || question.isEmpty) return;
+    await openDirectChatWithPerson(
+      context: context,
+      api: widget.api,
+      personId: targetId,
+      isCurrent: () => _current,
+      initialDraft: question,
+    );
   }
 
   @override
@@ -319,7 +489,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ? personalName.trim()
                 : '';
     final people = authenticated && linked
-        ? _family
+        ? _family.take(8).toList()
         : authenticated
             ? <PersonSummary>[]
             : widget.directory.take(8).toList();
@@ -347,8 +517,58 @@ class _HomeDashboardState extends State<HomeDashboard>
     final quietGreeting = authenticated &&
         (linked ||
             _profile == null && !_profileFailed && _claimStatus == null);
-    // The greeting and the top buttons stay while a search hides the rest.
-    final children = <Widget>[
+    final unlinkedReady =
+        authenticated && !linked && (_profile != null || _claimStatus != null);
+    final todayOrTomorrowFirst = _dates?.items
+        .where((item) => item.daysAway <= 1)
+        .firstOrNull;
+    final heroEventId = todayOrTomorrowFirst != null &&
+            !todayOrTomorrowFirst.isBirthday
+        ? todayOrTomorrowFirst.id
+        : null;
+    final waiting = authenticated && linked
+        ? _feed.needsReply(
+            upcomingDates: _dates?.items ?? const [],
+            closeFamily: _family,
+            nepali: usesNepali,
+            excludeEventIds: {if (heroEventId != null) heroEventId},
+          )
+        : const <NeedsReplyItem>[];
+    final shownAboveEventIds = <String>{
+      if (heroEventId != null) heroEventId,
+      for (final item in waiting.take(2))
+        if (item.kind == NeedsReplyKind.eventInvite) item.id,
+    };
+    final builtFeed = authenticated && linked
+        ? _feed.buildFeed(
+            upcomingDates: _dates?.items ?? const [],
+            closeFamily: _family,
+            nepali: usesNepali,
+            excludeEventIds: shownAboveEventIds,
+          )
+        : null;
+    final hasOlder = builtFeed != null &&
+        (builtFeed.olderGroups.isNotEmpty || _feed.hasMoreOlderOnServer);
+    final feedRows = builtFeed == null
+        ? const <HomeFeedRow>[]
+        : flattenFeedGroups(builtFeed, showOlder: _feed.showingOlder);
+    final myPersonIdStr = personId is String && personId.isNotEmpty
+        ? personId
+        : null;
+    final feedCallbacks = HomeFeedCallbacks(
+      onCompose: _composePost,
+      onOpenComments: _openPostComments,
+      onOpenEvent: _openEvent,
+      onRsvpEvent: _rsvpFromFeed,
+      onOpenNotices: widget.onNotices,
+      onOpenTree: widget.onTree,
+      onOpenLinkRequests: _openLinkRequestsAndRefresh,
+      onReadArticle: _readCultureArticle,
+      onAskElder: _askElder,
+    );
+
+    // Top blocks rendered above the lazy feed.
+    final topBlocks = <Widget>[
       Padding(
           key: const ValueKey('home-header'),
           padding: const EdgeInsets.only(bottom: 16),
@@ -363,36 +583,164 @@ class _HomeDashboardState extends State<HomeDashboard>
             child: StaleNotice(
                 savedAt: _staleAt!, onRetry: _refreshDashboard)),
     ];
-    for (final entry in homeSections) {
-      if (!entry.visible) continue;
-      if (widget.searching && entry.section != HomeSection.search) continue;
-      final Widget? section = switch (entry.section) {
-        HomeSection.greeting => quietGreeting
-            ? null
-            : _guidance(context,
-                authenticated: authenticated,
-                linked: linked,
-                pending: pending,
-                needsCorrection: needsCorrection,
-                action: action,
-                caption: caption),
-        HomeSection.nextInFamily =>
-          authenticated ? _nextInFamily(context, linked: linked) : null,
-        HomeSection.myFamily =>
-          _myFamily(context, people, linked: authenticated && linked),
-        HomeSection.search => widget.searchField,
-        HomeSection.notices => authenticated ? _noticesSection(context) : null,
-        HomeSection.culture => _culture(context),
-      };
-      if (section == null) continue;
-      // Keys keep the search box (and its keyboard focus) while others hide.
-      children.add(Padding(
-          key: ValueKey('home-section-${entry.section.name}'),
+
+    if (widget.searching) {
+      if (widget.searchField != null) {
+        topBlocks.add(Padding(
+            key: const ValueKey('home-section-search'),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: widget.searchField!));
+      }
+      if (widget.searchResultWidgets != null) {
+        topBlocks.addAll(widget.searchResultWidgets!);
+      }
+    } else if (unlinkedReady) {
+      topBlocks.add(Padding(
+          key: const ValueKey('home-section-greeting'),
           padding: const EdgeInsets.only(bottom: 20),
-          child: section));
+          child: HomeUnlinkedSection(
+            personName: name,
+            hasAvatar: _profile?['avatarAssetId'] != null,
+            pending: pending,
+            needsCorrection: needsCorrection,
+            cultureArticles: _feed.cultureArticles,
+            elderQuestion: _feed.elderQuestion,
+            onFindFamily: widget.onFindFamily,
+            onAddPhoto: _addPhoto,
+            onViewVerification: widget.onViewVerification,
+            onReadArticle: _readCultureArticle,
+            onTurnOnAlerts: widget.onTurnOnAlerts,
+            onRefresh: _checkingFamily ? null : _refreshDashboard,
+          )));
+    } else {
+      for (final entry in homeSections) {
+        if (!entry.visible) continue;
+        final Widget? section = switch (entry.section) {
+          HomeSection.greeting => quietGreeting
+              ? null
+              : _guidance(context,
+                  authenticated: authenticated,
+                  linked: linked,
+                  pending: pending,
+                  needsCorrection: needsCorrection,
+                  action: action,
+                  caption: caption),
+          HomeSection.nextInFamily => authenticated && linked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (waiting.isNotEmpty) ...[
+                      HomeNeedsReplySection(
+                        items: waiting,
+                        onTapItem: _openNeedsReplyItem,
+                        onSeeAll: () => _showAllNeedsReply(waiting),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    _nextInFamily(context, linked: linked),
+                  ],
+                )
+              : authenticated
+                  ? _nextInFamily(context, linked: linked)
+                  : null,
+          HomeSection.myFamily =>
+            _myFamily(context, people, linked: authenticated && linked),
+          HomeSection.search => widget.searchField,
+          HomeSection.notices => null,
+          HomeSection.culture => authenticated ? null : _culture(context),
+        };
+        if (section == null) continue;
+        // Keys keep the search box (and its keyboard focus) while others hide.
+        topBlocks.add(Padding(
+            key: ValueKey('home-section-${entry.section.name}'),
+            padding: const EdgeInsets.only(bottom: 20),
+            child: section));
+      }
+      if (authenticated && linked) {
+        topBlocks.add(Padding(
+          key: const ValueKey('home-feed-top'),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: HomeFeedTopBlock(
+            authorName: name,
+            controller: _feed,
+            onCompose: _composePost,
+            onRetry: () => _feed.loadFeed(
+              linked: true,
+              myPersonId: myPersonIdStr,
+              userInitiated: true,
+            ),
+          ),
+        ));
+      }
     }
+
+    final footer = (!widget.searching && authenticated && linked)
+        ? HomeFeedFooter(
+            hasOlder: hasOlder,
+            showingOlder: _feed.showingOlder,
+            loadingOlder: _feed.loadingOlder,
+            onSeeOlder: _feed.showOlderNews,
+          )
+        : null;
+
+    if (widget.useSliverList) {
+      return RefreshIndicator(
+        onRefresh: _refreshDashboard,
+        child: CustomScrollView(
+          controller: _scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              sliver: SliverList.list(children: topBlocks),
+            ),
+            if (!widget.searching && authenticated && linked && feedRows.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverList.builder(
+                  itemCount: feedRows.length,
+                  itemBuilder: (context, index) => buildHomeFeedRowWidget(
+                    context: context,
+                    row: feedRows[index],
+                    api: widget.api,
+                    controller: _feed,
+                    callbacks: feedCallbacks,
+                    myPersonId: myPersonIdStr,
+                    now: widget.now?.call(),
+                  ),
+                ),
+              ),
+            if (footer != null)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                sliver: SliverToBoxAdapter(child: footer),
+              )
+            else
+              const SliverPadding(padding: EdgeInsets.only(bottom: 20)),
+          ],
+        ),
+      );
+    }
+
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...topBlocks,
+        if (!widget.searching && authenticated && linked)
+          for (final row in feedRows)
+            buildHomeFeedRowWidget(
+              context: context,
+              row: row,
+              api: widget.api,
+              controller: _feed,
+              callbacks: feedCallbacks,
+              myPersonId: myPersonIdStr,
+              now: widget.now?.call(),
+            ),
+        if (footer != null) footer,
+      ],
+    );
   }
 
   Widget _guidance(BuildContext context,
@@ -512,20 +860,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (_current) await _loadDates();
   }
 
-  Future<void> _addEvent() async {
-    if (!_current) return;
-    final id = await addCalendarEvent(context, widget.api);
-    if (!mounted || !_current) return;
-    if (id != null) {
-      await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-              builder: (_) =>
-                  CalendarEventDetailScreen(api: widget.api, eventId: id)));
-    }
-    if (_current) await _loadDates();
-  }
-
   void _openFamilyDate(FamilyDateItem item) {
     if (item.isBirthday) {
       _sendWishes(item);
@@ -538,7 +872,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     final copy = context.launchText;
     final dates = _dates;
     if (dates == null) return const LinearProgressIndicator();
-    final items = dates.items;
+    final todayOrTomorrow =
+        dates.items.where((item) => item.daysAway <= 1).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (dates.eventsFailed)
         HeritageEmpty(
@@ -552,26 +887,24 @@ class _HomeDashboardState extends State<HomeDashboard>
                   _loadDates();
                 },
                 child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')))),
-      if (items.isNotEmpty)
-        _nextCard(context, items.first, linked: linked)
-      else if (!dates.eventsFailed)
-        _quietCard(context, linked: linked),
-      const SizedBox(height: 12),
-      // No heading over an empty list.
-      HomeSectionTitle(
-          items.length > 1 ? copy(ne: 'आउँदै छ', en: 'Coming up') : '',
-          action: TextButton(
-              key: const ValueKey('home-all-events'),
-              onPressed: widget.onEvents ?? widget.onCalendar,
-              child: Text(copy(
-                  ne: 'सबै कार्यक्रम हेर्नुहोस्', en: 'See all events')))),
-      for (final item in items.skip(1).take(3))
-        FamilyDateTile(
-            key: ValueKey('home-date-${item.kind.name}-${item.id}'),
-            item: item,
-            showRelativeDay: true,
-            showReply: true,
-            onOpen: () => _openFamilyDate(item)),
+      if (todayOrTomorrow.isNotEmpty) ...[
+        _nextCard(context, todayOrTomorrow.first, linked: linked),
+        const SizedBox(height: 4),
+      ],
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+            key: const ValueKey('home-all-events'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: widget.onEvents ?? widget.onCalendar,
+            icon: Icon(Icons.chevron_right, size: 18, color: context.colors.accent),
+            iconAlignment: IconAlignment.end,
+            label: Text(
+                copy(ne: 'सबै कार्यक्रम हेर्नुहोस्', en: 'See all events'))),
+      ),
     ]);
   }
 
@@ -618,59 +951,6 @@ class _HomeDashboardState extends State<HomeDashboard>
         MaterialPageRoute<void>(
             builder: (_) => ProfilePrivacyScreen(apiService: widget.api)));
     if (_current) await _loadProfile();
-  }
-
-  /// Nothing coming up: offer one step the app can do today, chosen from what
-  /// Home already knows.
-  Widget _quietCard(BuildContext context, {required bool linked}) {
-    final copy = context.launchText;
-    if (_checkingFamily && _profile == null) {
-      return const LinearProgressIndicator();
-    }
-    final profile = _profile;
-    final (title, button) = profile != null && profile['avatarAssetId'] == null
-        ? (
-            copy(
-                ne: 'आफन्तले चिन्ने गरी फोटो राख्नुहोस्',
-                en: 'Add a photo so relatives know you'),
-            _cardButton(
-                key: const ValueKey('home-add-photo'),
-                linked: linked,
-                onPressed: _addPhoto,
-                label: copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo'))
-          )
-        : linked && _familyLoaded && _family.isEmpty
-            ? (
-                copy(
-                    ne: 'आफ्नो परिवार जोड्नुहोस्',
-                    en: 'Connect your family'),
-                _cardButton(
-                    key: const ValueKey('home-add-relative'),
-                    linked: linked,
-                    onPressed: _openLinkRequests,
-                    label: copy(
-                        ne: 'परिवारको सदस्य थप्नुहोस्',
-                        en: 'Add a family member'))
-              )
-            : (
-                copy(ne: 'भेटघाटको योजना बनाउनुहोस्', en: 'Plan a day together'),
-                _cardButton(
-                    key: const ValueKey('home-add-event'),
-                    linked: linked,
-                    onPressed: _addEvent,
-                    label: copy(
-                        ne: 'पारिवारिक कार्यक्रम थप्नुहोस्',
-                        en: 'Add a family event'))
-              );
-    return HomeHeroCard(
-      key: const ValueKey('home-next-card'),
-      label: copy(
-          ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन',
-          en: 'No family dates in the next 30 days'),
-      title: title,
-      lines: const [],
-      button: button,
-    );
   }
 
   void _openLinkRequests() {
@@ -758,58 +1038,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                           textAlign: TextAlign.center, style: nameStyle),
                     ])),
             ])),
-    ]);
-  }
-
-  Widget? _noticesSection(BuildContext context) {
-    final copy = context.launchText;
-    if (!_noticesFailed && _notices?.isNotEmpty != true) return null;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_noticesFailed)
-        HeritageEmpty(
-            icon: Icons.campaign_outlined,
-            message: copy(
-                ne: 'आधिकारिक सूचना अहिले उपलब्ध छैन।',
-                en: 'Notices unavailable')),
-      if (_notices?.isNotEmpty == true)
-        Card(
-            child: InkWell(
-                onTap: widget.onNotices,
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            AppIcon(AppGlyph.pin,
-                                size: 18, color: context.colors.accent),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                child: Text(
-                                    copy(
-                                        ne: 'आधिकारिक सूचना',
-                                        en: 'OFFICIAL NOTICE'),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: context.colors.accent)))
-                          ]),
-                          const SizedBox(height: 10),
-                          Text(
-                              (_notices!.first as Map)['title']?.toString() ??
-                                  '',
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 10),
-                          Text(
-                              copy(
-                                  ne: 'पूरा सूचना पढ्नुहोस् →',
-                                  en: 'Read announcement →'),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: context.colors.accent)),
-                        ])))),
     ]);
   }
 
