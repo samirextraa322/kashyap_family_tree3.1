@@ -16,8 +16,8 @@ export function appendPersonVisibilityConditions(
   viewer: PersonVisibilityViewer | undefined,
   params: unknown[],
   conditions: string[],
-  options: { includeArchived?: boolean } = {},
-): void {
+  options: { includeArchived?: boolean; alsoVisible?: string } = {},
+): string | undefined {
   const isSuperAdmin = viewer?.roles?.some((r) => r === 'SUPER_ADMIN' || r === 'CENTRAL_ADMIN');
   let branchAdminBranches: string[] = [];
 
@@ -44,7 +44,7 @@ export function appendPersonVisibilityConditions(
   // Unauthenticated guest: strictly ONLY sees PUBLIC profiles
   // Authenticated member: sees PUBLIC, VERIFIED_COMMUNITY, their own claimed record, or branch admin scope;
   // IMMEDIATE_FAMILY requires a verified family relation
-  if (isSuperAdmin) return;
+  if (isSuperAdmin) return undefined;
   if (viewer?.userId) {
     const isVerified = Boolean(viewer.isVerifiedMember || viewer.roles?.includes('VERIFIED_MEMBER') || viewer.roles?.includes('SUPER_ADMIN'));
     // RELATIVES lists the record for verified members (field-level distance gating is in the privacy engine).
@@ -69,4 +69,8 @@ export function appendPersonVisibilityConditions(
   } else {
     conditions.push(`p.profile_visibility = 'PUBLIC'`);
   }
+  if (!options.alsoVisible || !viewer?.userId) return undefined;
+  const usual = conditions.pop() as string;
+  conditions.push(`(${usual} OR (${options.alsoVisible}))`);
+  return usual;
 }

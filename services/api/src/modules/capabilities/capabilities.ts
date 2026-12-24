@@ -16,6 +16,8 @@ export interface Capabilities {
   chatInlineAttachments: boolean;
   /** Recorded voice messages (audio/mp4) are accepted as chat attachments. */
   chatVoiceMessages: boolean;
+  /** JOIN-CODE: family codes can be made and redeemed (needs the invite hash key). */
+  familyCodes: boolean;
   bsConversionApproved: boolean;
   /** COM-03 / D-09: which reaction the like toggle stores, and whether every viewer may see counts. */
   communityReactionType: CommunityReactionType;
@@ -50,6 +52,7 @@ export function capabilities(
     chatAttachmentUploads: true,
     chatInlineAttachments: chatInlineAttachmentsEnabled(env),
     chatVoiceMessages: true,
+    familyCodes: (env.ACCESS_INVITE_HASH_KEY ?? '').trim().length >= 32,
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,

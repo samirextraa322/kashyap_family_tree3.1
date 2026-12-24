@@ -4,6 +4,7 @@ import { DatabaseService } from '../database.service';
 import { Gender, LivingStatus, PrivacyVisibility, PersonSearchQueryDto, PersonSearchResponseDto, PersonSearchItemDto } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
 import { appendPersonVisibilityConditions } from './person-visibility';
+import { familyScopeCondition } from './person-family-scope';
 import { personNameKeyColumns } from './name-keys';
 
 export interface PersonRecord {
@@ -317,7 +318,15 @@ export class PersonRepository {
     return res.rows[0] || null;
   }
 
-  async searchPersons(filter: PersonSearchQueryDto, viewer?: any): Promise<PersonSearchResponseDto> {
+  /**
+   * `familyScopeIds` also lists those Persons to an account outside the tree (see familyScopeCondition);
+   * `familyOnlyIds` names the returned ones the viewer sees only for that reason.
+   */
+  async searchPersons(
+    filter: PersonSearchQueryDto,
+    viewer?: any,
+    familyScopeIds?: string[],
+  ): Promise<PersonSearchResponseDto & { familyOnlyIds?: string[] }> {
     const page = Math.max(1, filter.page || 1);
     const limit = Math.min(100, Math.max(1, filter.limit || 20));
     const offset = (page - 1) * limit;
@@ -326,12 +335,16 @@ export class PersonRepository {
     const params: any[] = [];
 
     // Apply visibility predicate consistently for both count and items
-    appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived });
+    const q = filter.query === undefined || filter.query === null ? '' : normalizeSearchQuery(filter.query);
+    const alsoVisible = familyScopeIds?.length && q ? familyScopeCondition(familyScopeIds, q, params) : undefined;
+    // Returns what the viewer would see without the family scope, to mark rows seen only through it.
+    const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible });
+    // COALESCE: an unclaimed row makes the "own record" test NULL, and NOT NULL would not mark it.
+    const familyOnlySql = usual ? `NOT COALESCE(${usual}, FALSE)` : 'FALSE';
     let paramIdx = params.length + 1;
 
     let searchScoreSql = '0.0 as similarity_score';
 
-    const q = filter.query === undefined || filter.query === null ? '' : normalizeSearchQuery(filter.query);
     if (q) {
       const wild = literalSearchPattern(q);
       params.push(wild);
@@ -396,13 +409,18 @@ export class PersonRepository {
         p.mool_ghar,
         p.is_claimed,
         p.version,
+        ${familyOnlySql} as family_only,
         COALESCE(ne.full_name, en.full_name, 'अज्ञात') as primary_name_nepali,
         COALESCE(en.full_name, ne.full_name, 'Unknown') as primary_name_english,
         b.name_nepali as branch_name,
         ${searchScoreSql}
       FROM persons p
-      LEFT JOIN person_names ne ON p.id = ne.person_id AND ne.language = 'ne' AND ne.is_primary = TRUE
-      LEFT JOIN person_names en ON p.id = en.person_id AND en.language = 'en' AND en.is_primary = TRUE
+      -- A Person has one primary name overall in some records, so take each language's best name,
+      -- not only a primary one; otherwise the English name is replaced by the Nepali one.
+      LEFT JOIN LATERAL (SELECT full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'ne'
+        ORDER BY n.is_primary DESC, n.created_at, n.id LIMIT 1) ne ON TRUE
+      LEFT JOIN LATERAL (SELECT full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'en'
+        ORDER BY n.is_primary DESC, n.created_at, n.id LIMIT 1) en ON TRUE
       LEFT JOIN branches b ON p.branch_id = b.id
       WHERE ${whereClause}
       ORDER BY p.generation ASC, COALESCE(ne.full_name, en.full_name) ASC, p.id ASC
@@ -429,6 +447,8 @@ export class PersonRepository {
     }));
 
     return {
+      familyOnlyIds: (dataRes.rows as Array<{ id: string; family_only: boolean }>)
+        .filter((r) => r.family_only).map((r) => r.id),
       items,
       total,
       page,

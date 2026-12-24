@@ -27,6 +27,7 @@ import {
   type MatchQuery,
 } from '../../common/matching/name-matcher';
 import { allowedFields } from '../../common/validation/request-fields';
+import { familyInviterPersonId } from './family-inviter';
 import { KinshipReadPort } from './privacy/kinship-read';
 
 export const FAMILY_SUGGESTIONS_MAX_DISTANCE = 6;
@@ -266,22 +267,14 @@ export class FamilySuggestionsService {
       });
     }
 
-    const [acctRes, inviteRes] = await Promise.all([
+    const [acctRes, issuerPersonId] = await Promise.all([
       this.db.query<AccountRow>(
         `SELECT id, person_id, preferred_language, is_active, is_suspended, deleted_at, unlinked_profile
            FROM user_accounts
           WHERE id = $1 AND deleted_at IS NULL`,
         [actor.id],
       ),
-      this.db.query<{ issuer_person_id: string | null }>(
-        `SELECT issuer_person_id
-           FROM access_invites
-          WHERE used_by = $1
-            AND status = 'used'
-          ORDER BY used_at DESC NULLS LAST, created_at DESC
-          LIMIT 1`,
-        [actor.id],
-      ),
+      familyInviterPersonId(this.db, actor.id),
     ]);
 
     const account = acctRes.rows[0];
@@ -292,7 +285,6 @@ export class FamilySuggestionsService {
     const hints = parsePersonalProfileHints(account.unlinked_profile);
     const tasks = this.buildSearchTasks(queryText, role, hints);
     const viewerLang = resolveLanguage(explicitLang, acceptLanguage, account.preferred_language);
-    const issuerPersonId = inviteRes.rows[0]?.issuer_person_id ?? null;
     const logRole: SuggestionLogRole = role ?? 'any';
 
     const response = await this.db.transaction(async (tx) => {

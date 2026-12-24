@@ -21,6 +21,7 @@ describe('Server-driven capabilities (ADR-0010, E1-4)', () => {
       chatCalls: false,
       chatAttachmentUploads: true,
       chatVoiceMessages: true,
+      familyCodes: false,
       chatInlineAttachments: true,
       bsConversionApproved: false,
       communityReactionType: 'like',
@@ -66,6 +67,7 @@ describe('Server-driven capabilities (ADR-0010, E1-4)', () => {
       chatCalls: false,
       chatAttachmentUploads: true,
       chatVoiceMessages: true,
+      familyCodes: false,
       chatInlineAttachments: true,
       bsConversionApproved: false,
       communityReactionType: 'like',
@@ -81,5 +83,13 @@ describe('Server-driven capabilities (ADR-0010, E1-4)', () => {
     expect(second.text).toBe('');
 
     await app.close();
+  });
+});
+
+describe('family codes capability', () => {
+  it('is on only when the invite hash key that protects the codes is configured', () => {
+    expect(capabilities({}).familyCodes).toBe(false);
+    expect(capabilities({ ACCESS_INVITE_HASH_KEY: 'short' }).familyCodes).toBe(false);
+    expect(capabilities({ ACCESS_INVITE_HASH_KEY: 'x'.repeat(32) }).familyCodes).toBe(true);
   });
 });

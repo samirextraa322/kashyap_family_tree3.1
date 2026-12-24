@@ -1,7 +1,12 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { DatabaseService } from '../../database/database.service';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { PersonPhotoService } from './person-photo.service';
+import { familyInviterPersonId } from './family-inviter';
+import { FAMILY_SUGGESTIONS_MAX_DISTANCE } from './family-suggestions.service';
+import { KinshipReadPort } from './privacy/kinship-read';
+import { normalizeSearchQuery } from './search-normalization';
 import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
 @Injectable()
@@ -12,15 +17,24 @@ export class SearchService {
     private readonly personRepo: PersonRepository,
     private readonly privacyEngine: PrivacyEngineService,
     @Optional() private readonly personPhotos?: PersonPhotoService,
+    @Optional() private readonly db?: DatabaseService,
+    @Optional() private readonly kinship?: KinshipReadPort,
   ) {}
 
   async searchPersons(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<PersonSearchResponseDto> {
-    const result = await this.personRepo.searchPersons(filter, viewer);
+    const result = await this.personRepo.searchPersons(filter, viewer, await this.familyScope(filter, viewer));
+    const familyOnly = new Set(result.familyOnlyIds);
 
     // Apply explicit search projection with privacy masking
-    const projectedItems = result.items.map((item) =>
-      this.privacyEngine.filterSearchItem(item, viewer),
-    );
+    const projectedItems = result.items.map((item) => {
+      const shown = this.privacyEngine.filterSearchItem(item, viewer);
+      // Seen only because a relative invited the account: no birth or death year.
+      if (familyOnly.has(item.id)) {
+        delete shown.birthYearBs;
+        delete shown.deathYearBs;
+      }
+      return shown;
+    });
     await this.personPhotos?.addPhotoVersions(projectedItems, viewer);
 
     return {
@@ -30,5 +44,19 @@ export class SearchService {
       limit: result.limit,
       hasMore: (result.page - 1) * result.limit + projectedItems.length < result.total,
     };
+  }
+
+  /**
+   * The inviter's family (6 hops), only for a signed-in account that is not yet in the tree and only when
+   * it searches for a name of at least two letters, so the family cannot simply be listed.
+   */
+  private async familyScope(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<string[] | undefined> {
+    if (!this.db || !this.kinship || !viewer?.userId || viewer.personId || !filter.query) return undefined;
+    // A home-village filter could probe a value the result itself hides.
+    if (filter.moolGhar) return undefined;
+    if ([...normalizeSearchQuery(filter.query).replace(/[%_\\\s]/g, '')].length < 2) return undefined;
+    const inviter = await familyInviterPersonId(this.db, viewer.userId);
+    if (!inviter) return undefined;
+    return [...(await this.kinship.distancesFrom(inviter, FAMILY_SUGGESTIONS_MAX_DISTANCE)).keys()];
   }
 }
