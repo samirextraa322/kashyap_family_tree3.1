@@ -224,7 +224,7 @@ void main() {
       'Claim form',
       'Profile requests',
       'Change proposal form',
-      'My corrections',
+      'Additions and changes',
       'Approved cultural content',
       'Administration / role inspection',
       'Locations and maps'

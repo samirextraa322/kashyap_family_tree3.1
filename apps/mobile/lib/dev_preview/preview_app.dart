@@ -93,7 +93,7 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
               apiService: api,
               personId: 'preview-member',
               personName: 'Synthetic Member'),
-          'My corrections': MyChangeRequestsScreen(api: api),
+          'Additions and changes': MyChangeRequestsScreen(api: api),
           'Approved cultural content': CulturalContentScreen(apiService: api),
         }.entries)
           ListTile(

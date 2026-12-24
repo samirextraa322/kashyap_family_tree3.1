@@ -83,7 +83,7 @@ void main() {
       await tester.pumpAndSettle();
       for (final label in [
         'Profile requests',
-        'My corrections',
+        'Additions and changes',
       ]) {
         expect(find.text(label), findsOneWidget, reason: label);
       }

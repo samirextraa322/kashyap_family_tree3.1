@@ -786,14 +786,14 @@ class _HomeDashboardState extends State<HomeDashboard>
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                   context.launchText(
-                      ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
-                      en: 'We couldn’t refresh your family-link status.'),
+                      ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
+                      en: 'We could not get the newest family details.'),
                   style: theme.textTheme.bodySmall)),
         if (pending || _profileFailed)
           TextButton(
               onPressed: _checkingFamily ? null : _refreshDashboard,
               child: Text(context.launchText(
-                  ne: 'स्थिति अद्यावधिक गर्नुहोस्', en: 'Refresh status'))),
+                  ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ]),
     );
   }
@@ -838,13 +838,13 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (status && _profileFailed) ...[
         Text(
             copy(
-                ne: 'अहिले पारिवारिक स्थिति हेर्न सकिएन।',
-                en: 'We couldn’t refresh your family-link status.'),
+                ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
+                en: 'We could not get the newest family details.'),
             style: theme.textTheme.bodySmall),
         TextButton(
             onPressed: _checkingFamily ? null : _refreshDashboard,
             child: Text(
-                copy(ne: 'स्थिति अद्यावधिक गर्नुहोस्', en: 'Refresh status'))),
+                copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ],
     ]);
   }

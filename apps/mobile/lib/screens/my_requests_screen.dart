@@ -49,7 +49,7 @@ class MyRequestsScreen extends StatelessWidget {
                   en: 'Where you asked to be linked to a profile')),
           link(
               Icons.edit_note,
-              copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
+              copy(ne: 'थप र सच्याउने अनुरोध', en: 'Additions and changes'),
               () => open(MyChangeRequestsScreen(api: api)),
               subtitle: copy(
                   ne: 'परिवारको विवरण सच्याउन पठाएका अनुरोध',

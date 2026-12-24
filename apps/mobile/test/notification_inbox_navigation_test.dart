@@ -111,7 +111,7 @@ void main() {
     await tester.tap(destination.hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(OfficialNoticesScreen), findsOneWidget);
-    expect(paths, ['/genealogy/search', '/chat/conversations', '/profile/me', '/life/birthdays/upcoming', '/calendar/events', '/notifications/broadcasts', '/cultural/content/published', '/cultural/content/published', '/notifications/broadcasts']);
+    expect(paths, ['/genealogy/search', '/chat/conversations', '/profile/me', '/life/birthdays/upcoming', '/calendar/events', '/genealogy/link-requests', '/cultural/content/published', '/notifications/broadcasts']);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
@@ -189,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(readRequests,1);
     expect(find.byType(MyChangeRequestsScreen),findsOneWidget);
-    expect(find.text('My corrections'),findsOneWidget);
+    expect(find.text('Additions and changes'),findsOneWidget);
   });
 
   testWidgets('Mocked follow manager saves an authorized branch choice and removes it', (tester) async {
