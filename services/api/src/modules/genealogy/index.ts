@@ -8,7 +8,7 @@ export { LinkService, LinkExpiryPollerService, LINK_CLOCK, LINK_SAMPLE_RNG } fro
 export { LinkSampleReviewService, LinkSampleEscalationPollerService } from './link-sample-review.service';
 export { validateMemorialPayload, assertPersonCanTakeMemorial, assertMemorialDatesAgainstPerson, applyApprovedMemorial } from './memorial';
 export type { MemorialPayload } from './memorial';
-export { accountBirthRange } from './link-eligibility';
+export { accountBirthRange, minorFromBirthFacts, isMinorProtectedOnCreate } from './link-eligibility';
 export { isBsOnlyDate } from './bs-only-date';
 export { assertLifeDates, isoDay } from './life-dates';
 export { DuplicateService } from './duplicate.service';

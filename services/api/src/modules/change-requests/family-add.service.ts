@@ -6,8 +6,8 @@ import { getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
-import { accountBirthRange, DuplicateService, LinkService } from '../genealogy';
-import { isMinor, todayInNepal } from '../profile';
+import { DuplicateService, LinkService, minorFromBirthFacts } from '../genealogy';
+import { todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -66,20 +66,6 @@ const bsYear = (date: unknown, year: unknown): number | null => {
 const roughBsYear = (facts: { birthDateBs?: unknown; birthYearBs?: unknown; birthDateAd?: unknown }): number | null =>
   bsYear(facts.birthDateBs, facts.birthYearBs) ??
   (typeof facts.birthDateAd === 'string' ? Number(facts.birthDateAd.slice(0, 4)) + 57 : null);
-
-/** true/false when the age is certain from what is recorded, null when it cannot be known. */
-function minorFromFacts(profile: unknown, adDate: string | null, birthYearBs: number | null): boolean | null {
-  const today = todayInNepal();
-  const range = accountBirthRange(profile, { birth_date_ad_text: adDate, birth_year_bs: birthYearBs });
-  if (range) {
-    if (isMinor(range.latest, today) === false) return false;
-    return isMinor(range.earliest, today) === true ? true : null;
-  }
-  if (!birthYearBs) return null;
-  // A BS year without an approved calendar table: only the clear cases are decided.
-  const age = Number(today.slice(0, 4)) - (birthYearBs - 56);
-  return age >= 19 ? false : age <= 17 ? true : null;
-}
 
 @Injectable()
 export class FamilyAddService {
@@ -242,7 +228,7 @@ export class FamilyAddService {
           trust: 'mutual_consent',
           minorProtected:
             proposal.type !== 'ADD_PARENT' && changes.livingStatus !== 'DECEASED' &&
-            minorFromFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs)) !== false,
+            minorFromBirthFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs)) !== false,
         },
       });
       await client.query(
@@ -311,7 +297,7 @@ export class FamilyAddService {
     )).rows[0];
     if (!row) return null;
     const year = bsYear(row.birth_date_bs, row.birth_year_bs);
-    return minorFromFacts(row.unlinked_profile, row.birth_date_ad_text, year) === false
+    return minorFromBirthFacts(row.unlinked_profile, row.birth_date_ad_text, year) === false
       ? { userId: row.id, personId: row.person_id }
       : null;
   }
@@ -440,9 +426,9 @@ export class FamilyAddService {
         [p.targetPersonId],
       );
       if (married.rowCount) return false;
-      const targetMinor = minorFromFacts(
+      const targetMinor = minorFromBirthFacts(
         target.unlinked_profile, target.birth_date_ad, bsYear(target.birth_date_bs, target.birth_year_bs));
-      const newMinor = minorFromFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs));
+      const newMinor = minorFromBirthFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs));
       if (targetMinor === true || newMinor === true) return false;
     }
 
