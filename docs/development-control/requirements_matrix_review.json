@@ -234,7 +234,7 @@
       ],
       "mobile": [
         "apps/mobile/lib/screens/calendar_events_screen.dart",
-        "apps/mobile/lib/screens/calendar_period_screen.dart",
+        "apps/mobile/lib/screens/nepali_calendar_screen.dart",
         "apps/mobile/lib/screens/calendar_recurrence_screen.dart"
       ],
       "admin": [
