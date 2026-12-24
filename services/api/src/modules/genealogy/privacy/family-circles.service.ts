@@ -53,6 +53,7 @@ const VIEWER_LINKS_SQL = `WITH RECURSIVE ${LINKS},
    WHERE l.parent_id IN (SELECT id FROM blood) AND l.child_id IN (SELECT id FROM blood)
   UNION SELECT 'P', parent_id, child_id FROM in_laws
   UNION SELECT 'P', parent_id, child_id FROM siblings
+  UNION SELECT 'P', l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT id FROM doors WHERE mine)
   UNION SELECT 'P', l.parent_id, l.child_id FROM links l WHERE l.parent_id IN (SELECT child_id FROM siblings)
   UNION SELECT 'S', a, b FROM mates`;
 

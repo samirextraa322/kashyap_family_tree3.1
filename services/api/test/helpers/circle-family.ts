@@ -43,7 +43,7 @@ export const TABLE: Record<string, [string, string, string]> = {
   B1: ['HA HB Y1 B2 K1 K2 M N', 'L1 L2 S C1 C2 A1 X1', ''],
   Y1: ['B1 K1 K2 M N', 'HA HB B2 L1 L2 C1 C2 A1 X1', ''],
   B2: ['HA HB B1 S L1 L2', 'K1 K2 Y1 C1 C2', 'M N'],
-  S: ['B2', 'HA HB B1 K1 K2', ''],
+  S: ['B2', 'HA HB B1 K1 K2 L1 L2', ''],
   K1: ['B1 Y1 HA HB K2 C1 M', 'N B2 L1 L2 S C2 A1 X1', ''],
   K2: ['B1 Y1 HA HB K1 C2 N', 'M B2 L1 L2 S C1 A1 X1', ''],
   L1: ['L2 B2 HA HB', 'B1 K1 K2 M N S Y1 C1 C2', ''],

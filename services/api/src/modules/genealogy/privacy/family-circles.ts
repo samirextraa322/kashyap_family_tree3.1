@@ -102,7 +102,9 @@ export function classifyCircles(
   }
   put(near, 'RELATIVES');
   put([...near].filter((id) => id !== viewer).flatMap((id) => graph.spousesOf(id)), 'RELATIVES');
-  // The spouse's own children by someone else are not in the rule, so siblings are taken without the spouse.
+  // A step-parent and the children they married into see each other, and nothing further from there: no
+  // stepchild's spouse or children. The child's side is above: a parent's spouse.
+  put(spouses.flatMap((id) => graph.childrenOf(id)), 'RELATIVES');
   for (const spouse of spouses) {
     const parentsInLaw = graph.parentsOf(spouse);
     const siblings = parentsInLaw.flatMap((id) => graph.childrenOf(id)).filter((id) => id !== spouse);

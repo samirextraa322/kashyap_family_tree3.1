@@ -43,6 +43,26 @@ describe('family circles by kinship', () => {
     for (const id of ['inlaw', 'other', 'far']) expect(mine.has(id)).toBe(false);
   });
 
+  it('a step-parent and a stepchild see each other, and nothing further from them', () => {
+    const g = new FamilyGraph({
+      parents: [['mum', 'kid'], ['dad', 'kid'], ['step', 'own'], ['kid', 'grandkid'], ['stepGran', 'step'], ['kidInLaw2', 'kidInLaw']],
+      couples: [['mum', 'step'], ['kid', 'kidInLaw']],
+    });
+    const step = classifyCircles('step', g, reach(5));
+    expect(step.get('kid')).toBe('RELATIVES');
+    for (const id of ['grandkid', 'kidInLaw', 'kidInLaw2', 'dad']) expect(step.has(id)).toBe(false);
+    const kid = classifyCircles('kid', g, reach(5));
+    expect(kid.get('step')).toBe('RELATIVES');
+    for (const id of ['own', 'stepGran']) expect(kid.has(id)).toBe(false);
+  });
+
+  it('a step-parent does not see a stepchild under 18', () => {
+    const child: CircleSubject = { profileVisibility: 'VERIFIED_COMMUNITY', deceased: false, livingMinor: true, showInFamilyLine: false };
+    expect(circle('S', 'L1')).toBe('RELATIVES');
+    expect(circleSeen(circle('S', 'L1'), child)).toBeNull();
+    expect(circleSeen(circle('B2', 'L1'), child)).toBe('CLOSE');
+  });
+
   it('takes the closest way when cousins married', () => {
     const g = new FamilyGraph({
       parents: [['r', 'a'], ['r', 'b'], ['a', 'x'], ['b', 'y'], ['x', 'kid'], ['y', 'kid']], couples: [['x', 'y']],

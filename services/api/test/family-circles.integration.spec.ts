@@ -116,6 +116,16 @@ describe('Family circles (PostgreSQL)', () => {
     await f.spouses(id.C1, id.K1);
   });
 
+  it('a step-parent sees a grown stepchild, not one under 18, while the parent does', async () => {
+    const both = async (viewer: string) => { const s = await seenBy(viewerOf(viewer)); expect(s.bySql).toEqual(s.byEngine); return s.byEngine; };
+    expect(await both('S')).toEqual(expect.arrayContaining(['L1', 'L2']));
+    expect(await both('L1')).toContain('S');
+    await f.db.query("UPDATE persons SET birth_date_ad = '2020-01-01' WHERE id = $1", [id.L2]);
+    expect(await both('S')).not.toContain('L2');
+    expect(await both('B2')).toContain('L2');
+    await f.db.query("UPDATE persons SET birth_date_ad = '1980-01-01' WHERE id = $1", [id.L2]);
+  });
+
   it('follows both settings from the next request, lowest to highest, and never opens a child or a closed person', async () => {
     // C1 -> D1 and A2 share grandparents (2 up); D3 is on the line of the same grandparents.
     const see = async (viewer: string) => (await seenBy(viewerOf(viewer))).context!.circles!.seen;
