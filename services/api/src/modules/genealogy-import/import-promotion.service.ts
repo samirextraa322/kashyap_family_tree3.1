@@ -55,7 +55,9 @@ export class GenealogyImportPromotionService {
   private async hasRole(tx: PoolClient, userId: string, role: 'SUPER_ADMIN' | 'BRANCH_ADMIN', branchId: string | null): Promise<boolean> {
     const rows = (await tx.query(
       `SELECT u.id FROM user_accounts u JOIN user_roles r ON r.user_id=u.id AND r.role=$2 AND ($3::uuid IS NULL OR r.branch_id=$3)
-       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_phone_verified=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL FOR SHARE OF u,r`,
+       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+         AND (u.is_phone_verified=TRUE OR EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id=u.id AND e.verified_at IS NOT NULL))
+       FOR SHARE OF u,r`,
       [userId, role, branchId])).rows;
     return rows.length > 0;
   }
