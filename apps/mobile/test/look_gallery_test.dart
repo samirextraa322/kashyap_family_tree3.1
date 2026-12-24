@@ -1062,6 +1062,28 @@ void main() {
           await tester.pumpAndSettle();
         },
       );
+      _registerShot(
+        name: '29-tree-add-relative',
+        code: code,
+        size: size,
+        textScale: scale,
+        suffix: suffix,
+        draw: (tester, _, api) async {
+          await tester.pumpWidget(
+            _galleryShell(
+              ReadOnlyTreeScreen(
+                rootPersonId: GalleryFixture.mePersonId,
+                apiService: api,
+              ),
+              locale: locale,
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('tree-add')));
+          await tester.pumpAndSettle();
+        },
+      );
     }
 
     _registerShot(

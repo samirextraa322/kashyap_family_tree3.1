@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
+import '../widgets/add_relative.dart';
 import '../widgets/messages_icon_button.dart';
 import 'change_request_screen.dart';
 import 'family_book_screen.dart';
@@ -233,6 +234,17 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 },
               ),
               if (widget.apiService.authToken != null) ...[
+                ListTile(
+                  key: ValueKey('tree-add-relative-${node.id}'),
+                  leading: const Icon(Icons.person_add_alt),
+                  title: Text(copy(
+                      ne: 'अभिभावक, सन्तान वा जीवनसाथी थप्नुहोस्',
+                      en: 'Add parent / child / spouse')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _addRelative(node);
+                  },
+                ),
                 if (node.livingStatus == LivingStatus.deceased)
                   ListTile(
                     key: ValueKey('tree-memorial-${node.id}'),
@@ -249,9 +261,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ListTile(
                   key: ValueKey('tree-suggest-${node.id}'),
                   leading: const AppIcon(AppGlyph.plus),
-                  title: Text(copy(
-                      ne: 'नातेदार थप्नुहोस् वा सच्याउनुहोस्',
-                      en: 'Add a relative or fix details')),
+                  title: Text(copy(ne: 'विवरण सच्याउनुहोस्', en: 'Fix details')),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _open(ChangeRequestScreen(
@@ -403,12 +413,23 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ConstrainedBox(
           // A short screen keeps the tree; this strip then scrolls.
           constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height < 500 ? 48 : 116),
+              maxHeight: MediaQuery.sizeOf(context).height < 500 ? 64 : 172),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (widget.apiService.authToken != null)
+                  FilledButton.icon(
+                    key: const ValueKey('tree-add'),
+                    onPressed: _treeRoot == null
+                        ? null
+                        : () => _addRelative(_treeRoot!),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: Text(
+                        copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative'),
+                        textAlign: TextAlign.center),
+                  ),
                 // The phone side that writes the file is Android only.
                 if (defaultTargetPlatform == TargetPlatform.android)
                   TextButton.icon(
@@ -422,20 +443,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                             en: 'Make a family book'),
                         textAlign: TextAlign.center),
                   ),
-                Text(
-                  copy(
-                    ne: 'विकल्पका लागि कुनै पनि व्यक्तिमा ट्याप गर्नुहोस्।',
-                    en: 'Tap anyone for profile and tree options.',
-                  ),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
               ],
             ),
           ),
         ),
       ],
     );
+  }
+
+  void _addRelative(TreeNode node) {
+    if (!mounted || _expired) return;
+    showAddRelative(context,
+        api: widget.apiService,
+        personId: node.id,
+        personName: _nodeName(context, node));
   }
 
   Widget _directionChips(BuildContext context) {
