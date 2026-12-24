@@ -211,6 +211,34 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
+  /// What this member may do about [m], in the words of the menu.
+  List<(String, VoidCallback)> _memberActions(
+      Map m, Map<String, String> labels) {
+    final id = m['userId'];
+    final owner = _info!['isOwner'] == true;
+    if (m['role'] == 'OWNER') return const [];
+    return [
+      if (owner) ...[
+        (
+          labels[m['role'] == 'ADMIN' ? 'demote' : 'promote']!,
+          () => _change('/members/$id', 'PATCH',
+              {'role': m['role'] == 'ADMIN' ? 'MEMBER' : 'ADMIN'})
+        ),
+        (
+          labels['transfer']!,
+          () => _change('/owner', 'POST', {'userId': id},
+              confirm: labels['transfer'])
+        ),
+      ],
+      if (_info!['canManage'] == true && (owner || m['role'] == 'MEMBER'))
+        (
+          labels['remove']!,
+          () => _change('/members/$id', 'DELETE', {},
+              confirm: labels['remove'])
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
@@ -366,56 +394,17 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                             style: Theme.of(context).textTheme.bodyLarge,
                           ),
                         ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        if (_info!['isOwner'] == true && m['role'] != 'OWNER') ...[
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/members/${m['userId']}',
-                                      'PATCH',
-                                      {
-                                        'role': m['role'] == 'ADMIN'
-                                            ? 'MEMBER'
-                                            : 'ADMIN',
-                                      },
-                                    ),
-                            child: Text(
-                              labels[m['role'] == 'ADMIN'
-                                  ? 'demote'
-                                  : 'promote']!,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/owner',
-                                      'POST',
-                                      {'userId': m['userId']},
-                                      confirm: labels['transfer'],
-                                    ),
-                            child: Text(labels['transfer']!),
-                          ),
-                        ],
-                        if (_info!['canManage'] == true &&
-                            m['role'] != 'OWNER' &&
-                            (_info!['isOwner'] == true ||
-                                m['role'] == 'MEMBER'))
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/members/${m['userId']}',
-                                      'DELETE',
-                                      {},
-                                      confirm: labels['remove'],
-                                    ),
-                            child: Text(labels['remove']!),
+                        if (_memberActions(m, labels) case final actions
+                            when actions.isNotEmpty)
+                          PopupMenuButton<VoidCallback>(
+                            key: ValueKey('member-menu-${m['userId']}'),
+                            enabled: !_busy,
+                            icon: const AppIcon(AppGlyph.more),
+                            onSelected: (act) => act(),
+                            itemBuilder: (_) => [
+                              for (final (words, act) in actions)
+                                PopupMenuItem(value: act, child: Text(words)),
+                            ],
                           ),
                       ],
                     ),
