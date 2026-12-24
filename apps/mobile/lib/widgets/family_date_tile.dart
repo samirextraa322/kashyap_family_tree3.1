@@ -52,6 +52,8 @@ class FamilyDateTile extends StatelessWidget {
       ],
     );
     final trailing = _trailing(context);
+    final stackAction =
+        item.isBirthday && MediaQuery.textScalerOf(context).scale(16) > 21;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -61,23 +63,36 @@ class FamilyDateTile extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 60),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(children: [
-              _dateTile(context),
-              const SizedBox(width: 14),
-              Expanded(
-                // The pill or button moves under the words when it cannot fit.
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [words, if (trailing != null) trailing],
-                  ),
-                ),
-              ),
-            ]),
+            child: stackAction && trailing != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        _dateTile(context),
+                        const SizedBox(width: 14),
+                        Expanded(child: words),
+                      ]),
+                      const SizedBox(height: 10),
+                      trailing,
+                    ],
+                  )
+                : Row(children: [
+                    _dateTile(context),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      // The pill or button moves under the words when it cannot fit.
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [words, if (trailing != null) trailing],
+                        ),
+                      ),
+                    ),
+                  ]),
           ),
         ),
       ),

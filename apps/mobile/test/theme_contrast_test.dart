@@ -87,4 +87,19 @@ void main() {
             dark.snackBarTheme.backgroundColor!),
         greaterThanOrEqualTo(4.5));
   });
+
+  test('disabled buttons remain readable and multi-line buttons keep rounded corners', () {
+    for (final (mode, theme) in [
+      ('light', AppTheme.light),
+      ('dark', AppTheme.dark),
+    ]) {
+      final style = theme.filledButtonTheme.style!;
+      final disabledBg = style.backgroundColor!.resolve({WidgetState.disabled})!;
+      final disabledFg = style.foregroundColor!.resolve({WidgetState.disabled})!;
+      expect(_contrast(disabledFg, disabledBg), greaterThanOrEqualTo(4.5),
+          reason: '$mode disabled FilledButton');
+      expect(style.shape!.resolve({}), isA<RoundedRectangleBorder>(),
+          reason: '$mode button shape avoids egg pills on wrapped text');
+    }
+  });
 }

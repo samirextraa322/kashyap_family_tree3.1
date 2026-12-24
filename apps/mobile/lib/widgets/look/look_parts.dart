@@ -17,8 +17,8 @@ class DateTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 54, minHeight: 56),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        constraints: const BoxConstraints(minWidth: 62, minHeight: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration:
             BoxDecoration(
             color: color ?? context.colors.marigoldSoft,
@@ -33,9 +33,13 @@ class DateTile extends StatelessWidget {
                       height: 1.15,
                       fontWeight: FontWeight.w700,
                       color: context.colors.text)),
-              Text(month,
-                  style: TextStyle(
-                      fontSize: 14, height: 1.25, color: context.colors.text)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(month,
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontSize: 14, height: 1.25, color: context.colors.text)),
+              ),
             ]),
       );
 }

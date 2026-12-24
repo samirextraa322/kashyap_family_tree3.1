@@ -165,8 +165,12 @@ class AppTheme {
         fontWeight: FontWeight.w600,
         fontSize: 16);
     const pill = StadiumBorder();
+    final buttonShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26));
     const buttonSize = Size(48, 48);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 10);
+    final disabledBg = isDark ? colors.stone : colors.outline;
+    final disabledFg = isDark ? colors.muted : colors.muted;
     final field = BorderRadius.circular(16);
     final typography = Typography.material2021();
     final text = (isDark ? typography.white : typography.black).apply(
@@ -246,25 +250,30 @@ class AppTheme {
           style: FilledButton.styleFrom(
               backgroundColor: sindoor,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: disabledBg,
+              disabledForegroundColor: disabledFg,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText)),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: sindoor,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: disabledBg,
+              disabledForegroundColor: disabledFg,
               elevation: 0,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
               foregroundColor: colors.text,
+              disabledForegroundColor: disabledFg,
               minimumSize: buttonSize,
               padding: buttonPadding,
-              shape: pill,
+              shape: buttonShape,
               textStyle: buttonText,
               side: BorderSide(
                   color: isDark ? colors.fieldOutline : colors.outline,
