@@ -17,6 +17,9 @@ class Capabilities {
   /// Family codes can be made and used.
   final bool familyCodes;
 
+  /// A member can send a close relative a link to join.
+  final bool relativeInvites;
+
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
@@ -26,6 +29,7 @@ class Capabilities {
     this.chatVoiceMessages = false,
     this.bsConversionApproved = false,
     this.familyCodes = false,
+    this.relativeInvites = false,
     this.accessInvitesEnforced = false,
   });
   static const none = Capabilities();
@@ -37,6 +41,7 @@ class Capabilities {
           chatVoiceMessages: body['chatVoiceMessages'] == true,
           bsConversionApproved: body['bsConversionApproved'] == true,
           familyCodes: body['familyCodes'] == true,
+          relativeInvites: body['relativeInvites'] == true,
           accessInvitesEnforced: body['accessInvitesEnforced'] == true)
       : none;
 }

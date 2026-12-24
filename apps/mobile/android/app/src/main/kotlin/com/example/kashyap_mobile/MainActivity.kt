@@ -51,6 +51,7 @@ class MainActivity : FlutterActivity() {
     private var reelDialog: Dialog? = null
     private var voice: VoiceAudio? = null
     private var familyBook: FamilyBookChannel? = null
+    private var joinLink: JoinLinkChannel? = null
 
     private fun playReel(bytes: ByteArray, result: MethodChannel.Result) {
         if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024 || reelDialog != null) {
@@ -96,6 +97,11 @@ class MainActivity : FlutterActivity() {
             file.delete()
             result.error("VIDEO", "Cannot open reel", null)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        joinLink?.onNewIntent(intent)
     }
 
     override fun onStop() {
@@ -298,6 +304,7 @@ class MainActivity : FlutterActivity() {
         voice = voiceAudio
         voiceChannel.setMethodCallHandler(voiceAudio::handle)
         familyBook = FamilyBookChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        joinLink = JoinLinkChannel(flutterEngine.dartExecutor.binaryMessenger, intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareImage" -> handleShareImage(call, result)

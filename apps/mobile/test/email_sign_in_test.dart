@@ -28,7 +28,7 @@ void main() {
       }));
     var signedIn = false;
     await tester.pumpWidget(MaterialApp(home: SignInScreen(apiService: api,
-      onSignedIn: () { signedIn = true; }, onBrowsePublic: () {})));
+      onSignedIn: () { signedIn = true; })));
     await tester.tap(find.byKey(const Key('sign-in-email-method')));
     await tester.pump();
     await tester.enterText(find.byKey(const Key('sign-in-email')), 'member@example.org');
@@ -85,7 +85,7 @@ void main() {
       addTearDown(api.dispose);
       await tester.pumpWidget(MaterialApp(
           home: SignInScreen(
-              apiService: api, onSignedIn: () {}, onBrowsePublic: () {})));
+              apiService: api, onSignedIn: () {})));
       await tester.tap(find.byKey(const Key('sign-in-email-method')));
       await tester.pump();
       final submit = find.byKey(const Key('sign-in-submit'));
@@ -131,7 +131,6 @@ void main() {
           home: SignInScreen(
             apiService: api,
             onSignedIn: () {},
-            onBrowsePublic: () {},
             onLanguageSelected: (_) {},
           ),
         ),

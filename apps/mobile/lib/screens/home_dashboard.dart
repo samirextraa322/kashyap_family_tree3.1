@@ -13,6 +13,8 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/invite_relative.dart';
+import '../services/relative_invitations.dart';
 import '../widgets/stale_notice.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
@@ -115,6 +117,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   int _datesRequest = 0;
   bool _checkingFamily = false;
   String? _claimStatus;
+
+  /// Where this newcomer's own "yes, this is me" stands.
+  JoinProgress? _join;
   late final HomeFeedController _feed;
   final ScrollController _scrollController = ScrollController();
   static const _openClaims = {
@@ -146,6 +151,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadProfile();
       _loadDates();
       _feed.loadLinkRequests();
+      _feed.loadInvitations();
     }
   }
 
@@ -161,6 +167,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _family = [];
         _hasParent = null;
         _claimStatus = null;
+        _join = null;
         _profileStale = false;
         _datesStale = false;
       });
@@ -184,6 +191,9 @@ class _HomeDashboardState extends State<HomeDashboard>
         _current &&
         widget.api.authToken != null) {
       _loadDates();
+      _feed.loadInvitations();
+      // The relative may have said yes meanwhile.
+      if (_join?.status == 'WAITING') _loadProfile();
     }
   }
 
@@ -245,6 +255,8 @@ class _HomeDashboardState extends State<HomeDashboard>
           _profileStale = false;
         });
         setState(() => _family = []);
+        await _loadJoin();
+        if (!_current) return;
         final response = await widget.api.requestJson('/claims/mine?paged=true',
             boundAccountId: widget.api.chatAccountId);
         if (!_current) return;
@@ -291,6 +303,40 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
+  Future<void> _loadJoin() async {
+    try {
+      final join = await widget.api.joinProgress();
+      if (_current) setState(() => _join = join);
+    } catch (_) {
+      // Home works without it and asks again on the next refresh.
+    }
+  }
+
+  Future<void> _stopWaiting() async {
+    try {
+      await widget.api.withdrawJoin();
+    } catch (_) {
+      // Whatever happened, the server's answer below is what is shown.
+    }
+    if (_current) await _loadJoin();
+  }
+
+  /// Opens the invitation for one relative, then shows how it stands.
+  Future<void> _invite(InvitableRelative relative) async {
+    if (!_current) return;
+    final made = await showInviteRelative(context,
+        api: widget.api,
+        personId: relative.personId,
+        name: relative.name(context.usesNepali));
+    if (!made || !_current) return;
+    await _feed.dismissTreeGap(_inviteStep, hideFor: _inviteEvery);
+    await _feed.loadInvitations();
+  }
+
+  /// Home suggests inviting somebody at most once a week.
+  static const _inviteStep = 'next:invite';
+  static const _inviteEvery = Duration(days: 7);
+
   Future<void> _refreshDashboard() async {
     if (!_current || _checkingFamily) return;
     final id = _profile?['personId'];
@@ -299,6 +345,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadProfile(),
       _loadDates(),
       _feed.loadLinkRequests(force: true),
+      _feed.loadInvitations(),
       if (_profile != null)
         _feed.loadFeed(
           linked: linked,
@@ -418,6 +465,8 @@ class _HomeDashboardState extends State<HomeDashboard>
       builder: (_) => HomeAllNeedsReplySheet(
         items: items,
         onTapItem: _openNeedsReplyItem,
+        api: widget.api,
+        onAnswered: _refreshDashboard,
       ),
     );
   }
@@ -564,6 +613,9 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Find myself (not linked), then photo, then parents: one at a time.
     final sentRequest = _feed.outgoingLinks
         .any((link) => link.open && link.viewerSide == 'child');
+    final toInvite = _feed.invitations.relatives
+        .where((relative) => relative.invitationId == null)
+        .firstOrNull;
     final Widget? nextStep = !(authenticated && linked)
         ? null
         : _profile!.containsKey('avatarAssetId') &&
@@ -579,7 +631,13 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ? HomeNextStep.parents(
                     onPressed: () => _addParents(personId),
                     onLater: () => _feed.dismissTreeGap('next:parents'))
-                : null;
+                : toInvite != null && _feed.promptDue(_inviteStep)
+                    ? HomeNextStep.invite(
+                        name: toInvite.name(usesNepali),
+                        onPressed: () => _invite(toInvite),
+                        onLater: () => _feed.dismissTreeGap(_inviteStep,
+                            hideFor: _inviteEvery))
+                    : null;
     final feedCallbacks = HomeFeedCallbacks(
       onCompose: _composePost,
       onOpenComments: _openPostComments,
@@ -636,6 +694,14 @@ class _HomeDashboardState extends State<HomeDashboard>
             onReadArticle: _readCultureArticle,
             onTurnOnAlerts: widget.onTurnOnAlerts,
             onViewSentRequest: sentRequest ? _openLinkRequestsAndRefresh : null,
+            waitingFor: _join?.status == 'WAITING'
+                ? _join!.inviter(usesNepali)
+                : null,
+            onStopWaiting: _stopWaiting,
+            onDeclinedSeen: _join?.status == 'DECLINED' &&
+                    _feed.promptDue('join:declined')
+                ? () => _feed.dismissTreeGap('join:declined')
+                : null,
             onRefresh: _checkingFamily ? null : _refreshDashboard,
           )));
     } else {
@@ -666,6 +732,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                         items: waiting,
                         onTapItem: _openNeedsReplyItem,
                         onSeeAll: () => _showAllNeedsReply(waiting),
+                        api: widget.api,
+                        onAnswered: _refreshDashboard,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -1065,7 +1133,8 @@ class _HomeDashboardState extends State<HomeDashboard>
             scrollDirection: Axis.horizontal,
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (final p in people) ...[
-                tile(
+                Column(children: [
+                  tile(
                     onTap: () => widget.onPerson(p),
                     child: Column(children: [
                       PersonAvatar(
@@ -1089,6 +1158,25 @@ class _HomeDashboardState extends State<HomeDashboard>
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall),
                     ])),
+                  if (_feed.invitations.of(p.id) case final relative?)
+                    SizedBox(
+                      width: width,
+                      child: TextButton(
+                        key: ValueKey('home-invite-${p.id}'),
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 4)),
+                        onPressed: () => relative.invitationId == null
+                            ? _invite(relative)
+                            : widget.onPerson(p),
+                        child: Text(
+                            relative.invitationId == null
+                                ? copy(ne: 'निम्तो', en: 'Invite')
+                                : copy(ne: 'निम्तो पठाइयो', en: 'Invited'),
+                            textAlign: TextAlign.center),
+                      ),
+                    ),
+                ]),
                 const SizedBox(width: 10),
               ],
               if (linked)

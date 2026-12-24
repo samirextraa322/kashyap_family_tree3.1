@@ -4,6 +4,7 @@ import '../../models/person.dart';
 import '../../models/tree_node.dart';
 import '../../services/family_dates.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/relative_invitations.dart';
 import '../link_requests_screen.dart';
 import 'elder_question_source.dart';
 import 'home_feed_builder.dart';
@@ -53,6 +54,7 @@ class HomeFeedController extends ChangeNotifier {
   ElderQuestion? _elderQuestion;
   TreeNode? _tree;
   Map<String, int> _dismissedGaps = const {};
+  RelativeInvitations _invitations = RelativeInvitations.none;
 
   final Set<String> _busyPostLikes = {};
   final Set<String> _busyEventRsvps = {};
@@ -83,6 +85,9 @@ class HomeFeedController extends ChangeNotifier {
 
   List<LinkRequest> get incomingLinks => _incomingLinks;
   List<LinkRequest> get outgoingLinks => _outgoingLinks;
+
+  /// Relatives who can be invited and answers waiting; empty while off.
+  RelativeInvitations get invitations => _invitations;
 
   bool isPostLikeBusy(String postId) => _busyPostLikes.contains(postId);
   bool isEventRsvpBusy(String eventId) => _busyEventRsvps.contains(eventId);
@@ -115,6 +120,7 @@ class HomeFeedController extends ChangeNotifier {
     _cultureArticles = const [];
     _elderQuestion = null;
     _tree = null;
+    _invitations = RelativeInvitations.none;
     _bufferedPosts = null;
     _bufferedNextCursor = null;
     _bufferedNotices = null;
@@ -169,6 +175,17 @@ class HomeFeedController extends ChangeNotifier {
         _markStale(saved.at);
       }
       _notify();
+    }
+  }
+
+  Future<void> loadInvitations() async {
+    try {
+      final all = await api.relativeInvitations();
+      if (!_current) return;
+      _invitations = all;
+      _notify();
+    } catch (_) {
+      // Home keeps what it showed; nothing else depends on this.
     }
   }
 
@@ -548,9 +565,10 @@ class HomeFeedController extends ChangeNotifier {
   bool promptDue(String id) =>
       (_dismissedGaps[id] ?? 0) <= _now.millisecondsSinceEpoch;
 
-  Future<void> dismissTreeGap(String gapId) async {
+  Future<void> dismissTreeGap(String gapId,
+      {Duration hideFor = treeGapDismissDuration}) async {
     if (!_current) return;
-    final until = _now.add(treeGapDismissDuration).millisecondsSinceEpoch;
+    final until = _now.add(hideFor).millisecondsSinceEpoch;
     _dismissedGaps = {..._dismissedGaps, gapId: until};
     _notify();
     await treeGapStore.writeDismissals(_dismissedGaps);
@@ -563,14 +581,24 @@ class HomeFeedController extends ChangeNotifier {
     required bool nepali,
     Set<String> excludeEventIds = const {},
   }) =>
-      buildNeedsReply(
+      [
+        for (final reply in _invitations.replies)
+          NeedsReplyItem(
+            id: reply.id,
+            kind: NeedsReplyKind.joinReply,
+            title: reply.name(nepali),
+            joinReply: reply,
+            isCloseFamily: true,
+          ),
+        ...buildNeedsReply(
         upcomingDates: upcomingDates,
         incomingLinkRequests: _incomingLinks,
         outgoingLinkRequests: _outgoingLinks,
         closeFamily: closeFamily,
         nepali: nepali,
         excludeEventIds: excludeEventIds,
-      );
+      ),
+      ];
 
   /// Derives the grouped, joined, paced feed from current state.
   BuiltHomeFeed buildFeed({

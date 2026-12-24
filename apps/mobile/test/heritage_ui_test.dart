@@ -65,7 +65,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(shell(SignInScreen(
-        apiService: api, onSignedIn: () {}, onBrowsePublic: () {})));
+        apiService: api, onSignedIn: () {})));
     await tester.runAsync(() async {
       await precacheImage(const AssetImage('assets/heritage/tree.png'),
           tester.element(find.byType(SignInScreen)));
@@ -82,7 +82,7 @@ void main() {
     await tester.pumpWidget(shell(MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(2)),
         child: SignInScreen(
-            apiService: api, onSignedIn: () {}, onBrowsePublic: () {}))));
+            apiService: api, onSignedIn: () {}))));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
     expect(
@@ -102,7 +102,7 @@ void main() {
     }));
     addTearDown(api.dispose);
     await tester.pumpWidget(shell(SignInScreen(
-        apiService: api, onSignedIn: () {}, onBrowsePublic: () {})));
+        apiService: api, onSignedIn: () {})));
     if (emailPilot) {
       expect(find.byKey(const Key('sign-in-phone')), findsNothing);
       expect(find.text('Never miss a family day'), findsOneWidget);

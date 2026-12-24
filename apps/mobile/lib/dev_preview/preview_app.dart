@@ -185,7 +185,6 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
           : SignInScreen(
               apiService: api,
               onSignedIn: () {},
-              onBrowsePublic: () => setState(() => entered = true),
               onDevelopmentPreview: () => setState(() => entered = true)),
     );
   }

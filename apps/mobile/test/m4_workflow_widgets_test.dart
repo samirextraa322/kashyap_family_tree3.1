@@ -27,7 +27,7 @@ void main() {
       }));
       addTearDown(service.dispose);
       await tester.pumpWidget(MaterialApp(home: SignInScreen(apiService: service,
-        onSignedIn: () => signedIn = true, onBrowsePublic: () {})));
+        onSignedIn: () => signedIn = true)));
       await tester.enterText(find.byKey(const Key('sign-in-phone')), '+9779840000001');
       await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
       await tester.tap(find.byKey(const Key('sign-in-submit')));

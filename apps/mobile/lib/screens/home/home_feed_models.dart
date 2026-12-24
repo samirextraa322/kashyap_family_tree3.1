@@ -1,4 +1,5 @@
 import '../../services/family_dates.dart';
+import '../../services/relative_invitations.dart';
 import '../link_requests_screen.dart';
 
 /// Day bucket used to group Home feed entries in Nepal time.
@@ -18,7 +19,7 @@ enum HomeFeedItemKind {
 }
 
 /// One waiting action shown in the fixed "Needs your reply" block at the top.
-enum NeedsReplyKind { eventInvite, linkRequest }
+enum NeedsReplyKind { eventInvite, linkRequest, joinReply }
 
 class NeedsReplyItem {
   const NeedsReplyItem({
@@ -28,6 +29,7 @@ class NeedsReplyItem {
     this.subtitle,
     this.event,
     this.linkRequest,
+    this.joinReply,
     this.isCloseFamily = false,
   });
 
@@ -37,6 +39,9 @@ class NeedsReplyItem {
   final String? subtitle;
   final FamilyDateItem? event;
   final LinkRequest? linkRequest;
+
+  /// Someone opened the member's invitation and waits for a yes or no.
+  final JoinReply? joinReply;
   final bool isCloseFamily;
 
   String get keyId => '${kind.name}:$id';

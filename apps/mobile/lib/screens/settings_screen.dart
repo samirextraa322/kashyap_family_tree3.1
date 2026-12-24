@@ -147,7 +147,6 @@ class SettingsScreen extends StatelessWidget {
                     apiService: api,
                     linkEmail: true,
                     onSignedIn: () => Navigator.pop(screenContext),
-                    onBrowsePublic: () {},
                   ),
                 ),
               ),

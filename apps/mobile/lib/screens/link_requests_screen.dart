@@ -4,6 +4,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
+import '../widgets/invite_relative.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
@@ -685,6 +686,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
+              if (_loaded && _personId != null) JoinReplies(api: widget.api),
               if (_loaded && _personId == null)
                 Padding(
                     padding: const EdgeInsets.only(bottom: 12),
