@@ -295,7 +295,6 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: context.colors.outline),
           boxShadow: [
             BoxShadow(
               color: context.colors.text.withValues(alpha: 0.08),
@@ -348,7 +347,6 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
           decoration: BoxDecoration(
             color: context.colors.stone,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.colors.outline),
           ),
           child: Text(
             shareText,

@@ -10,6 +10,8 @@ import '../widgets/my_birth_date.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 import 'change_request_screen.dart';
+import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class ProfilePrivacyScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -18,7 +20,13 @@ class ProfilePrivacyScreen extends StatefulWidget {
   final bool editDetails;
 
   const ProfilePrivacyScreen(
-      {super.key, required this.apiService, this.editDetails = false});
+      {super.key,
+      required this.apiService,
+      this.editDetails = false,
+      this.focusField});
+
+  /// The detail the member tapped, such as `occupation`: it is ready to type in.
+  final String? focusField;
 
   @override
   State<ProfilePrivacyScreen> createState() => _ProfilePrivacyScreenState();
@@ -531,6 +539,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         padding: const EdgeInsets.only(bottom: 12),
         child: TextField(
           controller: _controllers[key],
+          autofocus: widget.focusField == key,
           enabled: _editable,
           maxLines: lines,
           decoration: InputDecoration(
@@ -562,7 +571,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               : null,
           title: Text(widget.editDetails
               ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
-              : copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy')),
+              : copy(
+                  ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details')),
         ),
         body: _buildBody(context),
       ),
@@ -582,7 +592,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         ),
       );
     }
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingRows.page();
     if (!_loaded) {
       return Padding(
         padding: const EdgeInsets.all(16),
@@ -599,13 +609,12 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
 
     final sections = [_visibilitySection(context), _detailsSection(context)];
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 4, 20, 28)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...widget.editDetails ? sections.reversed : sections,
           const SizedBox(height: 28),
-          Divider(height: 1, color: context.colors.outline),
           const SizedBox(height: 8),
           // Last and in words, so nobody presses it by mistake.
           Align(
@@ -618,7 +627,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   builder: (_) => AccountDeletionScreen(api: _api),
                 ));
               },
-              icon: const Icon(Icons.person_remove_outlined),
+              icon: const Icon(Icons.delete_outline),
               label: Text(
                   copy(ne: 'मेरो खाता मेटाउनुहोस्', en: 'Delete my account')),
             ),
@@ -728,7 +737,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               color: notice == _Notice.saved
                   ? context.colors.green.withValues(alpha: 0.1)
                   : context.colors.softPeach,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Semantics(
               liveRegion: true,

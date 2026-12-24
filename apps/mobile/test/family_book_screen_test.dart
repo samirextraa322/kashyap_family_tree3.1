@@ -158,6 +158,8 @@ void main() {
     await tester.pumpWidget(
         _app(ReadOnlyTreeScreen(rootPersonId: 'f', apiService: api)));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tree-book')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -167,6 +169,9 @@ void main() {
     await tester.pumpWidget(
         _app(ReadOnlyTreeScreen(rootPersonId: 'f', apiService: api)));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tree-list')), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-book')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));

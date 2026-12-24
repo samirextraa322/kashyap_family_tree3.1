@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
@@ -56,6 +57,28 @@ Future<void> loadHeritageFonts() async {
 }
 
 void main() {
+  testWidgets('a name in the bottom bar stays on one line at large text',
+      (tester) async {
+    await tester.runAsync(loadHeritageFonts);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.theme,
+        home: Scaffold(
+            bottomNavigationBar: HeritageNavigation(
+                selected: AppTab.home, onSelect: (_) {}))));
+    await tester.pumpAndSettle();
+    // The app's own letters, so the widths are the real ones.
+    final line = tester.getSize(find.text('Home')).height;
+    for (final name in ['Events', 'Community', 'Profile']) {
+      expect(tester.getSize(find.text(name)).height, line, reason: name);
+    }
+  });
+
   setUpAll(loadHeritageFonts);
   testWidgets('heritage sign-in fits narrow screens and enlarged text',
       (tester) async {
@@ -293,8 +316,8 @@ void main() {
         shell(ReadOnlyTreeScreen(rootPersonId: 'root', apiService: api)));
     await tester.pumpAndSettle();
     await capture(tester, 'tree');
-    await tester.tap(find.byTooltip('Zoom out'));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tree-find-me')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,10 +1,7 @@
-import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
-import '../../services/community_media_cache.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -119,7 +116,13 @@ class _NeedsReplyRow extends StatelessWidget {
       final fallbackName =
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
-      leading = HeritageAvatar(name: title, size: 46);
+      // The colour this person has everywhere else.
+      leading = HeritageAvatar(
+          name: title,
+          colorKey: req?.viewerSide == 'parent'
+              ? req?.childPersonId
+              : req?.parentPersonId,
+          size: 48);
       subtitle = req?.kind == 'spouse'
           ? copy(
               ne: 'तपाईंको जीवनसाथीको रूपमा जोडिन अनुरोध',
@@ -142,7 +145,7 @@ class _NeedsReplyRow extends StatelessWidget {
       actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
     }
 
-    return Card(
+    return SoftCard(
       margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
@@ -155,16 +158,6 @@ class _NeedsReplyRow extends StatelessWidget {
                   box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
                       230;
               final actionButton = OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: context.colors.softPeach,
-                  foregroundColor: context.colors.accent,
-                  side: BorderSide.none,
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                ),
                 onPressed: onTap,
                 child: Text(actionLabel),
               );
@@ -324,8 +317,8 @@ class HomeComposerBar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(
-                      Icons.image_outlined,
+                    AppIcon(
+                      AppGlyph.photo,
                       size: 22,
                       color: context.colors.accent,
                     ),
@@ -393,100 +386,7 @@ class HomeDayHeading extends StatelessWidget {
   }
 }
 
-/// Lazy-loaded photo for a community post. Downloads only when built near the
-/// viewport by the lazy list; shows a quiet placeholder while loading or failed.
-class HomePostPhoto extends StatefulWidget {
-  const HomePostPhoto({
-    super.key,
-    required this.api,
-    required this.postId,
-    required this.assetId,
-  });
-
-  final GenealogyApiService api;
-  final String postId;
-  final String assetId;
-
-  @override
-  State<HomePostPhoto> createState() => _HomePostPhotoState();
-}
-
-class _HomePostPhotoState extends State<HomePostPhoto> {
-  Uint8List? _bytes;
-  bool _failed = false;
-  int _serial = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(HomePostPhoto oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.postId != widget.postId ||
-        oldWidget.assetId != widget.assetId ||
-        !identical(oldWidget.api, widget.api)) {
-      _load();
-    }
-  }
-
-  void _load() {
-    final serial = ++_serial;
-    final cache = CommunityPostMediaCache.of(widget.api);
-    final cached = cache.peek(widget.postId, widget.assetId);
-    if (cached != null) {
-      _bytes = cached;
-      _failed = false;
-      return;
-    }
-    _bytes = null;
-    _failed = false;
-    unawaited(cache.load(widget.postId, widget.assetId).then((bytes) {
-      if (!mounted || serial != _serial) return;
-      setState(() {
-        _bytes = bytes;
-        _failed = bytes == null;
-      });
-    }));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = _bytes;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: 16 / 10,
-        child: bytes != null
-            ? Image(
-                image: ResizeImage(
-                  MemoryImage(bytes),
-                  width: (380 * MediaQuery.devicePixelRatioOf(context)).round(),
-                ),
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-                errorBuilder: (_, __, ___) => _placeholder(context),
-              )
-            : _placeholder(context, failed: _failed),
-      ),
-    );
-  }
-
-  Widget _placeholder(BuildContext context, {bool failed = false}) => Container(
-        color: context.colors.stone,
-        alignment: Alignment.center,
-        child: Icon(
-          failed ? Icons.broken_image_outlined : Icons.image_outlined,
-          size: 32,
-          color: context.colors.muted,
-        ),
-      );
-}
-
-/// Wraps the existing [CommunityPostCard] unchanged and adds a lazy photo
-/// below its card frame when the post has media.
+/// The post as Community draws it, inside Home's own margin.
 class HomePostCard extends StatelessWidget {
   const HomePostCard({
     super.key,
@@ -507,39 +407,17 @@ class HomePostCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final media = post['media'];
-    final assetId = media is Map ? media['assetId'] : null;
-    final postId = post['id'] as String? ?? '';
-    final hasPhoto = assetId is String && assetId.isNotEmpty && postId.isNotEmpty;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: context.colors.background,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CommunityPostCard(
-            api: api,
-            post: post,
-            busy: busy,
-            showReels: false,
-            onLike: onLike,
-            onComments: onComments,
-            onMenuSelected: (_) {},
-            onPlayReel: () {},
-            now: now,
-          ),
-          if (hasPhoto)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: HomePostPhoto(
-                api: api,
-                postId: postId,
-                assetId: assetId,
-              ),
-            ),
-        ],
-      ),
+    return CommunityPostCard(
+      api: api,
+      post: post,
+      busy: busy,
+      showReels: false,
+      edge: 0,
+      onLike: onLike,
+      onComments: onComments,
+      onMenuSelected: (_) {},
+      onPlayReel: () {},
+      now: now,
     );
   }
 }
@@ -572,7 +450,7 @@ class HomeNewEventCard extends StatelessWidget {
         ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
         : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
 
-    return Card(
+    return SoftCard(
       key: ValueKey('feed-event-${item.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -582,7 +460,7 @@ class HomeNewEventCard extends StatelessWidget {
           children: [
             InkWell(
               onTap: onOpen,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               child: LayoutBuilder(
                 builder: (context, box) {
                   final tile = DateTile(
@@ -701,7 +579,7 @@ class HomeNoticeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return SoftCard(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
         onTap: onTap,
@@ -716,7 +594,7 @@ class HomeNoticeCard extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: AppIcon(
                   AppGlyph.bell,
@@ -735,7 +613,7 @@ class HomeNoticeCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: context.colors.muted),
+              AppIcon(AppGlyph.next, color: context.colors.muted),
             ],
           ),
         ),
@@ -763,7 +641,7 @@ class HomeConfirmedLinkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    return Card(
+    return SoftCard(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
         onTap: onSeeInTree,
@@ -793,13 +671,6 @@ class HomeConfirmedLinkCard extends StatelessWidget {
                 ],
               ),
               OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: context.colors.softPeach,
-                  foregroundColor: context.colors.accent,
-                  side: BorderSide.none,
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                ),
                 onPressed: onSeeInTree,
                 child: Text(copy(ne: 'वृक्षमा हेर्नुहोस्', en: 'See in tree')),
               ),
@@ -829,7 +700,7 @@ class HomeTreeGapCard extends StatelessWidget {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final name = gap.displayName(nepali: context.usesNepali);
-    return Card(
+    return SoftCard(
       key: ValueKey('feed-tree-gap-${gap.gapId}'),
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -845,7 +716,7 @@ class HomeTreeGapCard extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: context.colors.marigoldSoft,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: AppIcon(
                     AppGlyph.tree,
@@ -885,12 +756,6 @@ class HomeTreeGapCard extends StatelessWidget {
               children: [
                 OutlinedButton(
                   key: ValueKey('feed-tree-gap-add-${gap.gapId}'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: context.colors.softPeach,
-                    foregroundColor: context.colors.accent,
-                    side: BorderSide.none,
-                    minimumSize: const Size(48, 48),
-                  ),
                   onPressed: onAdd,
                   child: Text(copy(ne: 'थप्नुहोस्', en: 'Add')),
                 ),
@@ -928,7 +793,7 @@ class HomeCultureCard extends StatelessWidget {
     final minLabel = usesNepali
         ? '${friendlyNumber(minutes, nepali: true)} मिनेट पढाइ'
         : '$minutes minute read';
-    return Card(
+    return SoftCard(
       key: ValueKey('feed-culture-${article.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
@@ -1114,21 +979,11 @@ class HomeElderQuestionCard extends StatelessWidget {
             ),
           ] else if (onAsk != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: context.colors.accent,
-                side: BorderSide.none,
-                backgroundColor: context.colors.raised,
-                minimumSize: const Size(48, 48),
-              ),
+            OnCard(child: OutlinedButton.icon(
               onPressed: onAsk,
-              icon: AppIcon(
-                AppGlyph.chat,
-                size: 18,
-                color: context.colors.accent,
-              ),
+              icon: const AppIcon(AppGlyph.chat, size: 20),
               label: Text(buttonLabel),
-            ),
+            )),
           ],
         ],
       ),
@@ -1529,7 +1384,7 @@ class _UnlinkedActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return SoftCard(
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1538,16 +1393,6 @@ class _UnlinkedActionCard extends StatelessWidget {
             final narrow =
                 box.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 230;
             final button = OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                backgroundColor: context.colors.softPeach,
-                foregroundColor: context.colors.accent,
-                side: BorderSide.none,
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-              ),
               onPressed: onPressed,
               child: Text(buttonLabel),
             );

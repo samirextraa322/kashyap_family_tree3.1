@@ -11,6 +11,7 @@ import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import 'change_request_screen.dart';
 import 'link_requests_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Proposes a parent-child relationship. Pops with the resulting status, or
 /// `unconfirmed` when the request exists but the sender's side is not recorded.
@@ -346,7 +347,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
               if (_searching)
                 const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator())),
+                    child: LoadingRows(count: 2)),
               if (_searchMessage != null)
                 Padding(
                     padding: const EdgeInsets.only(top: 12),

@@ -1,5 +1,6 @@
 import '../models/person.dart';
 import 'genealogy_api_service.dart';
+import 'relation_to_me.dart';
 
 /// Parents, spouses and children of [personId], each person once.
 Future<List<PersonSummary>> loadCloseFamily(
@@ -15,3 +16,12 @@ List<PersonSummary> closeFamilyOf(PersonDetail person) {
   ].whereType<PersonSummary>();
   return {for (final p in family) p.id: p}.values.toList();
 }
+
+/// What each of them is to [person]: parent, spouse or child.
+Map<String, RelationToMe> closeFamilyRoles(PersonDetail person) => {
+      for (final child in person.children) child.targetPersonId: RelationToMe.child,
+      for (final spouse in person.spouses)
+        spouse.targetPersonId: RelationToMe.spouse,
+      for (final parent in person.parents)
+        parent.targetPersonId: RelationToMe.parent,
+    };

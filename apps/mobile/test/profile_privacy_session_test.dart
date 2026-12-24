@@ -302,7 +302,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(settings.hitTestable());
     await tester.pumpAndSettle();
-    final privacy = find.text('Profile privacy');
+    final privacy = find.text('Who can see my details');
     await tester.scrollUntilVisible(
       privacy,
       150,

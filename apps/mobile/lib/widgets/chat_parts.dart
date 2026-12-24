@@ -43,7 +43,7 @@ class ChatDaySeparator extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: context.colors.stone,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Text(label, style: Theme.of(context).textTheme.bodySmall),
           ),
@@ -156,7 +156,7 @@ class ChatNewMessagesLine extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
                   decoration: BoxDecoration(
                     color: context.colors.softPeach,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
                     label,
@@ -238,7 +238,7 @@ class ChatReplyQuoteCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: context.colors.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: available ? onTap : null,
@@ -335,7 +335,7 @@ class ChatReplyComposerBar extends StatelessWidget {
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: onCancel,
-                    icon: Icon(Icons.close,
+                    icon: AppIcon(AppGlyph.close,
                         size: 20, color: context.colors.muted),
                   ),
                 ),
@@ -436,7 +436,7 @@ class _ChatSwipeToReplyState extends State<ChatSwipeToReply> {
             ),
           AnimatedContainer(
             duration:
-                _offset == 0 ? const Duration(milliseconds: 140) : Duration.zero,
+                _offset == 0 ? const Duration(milliseconds: 120) : Duration.zero,
             curve: Curves.easeOut,
             transform: Matrix4.translationValues(_offset, 0, 0),
             child: widget.child,
@@ -497,7 +497,7 @@ Future<String?> showChatMuteSheet(
               Divider(height: 1, color: sheetContext.colors.outline),
               ListTile(
                 minTileHeight: 56,
-                leading: Icon(Icons.notifications_outlined,
+                leading: AppIcon(AppGlyph.bell,
                     color: sheetContext.colors.accent),
                 title: Text(
                   copy(
@@ -535,11 +535,9 @@ class ChatJumpToNewestButton extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: context.colors.surface,
+          color: context.colors.raised,
           elevation: 2,
-          shape: CircleBorder(
-            side: BorderSide(color: context.colors.outline),
-          ),
+          shape: const CircleBorder(),
           child: IconButton(
             key: const Key('chat-jump-to-newest'),
             tooltip: tooltip,
@@ -571,7 +569,7 @@ class ChatJumpToNewestButton extends StatelessWidget {
                   localDigits('$count', nepali: context.usesNepali),
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                     height: 1.1,
                   ),
@@ -594,28 +592,3 @@ Widget? chatBackButton(BuildContext context) =>
             icon: const AppIcon(AppGlyph.back, size: 24),
           )
         : null;
-
-/// Text boxes filled like the search on Messages, without an outline until used.
-class SoftFields extends StatelessWidget {
-  final Widget child;
-  const SoftFields({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final none = OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none);
-    return Theme(
-      data: theme.copyWith(
-        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-          fillColor: context.colors.stone,
-          border: none,
-          enabledBorder: none,
-          focusedBorder: none.copyWith(
-              borderSide: BorderSide(color: context.colors.accent, width: 1.5)),
-        ),
-      ),
-      child: child,
-    );
-  }
-}

@@ -198,6 +198,7 @@ void main() {
         return bodies.length == 1 ? http.Response('{"message":"Private diagnostic"}',503)
             : jsonResponse({'id':'recovered','targetPersonId':'target'});
       }
+      if (request.url.path == '/profile/me') return jsonResponse({'phoneNumber':'','person':{}});
       if (request.url.path == '/claims/mine') return jsonResponse(page([]));
       if (request.url.path == '/claims/recovered') return jsonResponse({'id':'recovered','status':'PENDING_TIER1'});
       return jsonResponse({},404);
@@ -355,7 +356,7 @@ void main() {
     });
   }
 
-  testWidgets('authenticated drawer reaches owned discovery without selecting a person', (tester) async {
+  testWidgets('Profile reaches owned discovery without selecting a person', (tester) async {
     final paths = <String>[];
     final api = GenealogyApiService(client:MockClient((request) async {
       paths.add(request.url.path);
@@ -366,11 +367,10 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:PersonSearchScreen(apiService:api)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
     final requests = find.text('My requests');
-    final scroll = find.descendant(of:find.byType(Drawer),matching:find.byType(Scrollable));
-    await tester.scrollUntilVisible(requests,150,scrollable:scroll.first);
+    await tester.scrollUntilVisible(requests,150,scrollable:find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(requests.hitTestable());
     await tester.pumpAndSettle();
@@ -379,22 +379,17 @@ void main() {
     await tester.tap(destination.hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(MyClaimsScreen),findsOneWidget);
-    expect(paths,['/genealogy/search','/chat/conversations','/notifications','/profile/me','/capabilities','/life/birthdays/upcoming','/calendar/events','/genealogy/link-requests','/cultural/content/published','/claims/mine']);
+    expect(paths,['/genealogy/search','/chat/conversations','/notifications','/profile/me','/capabilities','/life/birthdays/upcoming','/calendar/events','/genealogy/link-requests','/profile/me','/cultural/content/published','/claims/mine']);
   });
 
-  testWidgets('public drawer has no owned-claim discovery destination', (tester) async {
+  testWidgets('the Profile of a visitor has no owned-claim discovery destination', (tester) async {
     final api = GenealogyApiService(client:MockClient((_) async => jsonResponse({'items':[],'total':0,'page':1,'limit':20})));
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:PersonSearchScreen(apiService:api)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    expect(find.text(myClaimLabels()['title']!),findsNothing);
-    final requests = find.text('My requests');
-    await tester.scrollUntilVisible(requests,150,
-        scrollable:find.descendant(of:find.byType(Drawer),matching:find.byType(Scrollable)).first);
-    await tester.tap(requests);
-    await tester.pumpAndSettle();
+    expect(find.text('My requests'),findsNothing);
     expect(find.text(myClaimLabels()['title']!),findsNothing);
   });
 }

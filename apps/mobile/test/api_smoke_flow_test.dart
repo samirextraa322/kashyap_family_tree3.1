@@ -175,8 +175,8 @@ void main() {
 
       // Verify PersonDetailScreen loaded with relative sections
       expect(find.text('Parents'), findsOneWidget);
-      expect(find.text('Spouses'), findsOneWidget);
-      expect(find.text('Children (1)'), findsOneWidget);
+      expect(find.text('Spouse'), findsOneWidget);
+      expect(find.text('Children'), findsOneWidget);
       expect(find.text('सरिता अधिकारी (परीक्षण)'), findsOneWidget);
       expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
 
@@ -214,9 +214,9 @@ void main() {
             personId: 'p-far', apiService: _DistantApi()..setAuthToken('a.b.c')),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Generation 7'), findsOneWidget);
+      expect(find.textContaining('Generation 7'), findsOneWidget);
       expect(find.byKey(const Key('person-action-tree')), findsOneWidget);
-      for (final gone in ['person-action-message', 'person-action-invite', 'person-add-parent', 'person-action-relationship']) {
+      for (final gone in ['person-action-message', 'person-action-invite', 'person-add-relative', 'person-action-relationship']) {
         expect(find.byKey(Key(gone)), findsNothing);
       }
       expect(find.text('Parents'), findsNothing);

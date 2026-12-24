@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/heritage.dart';
 import '../widgets/look/arch_frame.dart';
+import '../widgets/look/look_parts.dart';
 
 /// The greeting with the round buttons beside it. With large text the buttons
 /// move above the greeting so names keep the whole width.
@@ -53,50 +53,51 @@ class HomeHeroCard extends StatelessWidget {
       required this.title,
       required this.lines,
       required this.button,
-      this.archName});
+      this.arch});
 
   final String label, title;
   final List<String> lines;
   final Widget button;
 
-  /// The birthday person; null draws no arch.
-  final String? archName;
+  /// The birthday person's picture, 112 wide; null draws no arch.
+  final Widget? arch;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final person = archName;
+    final person = arch;
     final words = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(label,
-              style: theme.textTheme.titleMedium
+              style: theme.textTheme.titleSmall
                   ?.copyWith(color: context.colors.accent)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(title, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 4),
           for (final line in lines)
             Text(line, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           button,
         ]);
-    return Container(
+    return OnCard(
+        child: Container(
       decoration: BoxDecoration(
-          color: context.colors.stone, borderRadius: BorderRadius.circular(26)),
+          color: context.colors.stone, borderRadius: BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
       padding: EdgeInsets.fromLTRB(20, 18, 16, person == null ? 20 : 0),
       child: person == null
           ? Align(alignment: Alignment.centerLeft, child: words)
           : _withArch(context, words, person),
-    );
+    ));
   }
 
-  Widget _withArch(BuildContext context, Widget words, String person) {
+  Widget _withArch(BuildContext context, Widget words, Widget person) {
     final arch = ArchFrame(
         width: 112,
         height: 156,
-        child: HeritageAvatar(name: person, size: 112, arch: true));
+        child: person);
     return LayoutBuilder(builder: (context, box) {
       final room = box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
       // Narrow screens and large text: the arch sits under the words.

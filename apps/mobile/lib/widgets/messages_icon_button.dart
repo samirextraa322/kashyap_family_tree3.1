@@ -5,10 +5,11 @@ import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import 'look/app_icon.dart';
 
-/// The round grey button behind the icons at the top of a main tab.
+/// The icons at the top of a page: no ground of their own, except over a photo
+/// or the tree.
 ButtonStyle roundIconStyle(BuildContext context, [Color? background]) =>
     IconButton.styleFrom(
-        backgroundColor: background ?? context.colors.stone,
+        backgroundColor: background ?? Colors.transparent,
         foregroundColor: context.colors.text,
         minimumSize: const Size(48, 48));
 
@@ -40,7 +41,9 @@ class MessagesIconButton extends StatelessWidget {
         ? Badge(
             key: const ValueKey('messages-unread-badge'),
             backgroundColor: AppTheme.sindoor,
-            label: Text(context.bsNumber(unreadCount)),
+            textStyle: Theme.of(context).textTheme.labelSmall,
+            label: MediaQuery.withNoTextScaling(
+                child: Text(context.bsNumber(unreadCount))),
             child: chat,
           )
         : chat;

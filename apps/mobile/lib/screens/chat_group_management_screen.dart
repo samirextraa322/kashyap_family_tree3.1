@@ -7,12 +7,12 @@ import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
-import '../widgets/chat_parts.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/look_parts.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
   final preferred = nepali ? p.primaryNameNepali : p.primaryNameEnglish;
@@ -79,16 +79,16 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
         appBar: AppBar(
           leading: IconButton(
             tooltip: chatGroupLabels(nepali: nepali)['close'],
-            icon: const Icon(Icons.close),
+            icon: const AppIcon(AppGlyph.close),
             onPressed: () => Navigator.pop(context),
           ),
           title: Text(copy(ne: 'नयाँ समूह', en: 'New group')),
         ),
-        body: SoftFields(child: SafeArea(
+        body: SafeArea(
           child: Column(children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 20)),
                 children: [
                   TextField(
                     key: const Key('group-name'),
@@ -128,7 +128,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
                     clearOnTap: true,
                     note: (person) => _cannotJoin(person, nepali: nepali),
                     trailing: (person) => _selected.containsKey(person.id)
-                        ? const Icon(Icons.check_circle)
+                        ? const Icon(Icons.check_circle_outline)
                         : const Icon(Icons.add_circle_outline),
                   ),
                   if (_selected.length >= _limit) ...[
@@ -163,7 +163,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
               ),
             ),
           ]),
-        )),
+        ),
       ),
     );
   }
@@ -211,6 +211,34 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
+  /// What this member may do about [m], in the words of the menu.
+  List<(String, VoidCallback)> _memberActions(
+      Map m, Map<String, String> labels) {
+    final id = m['userId'];
+    final owner = _info!['isOwner'] == true;
+    if (m['role'] == 'OWNER') return const [];
+    return [
+      if (owner) ...[
+        (
+          labels[m['role'] == 'ADMIN' ? 'demote' : 'promote']!,
+          () => _change('/members/$id', 'PATCH',
+              {'role': m['role'] == 'ADMIN' ? 'MEMBER' : 'ADMIN'})
+        ),
+        (
+          labels['transfer']!,
+          () => _change('/owner', 'POST', {'userId': id},
+              confirm: labels['transfer'])
+        ),
+      ],
+      if (_info!['canManage'] == true && (owner || m['role'] == 'MEMBER'))
+        (
+          labels['remove']!,
+          () => _change('/members/$id', 'DELETE', {},
+              confirm: labels['remove'])
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
@@ -227,11 +255,11 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             : null,
         title: Text(labels['info']!),
       ),
-      body: SoftFields(child: PullToRefresh(
+      body: PullToRefresh(
         onRefresh: () async { if (!_busy) await _reload(); },
         label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         children: [
           if (_error != null)
             Container(
@@ -366,63 +394,23 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                             style: Theme.of(context).textTheme.bodyLarge,
                           ),
                         ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        if (_info!['isOwner'] == true && m['role'] != 'OWNER') ...[
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/members/${m['userId']}',
-                                      'PATCH',
-                                      {
-                                        'role': m['role'] == 'ADMIN'
-                                            ? 'MEMBER'
-                                            : 'ADMIN',
-                                      },
-                                    ),
-                            child: Text(
-                              labels[m['role'] == 'ADMIN'
-                                  ? 'demote'
-                                  : 'promote']!,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/owner',
-                                      'POST',
-                                      {'userId': m['userId']},
-                                      confirm: labels['transfer'],
-                                    ),
-                            child: Text(labels['transfer']!),
-                          ),
-                        ],
-                        if (_info!['canManage'] == true &&
-                            m['role'] != 'OWNER' &&
-                            (_info!['isOwner'] == true ||
-                                m['role'] == 'MEMBER'))
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _change(
-                                      '/members/${m['userId']}',
-                                      'DELETE',
-                                      {},
-                                      confirm: labels['remove'],
-                                    ),
-                            child: Text(labels['remove']!),
+                        if (_memberActions(m, labels) case final actions
+                            when actions.isNotEmpty)
+                          PopupMenuButton<VoidCallback>(
+                            key: ValueKey('member-menu-${m['userId']}'),
+                            enabled: !_busy,
+                            icon: const AppIcon(AppGlyph.more),
+                            onSelected: (act) => act(),
+                            itemBuilder: (_) => [
+                              for (final (words, act) in actions)
+                                PopupMenuItem(value: act, child: Text(words)),
+                            ],
                           ),
                       ],
                     ),
                   ],
                 ),
               ),
-              Divider(height: 1, color: context.colors.outline),
             ],
             const SizedBox(height: 16),
             Text(
@@ -436,7 +424,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ),
           ],
         ],
-      ))),
+      )),
     );
   }
 }

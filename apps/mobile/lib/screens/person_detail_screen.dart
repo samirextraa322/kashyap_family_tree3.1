@@ -20,6 +20,9 @@ import 'member_disputes_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'memorial/shraddha_section.dart';
 import 'read_only_tree_screen.dart';
+import '../services/relation_to_me.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class PersonDetailScreen extends StatefulWidget {
   final String personId;
@@ -47,6 +50,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   String? _errorKey;
   DateTime? _staleAt;
 
+  /// Who is looking, and their own record as last seen: only to say in plain
+  /// words how this person stands to them.
+  String? _me;
+  PersonDetail? _mine;
+
+  /// The name moves up into the bar once the large one has scrolled away.
+  final _nameInBar = ValueNotifier(false);
+
   bool get _current =>
       mounted &&
       !_expired &&
@@ -58,6 +69,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       setState(() {
         _expired = true;
         _person = null;
+        _mine = null;
         _staleAt = null;
         _isLoading = false;
         _messaging = false;
@@ -72,7 +84,28 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     _api = widget.apiService;
     _generation = _api.pushSessionGeneration;
     _api.sessionChanges.addListener(_sessionChanged);
+    _me = widget.viewerPersonId;
     _fetchDetail();
+    _loadMine();
+  }
+
+  Future<void> _loadMine() async {
+    var me = _me;
+    if (me == null) {
+      final profile = await _api.lastSeen.get('/profile/me');
+      final id = profile?.value is Map ? profile!.value['personId'] : null;
+      if (id is String && id.isNotEmpty) me = id;
+    }
+    if (me == null || !_current) return;
+    final saved = await _api.lastSeen.get('/genealogy/people/$me');
+    if (!_current) return;
+    setState(() {
+      _me = me;
+      if (saved?.value is Map) {
+        _mine =
+            PersonDetail.fromJson(Map<String, dynamic>.from(saved!.value as Map));
+      }
+    });
   }
 
   Future<void> _fetchDetail() async {
@@ -125,6 +158,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   @override
   void dispose() {
     _api.sessionChanges.removeListener(_sessionChanged);
+    _nameInBar.dispose();
     super.dispose();
   }
 
@@ -226,16 +260,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
     if (_isLoading) {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(
-            copy(ne: 'विवरण लोड हुँदैछ...', en: 'Loading details...'),
-          ),
-        ),
-        body: const Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return Scaffold(appBar: AppBar(), body: const LoadingPerson());
     }
 
     if (_errorKey != null || _person == null) {
@@ -279,14 +304,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final infoRows = <Widget>[
       if (p.branchDisplayName(usesNepali) case final branch?)
         _infoRow(copy(ne: 'शाखा', en: 'Branch'), branch),
-      if (p.generation != null)
-        _infoRow(
-          copy(ne: 'पुस्ता', en: 'Generation'),
-          copy(
-            ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
-            en: 'Generation ${p.generation}',
-          ),
-        ),
       if (birthDateText != null)
         _infoRow(
           copy(ne: 'जन्म मिति', en: 'Born'),
@@ -312,7 +329,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(displayName),
+        title: _barTitle(displayName),
         actions: [
           if (p.isClaimed && widget.apiService.authToken != null)
             IconButton(
@@ -333,7 +350,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: _watchName(SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -350,45 +367,89 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   name: displayName,
                   photoVersion: p.photoVersion,
                   padding: const EdgeInsets.only(top: 16, bottom: 4)),
+            ..._family(context, p, displayName),
             if (infoRows.isNotEmpty) ...[
               _heading(context, copy(ne: 'विवरण', en: 'Details')),
               ...infoRows,
             ],
-            _heading(context, copy(ne: 'अभिभावकहरू', en: 'Parents')),
-            ..._parents(context, p),
-            _heading(context, copy(ne: 'जीवनसाथी', en: 'Spouses')),
-            ..._spouses(context, p),
-            _heading(
-              context,
-              '${copy(ne: 'सन्तानहरू', en: 'Children')} (${context.bsNumber(p.children.length)})',
-            ),
-            ..._children(context, p),
           ],
         ),
-      ),
+      )),
     );
+  }
+
+  Widget _barTitle(String name) => ValueListenableBuilder(
+        valueListenable: _nameInBar,
+        builder: (context, shown, _) => ExcludeSemantics(
+          excluding: !shown,
+          child: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            child: shown ? Text(name) : const SizedBox.shrink(),
+          ),
+        ),
+      );
+
+  Widget _watchName(Widget page) => NotificationListener<ScrollNotification>(
+        onNotification: (scroll) {
+          // The arch and the name under it.
+          if (scroll.depth == 0) _nameInBar.value = scroll.metrics.pixels > 230;
+          return false;
+        },
+        child: page,
+      );
+
+  /// Parents, spouses and children as faces, then one way to add someone.
+  List<Widget> _family(
+      BuildContext context, PersonDetail p, String displayName) {
+    final copy = context.launchText;
+    return [
+      if (p.parents.isEmpty && p.spouses.isEmpty && p.children.isEmpty) ...[
+        _heading(context, copy(ne: 'परिवार', en: 'Family')),
+        _none(context,
+            copy(ne: 'परिवार अझै जोडिएको छैन।', en: 'No family added yet.')),
+      ],
+      if (p.parents.isNotEmpty) ...[
+        _heading(context, copy(ne: 'अभिभावक', en: 'Parents')),
+        ..._parents(context, p),
+      ],
+      if (p.spouses.isNotEmpty) ...[
+        _heading(context, copy(ne: 'जीवनसाथी', en: 'Spouse')),
+        ..._spouses(context, p),
+      ],
+      if (p.children.isNotEmpty) ...[
+        _heading(context, copy(ne: 'सन्तान', en: 'Children')),
+        ..._children(context, p),
+      ],
+      if (_api.authToken != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton.icon(
+              key: const Key('person-add-relative'),
+              onPressed: () => showAddRelative(context,
+                  api: _api, personId: p.id, personName: displayName),
+              icon: const AppIcon(AppGlyph.plus),
+              label: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative')),
+            ),
+          ),
+        ),
+    ];
   }
 
   /// Someone further away: what we may show, and the one thing to do next.
   Widget _nameOnly(BuildContext context, PersonDetail p, String displayName) {
     final copy = context.launchText;
     return Scaffold(
-      appBar: AppBar(title: Text(displayName)),
-      body: SingleChildScrollView(
+      appBar: AppBar(title: _barTitle(displayName)),
+      body: _watchName(SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(context, p, displayName),
-            const SizedBox(height: 8),
-            if (p.generation != null)
-              Text(
-                copy(
-                    ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
-                    en: 'Generation ${p.generation}'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
             const SizedBox(height: 12),
             Text(
               copy(
@@ -401,18 +462,27 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             FilledButton.icon(
               key: const Key('person-action-tree'),
               onPressed: () => _openTree(p),
-              icon: const Icon(Icons.account_tree_outlined),
+              icon: const AppIcon(AppGlyph.tree),
               label: Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree')),
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 
   Widget _header(BuildContext context, PersonDetail p, String displayName) {
     final copy = context.launchText;
     final deceased = p.livingStatus == LivingStatus.deceased;
+    final relation = relationToMe(p, _isSelf(p) ? p.id : _me, mine: _mine);
+    final who = [
+      if (relation != null)
+        relationToMeLabel(relation, nepali: context.usesNepali),
+      if (p.generation != null)
+        copy(
+            ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
+            en: 'Generation ${p.generation}'),
+    ].join(' · ');
     return Column(
       children: [
         ArchFrame(
@@ -426,12 +496,24 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             deceased: deceased,
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Text(
           displayName,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: Theme.of(context).textTheme.headlineMedium,
         ),
+        if (who.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            who,
+            key: const Key('person-who'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium
+                ?.copyWith(color: context.colors.muted),
+          ),
+        ],
         if (deceased) ...[
           const SizedBox(height: 8),
           SoftPill(copy(ne: 'स्मृतिमा', en: 'In loving memory'),
@@ -441,7 +523,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     );
   }
 
-  /// One filled button: Message when it is possible, otherwise the tree.
+  /// One filled button at most: Message, or on my own page the tree. Someone
+  /// who has died gets a quiet page without red.
   List<Widget> _actions(
     BuildContext context,
     PersonDetail p,
@@ -452,106 +535,72 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final isDeceased = p.livingStatus == LivingStatus.deceased;
     final signedIn = _api.authToken != null;
     final canMessage = !isSelf && !isDeceased && signedIn;
-    const gap = SizedBox(height: 10);
-    final treeLabel = Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree'));
-    const treeIcon = Icon(Icons.account_tree_outlined);
+    const gap = SizedBox(height: 8);
+    final tree = copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree');
+    final related = copy(ne: 'हाम्रो नाता के हो?', en: 'How are we related?');
+    const treeIcon = AppIcon(AppGlyph.tree, size: 20);
+    if (isSelf || !signedIn) {
+      return [
+        FilledButton.icon(
+          key: const Key('person-action-tree'),
+          onPressed: () => _openTree(p),
+          icon: treeIcon,
+          label: Text(tree),
+        ),
+      ];
+    }
     return [
       if (canMessage) ...[
         FilledButton.icon(
           key: const Key('person-action-message'),
           onPressed: _messaging ? null : () => _openMessage(p),
-          icon: const Icon(Icons.chat_bubble_outline),
+          icon: const AppIcon(AppGlyph.chat, size: 20),
           label: Text(copy(ne: 'सन्देश', en: 'Message')),
         ),
         gap,
+      ],
+      if (isDeceased) ...[
         OutlinedButton.icon(
+          key: const Key('person-action-memorial'),
+          onPressed: () => _openMemorial(p, displayName),
+          icon: const AppIcon(AppGlyph.diyo, size: 20),
+          label: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial page')),
+        ),
+        gap,
+      ],
+      ButtonPair(labels: [tree, related], iconSpace: 0, children: [
+        OutlinedButton(
           key: const Key('person-action-tree'),
           onPressed: () => _openTree(p),
-          icon: treeIcon,
-          label: treeLabel,
+          child: Text(tree, textAlign: TextAlign.center),
         ),
-      ] else ...[
-        if (isDeceased && signedIn) ...[
-          FilledButton.icon(
-            key: const Key('person-action-memorial'),
-            onPressed: () => _openMemorial(p, displayName),
-            icon: const Icon(Icons.local_florist_outlined),
-            label: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial page')),
-          ),
-          gap,
-        ],
-        if (isDeceased && signedIn)
-          OutlinedButton.icon(
-            key: const Key('person-action-tree'),
-            onPressed: () => _openTree(p),
-            icon: treeIcon,
-            label: treeLabel,
-          )
-        else
-          FilledButton.icon(
-            key: const Key('person-action-tree'),
-            onPressed: () => _openTree(p),
-            icon: treeIcon,
-            label: treeLabel,
-          ),
-      ],
-      if (signedIn) ...[
-        gap,
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (type, key, label) in [
-              ('ADD_PARENT', 'parent', copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add parent')),
-              ('ADD_CHILD', 'child', copy(ne: 'सन्तान थप्नुहोस्', en: 'Add child')),
-              ('ADD_SPOUSE', 'spouse', copy(ne: 'जीवनसाथी थप्नुहोस्', en: 'Add spouse')),
-            ])
-              OutlinedButton(
-                key: Key('person-add-$key'),
-                onPressed: () => showAddRelative(context,
-                    api: _api,
-                    personId: p.id,
-                    personName: displayName,
-                    type: type),
-                child: Text(label),
-              ),
-          ],
-        ),
-      ],
-      if (!isSelf && signedIn) ...[
-        gap,
-        OutlinedButton.icon(
+        OutlinedButton(
           key: const Key('person-action-relationship'),
           onPressed: () => _openRelationshipPath(p, displayName),
-          icon: const Icon(Icons.route_outlined),
-          label: Text(
-            copy(ne: 'हाम्रो नाता के हो?', en: 'How are we related?'),
-          ),
+          child: Text(related, textAlign: TextAlign.center),
         ),
-      ],
-      if (!isSelf && !isDeceased && !p.isClaimed && signedIn) ...[
-        gap,
+      ]),
+      if (!isDeceased && !p.isClaimed)
         InviteRelativeBox(
           api: _api,
           personId: p.id,
           name: displayName,
-          otherwise: OutlinedButton.icon(
+          otherwise: TextButton(
             key: const Key('person-action-invite'),
             onPressed: _openInvite,
-            icon: const Icon(Icons.person_add_alt_outlined),
-            label: Text(
+            child: Text(
               copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
             ),
           ),
         ),
-      ],
     ];
   }
 
   Widget _heading(BuildContext context, String text) => Padding(
-        padding: const EdgeInsets.only(top: 24, bottom: 8),
-        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+        padding: const EdgeInsets.only(top: 32, bottom: 8),
+        child: Semantics(
+            header: true,
+            child: Text(text, style: Theme.of(context).textTheme.titleLarge)),
       );
 
   Widget _none(BuildContext context, String text) =>
@@ -559,14 +608,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   List<Widget> _parents(BuildContext context, PersonDetail p) {
     final copy = context.launchText;
-    if (p.parents.isEmpty) {
-      return [
-        _none(
-          context,
-          copy(ne: 'कुनै अभिभावक जोडिएको छैन', en: 'No parents linked'),
-        ),
-      ];
-    }
     return [
       for (final parent in p.parents)
         _relative(
@@ -587,14 +628,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   List<Widget> _spouses(BuildContext context, PersonDetail p) {
     final copy = context.launchText;
-    if (p.spouses.isEmpty) {
-      return [
-        _none(
-          context,
-          copy(ne: 'कुनै जीवनसाथी जोडिएको छैन', en: 'No spouses linked'),
-        ),
-      ];
-    }
     return [
       for (final spouse in p.spouses)
         _relative(
@@ -613,14 +646,6 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   List<Widget> _children(BuildContext context, PersonDetail p) {
     final copy = context.launchText;
-    if (p.children.isEmpty) {
-      return [
-        _none(
-          context,
-          copy(ne: 'कुनै सन्तान जोडिएको छैन', en: 'No children linked'),
-        ),
-      ];
-    }
     return [
       for (final child in p.children)
         _relative(
@@ -649,22 +674,19 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     String? photoVersion,
   }) {
     final shown = name != null && name.isNotEmpty ? name : unknown;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.colors.outline)),
-      ),
-      child: ListTile(
+    return ListTile(
         contentPadding: const EdgeInsets.symmetric(vertical: 4),
+        horizontalTitleGap: 16,
         leading: PersonAvatar(
             api: _api,
             personId: id,
             photoVersion: photoVersion,
             name: shown,
-            size: 48,
+            size: 56,
             deceased: deceased),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-        trailing: Icon(Icons.chevron_right, color: context.colors.muted),
+        trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
         onTap: () {
           Navigator.push(
             context,
@@ -677,8 +699,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             ),
           );
         },
-      ),
-    );
+      );
   }
 
   bool _hasText(String? value) => value != null && value.trim().isNotEmpty;
@@ -692,27 +713,17 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       birthDateWords(context, bs: dateBs, yearBs: yearBs, ad: dateAd);
 
   Widget _infoRow(String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.colors.outline)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(color: context.colors.muted, fontSize: 14),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 16,
-              color: context.colors.text,
-            ),
-          ),
-        ],
+    final theme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: theme.bodySmall),
+            Text(value, style: theme.titleMedium),
+          ],
+        ),
       ),
     );
   }

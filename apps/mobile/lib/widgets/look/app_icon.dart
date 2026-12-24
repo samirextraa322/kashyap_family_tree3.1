@@ -1,7 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -18,11 +20,16 @@ class AppIcon extends StatelessWidget {
     final theme = IconTheme.of(context);
     final side = size ?? theme.size ?? 24;
     return ExcludeSemantics(
-      child: SizedBox.square(
-        dimension: side,
-        child: CustomPaint(
-          painter: _GlyphPainter(
-              glyph, color ?? theme.color ?? const Color(0xFF201A1E), filled),
+      // A field gives its icon a fixed box; the drawing keeps its own size.
+      child: Align(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: SizedBox.square(
+          dimension: side,
+          child: CustomPaint(
+            painter: _GlyphPainter(glyph,
+                color ?? theme.color ?? const Color(0xFF201A1E), filled),
+          ),
         ),
       ),
     );
@@ -60,6 +67,27 @@ class _GlyphPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.filled != filled;
 }
+
+/// A cog with eight soft teeth.
+Path _cog() {
+  final path = Path();
+  const steps = 8;
+  for (var i = 0; i < steps; i++) {
+    final at = i * 2 * math.pi / steps;
+    Offset on(double radius, double turn) => Offset(
+        12 + radius * math.cos(at + turn), 12 + radius * math.sin(at + turn));
+    final corners = [on(6.6, -.27), on(8.7, -.17), on(8.7, .17), on(6.6, .27)];
+    for (final (j, corner) in corners.indexed) {
+      i == 0 && j == 0
+          ? path.moveTo(corner.dx, corner.dy)
+          : path.lineTo(corner.dx, corner.dy);
+    }
+  }
+  return path..close();
+}
+
+RRect _box(double left, double top, double right, double bottom) =>
+    RRect.fromLTRBR(left, top, right, bottom, const Radius.circular(2.5));
 
 /// Outline shape (tinted) and extra lines, in a 24 by 24 box.
 final Map<AppGlyph, (Path?, Path?)> _paths = {
@@ -336,5 +364,103 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
       ..lineTo(12.01, 12)
       ..moveTo(12, 18)
       ..lineTo(12.01, 18),
+  ),
+  AppGlyph.close: (
+    null,
+    Path()
+      ..moveTo(6.5, 6.5)
+      ..lineTo(17.5, 17.5)
+      ..moveTo(17.5, 6.5)
+      ..lineTo(6.5, 17.5),
+  ),
+  AppGlyph.next: (
+    null,
+    Path()
+      ..moveTo(9.5, 6)
+      ..lineTo(15.5, 12)
+      ..lineTo(9.5, 18),
+  ),
+  AppGlyph.lock: (
+    Path()..addRRect(_box(5, 10.5, 19, 20)),
+    Path()
+      ..moveTo(8, 10.3)
+      ..lineTo(8, 8)
+      ..arcToPoint(const Offset(16, 8), radius: const Radius.circular(4), largeArc: false, clockwise: true)
+      ..lineTo(16, 10.3)
+      ..moveTo(12, 14.4)
+      ..lineTo(12, 16.2),
+  ),
+  AppGlyph.settings: (
+    _cog(),
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 2.7)),
+  ),
+  AppGlyph.edit: (
+    Path()
+      ..moveTo(4.5, 19.5)
+      ..lineTo(5.4, 15.4)
+      ..lineTo(15.4, 5.4)
+      ..arcToPoint(const Offset(18.6, 8.6), radius: const Radius.circular(2.3), largeArc: false, clockwise: true)
+      ..lineTo(8.6, 18.6)
+      ..close(),
+    Path()
+      ..moveTo(13.4, 7.4)
+      ..lineTo(16.6, 10.6),
+  ),
+  AppGlyph.addPerson: (
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(9.5, 8.3), radius: 3.6))
+      ..moveTo(3, 19.5)
+      ..cubicTo(3, 16.2, 5.8, 14.5, 9.5, 14.5)
+      ..cubicTo(13.2, 14.5, 16, 16.2, 16, 19.5)
+      ..close(),
+    Path()
+      ..moveTo(18.5, 7.5)
+      ..lineTo(18.5, 13)
+      ..moveTo(15.75, 10.25)
+      ..lineTo(21.25, 10.25),
+  ),
+  AppGlyph.phone: (
+    Path()
+      ..moveTo(6.6, 4.5)
+      ..lineTo(8.8, 4.5)
+      ..lineTo(10.4, 8.6)
+      ..lineTo(8.5, 10.2)
+      ..cubicTo(9.5, 12.5, 11.5, 14.5, 13.8, 15.5)
+      ..lineTo(15.4, 13.6)
+      ..lineTo(19.5, 15.2)
+      ..lineTo(19.5, 17.4)
+      ..cubicTo(19.5, 18.7, 18.5, 19.6, 17.2, 19.5)
+      ..cubicTo(10.3, 19, 5, 13.7, 4.5, 6.8)
+      ..cubicTo(4.4, 5.5, 5.3, 4.5, 6.6, 4.5)
+      ..close(),
+    null,
+  ),
+  AppGlyph.mail: (
+    Path()..addRRect(_box(3.5, 6, 20.5, 18.5)),
+    Path()
+      ..moveTo(4.4, 7.6)
+      ..lineTo(12, 13.2)
+      ..lineTo(19.6, 7.6),
+  ),
+  AppGlyph.photo: (
+    Path()..addRRect(_box(3.5, 5, 20.5, 19)),
+    Path()
+      ..moveTo(4.2, 17)
+      ..lineTo(9.3, 11.8)
+      ..lineTo(13.4, 15.9)
+      ..lineTo(15.6, 13.8)
+      ..lineTo(19.8, 17.6)
+      ..addOval(Rect.fromCircle(center: const Offset(15.6, 9.2), radius: 1.3)),
+  ),
+  AppGlyph.send: (
+    Path()
+      ..moveTo(4.5, 5)
+      ..lineTo(20.5, 12)
+      ..lineTo(4.5, 19)
+      ..lineTo(6.7, 12)
+      ..close(),
+    Path()
+      ..moveTo(6.7, 12)
+      ..lineTo(12.5, 12),
   ),
 };

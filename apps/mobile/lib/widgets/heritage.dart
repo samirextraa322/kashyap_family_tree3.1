@@ -3,6 +3,7 @@ import '../config/app_layout.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import 'look/app_icon.dart';
+import 'look/arch_frame.dart';
 
 class HeritageHeading extends StatelessWidget {
   final String title;
@@ -47,7 +48,12 @@ class HeritageAvatar extends StatelessWidget {
       this.size = 52,
       this.deceased = false,
       this.arch = false,
+      this.colorKey,
       this.photo});
+
+  /// The person's id, so the colour stays theirs in both languages. Without
+  /// it the name decides.
+  final String? colorKey;
 
   /// An arched frame like a Nepali window, a little taller than it is wide.
   final bool arch;
@@ -62,7 +68,8 @@ class HeritageAvatar extends StatelessWidget {
     (Color(0xFFDDEFEA), Color(0xFF1E5049)),
     (Color(0xFFF8ECC4), Color(0xFF5F4600)),
   ];
-  static const deceasedColors = (Color(0xFFE6E5E8), Color(0xFF45454D));
+  /// Warm stone for those who have passed away, not a switched-off grey.
+  static const deceasedColors = (Color(0xFFE8E1DB), Color(0xFF4A4340));
 
   /// The same families of colour for dark: a deep circle with pale letters.
   static const darkPalette = <(Color, Color)>[
@@ -79,7 +86,10 @@ class HeritageAvatar extends StatelessWidget {
   static final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
   static final _spaces = RegExp(r'\s+');
 
+  static final _devanagari = RegExp(r'\p{Script=Devanagari}', unicode: true);
+
   /// The first grapheme of the first and last words, or empty without letters.
+  /// In Nepali only the first name's: two letters side by side read as a word.
   static String initialsFor(String name) {
     final firsts = <String>[];
     // A note in brackets is not part of the name.
@@ -93,17 +103,17 @@ class HeritageAvatar extends StatelessWidget {
       }
     }
     if (firsts.isEmpty) return '';
-    return (firsts.length == 1 ? firsts.first : '${firsts.first}${firsts.last}')
+    return (firsts.length == 1 || _devanagari.hasMatch(firsts.first) ? firsts.first : '${firsts.first}${firsts.last}')
         .toUpperCase();
   }
 
   /// Not [String.hashCode], which may differ between runs.
-  static (Color, Color) colorsFor(String name,
+  static (Color, Color) colorsFor(String key,
       {bool deceased = false, Brightness brightness = Brightness.light}) {
     final isDark = brightness == Brightness.dark;
     if (deceased) return isDark ? darkDeceasedColors : deceasedColors;
     var hash = 0;
-    for (final rune in name.trim().runes) {
+    for (final rune in key.trim().runes) {
       hash = (hash * 31 + rune) & 0x3fffffff;
     }
     return (isDark ? darkPalette : palette)[hash % palette.length];
@@ -111,12 +121,12 @@ class HeritageAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground) = colorsFor(name,
+    final (background, foreground) = colorsFor(colorKey ?? name,
         deceased: deceased, brightness: Theme.of(context).brightness);
     final initials = initialsFor(name);
     final fallback = Center(
         child: initials.isEmpty
-            ? Icon(Icons.person_outline, color: foreground, size: size * .52)
+            ? AppIcon(AppGlyph.user, color: foreground, size: size * .52)
             : Padding(
                 padding: const EdgeInsets.all(4),
                 child: FittedBox(
@@ -127,7 +137,8 @@ class HeritageAvatar extends StatelessWidget {
                         textScaler: TextScaler.noScaling,
                         style: TextStyle(
                             color: foreground,
-                            fontSize: size < 40 ? 14 : size * .36,
+                            fontSize: size < 40 ? 14 : size * (arch ? .34 : .36),
+                            height: 1.2,
                             fontWeight: FontWeight.w600)))));
     final image = photo;
     return Semantics(
@@ -140,9 +151,8 @@ class HeritageAvatar extends StatelessWidget {
             decoration: BoxDecoration(
                 color: background,
                 borderRadius: arch
-                    ? BorderRadius.vertical(
-                        top: Radius.circular(size / 2),
-                        bottom: Radius.circular(size * .16))
+                    // Square at the foot, so it stands on its gold lines.
+                    ? BorderRadius.vertical(top: Radius.circular(size / 2))
                     : BorderRadius.circular(size / 2)),
             child: image == null
                 ? fallback
@@ -158,50 +168,31 @@ class HeritageAvatar extends StatelessWidget {
   }
 }
 
+/// Nothing here yet: an empty window, one friendly line and one thing to do.
+/// Without [icon], as after a search, only the words.
 class HeritageEmpty extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
   final String message;
   final Widget? action;
   const HeritageEmpty(
-      {super.key, required this.icon, required this.message, this.action});
+      {super.key, this.icon, required this.message, this.action});
   @override
-  Widget build(BuildContext context) => Card(
-      child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(children: [
-            Icon(icon, size: 32, color: context.colors.muted),
-            const SizedBox(height: 12),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall),
-            if (action != null) action!
-          ])));
-}
-
-/// Fine lines echo the paper/mandala motifs in the supplied design.
-class HeritagePaper extends StatelessWidget {
-  final Widget child;
-  const HeritagePaper({super.key, required this.child});
-  @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _PaperLines(), child: child);
-}
-
-class _PaperLines extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppTheme.gold.withValues(alpha: .07)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final center = Offset(size.width * .88, size.height * .28);
-    for (var radius = 45.0; radius < size.longestSide; radius += 35) {
-      canvas.drawCircle(center, radius, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PaperLines oldDelegate) => false;
+  Widget build(BuildContext context) => Padding(
+      padding: EdgeInsets.symmetric(vertical: icon == null ? 16 : 24),
+      child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[
+          EmptyArch(icon: icon!),
+          const SizedBox(height: 16),
+        ],
+        Text(message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context)
+                .textTheme
+                .bodyLarge
+                ?.copyWith(color: context.colors.text)),
+        if (action != null) ...[const SizedBox(height: 16), action!],
+      ])));
 }
 
 /// The bottom bar, built from [visibleAppTabs] in `config/app_layout.dart`.
@@ -217,15 +208,41 @@ class HeritageNavigation extends StatelessWidget {
     // NavigationBar needs two destinations; hiding all but one hides the bar.
     if (shown.length < 2) return const SizedBox.shrink();
     final position = shown.indexWhere((entry) => entry.tab == selected);
+    return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: _largest(context, shown),
+        child: Builder(builder: (context) => _bar(context, shown, position)));
+  }
+
+  /// Names grow with the phone's text until the longest fills its place; a
+  /// name is never broken over two lines.
+  static double _largest(BuildContext context, List<AppTabConfig> shown) {
+    final style = NavigationBarTheme.of(context)
+        .labelTextStyle
+        ?.resolve(const {WidgetState.selected});
+    var widest = 1.0;
+    for (final entry in shown) {
+      final label = TextPainter(
+          text: TextSpan(
+              text: context.launchText(ne: entry.labelNe, en: entry.labelEn),
+              style: style),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      if (label.width > widest) widest = label.width;
+      label.dispose();
+    }
+    final place = MediaQuery.sizeOf(context).width / shown.length - 4;
+    return (place / widest).clamp(.85, 1.3);
+  }
+
+  Widget _bar(BuildContext context, List<AppTabConfig> shown, int position) {
     return Container(
         decoration: BoxDecoration(
             border: Border(top: BorderSide(color: context.colors.outline))),
         child: NavigationBar(
             selectedIndex: position < 0 ? 0 : position,
             onDestinationSelected: (index) => onSelect(shown[index].tab),
-            labelBehavior: MediaQuery.textScalerOf(context).scale(12) > 17
-                ? NavigationDestinationLabelBehavior.onlyShowSelected
-                : NavigationDestinationLabelBehavior.alwaysShow,
+            height: MediaQuery.textScalerOf(context).scale(13) > 16 ? 84 : 74,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             destinations: [
               for (final entry in shown)
                 NavigationDestination(

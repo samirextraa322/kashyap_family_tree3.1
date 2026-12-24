@@ -18,6 +18,7 @@ import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
 import 'social_membership.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class CommunityScreen extends StatefulWidget {
   const CommunityScreen({
@@ -390,7 +391,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
       decoration: BoxDecoration(
         color: failed ? context.colors.softPeach : context.colors.stone,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -400,7 +401,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             children: [
               if (photo != null) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   child: Image.memory(
                     photo.bytes,
                     width: 56,
@@ -409,7 +410,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                     errorBuilder: (_, __, ___) => const SizedBox(
                       width: 56,
                       height: 56,
-                      child: Icon(Icons.image_outlined),
+                      child: AppIcon(AppGlyph.photo),
                     ),
                   ),
                 ),
@@ -460,7 +461,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           else
             const Padding(
               padding: EdgeInsets.only(top: 8, bottom: 6),
-              child: LinearProgressIndicator(),
+              child: BusyLine(),
             ),
         ],
       ),
@@ -748,7 +749,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final copy = context.launchText;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
       child: Row(
         children: [
           if (canPop)
@@ -868,7 +869,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 _buildHeader(context),
                 Expanded(
                   child: _loading
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const LoadingRows.page()
                       : PullToRefresh(
                           onRefresh: _busy ? () async {} : _load,
                           child: ListView(
@@ -931,7 +932,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                       color: context.colors.green.withValues(
                                         alpha: 0.1,
                                       ),
-                                      borderRadius: BorderRadius.circular(14),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                     child: Text(
                                       noticeText,
@@ -992,27 +993,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                     ],
                                   ),
                                 ),
-                              if (admitted && !_queue && _posts.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                  ),
-                                  child: HeritageHeading(
-                                    _reels
-                                        ? copy(
-                                            ne: 'पारिवारिक भिडियो',
-                                            en: 'Family reels',
-                                          )
-                                        : copy(
-                                            ne: 'हाम्रो समुदाय',
-                                            en: 'Our community',
-                                          ),
-                                    subtitle: purpose,
-                                    icon: _reels
-                                        ? Icons.video_library_outlined
-                                        : Icons.groups_outlined,
-                                  ),
-                                ),
                               if (admitted && _posts.isEmpty && _error == null)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -1038,15 +1018,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                               ),
                                   ),
                                 ),
-                              for (var i = 0; i < _posts.length; i++) ...[
-                                if (i > 0)
-                                  ColoredBox(
-                                    color: context.colors.stone,
-                                    child: const SizedBox(
-                                      height: 8,
-                                      width: double.infinity,
-                                    ),
-                                  ),
+                              if (_posts.isNotEmpty) const SizedBox(height: 12),
+                              for (var i = 0; i < _posts.length; i++)
                                 CommunityPostCard(
                                   api: widget.apiService,
                                   photoCache: _photoCache,
@@ -1081,7 +1054,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                   onPlayReel: () => _playReel(
                                       (_posts[i] as Map)['id'] as String),
                                 ),
-                              ],
                             ],
                           ),
                         ),

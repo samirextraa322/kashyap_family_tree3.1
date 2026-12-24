@@ -4,6 +4,8 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class DeviceSessionsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -96,9 +98,10 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: item['isCurrent'] == true ? context.colors.stone : context.colors.surface,
+        color: item['isCurrent'] == true
+            ? context.colors.softPeach
+            : context.colors.stone,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: context.colors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,7 +154,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
         onRefresh: () => _load(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
           children: [
             Text(
               copy(
@@ -167,7 +170,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Semantics(
                   liveRegion: true,
@@ -183,7 +186,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
             if (_busy)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
+                child: LoadingRows(count: 2),
               ),
             for (final item in _items) _device(context, item),
             if (_next != null)
@@ -207,7 +210,6 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
               key: const ValueKey('logout-all'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: destructive,
-                side: BorderSide(color: destructive),
                 minimumSize: const Size.fromHeight(50),
               ),
               onPressed: _busy ? null : _logoutAll,

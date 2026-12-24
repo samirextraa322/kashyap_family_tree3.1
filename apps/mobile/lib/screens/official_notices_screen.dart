@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -170,7 +171,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
-                if (_busy) const LinearProgressIndicator(),
+                if (_busy) const BusyLine(),
                 if (errorMessage != null)
                   Container(
                     margin: const EdgeInsets.only(top: 8, bottom: 12),
@@ -180,7 +181,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -259,13 +260,12 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                           nepali: context.usesNepali),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    trailing: Icon(
-                      Icons.chevron_right,
+                    trailing: AppIcon(
+                      AppGlyph.next,
                       color: context.colors.muted,
                     ),
                     onTap: _busy ? null : () => _openId(notice.id),
                   ),
-                  Divider(height: 1, color: context.colors.outline),
                 ],
               ],
             )),

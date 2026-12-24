@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
-import '../theme/app_theme.dart';
 import '../widgets/appearance.dart';
 import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
@@ -15,6 +14,7 @@ import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen(
@@ -22,34 +22,67 @@ class SettingsScreen extends StatelessWidget {
       required this.api,
       this.onLanguageSelected,
       this.onEnablePush,
-      this.onDisablePush});
+      this.onDisablePush,
+      this.onSignOut});
 
   final GenealogyApiService api;
   final ValueChanged<Locale>? onLanguageSelected;
   final Future<bool> Function()? onEnablePush;
   final Future<void> Function()? onDisablePush;
+  final Future<void> Function()? onSignOut;
+
+  Future<void> _logOut(BuildContext context) async {
+    final copy = context.launchText;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final signOut = onSignOut!;
+    final failure = copy(
+        ne: 'यो फोनमा साइन आउट भयो, तर हाम्रो सर्भरसम्म पुग्न सकिएन।',
+        en: 'You are signed out here, but we could not reach our server.');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
+        content: Text(copy(
+            ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
+            en: 'You will need to sign in again to use the app.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+          FilledButton(
+              key: const ValueKey('settings-logout-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'साइन आउट', en: 'Log out'))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    // The sign-in page comes up under this one.
+    if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+    try {
+      await signOut();
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(failure)));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     void open(Widget page) => Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => page));
-    Widget link(IconData icon, String title, VoidCallback onTap,
-            {bool divider = true}) =>
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              leading: Icon(icon, color: context.colors.text),
-              title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
-              trailing:
-                  Icon(Icons.chevron_right, color: context.colors.muted),
-              onTap: onTap,
-            ),
-            if (divider) Divider(height: 1, color: context.colors.outline),
-          ],
+    Widget choice(String title, Widget child) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.bodyLarge),
+                const SizedBox(height: 8),
+                child,
+              ]),
         );
     final select = onLanguageSelected;
     final appearance = AppearanceScope.maybeOf(context);
@@ -65,122 +98,90 @@ class SettingsScreen extends StatelessWidget {
         title: Text(copy(ne: 'सेटिङ', en: 'Settings')),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
-          if (select != null) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.colors.stone,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    copy(ne: 'भाषा', en: 'Language'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  LanguageChoice(onSelected: select, keyPrefix: 'settings'),
-                ],
-              ),
+          RowsCard(title: copy(ne: 'एप', en: 'App'), children: [
+            if (select != null)
+              choice(copy(ne: 'भाषा', en: 'Language'),
+                  LanguageChoice(onSelected: select, keyPrefix: 'settings')),
+            if (appearance != null)
+              choice(copy(ne: 'रूप', en: 'Appearance'),
+                  AppearanceChoice(scope: appearance)),
+            LinkRow(
+              glyph: AppGlyph.bell,
+              title: copy(ne: 'सूचनाहरू', en: 'Notifications'),
+              onTap: () => open(NotificationSettingsScreen(
+                  apiService: api,
+                  onEnablePush: onEnablePush,
+                  onDisablePush: onDisablePush)),
             ),
-            const SizedBox(height: 12),
-          ],
-          if (appearance != null) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: context.colors.stone,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    copy(ne: 'रूप', en: 'Appearance'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  AppearanceChoice(scope: appearance),
-                ],
-              ),
+          ]),
+          RowsCard(title: copy(ne: 'गोपनीयता', en: 'Privacy'), children: [
+            LinkRow(
+              glyph: AppGlyph.lock,
+              title: copy(
+                  ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details'),
+              onTap: () => open(ProfilePrivacyScreen(apiService: api)),
             ),
-            const SizedBox(height: 12),
-          ],
-          link(
-            Icons.notifications_outlined,
-            copy(ne: 'सूचनाहरू', en: 'Notifications'),
-            () => open(NotificationSettingsScreen(
-                apiService: api,
-                onEnablePush: onEnablePush,
-                onDisablePush: onDisablePush)),
-          ),
-          link(
-            Icons.lock_outline,
-            copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy'),
-            () => open(ProfilePrivacyScreen(apiService: api)),
-          ),
-          link(
-            Icons.devices_outlined,
-            copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices'),
-            () => open(DeviceSessionsScreen(apiService: api)),
-          ),
-          link(
-            Icons.security_outlined,
-            copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
-            () => Navigator.push(context, securityRoute(api)),
-          ),
-          link(
-            Icons.policy_outlined,
-            copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
-            () => open(PolicyAcknowledgementsScreen(api: api)),
-            divider: true,
-          ),
-          if (api.chatAccountId != null) ...[
-            link(
-              Icons.block_outlined,
-              copy(ne: 'रोकिएका व्यक्ति', en: 'Blocked people'),
-              () => open(BlockedPeopleScreen(api: api)),
-              divider: true,
+            LinkRow(
+              icon: Icons.devices_outlined,
+              title: copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices'),
+              onTap: () => open(DeviceSessionsScreen(apiService: api)),
             ),
-            link(
-              Icons.mail_outline,
-              copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
-              () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (screenContext) => SignInScreen(
-                    apiService: api,
-                    linkEmail: true,
-                    onSignedIn: () => Navigator.pop(screenContext),
+            if (api.chatAccountId != null)
+              LinkRow(
+                icon: Icons.block_outlined,
+                title: copy(ne: 'रोकिएका व्यक्ति', en: 'Blocked people'),
+                onTap: () => open(BlockedPeopleScreen(api: api)),
+              ),
+          ]),
+          RowsCard(title: copy(ne: 'खाता', en: 'Account'), children: [
+            if (api.chatAccountId != null) ...[
+              LinkRow(
+                glyph: AppGlyph.mail,
+                title: copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (screenContext) => SignInScreen(
+                      apiService: api,
+                      linkEmail: true,
+                      onSignedIn: () => Navigator.pop(screenContext),
+                    ),
                   ),
                 ),
               ),
-              divider: true,
+              LinkRow(
+                icon: Icons.password_outlined,
+                title: copy(ne: 'पासवर्ड', en: 'Password'),
+                onTap: () => open(ChangePasswordScreen(api: api)),
+              ),
+            ],
+            LinkRow(
+              icon: Icons.verified_user_outlined,
+              title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
+              onTap: () => Navigator.push(context, securityRoute(api)),
             ),
-            link(
-              Icons.password_outlined,
-              copy(ne: 'पासवर्ड', en: 'Password'),
-              () => open(ChangePasswordScreen(api: api)),
-              divider: true,
+            LinkRow(
+              icon: Icons.description_outlined,
+              title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
+              onTap: () => open(PolicyAcknowledgementsScreen(api: api)),
             ),
-          ],
-          ListTile(
+            if (onSignOut != null)
+              LinkRow(
+                key: const ValueKey('settings-logout'),
+                icon: Icons.logout,
+                title: copy(ne: 'साइन आउट', en: 'Log out'),
+                arrow: false,
+                onTap: () => _logOut(context),
+              ),
+          ]),
+          // Apart from the rest and in words, so nobody presses it by mistake.
+          TextButton(
             key: const Key('settings-delete-account'),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            leading: Icon(Icons.delete_outline, color: context.colors.accent),
-            title: Text(
-              copy(ne: 'मेरो खाता हटाउनुहोस्', en: 'Delete my account'),
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyLarge
-                  ?.copyWith(color: context.colors.accent),
-            ),
-            trailing: Icon(Icons.chevron_right, color: context.colors.muted),
-            onTap: () => open(AccountDeletionScreen(api: api)),
+            style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            onPressed: () => open(AccountDeletionScreen(api: api)),
+            child: Text(copy(ne: 'मेरो खाता हटाउनुहोस्', en: 'Delete my account')),
           ),
         ],
       ),

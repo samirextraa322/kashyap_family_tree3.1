@@ -10,6 +10,7 @@ import 'change_request_screen.dart';
 import 'claim_profile_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'my_claims_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 /// One menu entry for claims and corrections. Every destination keeps its own
 /// server-side authorization.
@@ -29,15 +30,7 @@ class MyRequestsScreen extends StatelessWidget {
     final large = MediaQuery.textScalerOf(context).scale(16) > 21;
     Widget link(IconData icon, String title, VoidCallback onTap,
             {String? subtitle}) =>
-        ListTile(
-        minTileHeight: 64,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        // Large text needs the whole width; the icons make way for it.
-        leading: large ? null : Icon(icon),
-        title: Text(title),
-        subtitle: subtitle == null ? null : Text(subtitle),
-        trailing: large ? null : const Icon(Icons.chevron_right),
-        onTap: onTap);
+        LinkRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap);
     return Scaffold(
       appBar: AppBar(
         leading: Navigator.maybeOf(context)?.canPop() == true
@@ -49,8 +42,9 @@ class MyRequestsScreen extends StatelessWidget {
             : null,
         title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests')),
       ),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
         if (api.authToken != null) ...[
+          RowsCard(children: [
           link(
               Icons.assignment_ind_outlined,
               myClaimLabels(nepali: nepali)['title']!,
@@ -65,6 +59,7 @@ class MyRequestsScreen extends StatelessWidget {
               subtitle: copy(
                   ne: 'परिवारको विवरण सच्याउन पठाएका अनुरोध',
                   en: 'Changes you asked for in family details')),
+          ]),
           const SizedBox(height: 16),
         ],
         if (person == null)
@@ -72,7 +67,7 @@ class MyRequestsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: context.colors.stone,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,6 +91,8 @@ class MyRequestsScreen extends StatelessWidget {
         else ...[
           Text(person.displayName(nepali),
               style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          RowsCard(children: [
           link(
               Icons.verified_user_outlined,
               copy(ne: 'यो म हुँ', en: 'This is me'),
@@ -105,12 +102,13 @@ class MyRequestsScreen extends StatelessWidget {
                   personName: person.displayName(nepali),
                   apiService: api))),
           link(
-              Icons.edit_document,
+              Icons.edit_note,
               copy(ne: 'विवरण सच्याउनुहोस्', en: 'Correct a detail'),
               () => open(ChangeRequestScreen(
                   personId: person.id,
                   personName: person.displayName(nepali),
                   apiService: api))),
+          ]),
         ],
       ]),
     );

@@ -135,7 +135,7 @@ class SocialMembershipCard extends StatelessWidget {
                 height: 44,
                 decoration: BoxDecoration(
                   color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 alignment: Alignment.center,
                 child: Icon(

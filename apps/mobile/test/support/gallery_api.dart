@@ -1004,6 +1004,7 @@ class GalleryFixture {
   List<Map<String, dynamic>> get notifications => [
         {
           'id': 'notif-1',
+          'category': 'EVENT',
           'subject': _pick('Family gathering', 'पारिवारिक भेटघाट'),
           'messageEn': 'Sita shared the event details in the group chat.',
           'messageNe': 'सीताले समूह कुराकानीमा कार्यक्रमको विवरण साझा गर्नुभयो।',
@@ -1013,6 +1014,7 @@ class GalleryFixture {
         },
         {
           'id': 'notif-2',
+          'category': 'COMMUNITY',
           'subject': _pick('New community post', 'नयाँ समुदाय पोस्ट'),
           'messageEn': 'Krishna posted a new family update.',
           'messageNe': 'कृष्णले नयाँ पारिवारिक समाचार राख्नुभयो।',
@@ -1022,6 +1024,7 @@ class GalleryFixture {
         },
         {
           'id': 'notif-3',
+          'category': 'BROADCAST',
           'subject': _pick('Family announcement', 'पारिवारिक सूचना'),
           'messageEn': 'Share scanned photos before the Bhaktapur gathering.',
           'messageNe': 'भक्तपुरको भेटघाटअघि पुराना तस्बिर साझा गर्नुहोला।',

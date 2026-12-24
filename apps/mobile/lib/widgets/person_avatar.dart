@@ -109,10 +109,11 @@ class _PersonAvatarState extends State<PersonAvatar> {
     return AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 250),
+            : const Duration(milliseconds: 200),
         child: HeritageAvatar(
             key: ValueKey(bytes != null),
             name: widget.name,
+            colorKey: widget.personId,
             size: widget.size,
             deceased: widget.deceased,
             arch: widget.arch,

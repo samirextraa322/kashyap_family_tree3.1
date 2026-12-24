@@ -11,6 +11,9 @@ import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
+import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/look/app_icon.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -94,7 +97,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       children: [
         if (photo != null) ...[
           ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
               aspectRatio: 4 / 3,
               child: Image.memory(
@@ -103,7 +106,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => ColoredBox(
                   color: context.colors.stone,
-                  child: const Icon(Icons.image_outlined, size: 40),
+                  child: const AppIcon(AppGlyph.photo, size: 40),
                 ),
               ),
             ),
@@ -189,7 +192,21 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 10),
+            if (!editing) ...[
+              const SizedBox(height: 4),
+              Text(
+                key: const ValueKey('new-post-audience'),
+                copy(
+                  ne: 'एपका सबै सदस्यले यो देख्नेछन्।',
+                  en: 'All members of the app will see this.',
+                ),
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: context.colors.muted),
+              ),
+            ],
+            const SizedBox(height: 12),
             TextFormField(
               key: const ValueKey('new-post-content'),
               controller: _content,
@@ -324,7 +341,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     liveRegion: true,
-                    child: Card(
+                    child: SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Row(
@@ -401,7 +418,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(widget.title),
           TextField(
@@ -541,7 +558,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
         title: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -555,10 +572,10 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           if (_loading)
-            const Center(child: CircularProgressIndicator())
+            const LoadingRows.page()
           else
             ..._rows.map(
-              (r) => Card(
+              (r) => SoftCard(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
@@ -694,9 +711,9 @@ class _CommunityModerationHistoryScreenState
         title: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history')),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
                 if (_error != null) ...[
                   Text(_error!),
@@ -713,7 +730,7 @@ class _CommunityModerationHistoryScreenState
                       ),
                     ),
                   ..._items.map(
-                    (d) => Card(
+                    (d) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -879,7 +896,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         title: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -977,7 +994,7 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -1021,8 +1038,8 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
           ),
           Text(
             copy(
-              ne: 'स्थान र सम्पर्क साझेदारी हालको गोपनीयता सेटिङअनुसार हुन्छ। फोन नम्बर संस्करण इतिहासमा राखिँदैन।',
-              en: 'Location/contact sharing follows current profile address/contact privacy and adult-profile protection. Phone numbers are not copied into revision history.',
+              ne: 'तपाईंको ठेगाना र फोन नम्बर तपाईंको गोपनीयता सेटिङअनुसार देखिन्छ। पोस्टको पुरानो रूपमा फोन नम्बर राखिँदैन।',
+              en: 'Your address and phone number follow your own privacy settings. Old versions of the post do not keep the phone number.',
             ),
           ),
           if (needsPreReviewNote)
@@ -1143,9 +1160,9 @@ class _CommunityReportEvidenceScreenState
         title: Text(copy(ne: 'रिपोर्ट प्रमाण', en: 'Report evidence')),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
                 if (_error != null) ...[
                   Text(_error!),
@@ -1173,7 +1190,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ...(_page!['reports']['items'] as List).map(
-                    (r) => Card(
+                    (r) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -1220,7 +1237,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ...(_page!['escalations']['items'] as List).map(
-                    (r) => Card(
+                    (r) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -1393,7 +1410,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
         title: Text(copy(ne: 'नयाँ भिडियो', en: 'New reel')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(

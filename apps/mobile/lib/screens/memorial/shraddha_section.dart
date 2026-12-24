@@ -167,8 +167,7 @@ class _ShraddhaSectionState extends State<ShraddhaSection> {
               OutlinedButton(
                 key: const Key('shraddha-enter'),
                 style: OutlinedButton.styleFrom(
-                    foregroundColor: context.colors.text,
-                    side: BorderSide(color: context.colors.fieldOutline)),
+                    foregroundColor: context.colors.text),
                 onPressed: _busy ? null : _openForm,
                 child: Text(
                     copy(ne: 'यो वर्षको दिन लेख्नुहोस्', en: 'Enter this year’s day'),

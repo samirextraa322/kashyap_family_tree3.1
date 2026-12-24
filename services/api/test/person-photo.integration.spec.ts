@@ -11,6 +11,10 @@ import { DatabaseService } from '../src/database/database.service';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
 import { ProfileService } from '../src/modules/profile/profile.service';
+import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
+import { FamilyCirclesService, KinshipReadPort, PersonPhotoService } from '../src/modules/genealogy';
+import { BirthdayService } from '../src/modules/calendar/birthday.service';
+import { loadAppConfig } from '../src/platform/config/app-config';
 import { ImageDerivativesService } from '../src/media/image-derivatives.service';
 import { Role } from '@kashyap/contracts';
 import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
@@ -115,6 +119,23 @@ describe("Person photo route (PostgreSQL/HTTP)", () => {
     const search = async (who: string) => (await request(server()).get('/genealogy/search?query=Fictional owner').set(auth(who)).expect(200)).body.items;
     expect((await search('relative')).find((i: any) => i.id === ownerPerson).photoVersion).toBe(version);
     expect((await search('stranger')).some((i: any) => i.photoVersion)).toBe(false);
+  });
+
+  it('gives an upcoming birthday the photo version only while the viewer may see the photo', async () => {
+    const version = (await detail('relative')).photoVersion;
+    await db.query("UPDATE persons SET birth_date_ad='1983-05-10' WHERE id=$1", [ownerPerson]);
+    await db.query('UPDATE user_accounts SET is_phone_verified=TRUE WHERE id=$1', [accounts.relative.id]);
+    const birthdays = new BirthdayService(db, module.get(AuditOutboxRepository), module.get(KinshipReadPort), module.get(FamilyCirclesService),
+      loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: 'true' }), () => new Date('2027-05-01T02:15:00Z'), module.get(PersonPhotoService));
+    const viewer = { id: accounts.relative.id, personId: relativePerson, roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: [branch] } as never;
+    const owner = async () => (await birthdays.upcoming(viewer, '30')).items.find((i) => i.personId === ownerPerson)!;
+    expect((await owner()).photoVersion).toBe(version);
+    // The photo is taken away; the birthday itself stays.
+    await db.query('UPDATE user_accounts SET avatar_asset_id=NULL WHERE id=$1', [accounts.owner.id]);
+    expect(await owner()).toBeDefined();
+    expect(await owner()).not.toHaveProperty('photoVersion');
+    await db.query('UPDATE user_accounts SET avatar_asset_id=$2 WHERE id=$1', [accounts.owner.id, assetId]);
+    await db.query('UPDATE persons SET birth_date_ad=NULL WHERE id=$1', [ownerPerson]);
   });
 
   it('gives chat partners, message senders and post authors the photo the viewer may see', async () => {

@@ -6,6 +6,8 @@ import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
+import 'look/calendar_day.dart';
+import 'look/app_icon.dart';
 
 /// A real day. [bs] is set only when the day was chosen in the Nepali calendar.
 class PickedDay {
@@ -99,11 +101,11 @@ class FamilyDateField extends StatelessWidget {
                 suffixIcon: canClear
                     ? IconButton(
                         tooltip: copy(ne: 'हटाउनुहोस्', en: 'Clear'),
-                        icon: const Icon(Icons.close, size: 20),
+                        icon: const AppIcon(AppGlyph.close, size: 20),
                         onPressed: onClear,
                       )
-                    : Icon(
-                        Icons.calendar_today_outlined,
+                    : AppIcon(
+                        AppGlyph.event,
                         size: 20,
                         color: context.colors.muted,
                       ),
@@ -467,14 +469,14 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     key: const ValueKey('family-date-prev'),
                     tooltip: copy(ne: 'अघिल्लो महिना', en: 'Previous month'),
                     style: IconButton.styleFrom(
-                      backgroundColor: context.colors.stone,
+                      backgroundColor: context.colors.field,
                       minimumSize: const Size(48, 48),
                       shape: const CircleBorder(),
                     ),
                     onPressed: _view == _PickerView.days && canPrev
                         ? () => _moveMonth(-1)
                         : null,
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const AppIcon(AppGlyph.back),
                   ),
                   Expanded(
                     child: TextButton(
@@ -511,14 +513,14 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     key: const ValueKey('family-date-next'),
                     tooltip: copy(ne: 'अर्को महिना', en: 'Next month'),
                     style: IconButton.styleFrom(
-                      backgroundColor: context.colors.stone,
+                      backgroundColor: context.colors.field,
                       minimumSize: const Size(48, 48),
                       shape: const CircleBorder(),
                     ),
                     onPressed: _view == _PickerView.days && canNext
                         ? () => _moveMonth(1)
                         : null,
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const AppIcon(AppGlyph.next),
                   ),
                 ],
               ),
@@ -574,7 +576,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: context.colors.stone,
+        color: context.colors.field,
         borderRadius: BorderRadius.circular(32),
       ),
       child: SegmentedButton<bool>(
@@ -587,7 +589,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? context.colors.raised
-                : context.colors.stone,
+                : context.colors.field,
           ),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
@@ -600,7 +602,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
           textStyle: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? style?.copyWith(fontWeight: FontWeight.w700)
-                : style?.copyWith(fontWeight: FontWeight.w500),
+                : style?.copyWith(fontWeight: FontWeight.w600),
           ),
         ),
         segments: [
@@ -637,7 +639,6 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
   }
 
   Widget _buildDayGrid(BuildContext context) {
-    final theme = Theme.of(context);
     final DateTime firstAd;
     final int count;
     if (_inBs) {
@@ -657,28 +658,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            children: [
-              for (final name in context.bsWeekdays)
-                Expanded(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        name,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: context.colors.muted,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        CalendarWeekdays(context.bsWeekdays),
         for (var row = 0; row < offset + count; row += 7)
           Row(
             children: [
@@ -729,84 +709,15 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
       if (isToday) copy(ne: 'आज', en: 'Today'),
     ].join(', ');
 
-    final Color primaryColor;
-    final Color secondaryColor;
-    if (selected) {
-      primaryColor = Colors.white;
-      secondaryColor = Colors.white.withValues(alpha: 0.85);
-    } else if (!enabled) {
-      primaryColor = context.colors.muted.withValues(alpha: 0.4);
-      secondaryColor = context.colors.muted.withValues(alpha: 0.35);
-    } else if (isToday) {
-      primaryColor = context.colors.accent;
-      secondaryColor = context.colors.muted;
-    } else {
-      primaryColor = context.colors.text;
-      secondaryColor = context.colors.muted;
-    }
-
-    final theme = Theme.of(context);
-    return Semantics(
+    return CalendarDay(
       key: ValueKey('family-date-day-${_adIso(ad)}'),
+      number: primaryText,
+      other: secondaryText,
       selected: selected,
+      today: isToday,
       enabled: enabled,
-      button: enabled,
       label: semanticLabel,
-      onTap: enabled ? () => _selectDay(ad) : null,
-      child: ExcludeSemantics(
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: enabled ? () => _selectDay(ad) : null,
-            child: SizedBox(
-              height: 48,
-              child: Center(
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? AppTheme.sindoor : Colors.transparent,
-                    border: !selected && isToday
-                        ? Border.all(color: context.colors.accent, width: 1.5)
-                        : null,
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          primaryText,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 15,
-                            height: 1.1,
-                            fontWeight: selected || isToday
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: primaryColor,
-                          ),
-                        ),
-                        if (secondaryText != null)
-                          Text(
-                            secondaryText,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 10,
-                              height: 1.05,
-                              color: secondaryColor,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      onTap: () => _selectDay(ad),
     );
   }
 
@@ -864,7 +775,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? AppTheme.sindoor : context.colors.stone,
+        color: selected ? AppTheme.sindoor : context.colors.field,
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
           key: ValueKey('family-date-year-$year'),
@@ -881,7 +792,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     label,
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: selected ? Colors.white : context.colors.text,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -945,7 +856,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
         color: selected
             ? AppTheme.sindoor
             : enabled
-                ? context.colors.stone
+                ? context.colors.field
                 : Colors.transparent,
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
@@ -967,7 +878,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                           : enabled
                               ? context.colors.text
                               : context.colors.muted.withValues(alpha: 0.4),
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -991,7 +902,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: context.colors.stone,
+        color: context.colors.field,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(

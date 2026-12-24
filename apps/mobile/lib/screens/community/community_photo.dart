@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/community_media_cache.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
@@ -63,7 +64,7 @@ class CommunityPostPhoto extends StatefulWidget {
   final String postId;
   final String assetId;
 
-  /// Kept by the feed, so scrolling back does not download again.
+  /// Photos this phone has just sent, shown before the server has them.
   final Map<String, Uint8List>? cache;
 
   @override
@@ -87,28 +88,23 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
     if (oldWidget.assetId != widget.assetId) _load();
   }
 
+  /// Home and Community show the same photo from one short memory.
   Future<void> _load() async {
     final serial = ++_serial;
-    final cached = widget.cache?[widget.assetId];
-    final owner = widget.api.chatAccountId;
+    final cache = CommunityPostMediaCache.of(widget.api);
+    final ready = widget.cache?[widget.assetId] ??
+        cache.peek(widget.postId, widget.assetId);
     setState(() {
-      _bytes = cached;
-      _failed = cached == null && owner == null;
+      _bytes = ready;
+      _failed = false;
     });
-    if (cached != null || owner == null) return;
-    try {
-      final response = await widget.api.communityMedia(
-        '/posts/${widget.postId}/media/${widget.assetId}?variant=display',
-        owner,
-      );
-      if (!mounted || serial != _serial || widget.api.chatAccountId != owner) {
-        return;
-      }
-      widget.cache?[widget.assetId] = response.bodyBytes;
-      setState(() => _bytes = response.bodyBytes);
-    } catch (_) {
-      if (mounted && serial == _serial) setState(() => _failed = true);
-    }
+    if (ready != null) return;
+    final bytes = await cache.load(widget.postId, widget.assetId);
+    if (!mounted || serial != _serial) return;
+    setState(() {
+      _bytes = bytes;
+      _failed = bytes == null;
+    });
   }
 
   @override
@@ -117,7 +113,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
     final bytes = _bytes;
     final width = MediaQuery.sizeOf(context).width;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       child: Material(
         color: context.colors.stone,
         child: bytes != null
@@ -183,7 +179,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                             ],
                           ),
                         )
-                      : const CircularProgressIndicator(),
+                      : const SizedBox.shrink(),
                 ),
               ),
       ),

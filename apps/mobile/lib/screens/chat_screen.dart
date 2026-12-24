@@ -31,6 +31,7 @@ import '../localization/chat_group_labels.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Opens (or creates) a direct conversation with [personId] and pushes
 /// [ChatConversationScreen] with an optional [initialDraft] placed in the
@@ -45,16 +46,8 @@ Future<void> openDirectChatWithPerson({
   String? initialDraft,
 }) async {
   try {
-    final created = await api.requestJson(
-      '/chat/conversations',
-      method: 'POST',
-      data: {'type': 'DIRECT', 'personId': personId},
-      boundAccountId: api.chatAccountId,
-    );
-    if (!isCurrent()) return;
-    if (created is! Map) {
-      throw const FormatException('Malformed conversation');
-    }
+    final conversation = await _directConversation(api, personId, isCurrent);
+    if (conversation == null) return;
     final profile = await api.getMyProfile();
     if (!isCurrent()) return;
     final user = profile['user'];
@@ -63,16 +56,6 @@ Future<void> openDirectChatWithPerson({
         (user is Map ? user['id'] : null);
     if (userId is! String || userId.isEmpty) {
       throw const FormatException('Missing account ID');
-    }
-    final conversation = Map<String, dynamic>.from(created);
-    if (conversation['isParticipant'] != true &&
-        conversation['id'] is String) {
-      await api.requestJson(
-        '/chat/conversations/${conversation['id']}/join',
-        method: 'POST',
-        boundAccountId: api.chatAccountId,
-      );
-      if (!isCurrent()) return;
     }
     if (!context.mounted || !isCurrent()) return;
     await Navigator.push(
@@ -88,9 +71,7 @@ Future<void> openDirectChatWithPerson({
     );
   } catch (error) {
     if (!context.mounted || !isCurrent()) return;
-    // The chat API refuses an ineligible recipient with 400, 403 or 404.
-    if (error is ApiRequestException &&
-        const {400, 403, 404}.contains(error.statusCode)) {
+    if (isMessageRefusal(error)) {
       await showCannotMessageDialog(
         context: context,
         api: api,
@@ -106,6 +87,49 @@ Future<void> openDirectChatWithPerson({
     }
   }
 }
+
+/// The private conversation with [personId], joined and ready; null when the
+/// session changed on the way.
+Future<Map<String, dynamic>?> _directConversation(GenealogyApiService api,
+    String personId, bool Function() isCurrent) async {
+  final created = await api.requestJson(
+    '/chat/conversations',
+    method: 'POST',
+    data: {'type': 'DIRECT', 'personId': personId},
+    boundAccountId: api.chatAccountId,
+  );
+  if (!isCurrent()) return null;
+  if (created is! Map) {
+    throw const FormatException('Malformed conversation');
+  }
+  final conversation = Map<String, dynamic>.from(created);
+  if (conversation['isParticipant'] != true && conversation['id'] is String) {
+    await api.requestJson(
+      '/chat/conversations/${conversation['id']}/join',
+      method: 'POST',
+      boundAccountId: api.chatAccountId,
+    );
+    if (!isCurrent()) return null;
+  }
+  return conversation;
+}
+
+Future<String?> directConversationId({
+  required GenealogyApiService api,
+  required String personId,
+  required bool Function() isCurrent,
+}) async {
+  final conversation = await _directConversation(api, personId, isCurrent);
+  if (conversation == null) return null;
+  final id = conversation['id'];
+  if (id is! String) throw const FormatException('Malformed conversation');
+  return id;
+}
+
+/// The chat API refuses an ineligible recipient with 400, 403 or 404.
+bool isMessageRefusal(Object error) =>
+    error is ApiRequestException &&
+    const {400, 403, 404}.contains(error.statusCode);
 
 Future<void> showCannotMessageDialog({
   required BuildContext context,
@@ -391,16 +415,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     _group();
                   }
                 },
-                icon: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: context.colors.stone,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: const AppIcon(AppGlyph.more, size: 22),
-                ),
+                icon: const AppIcon(AppGlyph.more),
                 itemBuilder: (_) => [
                   PopupMenuItem(
                     value: 'private',
@@ -412,8 +427,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   PopupMenuItem(
                     value: 'branch',
                     child: Text(context.launchText(
-                      ne: 'शाखाको समूह बनाउनुहोस्',
-                      en: 'Create branch group',
+                      ne: 'परिवारको समूह बनाउनुहोस्',
+                      en: 'Create family group',
                     )),
                   ),
                 ],
@@ -428,15 +443,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               backgroundColor: AppTheme.sindoor,
               foregroundColor: Colors.white,
               onPressed: _busy ? null : _newMessage,
-              child: const Icon(Icons.edit_outlined),
+              child: const AppIcon(AppGlyph.edit),
             ),
       body: _access == SocialAccess.checking
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : PullToRefresh(
               onRefresh: _busy ? () async {} : _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
                 children: [
                   if (_access == SocialAccess.failed)
                     HeritageEmpty(
@@ -471,8 +486,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           controller: _query,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
-                            filled: true,
-                            fillColor: context.colors.stone,
                             prefixIcon: Padding(
                               padding: const EdgeInsets.all(12),
                               child: AppIcon(
@@ -485,41 +498,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               ne: 'कुराकानी खोज्नुहोस्',
                               en: 'Search conversations',
                             ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide(
-                                color: context.colors.accent,
-                                width: 1.5,
-                              ),
-                            ),
                           ),
                         ),
                       ),
                     if (matching.isEmpty)
                       HeritageEmpty(
-                        icon: Icons.chat_bubble_outline,
+                        icon: _conversations.isEmpty
+                            ? Icons.chat_bubble_outline
+                            : null,
                         message: _conversations.isEmpty
                             ? context.launchText(
-                                ne: 'अहिलेसम्म कुनै कुराकानी छैन। परिवारका सदस्यलाई पहिलो सन्देश पठाउनुहोस्।',
-                                en: 'No conversations yet. Send the first message to someone in your family.',
+                                ne: 'अहिलेसम्म सन्देश छैन। कसैलाई नमस्ते भन्नुहोस्।',
+                                en: 'No messages yet. Say namaste to someone.',
                               )
                             : context.launchText(
                                 ne: 'मिल्दो कुराकानी भेटिएन।',
                                 en: 'No matching conversations.',
                               ),
                       ),
-                    for (final conversation in matching) ...[
+                    for (final conversation in matching)
                       _conversationTile(conversation, locale),
-                      Divider(height: 1, color: context.colors.outline),
-                    ],
                   ],
                 ],
               ),
@@ -593,8 +591,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final today = date != null && DateUtils.isSameDay(date, DateTime.now());
     final subtitle = join
         ? context.launchText(
-            ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्',
-            en: 'Join branch conversation',
+            ne: 'परिवारको कुराकानीमा सामेल हुनुहोस्',
+            en: 'Join the family conversation',
           )
         : last != null
             ? _lastMessage(last, group: group)
@@ -605,8 +603,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ne: 'समूह कुराकानी', en: 'Group conversation')
                 : context.launchText(
                     ne: 'निजी कुराकानी', en: 'Private conversation');
-    // Large text on a narrow phone: the time goes under the name, so that the
-    // name keeps the whole line.
+    // Large text on a narrow phone: name, then words, then time, each with the
+    // whole line.
     final stacked = MediaQuery.textScalerOf(context).scale(16) > 20 &&
         MediaQuery.sizeOf(context).width < 480;
     final time = date == null
@@ -614,7 +612,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : Text(
             today
                 ? friendlyClock(date, nepali: context.usesNepali)
-                : locale.formatShortDate(date),
+                : friendlyDate(date, nepali: context.usesNepali),
             style: Theme.of(context).textTheme.bodySmall,
           );
     final count = unread > 0
@@ -633,6 +631,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               alignment: Alignment.center,
               child: Text(
                 locale.formatDecimal(unread),
+                // A badge, not reading text; the label says it aloud.
+                textScaler: TextScaler.noScaling,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13,
@@ -664,10 +664,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             children: [
               group
                   ? Container(
-                      width: 46,
-                      height: 46,
+                      width: 52,
+                      height: 52,
                       decoration: BoxDecoration(
-                        color: context.colors.stone,
+                        color: context.colors.field,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
@@ -690,7 +690,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     Text(
                       title,
                       style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: stacked ? 3 : 1,
+                      maxLines: stacked ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: stacked ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (stacked && (time != null || badge != null))
@@ -699,17 +706,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (time != null) time,
-                          if (badge != null)
-                            UnconstrainedBox(child: badge),
+                          if (badge != null) UnconstrainedBox(child: badge),
                         ],
                       ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: stacked ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
                   ],
                 ),
               ),
@@ -727,7 +726,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         child: badge,
                       )
                     else if (date == null)
-                      Icon(Icons.chevron_right, color: context.colors.muted),
+                      AppIcon(AppGlyph.next, color: context.colors.muted),
                   ],
                 ),
               ],
@@ -832,7 +831,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_scrollController.hasClients)return;
       final target=_scrollController.position.maxScrollExtent;
       if(animate){
-        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds:220),curve:Curves.easeOut));
+        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds: 200),curve:Curves.easeOut).then((_){
+          // Rows met on the way down can be taller than the list guessed.
+          if(!mounted||!_scrollController.hasClients)return;
+          final position=_scrollController.position;
+          if(position.pixels==target&&position.maxScrollExtent>target)_scrollToBottom(animate:false);
+        }));
       }else{
         _scrollController.jumpTo(target);
       }
@@ -860,7 +864,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_scrollController.hasClients)return false;
       final target=_messageKeys[id]?.currentContext;
       if(target!=null&&target.mounted){
-        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
+        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds: 200),curve:Curves.easeOut);
         _highlightMessage(id);
         return true;
       }
@@ -1179,6 +1183,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
   Future<void> _send() async {
     final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
+    HapticFeedback.lightImpact();
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
     final replyToId=_replyTo?['id'] as String?;
     setState(()=>_sending=true);
@@ -1297,12 +1302,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     if (card['available'] != true) {
       return Container(
         key: const ValueKey('chat-event-card-unavailable'),
-        margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: context.colors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: context.colors.outline),
+          color: context.colors.stone,
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
           children: [
@@ -1346,15 +1349,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             ? (card['myRsvp'] as String).trim()
             : null;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
+    return Material(
         key: eventId != null ? ValueKey('chat-event-card-$eventId') : null,
-        color: context.colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.colors.outline),
-        ),
+        color: context.colors.stone,
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: eventId == null || eventId.isEmpty
@@ -1385,7 +1383,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                         color: context.colors.softPeach,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(20),
-                          bottom: Radius.circular(10),
+                          bottom: Radius.circular(12),
                         ),
                       ),
                       alignment: Alignment.center,
@@ -1403,7 +1401,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ),
                     ),
                     if (eventId != null && eventId.isNotEmpty)
-                      Icon(Icons.chevron_right,
+                      AppIcon(AppGlyph.next,
                           size: 20, color: context.colors.muted),
                   ],
                 ),
@@ -1453,8 +1451,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   List<Widget> _buildMessages(BuildContext context) {
@@ -1613,6 +1610,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final isVoice = attachment?['mimeType'] == voiceMimeType && NativeVoiceAudio.supported;
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
     final rawReply = m['replyTo'] is Map ? m['replyTo'] as Map : null;
+    // An event card is itself the bubble: no box around the box.
+    final cardOnly = rawCard != null &&
+        rawReply == null &&
+        content.isEmpty &&
+        attachment == null;
+    if (cardOnly) return _buildEventCard(context, rawCard);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1623,10 +1626,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: context.colors.text,
-                  height: 1.44,
                 ),
           ),
-        if (rawCard != null) _buildEventCard(context, rawCard),
+        if (rawCard != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _buildEventCard(context, rawCard)),
         if (isVoice)
           VoiceBubble(
             voice: _voice,
@@ -1696,7 +1701,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     const tail = Radius.circular(6);
     final meta = _metaLine(context, m);
     final highlighted = _highlightedMessageId == m['id'];
-    final baseColor = own ? context.colors.softPeach : context.colors.stone;
+    final cardOnly = m['isDeleted'] != true &&
+        m['eventCard'] is Map &&
+        m['replyTo'] is! Map &&
+        m['attachment'] is! Map &&
+        '${m['content'] ?? ''}'.isEmpty;
+    final baseColor =
+        own && !cardOnly ? context.colors.softPeach : context.colors.stone;
     final bubbleColor = highlighted
         ? Color.alphaBlend(
             context.colors.accent.withValues(alpha: 0.22),
@@ -1725,9 +1736,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               onLongPress: actions.isEmpty ? null : openActions,
               child: AnimatedContainer(
                 key: _keyFor(m['id'] as String),
-                duration: const Duration(milliseconds: 220),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                duration: const Duration(milliseconds: 200),
+                padding: cardOnly
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
                   color: bubbleColor,
                   borderRadius: BorderRadius.only(
@@ -1858,10 +1870,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               bottomLeft: Radius.circular(20),
               bottomRight: Radius.circular(6),
             ),
-            border: Border.all(
-              color: failed ? context.colors.accent : context.colors.outline,
-              width: failed ? 1.3 : 1,
-            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1931,7 +1939,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       constraints:
                           const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: () => _queuedAction(row, true),
-                      icon: Icon(Icons.close,
+                      icon: AppIcon(AppGlyph.close,
                           size: 20, color: context.colors.muted),
                     ),
                   ],
@@ -1969,7 +1977,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     return DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.background,
-        border: Border(top: BorderSide(color: context.colors.outline)),
       ),
       child: SafeArea(
         top: false,
@@ -1994,29 +2001,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   minLines: 1,
                   maxLines: 4,
                   decoration: InputDecoration(
-                    filled: true,
-                    fillColor: context.colors.stone,
                     counterText: '',
                     hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
                     hintMaxLines: 1,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 20,
                       vertical: 13,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide(
-                        color: context.colors.accent,
-                        width: 1.5,
-                      ),
                     ),
                   ),
                   onChanged: (_) {
@@ -2047,13 +2037,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
                 onPressed: canSend ? _send : null,
                 style: IconButton.styleFrom(
-                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.stone,
-                  disabledBackgroundColor: context.colors.stone,
+                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.field,
+                  disabledBackgroundColor: context.colors.field,
                   foregroundColor: Colors.white,
                   disabledForegroundColor: context.colors.muted,
                   minimumSize: const Size(50, 50),
                 ),
-                icon: const Icon(Icons.send_rounded, size: 22),
+                icon: const AppIcon(AppGlyph.send, size: 22),
               ),
             ],
           ),
@@ -2140,7 +2130,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             tooltip:
                 copy(ne: 'भ्वाइस कल सुरु गर्नुहोस्', en: 'Start voice call'),
             onPressed: _callBusy ? null : () => _refreshCall('START', 'VOICE'),
-            icon: Icon(Icons.call, color: context.colors.text),
+            icon: AppIcon(AppGlyph.phone, color: context.colors.text),
           ),
           IconButton(
             tooltip:
@@ -2154,16 +2144,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           child: PopupMenuButton<String>(
             tooltip: copy(ne: 'कुराकानी विकल्पहरू', en: 'Conversation options'),
             onSelected: _action,
-            icon: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: context.colors.stone,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: const AppIcon(AppGlyph.more, size: 22),
-            ),
+            icon: const AppIcon(AppGlyph.more),
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: 'Search',
@@ -2242,7 +2223,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: context.colors.softPeach,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 children: [

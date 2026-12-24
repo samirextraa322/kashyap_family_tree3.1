@@ -161,4 +161,27 @@ void main() {
       await picture(tester, 'birth-date-page-${look.name}');
     });
   }
+
+  testWidgets('asking to change it asks for the birth date and nothing else',
+      (tester) async {
+    await pumpSmall(tester,
+        MyBirthDateScreen(api: api(person: {'birthDateBs': '2052-11-02'})),
+        language: 'en', dark: false, height: 1000);
+    await tester.pumpAndSettle();
+    await press(tester, const Key('my-birth-date-change'));
+    expect(find.text('Now: 2 Falgun 2052 BS'), findsOneWidget);
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('edit-birth-date')))
+            .controller!
+            .text,
+        '2052-11-02');
+    for (final words in ['Add child', 'Record a passing', 'Birthplace']) {
+      expect(find.text(words), findsNothing, reason: words);
+    }
+    expect(find.byKey(const ValueKey('edit-nepali-name')), findsNothing);
+    // The recorded date sent back would change nothing.
+    await press(tester, const ValueKey('new-proposal-submit'));
+    expect(find.text('Write the right birth date.'), findsOneWidget);
+  });
 }

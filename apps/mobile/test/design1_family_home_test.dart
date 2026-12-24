@@ -24,6 +24,7 @@ import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/arch_frame.dart';
+import 'package:kashyap_mobile/widgets/person_avatar.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
@@ -271,7 +272,7 @@ void main() {
       final server = backend();
       await tester.pumpWidget(home(server.api()));
       await tester.pumpAndSettle();
-      expect(words('Thu, 24 Dec 2026'), findsOneWidget);
+      expect(words('Thu, 24 Dec'), findsOneWidget);
       expect(words('Tomorrow'), findsWidgets);
       server.hold = Completer<void>();
       clock = DateTime.utc(2026, 12, 25, 2);
@@ -286,7 +287,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump();
-      expect(words('Fri, 25 Dec 2026'), findsOneWidget);
+      expect(words('10 Poush · Fri, 25 Dec'), findsOneWidget);
       expect(words('Tomorrow'), findsNothing);
       expect(words('Today'), findsWidgets);
       server.hold!.complete();
@@ -321,17 +322,17 @@ void main() {
       await tester.pumpWidget(
           _app(NepaliCalendarScreen(api: api, now: () => clock)));
       await tester.pumpAndSettle();
-      expect(find.text('9 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('9 Poush 2083 BS'), findsOneWidget);
       clock = clock.add(const Duration(minutes: 2));
       await tester.pump(const Duration(minutes: 2));
       await tester.pumpAndSettle();
-      expect(find.text('10 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('10 Poush 2083 BS'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('bs-calendar-day-2083-09-05')));
       await tester.pumpAndSettle();
       clock = clock.add(const Duration(days: 1));
       await tester.pump(const Duration(days: 1));
       await tester.pumpAndSettle();
-      expect(find.text('5 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('5 Poush 2083 BS'), findsOneWidget);
       await _finish(tester);
     });
   });
@@ -560,7 +561,8 @@ void main() {
       await tester.pumpWidget(_home(_Backend().api()));
       await tester.pumpAndSettle();
       expect(find.text('Namaste, Sita'), findsOneWidget);
-      expect(find.text('Thu, 24 Dec 2026'), findsOneWidget);
+      expect(find.text('9 Poush · Thu, 24 Dec'), findsOneWidget);
+      expect(find.textContaining('Checking'), findsNothing);
       expect(find.byKey(const ValueKey('home-guidance')), findsNothing);
       expect(find.byKey(const ValueKey('home-add-family')), findsOneWidget);
       expect(find.text('Messages'), findsNothing);
@@ -692,7 +694,52 @@ void main() {
       await tester.pumpAndSettle();
       expect(_inNext(find.byType(ArchFrame)), findsOneWidget);
       expect(_inNext(find.text('Tomorrow · Birthday')), findsOneWidget);
-      expect(_inNext(find.text('Send wishes')), findsOneWidget);
+      // The day before there is nothing to wish yet.
+      expect(_inNext(find.text('Send wishes')), findsNothing);
+      expect(_inNext(find.text('See Hari')), findsOneWidget);
+    });
+
+    testWidgets('the arch shows the real photo the server allowed',
+        (tester) async {
+      final backend = _Backend()
+        ..birthdays = [
+          {..._birthday('p-1', 'Hari Prasad', '2026-12-25'), 'photoVersion': 'v1'}
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      final face = tester.widget<PersonAvatar>(_inNext(find.byType(PersonAvatar)));
+      expect(face.personId, 'p-1');
+      expect(face.photoVersion, 'v1');
+      expect(face.arch, isTrue);
+    });
+
+    testWidgets('family comes before the news, each with what they are to me',
+        (tester) async {
+      final backend = _Backend()
+        ..children = [
+          {
+            'id': 'link-1',
+            'relationshipKey': 'child',
+            'targetPersonId': 'p-c',
+            'person': {
+              'id': 'p-c',
+              'primaryNameNepali': 'माया शर्मा',
+              'primaryNameEnglish': 'Maya Sharma',
+              'gender': 'FEMALE',
+              'livingStatus': 'LIVING',
+              'generation': 5,
+            },
+          }
+        ];
+      await tester.pumpWidget(_home(backend.api()));
+      await tester.pumpAndSettle();
+      expect(find.text('Maya'), findsOneWidget);
+      expect(find.text('Child'), findsOneWidget);
+      expect(find.text('Generation 5'), findsNothing);
+      expect(_y(tester, find.text('Upcoming')),
+          lessThan(_y(tester, find.text('My family'))));
+      expect(_y(tester, find.text('My family')),
+          lessThan(_y(tester, find.text('Family news'))));
     });
 
     testWidgets('a later event appears in Family news instead of the today/tomorrow hero',
@@ -736,7 +783,7 @@ void main() {
   });
 
   group('Send wishes', () {
-    Future<_Backend> send(WidgetTester tester, int status) async {
+    Future<_Backend> open(WidgetTester tester, int status) async {
       final backend = _Backend()
         ..directStatus = status
         ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-24')];
@@ -746,17 +793,44 @@ void main() {
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wishes-sheet')), findsOneWidget);
+      expect(backend.writes, isEmpty);
       return backend;
     }
 
-    testWidgets('opens the chat with the greeting typed and nothing sent',
+    Future<_Backend> send(WidgetTester tester, int status) async {
+      final backend = await open(tester, status);
+      final button = find.byKey(const Key('wishes-send'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      return backend;
+    }
+
+    testWidgets('one Send sends the chosen wish, then the day says so',
         (tester) async {
       final backend = await send(tester, 201);
+      expect(backend.writes, [
+        'POST /chat/conversations',
+        'POST /chat/conversations/conversation-1/messages',
+      ]);
+      expect(find.byKey(const Key('wishes-sheet')), findsNothing);
+      expect(find.text('Wishes sent'), findsOneWidget);
+      expect(find.text('Send wishes'), findsNothing);
+    });
+
+    testWidgets('own words open the chat with the wish typed and nothing sent',
+        (tester) async {
+      final backend = await open(tester, 201);
+      final own = find.byKey(const Key('wishes-own'));
+      await tester.ensureVisible(own);
+      await tester.tap(own);
+      await tester.pumpAndSettle();
       expect(find.byType(ChatConversationScreen), findsOneWidget);
       final field = tester.widget<TextField>(find.descendant(
           of: find.byType(ChatConversationScreen),
           matching: find.byType(TextField)));
-      expect(field.controller!.text, 'Happy birthday! 🎂');
+      expect(field.controller!.text, 'Happy birthday!');
       expect(backend.writes, ['POST /chat/conversations']);
       await _finish(tester);
     });
@@ -769,12 +843,13 @@ void main() {
       expect(find.byType(AccessInviteScreen), findsOneWidget);
     });
 
-    testWidgets('a server failure only asks to try again', (tester) async {
+    testWidgets('a server failure keeps the sheet and asks to try again',
+        (tester) async {
       await send(tester, 500);
-      expect(find.text('Could not open the chat. Please try again.'),
+      expect(find.text('Your wishes were not sent. Please try again.'),
           findsOneWidget);
       expect(find.textContaining('cannot be messaged yet'), findsNothing);
-      expect(find.byType(ChatConversationScreen), findsNothing);
+      expect(find.byKey(const Key('wishes-send')), findsOneWidget);
     });
   });
 

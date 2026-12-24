@@ -86,7 +86,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('Mocked authenticated drawer opens official notices independently of inbox preferences', (tester) async {
+  testWidgets('Mocked bell page opens official notices independently of inbox preferences', (tester) async {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
@@ -101,28 +101,24 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: PersonSearchScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.tap(find.byTooltip('Notifications'));
     await tester.pumpAndSettle();
-    final destination = find.text('Official notices');
-    final drawerScroll = find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable));
-    await tester.scrollUntilVisible(destination, 200, scrollable: drawerScroll.first);
+    await tester.tap(find.byKey(const ValueKey('notification-menu')));
     await tester.pumpAndSettle();
-    expect(destination.hitTestable(), findsOneWidget);
-    await tester.tap(destination.hitTestable());
+    await tester.tap(find.text('Official notices'));
     await tester.pumpAndSettle();
     expect(find.byType(OfficialNoticesScreen), findsOneWidget);
-    expect(paths, ['/genealogy/search', '/chat/conversations', '/notifications', '/profile/me', '/capabilities', '/life/birthdays/upcoming', '/calendar/events', '/genealogy/link-requests', '/cultural/content/published', '/notifications/broadcasts']);
+    expect(paths, ['/genealogy/search', '/chat/conversations', '/notifications', '/profile/me', '/capabilities', '/life/birthdays/upcoming', '/calendar/events', '/genealogy/link-requests', '/notifications', '/notifications/broadcasts']);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
 
-  testWidgets('Mocked public drawer does not expose official notices', (tester) async {
+  testWidgets('A visitor has no bell and no official notices', (tester) async {
     final service = GenealogyApiService(client: MockClient((request) async => jsonResponse({'items':[], 'total':0,'page':1,'limit':20})));
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: PersonSearchScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
+    expect(find.byTooltip('Notifications'), findsNothing);
     expect(find.text('Official notices'), findsNothing);
   });
 

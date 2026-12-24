@@ -24,7 +24,7 @@ class TreeLink {
   final GlobalKey? row;
   final double fromFace, toFace;
 
-  /// On the focus person's own line: drawn thicker and in gold.
+  /// On the focus person's own line: drawn in gold.
   final bool own;
 }
 
@@ -33,8 +33,8 @@ class TreeLinesPainter extends CustomPainter {
   const TreeLinesPainter(this.links, this.areaKey,
       {this.branch = const Color(0xFFCDB583)});
 
-  static const ownWidth = 4.0;
-  static const otherWidth = 1.6;
+  /// Every line is as thick: marriage and descent count the same.
+  static const lineWidth = 2.0;
 
   final List<TreeLink> links;
   final GlobalKey areaKey;
@@ -54,12 +54,12 @@ class TreeLinesPainter extends CustomPainter {
       ..color = branch
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = otherWidth;
+      ..strokeWidth = lineWidth;
     final own = Paint()
       ..color = AppTheme.gold
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = ownWidth;
+      ..strokeWidth = lineWidth;
 
     // Own lines last, so they stay on top where lines share a path.
     for (final link in [
@@ -143,11 +143,11 @@ class TreePerson extends StatelessWidget {
                 children: [
                   _face(context),
                   const SizedBox(height: 6),
-                  _text(context, name, 16, context.colors.text,
+                  _text(context, name, 17, context.colors.text,
                       weight: focus ? FontWeight.w700 : FontWeight.w600,
                       maxLines: 3),
                   for (final line in lines)
-                    _text(context, line, 14,
+                    _text(context, line, 15,
                         focus ? context.colors.accent : context.colors.muted),
                 ],
               ),
@@ -158,24 +158,13 @@ class TreePerson extends StatelessWidget {
     );
   }
 
+  /// A ring in the page's colour keeps the lines off the face.
   Widget _face(BuildContext context) => Container(
         width: face,
         height: face,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: context.colors.background,
-          border: Border.all(
-              color: focus ? context.colors.accent : context.colors.background,
-              width: 3),
-          boxShadow: [
-            BoxShadow(
-              color: context.colors.shadow.withValues(alpha: .16),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+            shape: BoxShape.circle, color: context.colors.background),
         child: avatar,
       );
 

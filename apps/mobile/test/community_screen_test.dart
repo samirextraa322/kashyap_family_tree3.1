@@ -294,7 +294,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('post-like-post-id')));await tester.pumpAndSettle();
     expect(find.text('1'), findsOneWidget);
-    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-liked-post-id')), findsOneWidget);
     await tester.tap(find.byTooltip('Create post'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Fictional body');
     await tester.ensureVisible(find.text('Post'));

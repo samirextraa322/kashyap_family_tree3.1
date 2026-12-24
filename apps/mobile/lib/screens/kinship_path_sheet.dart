@@ -6,6 +6,8 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/app_icon.dart';
 
 const _allowedKinshipSteps = {'parent', 'child', 'spouse'};
 
@@ -245,7 +247,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                 IconButton(
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const AppIcon(AppGlyph.close),
                 ),
               ],
             ),
@@ -253,7 +255,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator()),
+                child: LoadingRows(count: 2),
               )
             else if (_notFound) ...[
               HeritageEmpty(
@@ -338,7 +340,7 @@ class _ChainNodeCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isEndpoint ? context.colors.softPeach : context.colors.stone,
+          color: context.colors.stone,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
@@ -346,7 +348,7 @@ class _ChainNodeCard extends StatelessWidget {
             if (hidden)
               SizedBox.square(
                 dimension: 44,
-                child: Icon(Icons.lock_outline,
+                child: AppIcon(AppGlyph.lock,
                     color: context.colors.muted, size: 20),
               )
             else if (shown != null)

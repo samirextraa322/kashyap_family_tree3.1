@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
@@ -188,7 +189,7 @@ void main() {
         'canViewRevisions': true,
       }));
       await tester.pumpAndSettle();
-      expect(find.text('Family member · 5 minutes ago'), findsOneWidget);
+      expect(find.text('5 minutes ago'), findsOneWidget);
       expect(find.textContaining('secret-user-id-123'), findsNothing);
       expect(find.byType(Chip), findsNothing);
       expect(find.text('Edit'), findsNothing);
@@ -221,7 +222,7 @@ void main() {
         'canDelete': true,
       }));
       await tester.pumpAndSettle();
-      expect(find.text('Family member · Yesterday'), findsOneWidget);
+      expect(find.text('Yesterday'), findsOneWidget);
       expect(find.text('Waiting for review'), findsOneWidget);
       expect(find.byKey(const ValueKey('post-like-p-mod')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('post-menu-p-mod')));
@@ -245,7 +246,7 @@ void main() {
         'commentsCount': 0,
       }));
       await tester.pumpAndSettle();
-      expect(find.text('Gita Devi · Just now'), findsOneWidget);
+      expect(find.text('Just now'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('post-menu-p-other')));
       await tester.pumpAndSettle();
       expect(find.text('Report'), findsOneWidget);
@@ -280,6 +281,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Property / room').last);
       await tester.pumpAndSettle();
+      await tester.dragUntilVisible(find.text('Posts in this category are checked before they appear.'),
+          find.byType(ListView).last, const Offset(0, -80));
       expect(find.text('Posts in this category are checked before they appear.'), findsOneWidget);
 
       await tester.enterText(
@@ -324,7 +327,8 @@ void main() {
         CommunityCommentsScreen(api: api, post: const {'id': 'p-1'}),
       ));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Family member'), findsOneWidget);
+      // Over the post and over its comment.
+      expect(find.textContaining('Family member'), findsNWidgets(2));
       expect(find.text('Older comments'), findsNothing);
       expect(find.text('Latest comments'), findsNothing);
       expect(
@@ -364,7 +368,7 @@ void main() {
       expect(find.byKey(const Key('person-action-message')), findsNothing);
       expect(find.byKey(const Key('person-action-relationship')), findsNothing);
       expect(find.byKey(const Key('person-action-invite')), findsNothing);
-      expect(find.text('Generation 4'), findsOneWidget);
+      expect(find.textContaining('Generation 4'), findsOneWidget);
       expect(find.text('—'), findsNothing);
 
       // Living unclaimed
@@ -559,7 +563,7 @@ void main() {
       }
 
       // Close sheet and test 404
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byWidgetPredicate((widget) => widget is AppIcon && widget.glyph == AppGlyph.close));
       await tester.pumpAndSettle();
       return404 = true;
       await tester.tap(find.byKey(const Key('person-action-relationship')));
@@ -718,11 +722,13 @@ void main() {
         expect(find.text('You'), findsOneWidget);
         expect(find.text('Focus person'), findsNothing);
         expect(tester.widget<Text>(find.text('Ram Bahadur')).style!.fontSize, greaterThanOrEqualTo(15));
-        expect(tester.widget<Text>(find.text('Generation 4')).style!.fontSize, greaterThanOrEqualTo(12));
+        expect(tester.widget<Text>(find.text('You')).style!.fontSize, greaterThanOrEqualTo(12));
         expect(tester.takeException(), isNull);
       }
 
-      await tester.tap(find.byTooltip('List view'));
+      await tester.tap(find.byKey(const ValueKey('tree-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tree-list')));
       await tester.pumpAndSettle();
       final dadNode = find.byKey(const ValueKey('tree-node-dad'));
       await tester.scrollUntilVisible(
@@ -737,9 +743,9 @@ void main() {
       await tester.tap(dadNode);
       await tester.pumpAndSettle();
       expect(find.text('View profile'), findsOneWidget);
-      expect(find.text('Centre here'), findsOneWidget);
-      expect(find.text('Show ancestors'), findsOneWidget);
-      expect(find.text('Show descendants'), findsOneWidget);
+      expect(find.text('Show the tree from here'), findsOneWidget);
+      expect(find.text('Show parents and before'), findsOneWidget);
+      expect(find.text('Show children and after'), findsOneWidget);
     });
 
     testWidgets('Tree tab centres on signed-in linked person', (tester) async {

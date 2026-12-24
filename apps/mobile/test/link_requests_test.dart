@@ -463,4 +463,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LinkRequestsScreen), findsOneWidget);
   });
+
+  for (final done in [true, false]) {
+    testWidgets('only a finished link shows both faces (finished: $done)',
+        (tester) async {
+      final api = fakeApi(
+          incoming: [linkRequest('r1')],
+          onPost: (_) async => jsonResponse(
+              linkRequest('r1', status: done ? 'committed' : 'needs_review')));
+      await show(tester, api);
+      await press(tester, const Key('link-confirm-r1'));
+      await press(tester, yes);
+      expect(find.text('You and Hari Test are now connected.'),
+          done ? findsOneWidget : findsNothing);
+      if (done) {
+        await press(tester, const Key('connected-done'));
+        expect(find.byKey(const Key('connected-words')), findsNothing);
+      }
+    });
+  }
 }

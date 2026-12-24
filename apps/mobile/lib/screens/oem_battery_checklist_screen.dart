@@ -4,6 +4,8 @@ import '../localization/launch_copy.dart';
 import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class OemBatteryChecklistScreen extends StatefulWidget {
   final OemBatteryService? service;
@@ -121,9 +123,9 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
         )),
       ),
       body: guide == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+              padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
               children: [
                 Container(
                   padding: const EdgeInsets.all(18),
@@ -157,9 +159,8 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                   key: ValueKey('oem-vendor-${guide.vendor.name}'),
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: context.colors.surface,
+                    color: context.colors.stone,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: context.colors.outline),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

@@ -10,6 +10,7 @@ import '../localization/my_claim_labels.dart';
 import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
 import 'member_disputes_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class MyClaimsScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -325,12 +326,12 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                 label: labels['reload']!,
                 child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(20),
+                    padding: pageInsets(context, const EdgeInsets.all(20)),
                     children: [
                 if (_loading || (_recovering && !_confirming))
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: LoadingRows(count: 2),
                   ),
                 if (_errorKey != null)
                   Container(
@@ -339,7 +340,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -359,7 +360,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: context.colors.green.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -437,7 +438,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                     ),
                   ),
                 for (final claim in _claims)
-                  Card(
+                  SoftCard(
                     child: ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
                       contentPadding: const EdgeInsets.symmetric(
@@ -457,7 +458,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       ),
                       trailing: MediaQuery.textScalerOf(context).scale(16) > 21
                           ? null
-                          : const Icon(Icons.chevron_right),
+                          : const AppIcon(AppGlyph.next),
                       onTap:
                           _opening || _recovering ? null : () => _open(claim),
                     ),

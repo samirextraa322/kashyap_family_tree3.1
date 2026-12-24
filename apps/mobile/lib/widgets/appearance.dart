@@ -36,18 +36,8 @@ class AppearanceChoice extends StatelessWidget {
       final selected = scope.mode == mode;
       return ChoiceChip(
         key: ValueKey('settings-appearance-$key'),
-        label: Text(
-          label,
-          style: TextStyle(
-            color: selected ? Colors.white : context.colors.text,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
+        label: Text(label),
         selected: selected,
-        selectedColor: AppTheme.sindoor,
-        backgroundColor: context.colors.surface,
-        side: BorderSide(
-            color: selected ? AppTheme.sindoor : context.colors.outline),
         materialTapTargetSize: MaterialTapTargetSize.padded,
         onSelected: (_) => scope.onSelected(mode),
       );

@@ -122,6 +122,16 @@ export class PersonPhotoService {
     }
   }
 
+  /** photoVersion of each Person whose photo the signed-in member may see now. */
+  personPhotos(personIds: string[], user: AuthenticatedUser): Promise<Map<string, string>> {
+    return this.photoVersions(personIds, {
+      // The same viewer the photo route builds, so a version is only given for a photo that will open.
+      userId: user.id, personId: user.personId, roles: user.roles as Role[], roleAssignments: user.roleAssignments,
+      branchId: user.branchIds?.[0], branchIds: user.branchIds ?? [],
+      isVerifiedMember: [Role.VERIFIED_MEMBER, Role.SUPER_ADMIN, Role.BRANCH_ADMIN].some((role) => user.roles.includes(role)),
+    });
+  }
+
   /**
    * Photos of members (chat partners, message senders, authors) by account id, under the same rule as every
    * other Person photo. An account without a photo this viewer may see is absent from the map.
@@ -131,12 +141,7 @@ export class PersonPhotoService {
     if (ids.length === 0) return new Map();
     const accounts = (await this.db.query<{ id: string; person_id: string }>(
       'SELECT id, person_id FROM user_accounts WHERE id = ANY($1::uuid[]) AND person_id IS NOT NULL', [ids])).rows;
-    const versions = await this.photoVersions(accounts.map((a) => a.person_id), {
-      // The same viewer the photo route builds, so a version is only given for a photo that will open.
-      userId: user.id, personId: user.personId, roles: user.roles as Role[], roleAssignments: user.roleAssignments,
-      branchId: user.branchIds?.[0], branchIds: user.branchIds ?? [],
-      isVerifiedMember: [Role.VERIFIED_MEMBER, Role.SUPER_ADMIN, Role.BRANCH_ADMIN].some((role) => user.roles.includes(role)),
-    });
+    const versions = await this.personPhotos(accounts.map((a) => a.person_id), user);
     return new Map(accounts.flatMap((a) => {
       const version = versions.get(a.person_id);
       return version ? [[a.id, { personId: a.person_id, version }] as const] : [];

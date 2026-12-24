@@ -14,6 +14,7 @@ import '../calendar_events_screen.dart';
 import 'memorial_data.dart';
 import 'memorial_form.dart';
 import 'shraddha_section.dart';
+import '../../widgets/look/quiet_loading.dart';
 
 enum _MemorialLoadState {
   loading,
@@ -321,26 +322,7 @@ class _MemorialLoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: context.colors.accent),
-            const SizedBox(height: 16),
-            Text(
-              context.launchText(
-                ne: 'स्मृति पृष्ठ लोड हुँदैछ…',
-                en: 'Loading memorial…',
-              ),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
+    return const LoadingPerson();
   }
 }
 

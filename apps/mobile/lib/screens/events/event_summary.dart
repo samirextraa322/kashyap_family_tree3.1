@@ -173,11 +173,6 @@ class EventReplyButtons extends StatelessWidget {
               color: selected == option.key
                   ? context.colors.accent
                   : context.colors.text),
-          side: BorderSide(
-              color: selected == option.key
-                  ? context.colors.accent
-                  : context.colors.outline,
-              width: 1.5),
           padding: compact
               ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
               : const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

@@ -109,6 +109,9 @@ void main() {
   setUpAll(loadFonts);
 
   Future<void> open(WidgetTester tester, Widget page) async {
+    // Tall enough for the reminder below the family.
+    await tester.binding.setSurfaceSize(const Size(400, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home: page));
     await tester.pumpAndSettle();
   }
@@ -117,6 +120,9 @@ void main() {
     await open(tester, home(memberApi()));
     expect(find.byKey(photoStep), findsOneWidget);
     expect(find.byKey(parentsStep), findsNothing);
+    // The family and its news come before the reminder.
+    expect(tester.getTopLeft(find.byKey(photoStep)).dy,
+        greaterThan(tester.getTopLeft(find.text('मेरो परिवार').evaluate().isEmpty ? find.text('My family') : find.text('मेरो परिवार')).dy));
     await tester.tap(find.descendant(
         of: find.byKey(photoStep), matching: find.text('Add')));
     await tester.pumpAndSettle();

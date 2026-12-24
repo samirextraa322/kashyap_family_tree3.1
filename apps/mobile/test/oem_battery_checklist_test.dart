@@ -232,6 +232,8 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notification-settings')));
     await tester.pumpAndSettle();
 
@@ -288,6 +290,8 @@ void main() {
         onEnablePush: () async => true,
       ),
     ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-menu')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notification-settings')));
     await tester.pumpAndSettle();

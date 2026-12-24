@@ -280,10 +280,7 @@ void main() {
     expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         0);
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(
-        of: find.byType(Drawer), matching: find.text('Find my family')));
+    await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsOneWidget);
     await capture(tester, 'first-run-family-discovery');
@@ -329,10 +326,7 @@ void main() {
     expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         0);
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(
-        of: find.byType(Drawer), matching: find.text('Find my family')));
+    await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Use invitation code'));
     await tester.pumpAndSettle();
@@ -347,7 +341,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.textContaining('Use invitation code'), findsNothing);
-    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());

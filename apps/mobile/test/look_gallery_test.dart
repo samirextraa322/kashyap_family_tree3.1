@@ -124,7 +124,7 @@ Widget _galleryShell(
               textScaler: TextScaler.linear(_small ? 2 : textScale),
               disableAnimations: true,
             ),
-            child: child!,
+            child: ReadingScope(child: child!),
           );
           // Only the dark set shows the Appearance choice, so the light set
           // stays comparable with earlier pictures.
@@ -1224,7 +1224,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('tree-share')));
+        await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-share')));
         // In dark the tree is redrawn light before it is photographed.
         for (var i = 0; i < 4; i++) {
           await tester.pump();
@@ -1518,7 +1520,9 @@ void main() {
               locale: locale));
           await tester.pumpAndSettle();
           if (!list) return;
-          await tester.tap(find.byIcon(Icons.list));
+          await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-list')));
           await tester.pumpAndSettle();
           final far = find.byKey(const ValueKey('tree-node-p-far'));
           await tester.scrollUntilVisible(far, 150,
@@ -1611,25 +1615,6 @@ void main() {
         },
       );
     }
-
-    _registerShot(
-      name: '69-menu',
-      code: code,
-      draw: (tester, _, api) async {
-        await tester.pumpWidget(_galleryShell(
-            PersonSearchScreen(
-                apiService: api,
-                onLanguageSelected: (_) {},
-                onSignOut: () async {}),
-            locale: locale));
-        await tester.pumpAndSettle();
-        tester
-            .state<ScaffoldState>(find.byWidgetPredicate(
-                (widget) => widget is Scaffold && widget.drawer != null))
-            .openDrawer();
-        await tester.pumpAndSettle();
-      },
-    );
   }
 
   for (final code in const ['en', 'ne']) {

@@ -134,17 +134,20 @@ void main() {
       id: 'p-hari',
       title: 'हरि अधिकारी',
       nepalDateYmd: '2026-12-25',
-      daysAway: 1,
+      daysAway: 0,
       isPrivate: false,
       isAllDay: true,
     );
+    final api = GenealogyApiService(client: MockClient((_) async => http.Response('{}', 404)));
+    addTearDown(api.dispose);
 
     await tester.pumpWidget(
       _shell(
         Scaffold(
           body: FamilyDateTile(
+            api: api,
             item: item,
-            onSendWishes: () {},
+            isCurrent: () => true,
           ),
         ),
         locale: const Locale('ne'),

@@ -8,6 +8,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chat_parts.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Server-backed search inside a single conversation.
 /// Never logs search words or message text.
@@ -194,8 +195,6 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 }
               },
               decoration: InputDecoration(
-                filled: true,
-                fillColor: context.colors.stone,
                 hintText: copy(ne: 'सन्देश खोज्नुहोस्', en: 'Search messages'),
                 prefixIcon: Padding(
                   padding: const EdgeInsets.all(12),
@@ -213,29 +212,14 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                           _query.clear();
                           _onChanged('');
                         },
-                        icon: Icon(Icons.close, color: context.colors.muted),
+                        icon: AppIcon(AppGlyph.close, color: context.colors.muted),
                       ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide(
-                    color: context.colors.accent,
-                    width: 1.5,
-                  ),
-                ),
               ),
             ),
           ),
           Expanded(
             child: _loading && _results.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const LoadingRows.page()
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(24),
@@ -276,13 +260,11 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                                     ),
                                   )
                                 : ListView.separated(
-                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                                     itemCount:
                                         _results.length + (_hasMore ? 1 : 0),
-                                    separatorBuilder: (_, __) => Divider(
-                                      height: 1,
-                                      color: context.colors.outline,
-                                    ),
+                                    separatorBuilder: (_, __) =>
+                                        const SizedBox(height: 4),
                                     itemBuilder: (context, index) {
                                       if (index == _results.length) {
                                         return Padding(

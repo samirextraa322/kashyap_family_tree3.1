@@ -25,8 +25,8 @@ void main(){
     }))..setAuthToken('mock-access');addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:ChatGroupManagementScreen(api:api,conversationId:'group-1')));
     await tester.pumpAndSettle();
-    final promote=find.text(chatGroupLabels()['promote']!);await tester.ensureVisible(promote);await tester.pumpAndSettle();await tester.tap(promote);await tester.pumpAndSettle();
-    expect(promoted,isTrue);expect(find.text('Fictional member · Group admin'),findsOneWidget);expect(find.text(chatGroupLabels()['demote']!),findsOneWidget);
+    final menu=find.byKey(const ValueKey('member-menu-member-1'));await tester.ensureVisible(menu);await tester.pumpAndSettle();await tester.tap(menu);await tester.pumpAndSettle();await tester.tap(find.text(chatGroupLabels()['promote']!));await tester.pumpAndSettle();
+    expect(promoted,isTrue);expect(find.text('Fictional member · Group admin'),findsOneWidget);await tester.tap(menu);await tester.pumpAndSettle();expect(find.text(chatGroupLabels()['demote']!),findsOneWidget);
   });
   testWidgets('ordinary member can inspect group information without management controls',(tester)async{
     final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'id':'group-2','title':'Fictional group',
@@ -35,7 +35,7 @@ void main(){
       ]})))..setAuthToken('mock-access');addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:ChatGroupManagementScreen(api:api,conversationId:'group-2')));await tester.pumpAndSettle();
     expect(find.text('Fictional owner · Group owner'),findsOneWidget);expect(find.byType(TextField),findsNothing);
-    expect(find.text(chatGroupLabels()['promote']!),findsNothing);expect(find.text(chatGroupLabels()['remove']!),findsNothing);expect(find.text(chatGroupLabels()['transfer']!),findsNothing);
+    expect(find.byWidgetPredicate((widget)=>widget.key.toString().contains('member-menu-')),findsNothing);
   });
   testWidgets('names follow the app language, roles are plain words and the two find controls differ',(tester)async{
     final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'id':'group-3','title':'Test trio',

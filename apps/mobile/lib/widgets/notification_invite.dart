@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import 'look/app_icon.dart';
 
 const _askedKey = 'notification_invite_shown';
 
@@ -68,7 +69,7 @@ class _NotificationInvite extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.notifications_none,
+            AppIcon(AppGlyph.bell,
                 size: 44, color: context.colors.accent),
             const SizedBox(height: 14),
             Text(

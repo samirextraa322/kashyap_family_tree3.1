@@ -7,6 +7,8 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'date_typing.dart';
 import 'family_date_picker.dart';
+import 'look/quiet_loading.dart';
+import 'look/app_icon.dart';
 
 /// The member's own birth date. The first one is saved at once; a recorded one
 /// is changed only by asking, like every other family record.
@@ -137,6 +139,9 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
         builder: (_) => ChangeRequestScreen(
             personId: widget.profile['personId'] as String,
             personName: name,
+            recordedBirth: _recorded == null
+                ? null
+                : (value: _recorded!, bs: _recordedBs),
             apiService: widget.api)));
   }
 
@@ -227,7 +232,7 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
               suffixIcon: IconButton(
                 tooltip: copy(
                     ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from the calendar'),
-                icon: const Icon(Icons.calendar_today_outlined),
+                icon: const AppIcon(AppGlyph.event),
                 onPressed: _saving ? null : _pick,
               ),
             ),
@@ -289,7 +294,7 @@ class _MyBirthDateScreenState extends State<MyBirthDateScreen> {
           future: _profile,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
+              return const LoadingRows.page();
             }
             final profile = snapshot.data;
             return ListView(padding: const EdgeInsets.all(20), children: [

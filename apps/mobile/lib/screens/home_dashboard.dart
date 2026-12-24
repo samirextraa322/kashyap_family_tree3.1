@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/close_family.dart';
+import '../services/relation_to_me.dart';
 import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/birthday_wishes.dart';
+import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/invite_relative.dart';
 import '../services/relative_invitations.dart';
@@ -36,6 +41,7 @@ import 'memorial/shraddha_card.dart';
 import 'memorial/shraddha_data.dart';
 import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 class HomeDashboard extends StatefulWidget {
   final GenealogyApiService api;
@@ -53,7 +59,6 @@ class HomeDashboard extends StatefulWidget {
   final bool searching;
 
   /// The buttons beside the greeting, at the top of the page.
-  final Widget? headerLeading;
   final List<Widget>? headerActions;
 
   /// Clock override for tests.
@@ -93,7 +98,6 @@ class HomeDashboard extends StatefulWidget {
       this.onEvents,
       this.searchField,
       this.searching = false,
-      this.headerLeading,
       this.headerActions,
       this.now,
       this.elderQuestionSource,
@@ -114,6 +118,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// What is coming, counted from today.
   FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
   List<PersonSummary> _family = [];
+  Map<String, RelationToMe> _roles = const {};
 
   /// True once the server has answered; until then an empty list means nothing.
   bool _familyKnown = false;
@@ -125,7 +130,6 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// When the profile and the dates on screen came from the server.
   DateTime? _profileAt, _datesAt;
   bool _profileStale = false, _datesStale = false;
-  bool _wishing = false;
   int _datesRequest = 0;
   List<ShraddhaDay> _remembrances = const [];
   bool _remembranceBusy = false;
@@ -246,7 +250,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (!_current || _profile?['personId'] != id) return;
       setState(() {
         _hasParent = me.parents.isNotEmpty;
-        _family = closeFamilyOf(me);
+        _takeFamily(me);
         _familyKnown = true;
       });
     } catch (_) {
@@ -266,18 +270,21 @@ class _HomeDashboardState extends State<HomeDashboard>
     setState(() {
       _profile = profile;
       _profileAt = saved.at;
-      if (family != null) {
-        _family = family;
-      }
+      if (family != null) _takeFamily(family);
     });
     widget.onMyPersonId?.call(linked ? id : null);
   }
 
-  Future<List<PersonSummary>?> _savedFamily(String id) async {
+  void _takeFamily(PersonDetail me) {
+    _family = closeFamilyOf(me);
+    _roles = closeFamilyRoles(me);
+  }
+
+  Future<PersonDetail?> _savedFamily(String id) async {
     final saved = await widget.api.lastSeen.get('/genealogy/people/$id');
     if (saved == null) return null;
-    return closeFamilyOf(PersonDetail.fromJson(
-        Map<String, dynamic>.from(saved.value as Map)));
+    return PersonDetail.fromJson(
+        Map<String, dynamic>.from(saved.value as Map));
   }
 
   Future<void> _loadProfile() async {
@@ -301,7 +308,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (!_current) return;
         setState(() {
           _hasParent = me.parents.isNotEmpty;
-          _family = closeFamilyOf(me);
+          _takeFamily(me);
           _familyKnown = true;
           _profileAt = DateTime.now();
           _profileStale = false;
@@ -344,7 +351,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           _profile = null;
           _family = [];
         } else if (saved != null) {
-          _family = family ?? _family;
+          if (family != null) _takeFamily(family);
         }
         _profileStale = !refused && saved != null && _profile != null;
         _profileFailed = !_profileStale;
@@ -529,6 +536,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
+    HapticFeedback.lightImpact();
     final saved = await _feed.answerEvent(item.id, response,
         seenVersion: item.rawEvent?['version'] as int?);
     if (!_current) return;
@@ -541,23 +549,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           items: [
             for (final entry in current.items)
               if (entry.id == item.id && !entry.isBirthday)
-                FamilyDateItem(
-                  kind: entry.kind,
-                  id: entry.id,
-                  title: entry.title,
-                  nepalDateYmd: entry.nepalDateYmd,
-                  daysAway: entry.daysAway,
-                  startsAt: entry.startsAt,
-                  solarDate: entry.solarDate,
-                  isAllDay: entry.isAllDay,
-                  venue: entry.venue,
-                  myRsvp: response,
-                  isPrivate: entry.isPrivate,
-                  pendingProxyInvites: entry.pendingProxyInvites,
-                  rawEvent: entry.rawEvent == null
-                      ? null
-                      : {...entry.rawEvent!, 'myRsvp': response},
-                )
+                entry.answered(response)
               else
                 entry,
           ],
@@ -706,6 +698,16 @@ class _HomeDashboardState extends State<HomeDashboard>
             !todayOrTomorrowFirst.isBirthday
         ? todayOrTomorrowFirst.id
         : null;
+    // Nothing today or tomorrow: the next date, unless it is asked about above.
+    FamilyDateItem? later(Set<String> above) => todayOrTomorrowFirst != null
+        ? null
+        : _upcoming?.items
+            .where((item) =>
+                item.isBirthday ||
+                !item.isPrivate &&
+                    item.myRsvp != null &&
+                    !above.contains(item.id))
+            .firstOrNull;
     final waiting = authenticated && linked
         ? _feed.needsReply(
             upcomingDates: _upcoming?.items ?? const [],
@@ -719,6 +721,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       for (final item in waiting.take(2))
         if (item.kind == NeedsReplyKind.eventInvite) item.id,
     };
+    final laterItem = later(shownAboveEventIds);
+    if (laterItem != null && !laterItem.isBirthday) {
+      shownAboveEventIds.add(laterItem.id);
+    }
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
             upcomingDates: _upcoming?.items ?? const [],
@@ -776,14 +782,13 @@ class _HomeDashboardState extends State<HomeDashboard>
     );
 
     // Top blocks rendered above the lazy feed.
+    final header = Padding(
+        key: const ValueKey('home-header'),
+        padding: const EdgeInsets.only(bottom: 24),
+        child: HomeHeader(
+            actions: widget.headerActions,
+            greeting: _greeting(context, name, status: quietGreeting)));
     final topBlocks = <Widget>[
-      Padding(
-          key: const ValueKey('home-header'),
-          padding: const EdgeInsets.only(bottom: 16),
-          child: HomeHeader(
-              leading: widget.headerLeading,
-              actions: widget.headerActions,
-              greeting: _greeting(context, name, status: quietGreeting))),
       if (authenticated && _staleAt != null && !widget.searching)
         Padding(
             key: const ValueKey('home-stale'),
@@ -830,12 +835,6 @@ class _HomeDashboardState extends State<HomeDashboard>
             onRefresh: _checkingFamily ? null : _refreshDashboard,
           )));
     } else {
-      if (nextStep != null) {
-        topBlocks.add(Padding(
-            key: const ValueKey('home-next-step'),
-            padding: const EdgeInsets.only(bottom: 12),
-            child: nextStep));
-      }
       for (final entry in homeSections) {
         if (!entry.visible) continue;
         final Widget? section = switch (entry.section) {
@@ -848,38 +847,34 @@ class _HomeDashboardState extends State<HomeDashboard>
                   needsCorrection: needsCorrection,
                   action: action,
                   caption: caption),
-          HomeSection.nextInFamily => authenticated && linked
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (waiting.isNotEmpty) ...[
-                      HomeNeedsReplySection(
-                        items: waiting,
-                        onTapItem: _openNeedsReplyItem,
-                        onSeeAll: () => _showAllNeedsReply(waiting),
-                        api: widget.api,
-                        onAnswered: _refreshDashboard,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    _nextInFamily(context, linked: linked),
-                  ],
-                )
-              : authenticated
-                  ? _nextInFamily(context, linked: linked)
-                  : null,
+          HomeSection.nextInFamily =>
+            authenticated ? _nextInFamily(context, linked: linked, later: laterItem) : null,
           HomeSection.myFamily =>
             _myFamily(context, people, linked: authenticated && linked),
           HomeSection.search => widget.searchField,
           HomeSection.notices => null,
           HomeSection.culture => authenticated ? null : _culture(context),
         };
-        // A remembrance comes above the family's birthdays and events.
+        // What waits for an answer, then a remembrance, then the birthdays and
+        // events.
         if (entry.section == HomeSection.nextInFamily) {
+          if (waiting.isNotEmpty) {
+            topBlocks.add(Padding(
+              key: const ValueKey('home-waiting'),
+              padding: const EdgeInsets.only(bottom: 24),
+              child: HomeNeedsReplySection(
+                items: waiting,
+                onTapItem: _openNeedsReplyItem,
+                onSeeAll: () => _showAllNeedsReply(waiting),
+                api: widget.api,
+                onAnswered: _refreshDashboard,
+              ),
+            ));
+          }
           for (final day in _remembrances) {
             topBlocks.add(Padding(
               key: ValueKey('home-remembrance-${day.id}'),
-              padding: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.only(bottom: 32),
               child: ShraddhaCard(
                 api: widget.api,
                 personId: day.personId!,
@@ -897,7 +892,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         // Keys keep the search box (and its keyboard focus) while others hide.
         topBlocks.add(Padding(
             key: ValueKey('home-section-${entry.section.name}'),
-            padding: const EdgeInsets.only(bottom: 20),
+            padding: const EdgeInsets.only(bottom: 32),
             child: section));
       }
       if (authenticated && linked) {
@@ -927,6 +922,10 @@ class _HomeDashboardState extends State<HomeDashboard>
           )
         : null;
 
+    final step = widget.searching || nextStep == null
+        ? null
+        : KeyedSubtree(key: const ValueKey('home-next-step'), child: nextStep);
+
     if (widget.useSliverList) {
       return RefreshIndicator(
         onRefresh: _refreshDashboard,
@@ -935,8 +934,17 @@ class _HomeDashboardState extends State<HomeDashboard>
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            // The icons end at the page's edge, their touch area reaches past it.
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              padding: EdgeInsets.fromLTRB(
+                  20,
+                  12,
+                  widget.headerActions?.isEmpty ?? true ? 20 : 8,
+                  0),
+              sliver: SliverToBoxAdapter(child: header),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               sliver: SliverList.list(children: topBlocks),
             ),
             if (!widget.searching && authenticated && linked && feedRows.isNotEmpty)
@@ -955,6 +963,11 @@ class _HomeDashboardState extends State<HomeDashboard>
                   ),
                 ),
               ),
+            if (step != null)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                sliver: SliverToBoxAdapter(child: step),
+              ),
             if (footer != null)
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
@@ -970,6 +983,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        header,
         ...topBlocks,
         if (!widget.searching && authenticated && linked)
           for (final row in feedRows)
@@ -982,6 +996,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               myPersonId: myPersonIdStr,
               now: widget.now?.call(),
             ),
+        if (step != null) step,
         if (footer != null) footer,
       ],
     );
@@ -999,7 +1014,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       key: const ValueKey('home-guidance'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-          color: context.colors.softPeach, borderRadius: BorderRadius.circular(26)),
+          color: context.colors.softPeach, borderRadius: BorderRadius.circular(20)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
             switch ((authenticated, linked, pending)) {
@@ -1012,9 +1027,6 @@ class _HomeDashboardState extends State<HomeDashboard>
               (_, _, true) => context.launchText(
                   ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
                   en: 'Your request to join the family tree is under review.'),
-              _ when _checkingFamily && _profile == null => context.launchText(
-                  ne: 'पारिवारिक स्थिति हेर्दै…',
-                  en: 'Checking your family-link status…'),
               _ => context.launchText(
                   ne: 'वंशावलीमा आफूलाई खोज्नुहोस् र आफ्नो परिवारसँग जोडिनुहोस्।',
                   en: 'Find yourself in the family tree and connect with your relatives.'),
@@ -1068,17 +1080,13 @@ class _HomeDashboardState extends State<HomeDashboard>
           ),
         ),
       ),
-      if (bs != null) Text(context.bsDate(bs), style: theme.textTheme.bodySmall),
       Text(
-          friendlyWeekdayDate(nepalTodayDate(now),
-              nepali: context.usesNepali, includeYear: true),
+          [
+            if (bs != null) context.bsDayMonth(bs),
+            friendlyWeekdayDate(nepalTodayDate(now), nepali: context.usesNepali),
+          ].join(' · '),
+          key: const Key('home-date'),
           style: theme.textTheme.bodySmall),
-      if (status && _checkingFamily && _profile == null)
-        Text(
-            copy(
-                ne: 'पारिवारिक स्थिति हेर्दै…',
-                en: 'Checking your family-link status…'),
-            style: theme.textTheme.bodySmall),
       if (status && _profileFailed) ...[
         Text(
             copy(
@@ -1091,20 +1099,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                 copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
       ],
     ]);
-  }
-
-  Future<void> _sendWishes(FamilyDateItem item) async {
-    if (_wishing || !_current) return;
-    _wishing = true;
-    try {
-      await sendBirthdayWishes(
-          context: context,
-          api: widget.api,
-          personId: item.id,
-          isCurrent: () => _current);
-    } finally {
-      _wishing = false;
-    }
   }
 
   Future<void> _openEvent(
@@ -1125,21 +1119,18 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (_current) await _loadDates();
   }
 
-  void _openFamilyDate(FamilyDateItem item) {
-    if (item.isBirthday) {
-      _sendWishes(item);
-    } else {
-      _openEvent(item);
-    }
-  }
-
-  Widget _nextInFamily(BuildContext context, {required bool linked}) {
+  Widget _nextInFamily(BuildContext context,
+      {required bool linked, required FamilyDateItem? later}) {
     final copy = context.launchText;
     final dates = _upcoming;
-    if (dates == null) return const LinearProgressIndicator();
-    final todayOrTomorrow =
-        dates.items.where((item) => item.daysAway <= 1).toList();
+    if (dates == null) return const LoadingCard();
+    final near = dates.items.where((item) => item.daysAway <= 1).firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      HomeSectionTitle(copy(ne: 'आउँदै गरेका', en: 'Upcoming'),
+          action: TextButton(
+              key: const ValueKey('home-all-events'),
+              onPressed: widget.onEvents ?? widget.onCalendar,
+              child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')))),
       if (dates.eventsFailed)
         HeritageEmpty(
             icon: Icons.event_busy,
@@ -1152,24 +1143,24 @@ class _HomeDashboardState extends State<HomeDashboard>
                   _loadDates();
                 },
                 child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')))),
-      if (todayOrTomorrow.isNotEmpty) ...[
-        _nextCard(context, todayOrTomorrow.first, linked: linked),
-        const SizedBox(height: 4),
-      ],
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-            key: const ValueKey('home-all-events'),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              minimumSize: const Size(48, 48),
-            ),
-            onPressed: widget.onEvents ?? widget.onCalendar,
-            icon: Icon(Icons.chevron_right, size: 18, color: context.colors.accent),
-            iconAlignment: IconAlignment.end,
-            label: Text(
-                copy(ne: 'सबै कार्यक्रम हेर्नुहोस्', en: 'See all events'))),
-      ),
+      if (near != null)
+        _nextCard(context, near, linked: linked)
+      else if (later != null)
+        FamilyDateTile(
+            key: const ValueKey('home-later'),
+            api: widget.api,
+            item: later,
+            isCurrent: () => _current,
+            showRelativeDay: true,
+            onOpen: () => later.isBirthday
+                ? openBirthdayPerson(context, widget.api, later)
+                : _openEvent(later))
+      else if (!dates.eventsFailed)
+        Text(
+            copy(
+                ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
+                en: 'No family dates in the next 30 days.'),
+            style: Theme.of(context).textTheme.bodySmall),
     ]);
   }
 
@@ -1198,14 +1189,27 @@ class _HomeDashboardState extends State<HomeDashboard>
           : item.relativeDayLabel(context),
       title: title,
       lines: [item.formattedDate(context), if (venue != null) venue],
-      archName: item.isBirthday ? title : null,
-      button: _cardButton(
-          key: const ValueKey('home-next-action'),
-          linked: linked,
-          onPressed: () => _openFamilyDate(item),
-          label: item.isBirthday
-              ? copy(ne: 'शुभकामना दिनुहोस्', en: 'Send wishes')
-              : copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event')),
+      arch: item.isBirthday
+          ? PersonAvatar(
+              api: widget.api,
+              personId: item.id,
+              photoVersion: item.photoVersion,
+              name: title,
+              size: 112,
+              arch: true)
+          : null,
+      button: item.isBirthday
+          ? BirthdayAction(
+              api: widget.api,
+              item: item,
+              isCurrent: () => _current,
+              buttonKey: const ValueKey('home-next-action'),
+              main: linked)
+          : _cardButton(
+              key: const ValueKey('home-next-action'),
+              linked: linked,
+              onPressed: () => _openEvent(item),
+              label: copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event')),
     );
   }
 
@@ -1251,10 +1255,10 @@ class _HomeDashboardState extends State<HomeDashboard>
             child: InkWell(
                 key: key,
                 onTap: onTap,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(12),
                 child: child));
     final nameStyle =
-        theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+        theme.textTheme.titleSmall;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       HomeSectionTitle(
           linked
@@ -1266,9 +1270,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       const SizedBox(height: 8),
       // Say nothing about the family until its answer has arrived.
       if (people.isEmpty && _checkingFamily)
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: LinearProgressIndicator(key: Key('home-family-loading')))
+        const LoadingFaces(key: Key('home-family-loading'))
       else if (people.isEmpty && linked && !_familyKnown)
         // Not answered is not the same as nobody there.
         Column(children: [
@@ -1295,8 +1297,10 @@ class _HomeDashboardState extends State<HomeDashboard>
                     en: 'Your relatives appear here once you join the tree.')),
       if (people.isNotEmpty || linked)
         // No fixed height: long names and large text make the row taller.
+        // The faces run to the edges of the screen.
         SingleChildScrollView(
             scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (final p in people) ...[
                 Column(children: [
@@ -1311,16 +1315,14 @@ class _HomeDashboardState extends State<HomeDashboard>
                           size: 66,
                           deceased: p.livingStatus == LivingStatus.deceased),
                       const SizedBox(height: 8),
-                      Text(p.displayName(usesNepali),
-                          maxLines: 2,
+                      Text(p.displayName(usesNepali).split(RegExp(r'\s+')).first,
+                          maxLines: 1,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: nameStyle),
-                      if (p.generation != null)
-                        Text(
-                            copy(
-                                ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
-                                en: 'Generation ${p.generation}'),
+                      if (closeRoleLabel(_roles[p.id], nepali: usesNepali)
+                          case final role?)
+                        Text(role,
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall),
                     ])),
@@ -1343,7 +1345,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                       ),
                     ),
                 ]),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
               ],
               if (linked)
                 tile(
@@ -1352,7 +1354,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                     child: Column(children: [
                       CircleAvatar(
                           radius: 33,
-                          backgroundColor: context.colors.stone,
+                          backgroundColor: context.colors.field,
                           child: AppIcon(AppGlyph.plus,
                               size: 28, color: context.colors.text)),
                       const SizedBox(height: 8),
@@ -1365,7 +1367,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Widget _culture(BuildContext context) {
     final copy = context.launchText;
-    return Card(
+    return SoftCard(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
           onTap: widget.onCulture,
@@ -1379,7 +1381,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                     errorBuilder: (_, __, ___) => const SizedBox(
                         height: 100,
                         child: Center(
-                            child: Icon(Icons.auto_stories, size: 44)))),
+                            child: Icon(Icons.menu_book_outlined, size: 44)))),
                 Padding(
                     padding: const EdgeInsets.all(18),
                     child: Column(

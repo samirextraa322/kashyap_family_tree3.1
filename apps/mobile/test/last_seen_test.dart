@@ -292,7 +292,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Namaste, Sita'), findsOneWidget);
-      expect(find.text('Kid Testperson'), findsOneWidget);
+      expect(find.text('Kid'), findsOneWidget);
       expect(find.text('Fictional gathering'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -424,7 +424,7 @@ void main() {
     await tester.pumpWidget(app(home(other)));
     await tester.pumpAndSettle();
     expect(find.text('Namaste, Sita'), findsNothing);
-    expect(find.text('Kid Testperson'), findsNothing);
+    expect(find.text('Kid'), findsNothing);
     expect(_stale, findsNothing);
   });
 

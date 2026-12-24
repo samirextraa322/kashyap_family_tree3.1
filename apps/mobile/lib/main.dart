@@ -16,6 +16,7 @@ import 'screens/personal_profile_onboarding.dart';
 import 'localization/launch_copy.dart';
 import 'widgets/appearance.dart';
 import 'widgets/keyboard_guard.dart';
+import 'widgets/look/quiet_loading.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -236,11 +237,12 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       builder: (context, child) => AppearanceScope(
           mode: _themeMode ?? ThemeMode.system,
           onSelected: _selectTheme,
-          child: SystemBars(child: KeyboardInsetGuard(child: child!))),
+          child: SystemBars(
+              child: KeyboardInsetGuard(child: ReadingScope(child: child!)))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: _loading ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+      home: _loading ? const StartPage()
         : _apiService.authToken != null
           ? AuthenticatorScreen(apiService: _apiService, child: () => _authenticatedSearch())
           : SignInScreen(apiService: _apiService, accountDeletionConfirmed: _accountDeleted,

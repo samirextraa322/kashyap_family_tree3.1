@@ -18,6 +18,7 @@ void main() {
       'card': c.surface,
       'sheet': c.sheet,
       'stone': c.stone,
+      'field': c.field,
     };
 
     test('$mode: words are at least 4.5:1', () {
@@ -35,6 +36,7 @@ void main() {
         'green on page': (c.green, c.background),
         'green on card': (c.green, c.surface),
         'green on stone': (c.green, c.stone),
+        'green on field': (c.green, c.field),
         'chosen segment': (c.text, c.raised),
         'white on the red button': (Colors.white, AppTheme.sindoor),
       };
@@ -52,6 +54,85 @@ void main() {
       }
     });
   }
+
+  // Seen on a cheap phone in sunlight: 1.10 and 1.07 melted together.
+  test('each kind of fill can be told from the page', () {
+    for (final (mode, c) in const [
+      ('light', AppColors.light),
+      ('dark', AppColors.dark),
+    ]) {
+      expect(_contrast(c.stone, c.background), greaterThanOrEqualTo(1.15),
+          reason: '$mode card');
+      expect(_contrast(c.field, c.background), greaterThanOrEqualTo(1.22),
+          reason: '$mode field');
+      expect(_contrast(c.softPeach, c.background), greaterThanOrEqualTo(1.28),
+          reason: '$mode chosen');
+      expect(_contrast(c.raised, c.stone), greaterThanOrEqualTo(1.15),
+          reason: '$mode button on a card');
+    }
+  });
+
+  test('buttons lying on a card keep readable words', () {
+    for (final (mode, theme) in [
+      ('light', AppTheme.light),
+      ('dark', AppTheme.dark),
+    ]) {
+      final style = AppTheme.onCard(theme).outlinedButtonTheme.style!;
+      for (final states in [<WidgetState>{}, {WidgetState.disabled}]) {
+        expect(
+            _contrast(style.foregroundColor!.resolve(states)!,
+                style.backgroundColor!.resolve(states)!),
+            greaterThanOrEqualTo(4.5),
+            reason: '$mode $states');
+      }
+    }
+  });
+
+  test('a chosen chip has red words on soft red', () {
+    for (final theme in [AppTheme.light, AppTheme.dark]) {
+      final chip = theme.chipTheme;
+      final words = WidgetStateProperty.resolveAs<Color?>(
+          chip.labelStyle!.color, {WidgetState.selected})!;
+      expect(_contrast(words, chip.selectedColor!), greaterThanOrEqualTo(4.5));
+      expect(chip.showCheckmark, isTrue);
+    }
+  });
+
+  test('one text scale: no letter gaps, three weights, nothing under 13', () {
+    for (final nepali in [false, true]) {
+      for (final brightness in Brightness.values) {
+        final t =
+            AppTheme.forLanguage(brightness, nepali: nepali).textTheme;
+        final all = [
+          t.displayLarge, t.displayMedium, t.displaySmall, //
+          t.headlineLarge, t.headlineMedium, t.headlineSmall,
+          t.titleLarge, t.titleMedium, t.titleSmall,
+          t.bodyLarge, t.bodyMedium, t.bodySmall,
+          t.labelLarge, t.labelMedium, t.labelSmall,
+        ];
+        for (final style in all) {
+          expect(style!.letterSpacing, 0);
+          expect(style.fontSize, greaterThanOrEqualTo(13));
+          expect(style.height, greaterThanOrEqualTo(nepali ? 1.35 : 1.2));
+          expect([FontWeight.w400, FontWeight.w600, FontWeight.w700],
+              contains(style.fontWeight));
+        }
+      }
+    }
+  });
+
+  test('at the largest setting reading text doubles and a name grows 1.5', () {
+    const scaler = ReadingScaler(TextScaler.linear(2));
+    expect(scaler.scale(17), 34);
+    expect(scaler.scale(26), 39);
+    var last = 0.0;
+    for (var size = 13.0; size <= 30; size++) {
+      expect(scaler.scale(size), greaterThan(last), reason: '$size');
+      last = scaler.scale(size);
+    }
+    expect(const ReadingScaler(TextScaler.noScaling).scale(30), 30);
+    expect(const ReadingScaler(TextScaler.linear(1.3)).scale(26), 26 * 1.3);
+  });
 
   // Light keeps the approved, softer field edge (about 1.6:1).
   test('dark: the edges of controls are at least 3:1', () {

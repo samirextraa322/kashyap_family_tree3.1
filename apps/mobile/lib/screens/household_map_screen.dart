@@ -5,6 +5,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class HouseholdMapScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -60,7 +61,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
           : null,
       title:Text(copy(ne:'परिवार बस्ने ठाउँ',en:'Family areas')),
     ),
-    body:_loading?const Center(child:CircularProgressIndicator()):PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा फेरि लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[
+    body:_loading?const LoadingRows.page():PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा फेरि लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[
       Text(copy(ne:'यहाँ घरको ठेगाना होइन, नजिकको ठाउँ मात्र देखिन्छ। फोनको लोकेसन चाहिँदैन।',en:'Shows general areas only, not home addresses. Your phone location is not used.')),
       const SizedBox(height: 12),
       if(_error!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(14)),child:Text(_error!,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent))),

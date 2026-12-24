@@ -94,10 +94,8 @@ class ShraddhaCard extends StatelessWidget {
         child: Text(value, textAlign: TextAlign.center, style: style));
 
     return Material(
-      color: context.colors.surface,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.colors.outline)),
+      color: context.colors.stone,
+      borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
@@ -178,10 +176,9 @@ class ShraddhaCard extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
           foregroundColor: context.colors.text,
-          backgroundColor: chosen ? context.colors.stone : null,
-          side: BorderSide(
-              color: chosen ? context.colors.text : context.colors.fieldOutline,
-              width: chosen ? 1.5 : 1),
+          // Quiet on purpose: no red here, the tick says which one is chosen.
+          backgroundColor:
+              chosen ? context.colors.field : context.colors.raised,
         ),
         onPressed: busy ? null : () => onReply!(value),
         icon: chosen ? const AppIcon(AppGlyph.check, size: 18) : null,
