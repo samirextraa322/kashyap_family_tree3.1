@@ -316,6 +316,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                   key: const Key('link-search'),
                   controller: _query,
                   enabled: !_busy,
+                  autofocus: true,
                   textInputAction: TextInputAction.search,
                   onChanged: _typed,
                   onSubmitted: (_) => _search(),

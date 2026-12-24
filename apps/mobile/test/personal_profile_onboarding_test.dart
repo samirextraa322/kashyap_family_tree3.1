@@ -44,14 +44,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Answers both steps and stops on the review step, with Save in view.
+  /// Answers both steps and stops with Save in view.
   Future<void> fill(WidgetTester tester) async {
     await tester.enterText(
         find.byKey(const Key('onboarding-name')), 'Fictional Member');
     await press(tester, 'onboarding-next');
     await tester.enterText(
         find.byKey(const Key('onboarding-birth')), '२०००-०२-२९');
-    await press(tester, 'onboarding-next');
     await tester.ensureVisible(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
   }
@@ -113,11 +112,8 @@ void main() {
       await press(tester, 'onboarding-next');
       await tester.enterText(
           find.byKey(const Key('onboarding-birth')), '2000-02-29');
-      await press(tester, 'onboarding-next');
       // Read from the letters, so there is nothing to check or show.
       expect(find.text('Name language'), findsNothing);
-      // The date stays in the calendar that was typed (AD here).
-      expect(find.textContaining('29 Feb 2000'), findsOneWidget);
       await press(tester, 'onboarding-save');
       expect(submitted!['nameLanguage'], language);
     });
@@ -135,20 +131,19 @@ void main() {
       ..setAuthToken('fictional-session');
     addTearDown(api.dispose);
     await render(tester, api);
-    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
     await press(tester, 'onboarding-next');
     expect(writes, 0);
     expect(find.textContaining('Full name is required'), findsOneWidget);
-    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
     await tester.enterText(
         find.byKey(const Key('onboarding-name')), 'Fictional Member');
     await press(tester, 'onboarding-next');
-    await press(tester, 'onboarding-next');
+    await press(tester, 'onboarding-save');
     expect(writes, 0);
     expect(
         find.textContaining('Enter your complete birth date'), findsOneWidget);
-    expect(find.text('2 of 3'), findsOneWidget);
-    expect(find.byKey(const Key('onboarding-save')), findsNothing);
+    expect(find.text('2 of 2'), findsOneWidget);
   });
 
   testWidgets('invalid Gregorian leap date is kept on the form and never sent',
@@ -165,7 +160,7 @@ void main() {
         find.byKey(const Key('onboarding-name')), 'Fictional Member');
     await press(tester, 'onboarding-next');
     await tester.enterText(birthField, '2001-02-29');
-    await press(tester, 'onboarding-next');
+    await press(tester, 'onboarding-save');
     expect(find.text('This date does not exist. Please check it.'), findsOneWidget);
     expect(tester.widget<TextFormField>(birthField).controller!.text,
         '2001-02-29');
@@ -186,9 +181,7 @@ void main() {
     expect(find.text('Home destination'), findsNothing);
     expect(find.text('Your family'), findsNothing);
     expect(find.textContaining('Profile was not saved'), findsOneWidget);
-    expect(find.text('Fictional Member'), findsOneWidget);
     // Back never loses an answer.
-    await press(tester, 'onboarding-back');
     expect(
         tester
             .widget<TextFormField>(find.byKey(const Key('onboarding-birth')))
@@ -515,7 +508,7 @@ void main() {
 
   for (final locale in const [Locale('en'), Locale('ne')]) {
     testWidgets(
-        'Onboarding review with arch photo renders at 360px and 1.5x text scale in ${locale.languageCode}',
+        'Onboarding birth date page renders at 360px and 1.5x text scale in ${locale.languageCode}',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -551,9 +544,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await press(tester, 'onboarding-next');
-      await press(tester, 'onboarding-next');
-      expect(find.text(locale.languageCode == 'ne' ? 'मेरो फोटो राख्नुहोस्' : 'Add my photo'),
-          findsOneWidget);
+      expect(find.byKey(const Key('onboarding-save')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

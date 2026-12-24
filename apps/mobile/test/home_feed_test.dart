@@ -759,7 +759,7 @@ void main() {
       expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
     });
 
-    testWidgets('unlinked user never requests /community/posts and shows While you wait + culture', (tester) async {
+    testWidgets('unlinked user never requests /community/posts and asks only to find yourself, with culture', (tester) async {
       final backend = _FakeBackend()
         ..linked = false
         ..culture = [
@@ -798,9 +798,10 @@ void main() {
         isFalse,
       );
       expect(find.text('Find yourself in the family tree'), findsOneWidget);
-      expect(find.text('While you wait'), findsOneWidget);
-      expect(find.text('Add your photo'), findsOneWidget);
-      expect(find.text('Turn on alerts'), findsOneWidget);
+      // One next step at a time: nothing else is asked before finding yourself.
+      expect(find.text('While you wait'), findsNothing);
+      expect(find.text('Add your photo'), findsNothing);
+      expect(find.text('Turn on alerts'), findsNothing);
       expect(find.text('A temple on the hill'), findsOneWidget);
       expect(find.text('Ask at home tonight'), findsOneWidget);
     });
@@ -888,6 +889,8 @@ void main() {
       ).first;
       await tester.scrollUntilVisible(dismiss, 300, scrollable: verticalScroll);
       expect(find.text('Who were Anil’s parents?'), findsOneWidget);
+      await tester.ensureVisible(dismiss);
+      await tester.pumpAndSettle();
       await tester.tap(dismiss);
       await tester.pumpAndSettle();
 

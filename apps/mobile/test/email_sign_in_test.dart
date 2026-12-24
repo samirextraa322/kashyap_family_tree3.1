@@ -13,19 +13,17 @@ import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 void main() {
   testWidgets('email entry requests and verifies through native email transport', (tester) async {
     final requests = <String>[];
+    final bodies = <Map<String, dynamic>>[];
     final store = MemorySessionStore();
     final api = GenealogyApiService(sessionStore: store, chatOutboxStore: MemoryChatOutboxStore(),
       client: MockClient((request) async {
         requests.add(request.url.path);
         final body = jsonDecode(request.body);
+        // Checked after: the sixth digit sends the request from inside typing.
+        bodies.add(body as Map<String, dynamic>);
         if (request.url.path == '/auth/email/request') {
-          expect(body, {'email': 'member@example.org'});
           return http.Response(jsonEncode({'otpSessionId': 'test-challenge'}), 200);
         }
-        expect(request.url.path, '/auth/email/native/verify');
-        expect(body['otpSessionId'], 'test-challenge');
-        expect(body['code'], '123456');
-        expect(body['deviceInfo']['platform'], 'android');
         return http.Response(jsonEncode({'accessToken': 'email-access', 'refreshToken': 'email-refresh'}), 200);
       }));
     var signedIn = false;
@@ -38,10 +36,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
+    // The sixth digit signs in; there is no second button to find.
     await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
-    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
-    await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
+    expect(bodies[0], {'email': 'member@example.org'});
+    expect(bodies[1]['otpSessionId'], 'test-challenge');
+    expect(bodies[1]['code'], '123456');
+    expect(bodies[1]['deviceInfo']['platform'], 'android');
     expect(signedIn, isTrue);
     expect(requests, ['/auth/email/request', '/auth/email/native/verify']);
     expect(store.value, contains('email-refresh'));
@@ -95,9 +96,6 @@ void main() {
       await tester.tap(submit);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
-      await tester.ensureVisible(submit);
-      await tester.pumpAndSettle();
-      await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(message), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());

@@ -259,9 +259,6 @@ void main() {
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('sign-in-code')), '654321');
-    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
 
     expect(signedIn, isFalse);
@@ -322,9 +319,6 @@ void main() {
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
-    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('new-password')), findsOneWidget);
@@ -380,9 +374,6 @@ void main() {
     await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
-    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sign-in-submit')));
     await tester.pumpAndSettle();
 
     expect(signedIn, isTrue);

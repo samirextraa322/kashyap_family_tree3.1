@@ -1159,7 +1159,11 @@ class HomeUnlinkedSection extends StatelessWidget {
     this.onTurnOnAlerts,
     this.onRefresh,
     this.elderQuestion,
+    this.onViewSentRequest,
   });
+
+  /// Set while a request to a relative is waiting for their answer.
+  final VoidCallback? onViewSentRequest;
 
   final String personName;
   final bool hasAvatar;
@@ -1178,8 +1182,16 @@ class HomeUnlinkedSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final showWaitActions = !hasAvatar || onTurnOnAlerts != null;
-    final headline = pending
+    final sent = !pending && onViewSentRequest != null;
+    // One next step at a time: finding yourself comes first. While someone
+    // else has to answer, there is one small thing to do meanwhile.
+    final showWaitActions =
+        (pending || sent) && (!hasAvatar || onTurnOnAlerts != null);
+    final headline = sent
+        ? copy(
+            ne: 'आफन्तको पुष्टि पर्खिँदै',
+            en: 'Waiting for your relative to confirm')
+        : pending
         ? (needsCorrection
             ? copy(
                 ne: 'समीक्षकले थप जानकारी माग्नुभएको छ',
@@ -1193,7 +1205,11 @@ class HomeUnlinkedSection extends StatelessWidget {
             ne: 'वंशावलीमा आफूलाई खोज्नुहोस्',
             en: 'Find yourself in the family tree',
           );
-    final body = pending
+    final body = sent
+        ? copy(
+            ne: 'उहाँले पुष्टि गरेपछि आफन्त र पारिवारिक समाचार यहाँ देखिनेछन्।',
+            en: 'Once they confirm, your relatives and family news will show here.')
+        : pending
         ? copy(
             ne: 'समीक्षा सकिएपछि आफन्त र पारिवारिक समाचार यहाँ देखिनेछन्।',
             en: 'Once reviewed, your relatives and family news will show here.',
@@ -1202,10 +1218,16 @@ class HomeUnlinkedSection extends StatelessWidget {
             ne: 'त्यसपछि आफन्त, जन्मदिन र पारिवारिक समाचार यहाँ देखिनेछन्।',
             en: 'Then your relatives, their birthdays and their news will show here.',
           );
-    final buttonLabel = pending
+    final buttonLabel = sent
+        ? copy(ne: 'अनुरोध हेर्नुहोस्', en: 'View request')
+        : pending
         ? copy(ne: 'समीक्षा स्थिति', en: 'View review status')
         : copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family');
-    final buttonAction = pending ? onViewVerification : onFindFamily;
+    final buttonAction = sent
+        ? onViewSentRequest
+        : pending
+            ? onViewVerification
+            : onFindFamily;
 
     return Column(
       key: const ValueKey('home-unlinked-view'),
@@ -1231,7 +1253,7 @@ class HomeUnlinkedSection extends StatelessWidget {
                   child: Text(buttonLabel),
                 ),
               ],
-              if (pending && onRefresh != null) ...[
+              if ((pending || sent) && onRefresh != null) ...[
                 const SizedBox(height: 6),
                 TextButton(
                   onPressed: onRefresh,
@@ -1266,7 +1288,7 @@ class HomeUnlinkedSection extends StatelessWidget {
               buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
               onPressed: onAddPhoto,
             ),
-          if (onTurnOnAlerts != null)
+          if (hasAvatar && onTurnOnAlerts != null)
             _UnlinkedActionCard(
               leading: Container(
                 width: 42,
@@ -1321,8 +1343,67 @@ class HomeUnlinkedSection extends StatelessWidget {
   }
 }
 
+/// The one next thing for a member in the tree to do. Gone once done.
+class HomeNextStep extends StatelessWidget {
+  const HomeNextStep.photo(
+      {super.key,
+      required this.name,
+      required this.onPressed,
+      required this.onLater})
+      : photo = true;
+  const HomeNextStep.parents(
+      {super.key, required this.onPressed, required this.onLater})
+      : photo = false,
+        name = '';
+
+  final bool photo;
+  final String name;
+  final VoidCallback onPressed, onLater;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _UnlinkedActionCard(
+          key: Key(photo ? 'home-next-photo' : 'home-next-parents'),
+          leading: photo
+              ? HeritageAvatar(
+                  name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
+              : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
+          title: photo
+              ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
+              : copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents'),
+          subtitle: photo
+              ? copy(
+                  ne: 'आफन्तले सजिलै चिन्नेछन्',
+                  en: 'So relatives know it is you')
+              : copy(
+                  ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
+                  en: 'Your family tree grows from here'),
+          buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
+          onPressed: onPressed,
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            key: const Key('home-next-later'),
+            style: TextButton.styleFrom(
+                foregroundColor: context.colors.muted,
+                minimumSize: const Size(48, 48)),
+            onPressed: onLater,
+            child: Text(copy(ne: 'अहिले होइन', en: 'Not now')),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _UnlinkedActionCard extends StatelessWidget {
   const _UnlinkedActionCard({
+    super.key,
     required this.leading,
     required this.title,
     required this.subtitle,

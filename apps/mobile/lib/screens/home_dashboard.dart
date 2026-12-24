@@ -26,8 +26,9 @@ import 'home/home_feed_models.dart';
 import 'home/home_feed_slivers.dart';
 import 'home/tree_gap_store.dart';
 import 'home_cards.dart';
+import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
-import 'profile_privacy_screen.dart';
+import 'my_photo_screen.dart';
 
 class HomeDashboard extends StatefulWidget {
   final GenealogyApiService api;
@@ -103,6 +104,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   Map<String, dynamic>? _profile;
   FamilyDatesLoadResult? _dates;
   List<PersonSummary> _family = [];
+
+  /// Null until the server has said whether a parent is recorded.
+  bool? _hasParent;
   bool _profileFailed = false;
   /// When the profile and the dates on screen came from the server.
   DateTime? _profileAt, _datesAt;
@@ -155,6 +159,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _profile = null;
         _dates = null;
         _family = [];
+        _hasParent = null;
         _claimStatus = null;
         _profileStale = false;
         _datesStale = false;
@@ -225,10 +230,11 @@ class _HomeDashboardState extends State<HomeDashboard>
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
-        final family = await loadCloseFamily(widget.api, id);
+        final me = await widget.api.getPerson(id);
         if (!_current) return;
         setState(() {
-          _family = family;
+          _hasParent = me.parents.isNotEmpty;
+          _family = closeFamilyOf(me);
           _profileAt = DateTime.now();
           _profileStale = false;
         });
@@ -555,6 +561,25 @@ class _HomeDashboardState extends State<HomeDashboard>
     final myPersonIdStr = personId is String && personId.isNotEmpty
         ? personId
         : null;
+    // Find myself (not linked), then photo, then parents: one at a time.
+    final sentRequest = _feed.outgoingLinks
+        .any((link) => link.open && link.viewerSide == 'child');
+    final Widget? nextStep = !(authenticated && linked)
+        ? null
+        : _profile!.containsKey('avatarAssetId') &&
+                _profile!['avatarAssetId'] == null &&
+                _feed.promptDue('next:photo')
+            ? HomeNextStep.photo(
+                name: name,
+                onPressed: _addPhoto,
+                onLater: () => _feed.dismissTreeGap('next:photo'))
+            : _hasParent == false &&
+                    !sentRequest &&
+                    _feed.promptDue('next:parents')
+                ? HomeNextStep.parents(
+                    onPressed: () => _addParents(personId),
+                    onLater: () => _feed.dismissTreeGap('next:parents'))
+                : null;
     final feedCallbacks = HomeFeedCallbacks(
       onCompose: _composePost,
       onOpenComments: _openPostComments,
@@ -610,9 +635,16 @@ class _HomeDashboardState extends State<HomeDashboard>
             onViewVerification: widget.onViewVerification,
             onReadArticle: _readCultureArticle,
             onTurnOnAlerts: widget.onTurnOnAlerts,
+            onViewSentRequest: sentRequest ? _openLinkRequestsAndRefresh : null,
             onRefresh: _checkingFamily ? null : _refreshDashboard,
           )));
     } else {
+      if (nextStep != null) {
+        topBlocks.add(Padding(
+            key: const ValueKey('home-next-step'),
+            padding: const EdgeInsets.only(bottom: 12),
+            child: nextStep));
+      }
       for (final entry in homeSections) {
         if (!entry.visible) continue;
         final Widget? section = switch (entry.section) {
@@ -962,8 +994,22 @@ class _HomeDashboardState extends State<HomeDashboard>
     await Navigator.push(
         context,
         MaterialPageRoute<void>(
-            builder: (_) => ProfilePrivacyScreen(apiService: widget.api)));
+            builder: (_) => MyPhotoScreen(
+                api: widget.api,
+                initialAsset: _profile?['avatarAssetId'] as String?)));
     if (_current) await _loadProfile();
+  }
+
+  Future<void> _addParents(String personId) async {
+    if (!_current) return;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<String>(
+            builder: (_) => LinkRequestCreateScreen(
+                api: widget.api, ownPersonId: personId)));
+    if (!_current) return;
+    await Future.wait(
+        [_loadProfile(), _feed.loadLinkRequests(force: true)]);
   }
 
   void _openLinkRequests() {

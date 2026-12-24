@@ -169,6 +169,8 @@ class _FamilyStepState extends State<FamilyStep> {
                     copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add a parent'),
                   ),
                 ),
+                // Only someone already in the tree can add a child.
+                if (widget.canAddChild) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   key: const Key('family-step-child'),
@@ -178,26 +180,13 @@ class _FamilyStepState extends State<FamilyStep> {
                     side: BorderSide.none,
                     minimumSize: size,
                   ),
-                  onPressed: widget.canAddChild && !_opening
-                      ? () => _add(child: true)
-                      : null,
+                  onPressed: _opening ? null : () => _add(child: true),
                   icon: const Icon(Icons.child_care),
                   label: Text(
                     copy(ne: 'सन्तान थप्नुहोस्', en: 'Add a child'),
                   ),
                 ),
-                if (!widget.canAddChild)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      copy(
-                        ne: 'तपाईं वंशावलीमा जोडिएपछि सन्तान थप्न सकिन्छ।',
-                        en: 'You can add a child after you are in the family tree.',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
+                ],
                 const SizedBox(height: 16),
                 TextButton.icon(
                   key: const Key('family-step-skip'),

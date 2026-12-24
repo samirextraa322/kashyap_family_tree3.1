@@ -407,6 +407,8 @@ class _SignInScreenState extends State<SignInScreen> {
       key: Key(_email ? 'sign-in-email' : 'sign-in-phone'),
       controller: _destination,
       enabled: !_busy,
+      // Alone on its page: the keyboard opens by itself.
+      autofocus: _usePasswordMode && !isPasswordStep && _destination.text.isEmpty,
       keyboardType: _email ? TextInputType.emailAddress : TextInputType.phone,
       textInputAction:
           isPasswordStep ? TextInputAction.next : TextInputAction.go,
@@ -659,6 +661,7 @@ class _SignInScreenState extends State<SignInScreen> {
           key: const Key('new-password'),
           controller: _newPassword,
           enabled: !_busy,
+          autofocus: true,
           obscureText: _obscureNewPassword,
           autocorrect: false,
           enableSuggestions: false,
@@ -741,6 +744,11 @@ class _SignInScreenState extends State<SignInScreen> {
           key: const Key('sign-in-code'),
           controller: _code,
           enabled: !_busy,
+          autofocus: true,
+          // Six digits are the whole code: no button needed.
+          onChanged: (value) {
+            if (value.trim().length == 6) _submit();
+          },
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
           textAlign: TextAlign.center,
@@ -814,7 +822,20 @@ class _SignInScreenState extends State<SignInScreen> {
             _SignInStep.choosePassword => copy(ne: 'सेभ गर्नुहोस्', en: 'Save'),
           };
 
-    return Scaffold(
+    // The phone's Back goes to the page before, keeping what was typed.
+    final VoidCallback? back = switch (_step) {
+      _SignInStep.codeVerify => _changeDestination,
+      _SignInStep.codeRequest when _usePasswordMode => _backToPassword,
+      // Already signed in by now: Back means "Later".
+      _SignInStep.choosePassword => _finishSignIn,
+      _ => null,
+    };
+    return PopScope(
+      canPop: back == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) back?.call();
+      },
+      child: Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: showWelcomeChrome
           ? null
@@ -1055,6 +1076,6 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

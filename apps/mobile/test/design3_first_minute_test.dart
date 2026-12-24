@@ -152,11 +152,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('after the other person confirms'),
         findsOneWidget);
-    expect(
-        tester
-            .widget<OutlinedButton>(find.byKey(const Key('family-step-child')))
-            .onPressed,
-        isNull);
+    // Not offered at all until the person is in the tree.
+    expect(find.byKey(const Key('family-step-child')), findsNothing);
     await press(tester, const Key('family-step-parent'));
     expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
     expect(find.byKey(const Key('link-search')), findsOneWidget);
@@ -222,7 +219,8 @@ void main() {
         await press(tester, const Key('onboarding-next'));
         await tester.enterText(
             find.byKey(const Key('onboarding-birth')), '2000-02-29');
-        await press(tester, const Key('onboarding-next'));
+        // Let the field finish bringing itself into view before scrolling on.
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         await press(tester, const Key('onboarding-save'));
         expect(find.byType(FamilyStep), findsOneWidget);
