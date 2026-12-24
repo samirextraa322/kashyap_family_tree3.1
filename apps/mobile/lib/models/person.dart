@@ -75,6 +75,7 @@ class PersonSummary {
   final int? generation;
   final String? branchId;
   final String? branchName;
+  final String? branchNameEnglish;
   final int? birthYearBs;
   final int? birthYearAd;
   final int? deathYearBs;
@@ -104,6 +105,7 @@ class PersonSummary {
     this.generation,
     this.branchId,
     this.branchName,
+    this.branchNameEnglish,
     this.birthYearBs,
     this.birthYearAd,
     this.deathYearBs,
@@ -121,6 +123,13 @@ class PersonSummary {
   String get fullNameNepali => primaryNameNepali;
   String? get fullNameEnglish => primaryNameEnglish;
   String? get branchNameNepali => branchName;
+
+  /// The branch in the chosen language; the Nepali name when there is no other.
+  String? branchDisplayName(bool nepali) {
+    final english = branchNameEnglish?.trim() ?? '';
+    final name = nepali || english.isEmpty ? branchName?.trim() : english;
+    return name == null || name.isEmpty ? null : name;
+  }
 
   /// The name in the chosen language, or the other one when it is missing.
   String displayName(bool nepali) {
@@ -163,6 +172,7 @@ class PersonSummary {
       generation: json['generation'],
       branchId: json['branchId'],
       branchName: json['branchName'] ?? json['branchNameNepali'],
+      branchNameEnglish: json['branchNameEnglish'],
       birthYearBs: json['birthYearBs'],
       birthYearAd: json['birthYearAd'],
       deathYearBs: json['deathYearBs'],
@@ -203,7 +213,6 @@ class PersonDetail extends PersonSummary {
   final List<SpouseRelation> spouses;
   final List<ChildRelation> children;
   final String? canonicalPersonId;
-  final String? branchNameEnglish;
 
   PersonDetail({
     required super.id,
@@ -214,6 +223,7 @@ class PersonDetail extends PersonSummary {
     super.generation,
     super.branchId,
     super.branchName,
+    super.branchNameEnglish,
     super.birthYearBs,
     super.birthYearAd,
     super.deathYearBs,
@@ -248,7 +258,6 @@ class PersonDetail extends PersonSummary {
     this.spouses = const [],
     this.children = const [],
     this.canonicalPersonId,
-    this.branchNameEnglish,
   });
 
   factory PersonDetail.fromJson(Map<String, dynamic> json) {
@@ -274,6 +283,7 @@ class PersonDetail extends PersonSummary {
       generation: json['generation'],
       branchId: json['branchId'],
       branchName: json['branchName'] ?? json['branchNameNepali'],
+      branchNameEnglish: json['branchNameEnglish'],
       birthYearBs: json['birthYearBs'],
       birthYearAd: json['birthDateBsOnly'] == true ? null : json['birthYearAd'],
       deathYearBs: json['deathYearBs'],
@@ -312,7 +322,6 @@ class PersonDetail extends PersonSummary {
       spouses: spousesList,
       children: childrenList,
       canonicalPersonId: json['canonicalPersonId'],
-      branchNameEnglish: json['branchNameEnglish'],
     );
   }
 }

@@ -242,6 +242,8 @@ export interface PersonSearchItemDto {
   generation: number;
   branchId: string;
   branchName: string;
+  /** `branchName` is the Nepali name; this is the English one. */
+  branchNameEnglish?: string;
   birthYearBs?: number;
   deathYearBs?: number;
   moolGhar?: string;

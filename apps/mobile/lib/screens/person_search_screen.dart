@@ -685,8 +685,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                                 style:
                                     Theme.of(context).textTheme.bodySmall),
                           if ([
-                                if (person.branchName?.isNotEmpty == true)
-                                  person.branchName!,
+                                if (person.branchDisplayName(usesNepali)
+                                    case final branch?)
+                                  branch,
                                 if (person.generation case final generation?)
                                   copy(
                                       ne: 'पुस्ता ${context.bsNumber(generation)}',

@@ -419,6 +419,7 @@ export class PersonRepository {
         COALESCE(ne.full_name, en.full_name, 'अज्ञात') as primary_name_nepali,
         COALESCE(en.full_name, ne.full_name, 'Unknown') as primary_name_english,
         b.name_nepali as branch_name,
+        b.name_english as branch_name_english,
         ${searchScoreSql}
       FROM persons p
       -- A Person has one primary name overall in some records, so take each language's best name,
@@ -444,6 +445,7 @@ export class PersonRepository {
       generation: r.generation,
       branchId: r.branch_id || undefined,
       branchName: r.branch_name || undefined,
+      branchNameEnglish: r.branch_name_english || undefined,
       birthYearBs: r.birth_year_bs ? Number(r.birth_year_bs) : undefined,
       dobVisibility: r.dob_visibility, // Read and dropped by the privacy engine.
       deathYearBs: r.death_year_bs ? Number(r.death_year_bs) : undefined,
