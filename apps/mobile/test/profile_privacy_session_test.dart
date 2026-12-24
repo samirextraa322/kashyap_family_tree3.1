@@ -71,7 +71,7 @@ class SessionProfileApi extends GenealogyApiService {
 }
 
 const saveLabel = 'Save changes';
-const sessionLabel = 'Your session changed. Sign in and reopen your profile.';
+const sessionLabel = 'Your sign-in changed. Sign in and reopen your profile.';
 const successLabel = 'Changes saved.';
 
 void expectExpired(WidgetTester tester) {

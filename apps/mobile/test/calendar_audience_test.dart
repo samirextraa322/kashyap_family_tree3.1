@@ -41,7 +41,7 @@ void main(){
   await tester.tap(find.byKey(const Key('audience-check')));await tester.pump();api.setAuthToken('new-login');
   pending.complete(jsonResponse({'previewId':'old-preview','selection':{'type':'BRANCH','branchId':'branch-1'},'expiresAt':DateTime.now().add(const Duration(minutes:10)).toIso8601String(),
    'recipientCount':1,'recipients':[{'name':'Old account recipient'}]},201));await tester.pumpAndSettle();
-  expect(find.text('Old account recipient'),findsNothing);expect(find.byKey(const Key('audience-use')),findsNothing);expect(find.textContaining('Session changed'),findsOneWidget);
+  expect(find.text('Old account recipient'),findsNothing);expect(find.byKey(const Key('audience-use')),findsNothing);expect(find.textContaining('Your sign-in changed'),findsOneWidget);
  });
 
  Future<GenealogyApiService> open(WidgetTester tester,List<Map<String,dynamic>> sent,http.Response Function() answer,void Function(Map<String,dynamic>?) done)async{

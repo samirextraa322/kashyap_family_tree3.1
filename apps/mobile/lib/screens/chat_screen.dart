@@ -1173,7 +1173,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   Text(
                     context.launchText(
                       ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
-                      en: 'Tithi-based · date conversion unavailable',
+                      en: 'Tithi date',
                     ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),

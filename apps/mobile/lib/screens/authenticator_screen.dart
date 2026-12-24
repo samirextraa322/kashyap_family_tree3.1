@@ -77,7 +77,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
     // set one up: say so plainly instead of offering a code box.
     if (widget.manageCredentials && _status?['enrolled'] == false && _status?['eligible'] != true) {
       return Scaffold(
-        appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Security verification'))),
+        appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Extra sign-in check'))),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(copy(ne: 'तपाईंको खातामा अतिरिक्त सुरक्षा बन्द छ।', en: 'Extra security is off for your account.')),
           const SizedBox(height: 16),
@@ -95,7 +95,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
             ? copy(ne: 'प्रमाणीकरण असफल भयो। कोड जाँच्नुहोस् वा पछि प्रयास गर्नुहोस्।', en: 'Verification failed. Check the code or retry later.')
             : null;
     return Scaffold(
-      appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Security verification')), actions: [
+      appBar: AppBar(title: Text(copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Extra sign-in check')), actions: [
         IconButton(tooltip: copy(ne: 'साइन आउट', en: 'Sign out'), onPressed: _busy ? null : () async {
           try { await widget.apiService.logout(); } catch (_) { /* Local session is cleared by the service. */ }
         }, icon: const Icon(Icons.logout)),

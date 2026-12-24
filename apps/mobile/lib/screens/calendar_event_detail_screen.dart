@@ -52,11 +52,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         ),
       'rsvpFailed' => copy(
           ne: 'उपस्थिति सुरक्षित भएन। फेरि लोड गर्नुहोस्।',
-          en: 'RSVP not confirmed. Reload before retrying.',
+          en: 'We could not save your reply. Refresh, then try again.',
         ),
       'actionFailed' => copy(
           ne: 'कार्य पुष्टि भएन। पुनः लोड गर्नुहोस्।',
-          en: 'Action unconfirmed. Reload.',
+          en: 'That may not have worked. Refresh to check.',
         ),
       'organizerUnavailable' => copy(
           ne: 'आयोजकसँग कुराकानी उपलब्ध छैन।',
@@ -290,7 +290,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         actions: [
           IconButton(
               tooltip:
-                  copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Reload event'),
+                  copy(ne: 'कार्यक्रम पुनः लोड गर्नुहोस्', en: 'Refresh'),
               style: round,
               onPressed: _busy || !calendarSessionCurrent ? null : _load,
               icon: const Icon(Icons.refresh)),

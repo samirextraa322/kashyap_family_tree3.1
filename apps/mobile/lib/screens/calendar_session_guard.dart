@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../services/genealogy_api_service.dart';
 
 String calendarSessionChangedMessage({bool nepali = false}) => nepali
-    ? 'सत्र बदलियो। पात्रो फेरि खोल्नुहोस्'
-    : 'Session changed; reopen the calendar';
+    ? 'तपाईंको साइन इन बदलियो। पात्रो फेरि खोल्नुहोस्'
+    : 'Your sign-in changed. Open the calendar again';
 
 /// A route belongs to the session which opened it. Access-token rotation does
 /// not change that session; replacement sign-in, restore and logout do.

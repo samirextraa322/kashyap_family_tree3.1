@@ -7,7 +7,7 @@ const _accountDeletionLabelsNe = <String, String>{
   'confirm': 'हो, मेरो खाता हटाउनुहोस्',
   'delete': 'खाता हटाउनुहोस्',
   'unconfirmed': 'नतिजा पुष्टि भएन। आफ्नो खाता स्थिति जाँच्नुहोस्।',
-  'session': 'सत्र परिवर्तन भयो। फेरि साइन इन गर्नुहोस्।',
+  'session': 'तपाईंको साइन इन बदलियो। फेरि साइन इन गर्नुहोस्।',
   'done': 'खाता हटाइयो; वंशवृक्ष सुरक्षित छ।',
   'return': 'साइन इनमा फर्कनुहोस्',
 };
@@ -22,7 +22,7 @@ const _accountDeletionLabelsEn = <String, String>{
   'delete': 'Delete account',
   'unconfirmed':
       'Outcome unconfirmed. Check your account status before trying again.',
-  'session': 'Session changed. Sign in again.',
+  'session': 'Your sign-in changed. Sign in again.',
   'done': 'Your account is deleted. The family tree is safe.',
   'return': 'Return to sign in',
 };

@@ -156,7 +156,7 @@ void main() {
         {'id': 'event', 'title': 'Old private event', 'canManage': true});
     await tester.pumpAndSettle();
     expect(find.text('Old private event'), findsNothing);
-    expect(find.textContaining('Session changed'), findsOneWidget);
+    expect(find.textContaining('Your sign-in changed'), findsOneWidget);
   });
   testWidgets('malformed detail cannot display cached or invented event fields',
       (tester) async {

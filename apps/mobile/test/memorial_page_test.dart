@@ -321,7 +321,7 @@ void main() {
 
       expect(find.text(_biographySample), findsNothing);
       expect(
-        find.text('Your session changed. Reopen this memorial page.'),
+        find.text('Your sign-in changed. Reopen this memorial page.'),
         findsOneWidget,
       );
     });
@@ -607,7 +607,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Your session changed. Reopen this form.'),
+        find.text('Your sign-in changed. Reopen this form.'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('memorial-birth-date-ad')), findsNothing);

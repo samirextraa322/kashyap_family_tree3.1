@@ -280,8 +280,8 @@ class _MemorialPageState extends State<MemorialPage> {
         ),
       _MemorialLoadState.sessionChanged => _MemorialStatusView(
           message: context.launchText(
-            ne: 'सत्र बदलियो। यो स्मृति पृष्ठ फेरि खोल्नुहोस्।',
-            en: 'Your session changed. Reopen this memorial page.',
+            ne: 'तपाईंको साइन इन बदलियो। यो स्मृति पृष्ठ फेरि खोल्नुहोस्।',
+            en: 'Your sign-in changed. Reopen this memorial page.',
           ),
         ),
       _MemorialLoadState.offline => _MemorialStatusView(

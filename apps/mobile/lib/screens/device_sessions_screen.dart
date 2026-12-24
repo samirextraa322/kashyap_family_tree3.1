@@ -21,8 +21,8 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     final copy = context.launchText;
     return switch (_errorKey) {
       'unavailable' => copy(ne: 'उपकरण सूची अनुपलब्ध छ।', en: 'Device list unavailable. Refresh to retry.'),
-      'actionFailed' => copy(ne: 'कार्य पुष्टि भएन। सूची ताजा गर्नुहोस्।', en: 'Action unconfirmed. Refresh the list before retrying.'),
-      'logoutAllFailed' => copy(ne: 'सबै सत्र बन्द भएको पुष्टि भएन।', en: 'Global logout unconfirmed.'),
+      'actionFailed' => copy(ne: 'कार्य पुष्टि भएन। सूची ताजा गर्नुहोस्।', en: 'That may not have worked. Refresh the list to check.'),
+      'logoutAllFailed' => copy(ne: 'सबै सत्र बन्द भएको पुष्टि भएन।', en: 'We could not sign out every device. Please try again.'),
       _ => null,
     };
   }

@@ -72,7 +72,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
     return switch (_errorKey) {
-      'sessionChanged' => copy(ne: 'सत्र बदलियो', en: 'Session changed'),
+      'sessionChanged' => copy(ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'),
       'unavailable' => copy(
           ne: 'अनुरोध उपलब्ध छैन वा अनुमति छैन।',
           en: 'Request unavailable or access denied.',
@@ -96,7 +96,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         ),
       'resubmitFailed' => copy(
           ne: 'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्।',
-          en: 'Resubmission unconfirmed. Reload current status.',
+          en: 'That may not have been sent. Refresh to check.',
         ),
       _ => null,
     };
@@ -352,7 +352,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                           },
                     icon: const Icon(Icons.list)),
               IconButton(
-                  tooltip: copy(ne: 'अनुरोध पुनः लोड गर्नुहोस्', en: 'Reload requests'),
+                  tooltip: copy(ne: 'अनुरोध पुनः लोड गर्नुहोस्', en: 'Refresh'),
                   onPressed: _busy || !_current ? null : _load,
                   icon: const Icon(Icons.refresh))
             ]),
@@ -395,7 +395,6 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)
               Text(row['reviewNotes'] as String),
-            Text('${copy(ne: 'अनुरोध संस्करण', en: 'Request version')}: ${row['version']}'),
             if (editable) ...[
               if (_namedRelativeProposal(row['type'])) ...[
                 if (!_existingRelative(
@@ -403,7 +402,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                   if (_parentProposal(row['type']))
                     Text(copy(
                         ne: 'जैविक अभिभावकको प्रस्ताव',
-                        en: 'Biological-parent proposal')),
+                        en: 'Adding a birth parent')),
                   TextField(
                       key: ValueKey(
                           'proposal-${_relativeKey(row['type'])}-nepali'),
@@ -508,13 +507,13 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             if (_parentProposal(row['type']) && !_supportedParentShape(row))
               Text(copy(
                   ne: 'यो सम्बन्ध प्रस्तावको प्रकार यहाँ संशोधन गर्न मिल्दैन। प्रशासनसँग समन्वय गर्नुहोस्।',
-                  en: 'This legacy relationship shape requires administrative coordination; biological-parent correction is unavailable.')),
+                  en: 'This request cannot be corrected here. Please ask your family admin.')),
             if (!_correctableTypes.contains(row['type']) &&
                 {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}
                     .contains(row['status']))
               Text(copy(
                   ne: 'यो प्रस्ताव प्रकारको संशोधन प्रशासनिक पोर्टलमा समन्वय गर्नुहोस्।',
-                  en: 'Coordinate correction of this proposal type through the administration portal.')),
+                  en: 'This kind of request cannot be corrected here. Please ask your family admin.')),
           ],
         ]));
   }

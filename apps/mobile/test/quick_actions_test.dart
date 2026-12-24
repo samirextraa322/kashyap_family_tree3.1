@@ -53,11 +53,39 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('family-date-choose')));
     await _tap(tester, find.text('OK').last);
     await _tap(tester, find.text(calendarLabels()['save']!));
+    expect(find.text('Event saved. Tell your family.'), findsOneWidget);
+    expect(find.textContaining('Fictional picnic'), findsWidgets);
+    await _tap(tester, find.byKey(const ValueKey('event-card-close')));
     final posts = calls.where((call) => call.method == 'POST').toList();
     expect(posts, hasLength(1));
     expect((jsonDecode(posts.single.body) as Map)['title'], 'Fictional picnic');
     expect(created, 'event-new');
     expect(find.text('Add').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a private event is saved without offering to share it',
+      (tester) async {
+    final api = _api([]);
+    String? created;
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => Scaffold(
+                body: TextButton(
+                    onPressed: () async =>
+                        created = await addCalendarEvent(context, api),
+                    child: const Text('Add'))))));
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('calendar-title')), 'Fictional secret');
+    await _tap(tester, find.byKey(const ValueKey('calendar-datetime')));
+    await _tap(tester, find.byKey(const ValueKey('family-date-choose')));
+    await _tap(tester, find.text('OK').last);
+    await _tap(tester, find.byKey(const ValueKey('calendar-private-event')));
+    await _tap(tester, find.text(calendarLabels()['save']!));
+    expect(created, 'event-new');
+    expect(find.text('Event saved. Tell your family.'), findsNothing);
+    expect(find.textContaining('Fictional secret'), findsNothing);
   });
 
   testWidgets('leaving the add form returns to the same screen',

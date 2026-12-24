@@ -194,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes, 0);
     expect(find.byKey(const ValueKey('spouse-nepali-name')), findsNothing);
-    expect(find.text('Session changed'), findsOneWidget);
+    expect(find.text('Your sign-in changed'), findsOneWidget);
   });
   testWidgets(
       'duplicate retained submission sends once while spouse request is pending',

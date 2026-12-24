@@ -62,7 +62,7 @@ const _calendarLabelsEn = <String, String>{
   'editFailed': 'Could not save this event.',
   'reloadRequired':
       'Draft retained here. Reload and review the current event before editing again.',
-  'closeReload': 'Discard draft and reload',
+  'closeReload': 'Close without saving',
   'time': 'Date and time',
   'reminder': 'Reminder one hour before',
   'save': 'Save',

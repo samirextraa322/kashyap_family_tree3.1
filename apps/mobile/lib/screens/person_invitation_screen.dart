@@ -125,7 +125,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
       return Scaffold(
           body: Center(
               child: Text(context.launchText(
-                  ne: 'सत्र बदलियो', en: 'Session changed'))));
+                  ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
     }
     final copy = context.launchText;
     return Scaffold(

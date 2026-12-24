@@ -49,7 +49,7 @@ void main() {
   addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarRecurrenceScreen(api:api)));await tester.pump();
   api.setAuthToken(token('other'));pending.complete({'items':[rule('PENDING')],'nextAfter':null});
-  await tester.pumpAndSettle();expect(find.text('Fictional date evidence'),findsNothing);expect(find.textContaining('Session changed'),findsOneWidget);
+  await tester.pumpAndSettle();expect(find.text('Fictional date evidence'),findsNothing);expect(find.textContaining('Your sign-in changed'),findsOneWidget);
   await tester.pumpWidget(const SizedBox());
  });
 }

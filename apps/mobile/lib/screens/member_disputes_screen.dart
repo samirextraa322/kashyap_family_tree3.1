@@ -28,9 +28,9 @@ const _disputeLabelsEn = <String, String>{
   'resolve': 'Resolve original submission',
   'closeConfirm':
       'Recover a recorded dispute; otherwise permanently close this submission. Existing disputes are never withdrawn.',
-  'refresh': 'Reload dispute status',
+  'refresh': 'Refresh',
   'older': 'Older disputes',
-  'unavailable': 'Unconfirmed; retry the original request or reload status.',
+  'unavailable': 'That may not have been sent. Try again or refresh.',
 };
 
 Map<String, String> disputeLabels({bool nepali = false}) =>

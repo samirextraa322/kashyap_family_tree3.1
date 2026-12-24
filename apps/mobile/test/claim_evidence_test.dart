@@ -73,7 +73,7 @@ void main(){
 
   await tap(t, find.text('Open my requests'));
   expect(find.byType(MyClaimsScreen), findsOneWidget);
-  expect(find.text('Submission unconfirmed'), findsOneWidget);
+  expect(find.text('We could not check if it was sent'), findsOneWidget);
   expect(find.textContaining('private-duplicate-detail'), findsNothing);
   expect(api.hasPendingProfileClaim, isTrue);
   expect(paths, ['POST /claims', 'GET /claims/mine']);

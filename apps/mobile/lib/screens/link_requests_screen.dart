@@ -488,7 +488,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       return Scaffold(
           body: Center(
               child:
-                  Text(copy(ne: 'सत्र बदलियो।', en: 'Your session changed.'))));
+                  Text(copy(ne: 'तपाईंको साइन इन बदलियो।', en: 'Your sign-in changed.'))));
     }
     final incoming = _incoming.where((r) => r.open).toList();
     final outgoing = _outgoing.where((r) => r.open).toList();

@@ -182,7 +182,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
       return Scaffold(
           body: Center(
               child:
-                  Text(copy(ne: 'सत्र बदलियो।', en: 'Your session changed.'))));
+                  Text(copy(ne: 'तपाईंको साइन इन बदलियो।', en: 'Your sign-in changed.'))));
     }
     final selected = _selected;
     Widget choice(String key, String label, bool picked, VoidCallback pick) =>

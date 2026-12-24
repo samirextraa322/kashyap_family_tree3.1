@@ -227,7 +227,7 @@ void main() {
     expect(writes, 0);
     expect(find.text('Private draft'), findsNothing);
     expect(find.byKey(const ValueKey('proposal-spouse-nepali')), findsNothing);
-    expect(find.textContaining('Session changed'), findsOneWidget);
+    expect(find.textContaining('Your sign-in changed'), findsOneWidget);
   });
 
   testWidgets('foreign spouse request detail never exposes correction controls',

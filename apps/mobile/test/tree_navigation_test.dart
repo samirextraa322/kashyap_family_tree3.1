@@ -171,7 +171,7 @@ void main() {
     pending.complete(node('private-before-switch'));
     await tester.pumpAndSettle();
     expect(find.text('private-before-switch'), findsNothing);
-    expect(find.textContaining('Session changed'), findsOneWidget);
+    expect(find.textContaining('Your sign-in changed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     api.response = (_) async => node('private-loaded');
     await tester.pumpWidget(screen(api));
@@ -180,7 +180,7 @@ void main() {
     api.setAuthToken(null);
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('private-loaded'), findsNothing);
-    expect(find.textContaining('Session changed'), findsOneWidget);
+    expect(find.textContaining('Your sign-in changed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

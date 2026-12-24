@@ -88,7 +88,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           link(
             Icons.security_outlined,
-            copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Security verification'),
+            copy(ne: 'सुरक्षा प्रमाणीकरण', en: 'Extra sign-in check'),
             () => Navigator.push(context, securityRoute(api)),
           ),
           link(

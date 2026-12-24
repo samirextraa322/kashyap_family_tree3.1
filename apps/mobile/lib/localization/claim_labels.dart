@@ -29,7 +29,7 @@ const _claimLabelsNe = <String, String>{
   'check': 'मेरो अनुरोध हेर्नुहोस्',
   'retry': 'फेरि पठाउनुहोस्',
   'retained': 'मूल विवरण राखिएको छ',
-  'session': 'सत्र बदलियो। दाबी फेरि खोल्नुहोस्',
+  'session': 'तपाईंको साइन इन बदलियो। दाबी फेरि खोल्नुहोस्',
 };
 
 const _claimLabelsEn = <String, String>{
@@ -47,13 +47,13 @@ const _claimLabelsEn = <String, String>{
   'submitted': 'Claim recorded; check current review status',
   'unconfirmed': 'We could not tell if your request arrived. Send the same request again.',
   'resubmit': 'Resubmit correction',
-  'resubmitUnconfirmed': 'Correction unconfirmed; reload status',
-  'reloadBeforeCorrection': 'Reload current status before another correction',
+  'resubmitUnconfirmed': 'That may not have been sent. Refresh to check',
+  'reloadBeforeCorrection': 'Refresh before sending another correction',
   'additionalEvidence': 'Additional evidence',
   'evidenceCategory': 'What is it?',
   'evidenceRetained': 'Previously submitted evidence is retained',
   'statusTitle': 'Current claim status',
-  'statusRefresh': 'Reload status',
+  'statusRefresh': 'Refresh',
   'statusUnavailable': 'Claim status unavailable; retry',
   'correctionReview':
       'The reviewer requested corrections; read the instructions below',
@@ -63,7 +63,7 @@ const _claimLabelsEn = <String, String>{
   'check': 'See my request',
   'retry': 'Send again',
   'retained': 'Original draft retained; retry the same submission',
-  'session': 'Session changed; reopen claim',
+  'session': 'Your sign-in changed. Open this page again.',
 };
 
 Map<String, String> claimLabels({bool nepali = false}) =>

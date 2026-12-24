@@ -334,8 +334,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(copy(
-            ne: 'सत्र बदलियो। फेरि साइन इन गरेर प्रोफाइल खोल्नुहोस्।',
-            en: 'Your session changed. Sign in and reopen your profile.',
+            ne: 'तपाईंको साइन इन बदलियो। फेरि साइन इन गरेर प्रोफाइल खोल्नुहोस्।',
+            en: 'Your sign-in changed. Sign in and reopen your profile.',
           )),
         ),
       );

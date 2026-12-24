@@ -528,7 +528,7 @@ void main() {
     await phoneLogin();
     await completeFirstProfile(tester, service, 'Fictional Android reviewer');
     await until(tester, find.byType(PersonSearchScreen));
-    await menuPage(tester, 'Settings', 'Security verification');
+    await menuPage(tester, 'Settings', 'Extra sign-in check');
     await until(tester, find.text('Set up authenticator'));
     await press(tester, find.text('Set up authenticator'));
     await until(tester, find.text('Restart expired setup'));

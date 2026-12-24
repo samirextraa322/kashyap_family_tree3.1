@@ -47,7 +47,7 @@ class AppMenu extends StatelessWidget {
     final signOut = onSignOut!;
     final failure = copy(
       ne: 'स्थानीय सत्र हटाइयो; सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
-      en: 'Local session cleared; server logout could not be confirmed.',
+      en: 'You are signed out on this phone, but we could not reach our server.',
     );
     final confirmed = await showDialog<bool>(
         context: context,

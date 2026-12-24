@@ -216,7 +216,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final copy = context.launchText;
     final logoutError = copy(
         ne: 'सर्भरबाट साइन आउट पुष्टि हुन सकेन।',
-        en: 'Server logout could not be confirmed.');
+        en: 'You are signed out here, but we could not reach our server.');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -359,7 +359,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     if (!_current) {
       return Scaffold(
         body: Center(
-          child: Text(copy(ne: 'सत्र बदलियो।', en: 'Your session changed.')),
+          child: Text(copy(ne: 'तपाईंको साइन इन बदलियो।', en: 'Your sign-in changed.')),
         ),
       );
     }
@@ -627,7 +627,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   size: 23, color: AppTheme.textDark),
                               copy(
                                 ne: 'सुरक्षा प्रमाणीकरण',
-                                en: 'Security verification',
+                                en: 'Extra sign-in check',
                               ),
                               () => _open(AuthenticatorScreen(
                                 apiService: widget.api,
@@ -637,7 +637,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   body: Center(
                                     child: Text(copy(
                                       ne: 'सुरक्षा प्रमाणीकरण पूरा भयो।',
-                                      en: 'Security verification complete.',
+                                      en: 'Extra sign-in check complete.',
                                     )),
                                   ),
                                 ),

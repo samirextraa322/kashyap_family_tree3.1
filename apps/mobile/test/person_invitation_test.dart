@@ -64,7 +64,7 @@ void main() {
     api.setAuthToken('other-session');
     pending.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Session changed'), findsOneWidget);
+    expect(find.text('Your sign-in changed'), findsOneWidget);
     expect(find.textContaining('Your account is linked'), findsNothing);
   });
 }

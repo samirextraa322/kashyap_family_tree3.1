@@ -375,7 +375,7 @@ void main() {
     api.setAuthToken('other-session');
     pending.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Your session changed.'), findsOneWidget);
+    expect(find.text('Your sign-in changed.'), findsOneWidget);
     expect(find.textContaining('Request sent'), findsNothing);
   });
 

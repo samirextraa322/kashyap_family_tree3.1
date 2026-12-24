@@ -310,8 +310,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final copy = context.launchText;
     final errorMessage = _errorKey == 'sessionChanged'
         ? copy(
-            ne: 'सत्र बदलियो। रुख फेरि खोल्नुहोस्',
-            en: 'Session changed; reopen the tree',
+            ne: 'तपाईंको साइन इन बदलियो। रुख फेरि खोल्नुहोस्',
+            en: 'Your sign-in changed. Open the tree again.',
           )
         : _errorKey == 'unavailable'
             ? copy(

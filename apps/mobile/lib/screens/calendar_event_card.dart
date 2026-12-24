@@ -50,7 +50,7 @@ String calendarEventDateLine(
   if (parts.isNotEmpty) return parts.join(' · ');
   return copy(
       ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
-      en: 'Tithi-based; date conversion unavailable');
+      en: 'Tithi date');
 }
 
 class CalendarRsvpChoices extends StatelessWidget {

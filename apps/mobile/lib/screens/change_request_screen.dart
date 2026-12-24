@@ -783,7 +783,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         ],
       ),
       body: _expired
-          ? Center(child: Text(copy(ne: 'सत्र बदलियो', en: 'Session changed')))
+          ? Center(child: Text(copy(ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed')))
           : _isSuccess
               ? _sent(context)
               : SingleChildScrollView(

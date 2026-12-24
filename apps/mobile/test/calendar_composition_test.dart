@@ -184,9 +184,8 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
   await tester.enterText(find.byKey(descriptionKey),'Unsubmitted private edit');
   final controller=tester.widget<TextField>(find.byKey(descriptionKey)).controller!;
-  final startController=tester.widget<TextField>(find.byKey(const ValueKey('calendar-edit-start'))).controller!;
   final save=tester.widget<FilledButton>(saveButton()).onPressed!;
-  api.setAuthToken('new');expect(controller.text,'');expect(startController.text,'');save();await tester.pumpAndSettle();
+  api.setAuthToken('new');expect(controller.text,'');save();await tester.pumpAndSettle();
   expect(writes,0);expect(find.byType(AlertDialog),findsNothing);expect(find.text('Approved private details'),findsNothing);expect(find.text(calendarSessionChangedMessage()),findsOneWidget);expect(tester.takeException(),isNull);
  });
 
@@ -261,31 +260,13 @@ void main(){
    return jsonResponse([ordinaryEvent()]);
   }))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  final field=find.byKey(const ValueKey('calendar-edit-start'));
-  expect(tester.widget<TextField>(field).controller!.text,'2027-01-02 10:00');
-  await tester.ensureVisible(field);await tester.enterText(field,'2027-01-01T00:10');
-  await tapButton(tester,calendarLabels()['save']!);
-  expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':'2026-12-31T18:25:00.000Z'});
- });
- testWidgets('rescheduling from the calendar fills the day and time',(tester)async{
-  final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse([ordinaryEvent()])))..setAuthToken('mock-access');addTearDown(api.dispose);
-  await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
+  expect(find.textContaining('2027-01-02'),findsNothing);
   final pick=find.byKey(const ValueKey('calendar-edit-pick'));await tester.ensureVisible(pick);await tester.tap(pick);await tester.pumpAndSettle();
   final day=find.byKey(const ValueKey('family-date-day-2027-01-20'));await tester.ensureVisible(day);await tester.tap(day);await tester.pumpAndSettle();
   final choose=find.byKey(const ValueKey('family-date-choose'));await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last);await tester.pumpAndSettle();
-  expect(tester.widget<TextField>(find.byKey(const ValueKey('calendar-edit-start'))).controller!.text,'2027-01-20 10:00');
- });
- testWidgets('invalid reschedule stays in draft without an HTTP mutation',(tester)async{
-  var writes=0;
-  final api=GenealogyApiService(client:MockClient((request)async{
-   if(request.method=='PATCH'){writes++;return jsonResponse({});}return jsonResponse([ordinaryEvent()]);
-  }))..setAuthToken('mock-access');addTearDown(api.dispose);
-  await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
-  final field=find.byKey(const ValueKey('calendar-edit-start'));await tester.ensureVisible(field);await tester.enterText(field,'2027-02-29T10:00');
-  await tapButton(tester,calendarLabels()['save']!);expect(writes,0);
-  expect(find.byKey(const ValueKey('calendar-edit-error')),findsOneWidget);
-  expect(tester.widget<TextField>(field).controller!.text,'2027-02-29T10:00');
+  await tapButton(tester,calendarLabels()['save']!);
+  expect(patch,{'version':4,'title':'Fictional meeting','description':'Approved private details','location':'Approved venue','startsAt':'2027-01-20T04:15:00.000Z'});
  });
 
 }

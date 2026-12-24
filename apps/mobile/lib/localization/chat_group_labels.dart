@@ -63,7 +63,7 @@ const _chatOutboxLabelsNe = <String, String>{
   'discard': 'हटाउनुहोस्',
   'confirmDiscard': 'पठाउन बाँकी सन्देश हटाउने?',
   'discardNote': 'पहिले नै सर्भरमा पुगेको सन्देश यसले हटाउँदैन।',
-  'storage': 'सन्देश सुरक्षित गर्न सकिएन वा सत्र परिवर्तन भयो। फेरि प्रयास गर्नुहोस्।',
+  'storage': 'सन्देश सुरक्षित गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
 };
 
 const _chatOutboxLabelsEn = <String, String>{
@@ -74,7 +74,7 @@ const _chatOutboxLabelsEn = <String, String>{
   'confirmDiscard': 'Discard queued message?',
   'discardNote':
       'This does not remove a message already received by the server.',
-  'storage': 'Queue storage or session changed; retry after checking access.',
+  'storage': 'The message could not be saved. Please try again.',
 };
 
 Map<String, String> chatOutboxLabels({bool nepali = false}) =>

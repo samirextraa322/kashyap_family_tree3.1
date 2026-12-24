@@ -415,7 +415,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       return Scaffold(
         body: Center(
           child: Text(
-            context.launchText(ne: 'सत्र बदलियो', en: 'Session changed'),
+            context.launchText(ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'),
           ),
         ),
       );

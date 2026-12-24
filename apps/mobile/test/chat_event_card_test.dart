@@ -364,7 +364,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ChatConversationScreen), findsNothing);
-    expect(find.textContaining('Session changed; reopen the calendar'),
+    expect(find.textContaining('Your sign-in changed. Open the calendar again'),
         findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });

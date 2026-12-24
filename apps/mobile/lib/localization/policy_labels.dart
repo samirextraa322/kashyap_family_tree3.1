@@ -7,7 +7,7 @@ const _policyLabelsNe = <String, String>{
   'select': 'मैले पढेँ र स्वीकार गर्छु',
   'confirm': 'स्वीकार गर्नुहोस्',
   'acknowledged': 'स्वीकार गरिएको',
-  'sessionChanged': 'सत्र बदलियो',
+  'sessionChanged': 'तपाईंको साइन इन बदलियो',
 };
 
 const _policyLabelsEn = <String, String>{
@@ -19,7 +19,7 @@ const _policyLabelsEn = <String, String>{
   'select': 'I have read this and I agree',
   'confirm': 'Agree',
   'acknowledged': 'Agreed',
-  'sessionChanged': 'Session changed; reopen policies',
+  'sessionChanged': 'Your sign-in changed. Open this page again.',
 };
 
 Map<String, String> policyLabels({bool nepali = false}) =>

@@ -202,7 +202,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Home destination'), findsNothing);
     expect(find.text('Your family'), findsNothing);
-    expect(find.text('Session changed'), findsOneWidget);
+    expect(find.text('Your sign-in changed'), findsOneWidget);
   });
 
   testWidgets('legacy linked or older API profile does not force unknown DOB',

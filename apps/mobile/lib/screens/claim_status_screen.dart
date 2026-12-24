@@ -346,7 +346,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     final errorMessage = _errorKey == 'withdrawUnconfirmed'
         ? copy(
             ne: 'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर स्थिति जाँच गर्नुहोस्।',
-            en: 'Withdrawal not confirmed. Reload to check its status.',
+            en: 'That may not have worked. Refresh to check.',
           )
         : (_errorKey == null ? null : labels[_errorKey]);
     return Scaffold(

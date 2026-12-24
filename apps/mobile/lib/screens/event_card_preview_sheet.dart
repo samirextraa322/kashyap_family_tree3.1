@@ -24,6 +24,7 @@ typedef EventCardImageRenderer = Future<Uint8List?> Function(
 Future<void> showEventCardPreview(
   BuildContext context, {
   required Map<dynamic, dynamic> event,
+  bool justSaved = false,
   String? link,
   MethodChannel shareChannel = inviteShareChannel,
   EventCardImageRenderer? imageRenderer,
@@ -36,6 +37,7 @@ Future<void> showEventCardPreview(
     backgroundColor: Colors.white,
     builder: (_) => EventCardPreviewSheet(
       event: event,
+      justSaved: justSaved,
       link: link,
       shareChannel: shareChannel,
       imageRenderer: imageRenderer,
@@ -49,12 +51,16 @@ class EventCardPreviewSheet extends StatefulWidget {
   const EventCardPreviewSheet({
     super.key,
     required this.event,
+    this.justSaved = false,
     this.link,
     this.shareChannel = inviteShareChannel,
     this.imageRenderer,
   });
 
   final Map<dynamic, dynamic> event;
+
+  /// Shown right after the member saved a new event.
+  final bool justSaved;
   final String? link;
   final MethodChannel shareChannel;
   final EventCardImageRenderer? imageRenderer;
@@ -263,7 +269,11 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
       children: [
         Expanded(
           child: Text(
-            copy(ne: 'कार्यक्रम कार्ड पठाउनुहोस्', en: 'Share event card'),
+            widget.justSaved
+                ? copy(
+                    ne: 'कार्यक्रम बन्यो। परिवारलाई खबर गर्नुहोस्।',
+                    en: 'Event saved. Tell your family.')
+                : copy(ne: 'कार्यक्रम कार्ड पठाउनुहोस्', en: 'Share event card'),
             style: theme.textTheme.titleLarge,
           ),
         ),

@@ -213,8 +213,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     if (_errorKey != null || _person == null) {
       final errorMessage = _errorKey == 'sessionChanged'
           ? copy(
-              ne: 'सत्र बदलियो; विवरण फेरि खोल्नुहोस्।',
-              en: 'Session changed; reopen Person details.',
+              ne: 'तपाईंको साइन इन बदलियो; विवरण फेरि खोल्नुहोस्।',
+              en: 'Your sign-in changed. Open this person again.',
             )
           : _errorKey == 'unavailable'
               ? copy(

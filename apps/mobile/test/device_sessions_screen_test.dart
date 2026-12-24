@@ -29,7 +29,7 @@ void main(){
     await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(api.operations,contains('POST /auth/sessions/other/revoke'));
   });
   testWidgets('unconfirmed revocation clears private rows and redacts exception detail',(tester) async {
-    final api=DevicesApi();await open(tester,api);api.fail=true;await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(find.textContaining('Action unconfirmed'),findsOneWidget);expect(find.textContaining('Other fictional'),findsNothing);expect(find.textContaining('PRIVATE_PROVIDER_DETAIL'),findsNothing);
+    final api=DevicesApi();await open(tester,api);api.fail=true;await tester.tap(find.text('Sign out device'));await tester.pumpAndSettle();await tester.tap(find.text('Confirm sign out'));await tester.pumpAndSettle();expect(find.textContaining('That may not have worked'),findsOneWidget);expect(find.textContaining('Other fictional'),findsNothing);expect(find.textContaining('PRIVATE_PROVIDER_DETAIL'),findsNothing);
   });
   testWidgets('late account response cannot restore a preceding account device list',(tester) async {
     final api=DevicesApi();await open(tester,api);api.delayed=Completer<dynamic>();await tester.tap(find.text('Refresh devices'));await tester.pump();api.owner='owner-b';api.delayed!.complete({'items':[{'id':'private','platform':'ios','label':'PREVIOUS_ACCOUNT_PRIVATE','isCurrent':false}],'nextCursor':null});await tester.pumpAndSettle();expect(find.textContaining('PREVIOUS_ACCOUNT_PRIVATE'),findsNothing);expect(find.textContaining('Other fictional'),findsNothing);

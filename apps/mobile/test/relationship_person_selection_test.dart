@@ -266,7 +266,7 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    expect(find.text('Session changed'), findsOneWidget);
+    expect(find.text('Your sign-in changed'), findsOneWidget);
     expect(find.text('Private old result'), findsNothing);
     expect(find.byKey(const ValueKey('parent-person-selected')), findsNothing);
   });

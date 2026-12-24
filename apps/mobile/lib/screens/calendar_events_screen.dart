@@ -4,6 +4,7 @@ import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import 'calendar_event_card.dart';
+import 'event_card_preview_sheet.dart';
 import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
@@ -123,6 +124,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   }
 
   String? _createdId;
+
+  /// What the member just saved, offered for sharing. Null for private events.
+  Map<String, dynamic>? _justSaved;
 
   Future<void> _runForm() async {
     if (!mounted) return;
@@ -740,6 +744,17 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         _createdId = created is Map
                                             ? created['id']?.toString()
                                             : null;
+                                        _justSaved = privateEvent
+                                            ? null
+                                            : {
+                                                'title': title.text.trim(),
+                                                'location':
+                                                    location.text.trim(),
+                                                'startsAt':
+                                                    nepalWallTimeToUtc(
+                                                            selected!)
+                                                        .toIso8601String(),
+                                              };
                                         if (dialogContext.mounted) {
                                           Navigator.pop(dialogContext);
                                         }
@@ -768,6 +783,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       _activeDialog = route;
       await Navigator.of(context).push(route);
       await route.completed;
+      final saved = _justSaved;
+      _justSaved = null;
+      if (saved != null && mounted && checkCalendarSession()) {
+        await showEventCardPreview(context, event: saved, justSaved: true);
+      }
     } finally {
       _activeDialog = null;
       _clearDialogDraft = null;
@@ -818,13 +838,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             decoration: InputDecoration(labelText: labels[cancel ? 'reason' : 'title'], errorText: titleError, errorMaxLines: 3, border: const OutlineInputBorder()))),
           if(canReschedule) ...[
             const SizedBox(height: 12),
-            KeyedSubtree(key: startField, child: TextField(key: const ValueKey('calendar-edit-start'), controller: start, enabled: !busy && !needsReload,
-              decoration: InputDecoration(labelText: labels['time'], helperText: copy(ne: 'वर्ष-महिना-दिन घण्टा:मिनेट · नेपाल समय', en: 'Year-month-day hour:minute · Nepal time'), helperMaxLines: 3,
-                suffixIcon: IconButton(
-                  key: const ValueKey('calendar-edit-pick'),
-                  tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
-                  icon: const Icon(Icons.calendar_today_outlined),
-                  onPressed: busy || needsReload ? null : () async {
+            KeyedSubtree(key: startField, child: KeyedSubtree(key: const ValueKey('calendar-edit-pick'), child: CalendarDateTimeField(
+                  label: labels['time']!,
+                  placeholder: copy(ne: 'छान्न थिच्नुहोस्', en: 'Tap to choose'),
+                  value: _wallText(start.text) == null ? null : friendlyWall(_wallText(start.text)!, nepali: context.usesNepali),
+                  errorText: startError,
+                  helperText: labels['dateNote'],
+                  onTap: busy || needsReload ? null : () async {
                     final current = _wallText(start.text);
                     final now = nepalWallClock(DateTime.now());
                     final picked = await showFamilyDatePicker(
@@ -849,8 +869,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       timeChanged = true;
                     });
                   },
-                )),
-              onChanged: (_) { timeChanged = true; })),
+                ))),
           ],
           if(ordinary) ...[
             const SizedBox(height: 12),
@@ -869,7 +888,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
             ],
           ],
-          if(startError != null) Text(startError!, key: const ValueKey('calendar-edit-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(needsReload) Text(labels['reloadRequired']!),
         ]),
@@ -887,7 +905,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               locationError = ordinary && location.text.trim().length > 255 ? labels['locationLimit'] : null;
               if(canReschedule && timeChanged) {
                 try { updatedStart = nepalWallInputToUtc(start.text.trim().replaceFirst(' ', 'T')); }
-                on FormatException { startError = copy(ne: 'मान्य मिति र समय लेख्नुहोस्, जस्तै 2027-01-02 10:00', en: 'Enter a valid date and time, like 2027-01-02 10:00'); }
+                on FormatException { startError = copy(ne: 'मिति र समय फेरि छान्नुहोस्', en: 'Choose the date and time again'); }
               }
             });
             if(descriptionError != null) update(() => moreOpen = true);

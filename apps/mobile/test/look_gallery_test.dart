@@ -470,6 +470,42 @@ void main() {
     );
 
     _registerShot(
+      name: '60-event-saved',
+      code: code,
+      draw: (tester, fixture, _) async {
+        await tester.pumpWidget(_galleryShell(
+            Scaffold(
+                body: EventCardPreviewSheet(
+                    event: fixture.gatheringEvent, justSaved: true)),
+            locale: locale));
+        await _precacheAssets(tester, const [eventCardHeroAsset]);
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '61-edit-event',
+      code: code,
+      draw: (tester, fixture, api) async {
+        await tester.pumpWidget(_galleryShell(
+            Builder(
+                builder: (context) => Scaffold(
+                    body: Center(
+                        child: TextButton(
+                            key: const Key('open-edit'),
+                            onPressed: () => manageCalendarEvent(
+                                context, api, {
+                              ...fixture.gatheringEvent,
+                              'eventType': 'GENERAL_EVENT',
+                            }),
+                            child: const Text('Edit'))))),
+            locale: locale));
+        await tester.tap(find.byKey(const Key('open-edit')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
       name: '12-family-tree',
       code: code,
       draw: (tester, _, api) async {

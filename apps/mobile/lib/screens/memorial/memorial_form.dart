@@ -473,8 +473,8 @@ class _MemorialFormState extends State<MemorialForm> {
             padding: const EdgeInsets.all(24),
             child: Text(
               copy(
-                ne: 'सत्र बदलियो। यो फारम फेरि खोल्नुहोस्।',
-                en: 'Your session changed. Reopen this form.',
+                ne: 'तपाईंको साइन इन बदलियो। यो फारम फेरि खोल्नुहोस्।',
+                en: 'Your sign-in changed. Reopen this form.',
               ),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(

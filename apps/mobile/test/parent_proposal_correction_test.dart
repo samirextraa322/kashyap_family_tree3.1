@@ -167,7 +167,7 @@ void main() {
           find.byKey(const ValueKey('proposal-parent-nepali')), findsNothing);
       expect(
           find.textContaining(
-              'This legacy relationship shape requires administrative coordination'),
+              'This request cannot be corrected here'),
           findsOneWidget);
     });
   }
@@ -253,7 +253,7 @@ void main() {
     expect(writes, 0);
     expect(find.text('Private draft'), findsNothing);
     expect(find.byKey(const ValueKey('proposal-parent-nepali')), findsNothing);
-    expect(find.textContaining('Session changed'), findsOneWidget);
+    expect(find.textContaining('Your sign-in changed'), findsOneWidget);
   });
 
   testWidgets('foreign parent request detail never exposes correction controls',

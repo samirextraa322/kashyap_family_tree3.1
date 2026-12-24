@@ -308,7 +308,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                   HeritageHeading(
                     copy(
                         ne: 'पेश भएको पुष्टि बाँकी',
-                        en: 'Submission unconfirmed'),
+                        en: 'We could not check if it was sent'),
                     icon: Icons.sync_problem,
                     subtitle: copy(
                         ne: 'पहिलेको अनुरोध दर्ता भयो कि जाँच्नुहोस्। अर्को अनुरोध पठाउन हतार नगर्नुहोस्।',

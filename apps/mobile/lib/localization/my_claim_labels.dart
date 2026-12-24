@@ -24,7 +24,7 @@ const _myClaimLabelsNe = <String, String>{
 const _myClaimLabelsEn = <String, String>{
   'title': 'Profile requests',
   'empty': 'You have not sent a request yet.',
-  'pending': 'Original claim outcome remains unconfirmed',
+  'pending': 'We could not check if your earlier request was sent',
   'recover': 'Send again',
   'recoveryUnconfirmed': 'We could not tell if your request arrived. Please send it again.',
   'resolve': 'Check or close it',
