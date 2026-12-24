@@ -6,7 +6,6 @@ import '../screens/person_search_screen.dart';
 import '../screens/person_detail_screen.dart';
 import '../screens/read_only_tree_screen.dart';
 import '../screens/calendar_events_screen.dart';
-import '../screens/calendar_period_screen.dart';
 import '../screens/community_screen.dart';
 import '../screens/chat_screen.dart';
 import '../screens/notification_inbox_screen.dart';
@@ -79,7 +78,6 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
           'Member profile':
               PersonDetailScreen(apiService: api, personId: 'preview-member'),
           'Calendar': CalendarEventsScreen(apiService: api),
-          'Calendar month/day/agenda': CalendarPeriodScreen(api: api),
           'Community': CommunityScreen(apiService: api),
           'Messaging': ChatScreen(apiService: api),
           'Notifications': NotificationInboxScreen(apiService: api),

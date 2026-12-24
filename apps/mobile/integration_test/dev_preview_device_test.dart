@@ -29,7 +29,6 @@ void main() {
       'Family tree': 'preview-tree',
       'Member profile': 'preview-profile',
       'Calendar': 'preview-calendar',
-      'Calendar month/day/agenda': null,
       'Community': 'preview-community',
       'Messaging': 'preview-chat',
       'Notifications': 'preview-notifications',

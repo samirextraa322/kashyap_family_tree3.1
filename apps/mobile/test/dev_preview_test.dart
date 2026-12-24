@@ -213,7 +213,6 @@ void main() {
       'Family tree',
       'Member profile',
       'Calendar',
-      'Calendar month/day/agenda',
       'Community',
       'Messaging',
       'Notifications',

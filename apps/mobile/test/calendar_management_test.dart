@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
-import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'calendar_composition_test.dart' show tapEventAction;
 import 'native_session_test.dart' show jsonResponse;
@@ -114,51 +113,6 @@ void main() {
     expect(queries.last,{'yearBs':'2083'});expect(find.text('Latest fictional event'),findsOneWidget);
   });
 
-  testWidgets('calendar opens the current Nepal month without a second action', (tester) async {
-    final queries = <Map<String,String>>[];
-    final service = GenealogyApiService(client: MockClient((request) async {
-      final q = request.url.queryParameters;
-      queries.add(q);
-      return jsonResponse({
-        'period': {'source': q['source'], 'view': q['view'], 'date': q['date']},
-        'days': [{'date': q['date'], 'count': 0}],
-        'items': [], 'undatedCount': 0, 'nextBefore': null,
-      });
-    }))..setAuthToken('mock-access');
-    addTearDown(service.dispose);
-    await tester.pumpWidget(MaterialApp(home: CalendarPeriodScreen(api: service, loadCurrentMonth: true)));
-    await tester.pumpAndSettle();
-    final nepal = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 45));
-    final today = nepal.toIso8601String().substring(0, 10);
-    expect(queries.single, {'source':'AD','view':'MONTH','date':today});
-    await tester.ensureVisible(find.byKey(ValueKey('calendar-day-$today')));
-    // The "Today" button shares the label, so look for the marker in today's cell.
-    expect(
-        find.descendant(
-            of: find.byKey(ValueKey('calendar-day-$today')),
-            matching: find.text('Today')),
-        findsOneWidget);
-  });
-
-  testWidgets('month cells open the source day and agenda retains exact composite cursor', (tester) async {
-    final queries=<Map<String,String>>[];
-    final service=GenealogyApiService(client:MockClient((request)async{
-      final q=request.url.queryParameters;queries.add(q);
-      return jsonResponse({'period':{'source':q['source'],'view':q['view'],'date':q['date'],'daysInMonth':31,'previousDate':'2026-09-01','nextDate':'2026-11-01'},'days':[{'date':'2026-10-06','count':2}],'undatedCount':0,'items':[{'id':'period-event','title':'Fictional source period','displayDate':'2026-10-06','startsAt':'2026-10-06T04:00:00Z','eventType':'GENERAL_EVENT','lifecycleState':'ACTIVE'}],'nextBefore':q.containsKey('before')?null:'2026-10-06|9007199254740993'});
-    }))..setAuthToken('mock-access');addTearDown(service.dispose);
-    await tester.pumpWidget(MaterialApp(home:CalendarPeriodScreen(api:service)));await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField),'2026-10-06');
-    await tester.ensureVisible(find.text('Show calendar period'));await tester.tap(find.text('Show calendar period'));await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('calendar-day-2026-10-06')));await tester.pumpAndSettle();await tester.tap(find.byKey(const ValueKey('calendar-day-2026-10-06')));await tester.pumpAndSettle();
-    expect(queries.last,{'source':'AD','view':'DAY','date':'2026-10-06'});
-    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>).at(1));await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));await tester.pumpAndSettle();
-    await tester.tap(find.text('Agenda for month').last);await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Show calendar period'));await tester.tap(find.text('Show calendar period'));await tester.pumpAndSettle();
-    expect(queries.last['view'],'AGENDA');
-    await tester.scrollUntilVisible(find.text('More period events'),250,scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));await tester.tap(find.text('More period events'));await tester.pumpAndSettle();
-    expect(queries.last['before'],'2026-10-06|9007199254740993');
-  });
-
   testWidgets('browse displays Nepal midnight while preserving BS and undated Tithi', (tester) async {
     final service = GenealogyApiService(client: MockClient((_) async => jsonResponse({
       'items': [
@@ -177,29 +131,4 @@ void main() {
     expect(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), findsOneWidget);
     expect(find.textContaining('2026-12-31T18:25'), findsNothing);
   });
-
-  testWidgets('period labels Nepal time without changing server day grouping or source query', (tester) async {
-    final queries = <Map<String,String>>[];
-    final service = GenealogyApiService(client:MockClient((request) async {
-      queries.add(request.url.queryParameters);
-      return jsonResponse({
-        'period':{'source':'AD','view':'MONTH','date':'2027-01-01','previousDate':null,'nextDate':null},
-        'days':[], 'undatedCount':0, 'nextBefore':null,
-        'items':[{'title':'AD midnight','displayDate':'2027-01-01','startsAt':'2026-12-31T18:25:00Z','eventType':'GENERAL_EVENT','lifecycleState':'ACTIVE'}],
-      });
-    }))..setAuthToken('mock-access');
-    addTearDown(service.dispose);
-    await tester.pumpWidget(MaterialApp(home:CalendarPeriodScreen(api:service)));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '2027-01-01');
-    await tester.ensureVisible(find.text('Show calendar period'));
-    await tester.tap(find.text('Show calendar period'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
-    expect(find.byWidgetPredicate((w) => w is Text && w.data == '2027-01-01'), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '2027-01-01');
-    expect(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), findsOneWidget);
-    expect(queries.single, {'source':'AD','view':'MONTH','date':'2027-01-01'});
-  });
-
 }

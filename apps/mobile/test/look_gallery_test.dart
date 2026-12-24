@@ -10,7 +10,6 @@ import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
-import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
@@ -555,8 +554,6 @@ void main() {
       '47-notices': (_, api) => OfficialNoticesScreen(apiService: api),
       '48-localities': (_, api) => HouseholdMapScreen(apiService: api),
       '49-new-group': (_, api) => PrivateChatGroupDialog(api: api),
-      '50-calendar-period': (_, api) =>
-          CalendarPeriodScreen(api: api, loadCurrentMonth: true),
       '51-repeating-events': (_, api) => CalendarRecurrenceScreen(api: api),
       '53-person-invitation': (_, api) => PersonInvitationScreen(api: api),
       '54-culture': (_, api) => CulturalContentScreen(apiService: api),

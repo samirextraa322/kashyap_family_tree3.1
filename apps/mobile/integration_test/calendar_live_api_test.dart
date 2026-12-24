@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
-import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
 import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
 import 'package:kashyap_mobile/services/calendar_time.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -32,12 +31,6 @@ class CalendarOutcomeClient extends http.BaseClient {
   }
   @override
   void close() => _inner.close();
-}
-
-Future<void> openPeriodView(WidgetTester tester) async {
-  await press(tester, find.byKey(const ValueKey('calendar-more')));
-  await tester.pumpAndSettle();
-  await press(tester, find.text('Day and month view'));
 }
 
 void main() {
@@ -122,21 +115,22 @@ void main() {
       expect(event['audienceScope'], 'PRIVATE');
       final wall = nepalWallClock(DateTime.parse(event['startsAt'] as String));
       final date = wall.toIso8601String().substring(0, 10);
-      await openPeriodView(tester);
-      await until(tester, find.byType(CalendarPeriodScreen));
-      await tester.enterText(find.byType(TextField), date);
-      await press(tester, find.text('Show calendar period'));
-      await until(tester, find.byKey(ValueKey('calendar-day-$date')));
-      await tester.scrollUntilVisible(find.text(original), 180,
-          scrollable: find
-              .descendant(
-                  of: find.byType(CalendarPeriodScreen),
-                  matching: find.byType(Scrollable))
-              .first,
-          maxScrolls: 30);
+      // The Events tab calendar opens on today, which is this event's day.
+      final calendar = MaterialPageRoute<void>(
+          builder: (_) => NepaliCalendarScreen(api: service));
+      Navigator.of(tester.element(find.byKey(const ValueKey('calendar-more'))))
+          .push(calendar);
+      final onCalendar = find.descendant(
+          of: find.byType(NepaliCalendarScreen), matching: find.text(original));
+      await until(tester, onCalendar);
+      await tester.ensureVisible(onCalendar);
       await snapshot('nepali-calendar-month');
-      await tester.pageBack();
+      calendar.navigator!.pop();
       await tester.pumpAndSettle();
+      final adMonth = await api('/calendar/period?source=AD&view=MONTH&date=$date',
+          token: service.authToken) as Map;
+      expect((adMonth['items'] as List).map((e) => (e as Map)['title']),
+          contains(original));
       final bs = await api('/calendar/events', token: service.authToken, data: {
         'title': 'Synthetic BS month integration',
         'eventType': 'GENERAL_EVENT',
@@ -144,25 +138,11 @@ void main() {
         'solarDate': '2083-11-01'
       });
       expect(bs['solarDate'], '2083-11-01');
-      await openPeriodView(tester);
-      await until(tester, find.byType(CalendarPeriodScreen));
-      await press(tester, find.byType(DropdownButtonFormField<String>).first);
-      await press(tester, find.text('BS').last);
-      await tester.enterText(find.byType(TextField), '2083-11-01');
-      await press(tester, find.text('Show calendar period'));
-      await until(
-          tester, find.byKey(const ValueKey('calendar-day-2083-11-01')));
-      await tester.scrollUntilVisible(
-          find.text('Synthetic BS month integration'), 180,
-          scrollable: find
-              .descendant(
-                  of: find.byType(CalendarPeriodScreen),
-                  matching: find.byType(Scrollable))
-              .first,
-          maxScrolls: 30);
-      expect(find.text('Synthetic BS month integration'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      final bsMonth = await api(
+          '/calendar/period?source=BS&view=MONTH&date=2083-11-01',
+          token: service.authToken) as Map;
+      expect((bsMonth['items'] as List).map((e) => (e as Map)['title']),
+          contains('Synthetic BS month integration'));
 
       await press(
           tester,

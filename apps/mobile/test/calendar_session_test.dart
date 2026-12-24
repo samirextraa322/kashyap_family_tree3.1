@@ -7,7 +7,6 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
-import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_session_guard.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -20,12 +19,6 @@ Map<String, dynamic> event([String title = 'Private fictional invitation']) => {
   'version': 2, 'canManage': true, 'lifecycleState': 'ACTIVE',
 };
 Map<String, dynamic> browsePage() => {'items': [{...event(), 'eventType': 'GENERAL_EVENT', 'solarDate': '2083-05-15'}], 'nextBefore': '9007199254740993'};
-Map<String, dynamic> periodPage() => {
-  'period': {'source': 'AD', 'view': 'MONTH', 'date': '2026-10-06', 'previousDate': '2026-09-01', 'nextDate': '2026-11-01'},
-  'days': [{'date': '2026-10-06', 'count': 1}], 'undatedCount': 0,
-  'items': [{...event(), 'eventType': 'GENERAL_EVENT', 'displayDate': '2026-10-06', 'startsAt': '2026-10-06T04:00:00Z'}],
-  'nextBefore': null,
-};
 String accountToken(String owner, [String signature = 'signature']) =>
     'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': owner})))}.$signature';
 
@@ -36,11 +29,10 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
-  testWidgets('ordinary toolbar opens period and browse without a create dialog', (tester) async {
+  testWidgets('ordinary toolbar opens browse without a create dialog', (tester) async {
     final paths = <String>[];
     final api = GenealogyApiService(client: MockClient((request) async {
       paths.add(request.url.path);
-      if (request.url.path == '/calendar/period') return jsonResponse(periodPage());
       return jsonResponse(request.url.path == '/calendar/browse' ? browsePage() : [event()]);
     }))..setAuthToken('mock-access');
     addTearDown(api.dispose);
@@ -48,15 +40,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('calendar-more')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Day and month view'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CalendarPeriodScreen), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
-    await tester.pageBack(); await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('calendar-more'))); await tester.pumpAndSettle();
     await tester.tap(find.text('Browse all events')); await tester.pumpAndSettle();
     expect(find.byType(CalendarBrowseScreen), findsOneWidget);
-    expect(paths, ['/calendar/events', '/calendar/period', '/calendar/browse']);
+    expect(paths, ['/calendar/events', '/calendar/browse']);
     expect(find.byType(AlertDialog), findsNothing);
   });
 
@@ -168,27 +154,6 @@ void main() {
     api.setAuthToken('new'); older(); await tester.pumpAndSettle();
     expect(find.text('Private fictional invitation'), findsNothing); expect(find.text('Older calendar events'), findsNothing);
     expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads, 1);
-  });
-
-  testWidgets('loaded period clears event and source input and denies retained reload callback', (tester) async {
-    var reads = 0;
-    final api = GenealogyApiService(client: MockClient((_) async { reads++; return jsonResponse(periodPage()); }))..setAuthToken('old');
-    addTearDown(api.dispose);
-    await tester.pumpWidget(MaterialApp(home: CalendarPeriodScreen(api: api))); await tester.pumpAndSettle();
-    await tapText(tester, 'Show calendar period');
-    final reload = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Show calendar period')).onPressed!;
-    api.setAuthToken('new'); reload(); await tester.pumpAndSettle();
-    expect(find.text('Private fictional invitation'), findsNothing); expect(find.byType(TextField), findsNothing);
-    expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads, 1);
-  });
-
-  testWidgets('pending period response is suppressed after logout', (tester) async {
-    final pending = Completer<http.Response>();
-    final api = GenealogyApiService(client: MockClient((_) => pending.future))..setAuthToken('old'); addTearDown(api.dispose);
-    await tester.pumpWidget(MaterialApp(home: CalendarPeriodScreen(api: api))); await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Show calendar period')); await tester.tap(find.text('Show calendar period')); await tester.pump();
-    api.setAuthToken(null); pending.complete(jsonResponse(periodPage())); await tester.pumpAndSettle();
-    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
   });
 
   testWidgets('loaded recipient preview cannot be returned by a replacement session', (tester) async {

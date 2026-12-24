@@ -8,7 +8,6 @@ import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
 import 'package:flutter/material.dart';
-import 'calendar_period_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
@@ -941,9 +940,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   void _more(String action) {
     if (!checkCalendarSession()) return;
     switch (action) {
-      case 'period':
-        _openPage(CalendarPeriodScreen(
-            api: widget.apiService, loadCurrentMonth: true));
       case 'browse':
         _openPage(CalendarBrowseScreen(api: widget.apiService));
       case 'recover':
@@ -999,11 +995,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             enabled: calendarSessionCurrent,
             onSelected: _more,
             itemBuilder: (_) => [
-              PopupMenuItem(
-                  value: 'period',
-                  child: Text(copy(
-                      ne: 'पात्रो दृश्य (दिन, महिना)',
-                      en: 'Day and month view'))),
               PopupMenuItem(
                   value: 'browse',
                   child: Text(copy(
