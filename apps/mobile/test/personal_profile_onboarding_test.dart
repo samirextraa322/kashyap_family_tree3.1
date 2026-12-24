@@ -79,7 +79,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(submitted, {
       'fullName': 'Fictional Member',
-      'nameLanguage': 'ne',
+      'nameLanguage': 'en',
       'birthDate': {'calendar': 'AD', 'value': '2000-02-29'}
     });
     // The family step comes first, once, and Skip goes Home.
@@ -89,6 +89,36 @@ void main() {
     expect(find.text('Home destination'), findsOneWidget);
     expect(find.text('Your family'), findsNothing);
   });
+
+  for (final (name, language) in [
+    ('Fictional Member', 'en'),
+    ('काल्पनिक सदस्य', 'ne'),
+    ('Fictional सदस्य', 'ne'),
+  ]) {
+    testWidgets('the name language is read from the letters of "$name"',
+        (tester) async {
+      Map<String, dynamic>? submitted;
+      final api = GenealogyApiService(client: MockClient((request) async {
+        if (request.method == 'GET') return jsonResponse(incomplete);
+        submitted = jsonDecode(request.body) as Map<String, dynamic>;
+        return jsonResponse({
+          'onboarding': {'completed': true, 'familyStatus': 'UNLINKED'}
+        });
+      }))
+        ..setAuthToken('fictional-session');
+      addTearDown(api.dispose);
+      await render(tester, api);
+      expect(find.text('Name language'), findsNothing);
+      await tester.enterText(find.byKey(const Key('onboarding-name')), name);
+      await press(tester, 'onboarding-next');
+      await tester.enterText(
+          find.byKey(const Key('onboarding-birth')), '2000-02-29');
+      await press(tester, 'onboarding-next');
+      expect(find.text(language == 'ne' ? 'नेपाली' : 'English'), findsOneWidget);
+      await press(tester, 'onboarding-save');
+      expect(submitted!['nameLanguage'], language);
+    });
+  }
 
   testWidgets('missing required name and complete DOB send no mutation',
       (tester) async {

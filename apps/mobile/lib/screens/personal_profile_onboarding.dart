@@ -177,7 +177,11 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   final _father = TextEditingController();
   final _mother = TextEditingController();
   late final int _session;
-  String _language = 'ne';
+  /// Read from the letters typed, so nobody is asked.
+  String get _language =>
+      RegExp(r'[\u0904-\u0939\u0958-\u0961\u0972-\u097F]').hasMatch(_name.text)
+          ? 'ne'
+          : 'en';
   String _calendar = 'AD';
 
   /// True once the server says it accepts Nepali birth dates.
@@ -195,7 +199,6 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     final personal = widget.profile['personalProfile'];
     if (personal is Map) {
       _name.text = personal['fullName']?.toString() ?? '';
-      _language = personal['nameLanguage'] == 'en' ? 'en' : 'ne';
       _father.text = personal['fatherName']?.toString() ?? '';
       _mother.text = personal['motherName']?.toString() ?? '';
       final birth = personal['birthDate'];
@@ -389,22 +392,6 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                       ne: 'पूरा नाम आवश्यक छ',
                       en: 'Full name is required')
                   : null),
-      DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: _language,
-          decoration: InputDecoration(
-              labelText: copy(
-                  ne: 'नामको भाषा',
-                  en: 'Name language')),
-          items: const [
-            DropdownMenuItem(
-                value: 'ne', child: Text('नेपाली')),
-            DropdownMenuItem(
-                value: 'en', child: Text('English'))
-          ],
-          onChanged: _busy
-              ? null
-              : (v) => setState(() => _language = v!)),
       const SizedBox(height: 16),
       ExpansionTile(
         title: Text(copy(

@@ -211,6 +211,46 @@ void _registerShot({
   });
 }
 
+/// The gallery answers with family codes turned on, for a linked or new member.
+class _CodeGalleryApi extends GalleryApi {
+  _CodeGalleryApi({required super.fixture, required this.linked});
+
+  final bool linked;
+
+  @override
+  Future<Capabilities> capabilities() async =>
+      const Capabilities(bsConversionApproved: true, familyCodes: true);
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async => {
+        ...await super.getMyProfile(),
+        if (!linked) 'personId': null,
+      };
+
+  @override
+  Future<dynamic> requestJson(String path,
+      {String method = 'GET',
+      Map<String, dynamic>? data,
+      String? boundAccountId}) async {
+    const item = {
+      'id': 'code-1',
+      'expiresAt': '2027-01-07T06:00:00.000Z',
+      'useCount': 2,
+    };
+    if (path == '/genealogy/family-codes/redeem') return {'redeemed': true};
+    if (path == '/genealogy/family-codes/mine') {
+      return {
+        'items': [item]
+      };
+    }
+    if (path == '/genealogy/family-codes') {
+      return {...item, 'useCount': 0, 'code': 'ABCD-2345'};
+    }
+    return super.requestJson(path,
+        method: method, data: data, boundAccountId: boundAccountId);
+  }
+}
+
 void main() {
   if (_snapshotDir.isEmpty) {
     test(
@@ -778,6 +818,76 @@ void main() {
             _galleryShell(entry.value(fixture, api), locale: locale)),
       );
     }
+
+    // JOIN-CODE: family codes.
+    _registerShot(
+      name: '70-new-member-code',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: false);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(_galleryShell(
+            FamilyStep(api: api, canAddChild: false, onDone: () {}),
+            locale: locale));
+      },
+    );
+    _registerShot(
+      name: '71-nobody-found-code',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: false);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(_galleryShell(
+            LinkRequestCreateScreen(api: api, ownPersonId: null),
+            locale: locale));
+        await tester.enterText(find.byKey(const Key('link-search')), 'zzzz');
+        await tester.pump(const Duration(milliseconds: 500));
+      },
+    );
+    _registerShot(
+      name: '72-code-accepted',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: false);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(_galleryShell(
+            FamilyStep(api: api, canAddChild: false, onDone: () {}),
+            locale: locale));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('family-code-input')), 'ABCD-2345');
+        await tester.ensureVisible(find.byKey(const Key('family-code-use')));
+        await tester.tap(find.byKey(const Key('family-code-use')));
+      },
+    );
+    _registerShot(
+      name: '73-invite-code',
+      code: code,
+      draw: (tester, fixture, _) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            inviteShareChannel, (_) async => true);
+        final api = _CodeGalleryApi(fixture: fixture, linked: true);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(
+            _galleryShell(AccessInviteScreen(api: api), locale: locale));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('access-invite-share')));
+      },
+    );
+    _registerShot(
+      name: '74-my-family-codes',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: true);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(
+            _galleryShell(AccessInviteScreen(api: api), locale: locale));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+            find.byKey(const Key('family-code-cancel-code-1')), 300,
+            scrollable: find.byType(Scrollable).first);
+      },
+    );
 
     for (final open in [false, true]) {
       _registerShot(

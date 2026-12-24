@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
@@ -139,6 +140,22 @@ String linkRequestFailure(BuildContext context, Object error) {
         : copy(
             ne: 'अहिले काम पूरा भएन। केही समयपछि फेरि प्रयास गर्नुहोस्।',
             en: 'That did not go through. Wait a moment and try again.'),
+  };
+}
+
+/// What to say after [LinkRequestCreateScreen] closes with [status].
+String linkRequestSentMessage(BuildContext context, String status) {
+  final copy = context.launchText;
+  return switch (status) {
+    'needs_review' => copy(
+        ne: 'अनुरोध प्रमाणीकरणकर्ताको समीक्षामा पठाइयो।',
+        en: 'Your request was sent to a verifier for review.'),
+    'unconfirmed' => copy(
+        ne: 'अनुरोध पठाइयो, तर तपाईंको पुष्टि बाँकी छ। तल पुष्टि गर्नुहोस्।',
+        en: 'Sent, but your own confirmation is still needed. Confirm it below.'),
+    _ => copy(
+        ne: 'अनुरोध पठाइयो। अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
+        en: 'Request sent. The other person must confirm it.'),
   };
 }
 
@@ -399,28 +416,19 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     await _load();
   }
 
-  Future<void> _add() async {
+  Future<void> _add({bool codeAccepted = false}) async {
     if (!_current || _busy) return;
     final status = await Navigator.push<String>(
         context,
         MaterialPageRoute<String>(
             builder: (_) => LinkRequestCreateScreen(
-                api: widget.api, ownPersonId: _personId)));
+                api: widget.api,
+                ownPersonId: _personId,
+                codeAccepted: codeAccepted)));
     if (!mounted || !_current || status == null) return;
-    final copy = context.launchText;
     setState(() {
       _error = null;
-      _sent = switch (status) {
-        'needs_review' => copy(
-            ne: 'अनुरोध प्रमाणीकरणकर्ताको समीक्षामा पठाइयो।',
-            en: 'Your request was sent to a verifier for review.'),
-        'unconfirmed' => copy(
-            ne: 'अनुरोध पठाइयो, तर तपाईंको पुष्टि बाँकी छ। तल पुष्टि गर्नुहोस्।',
-            en: 'Sent, but your own confirmation is still needed. Confirm it below.'),
-        _ => copy(
-            ne: 'अनुरोध पठाइयो। अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
-            en: 'Request sent. The other person must confirm it.'),
-      };
+      _sent = linkRequestSentMessage(context, status);
     });
     await _load();
   }
@@ -502,9 +510,16 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
+              if (_loaded && _personId == null)
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FamilyCodeBox(
+                        key: const ValueKey('link-family-code'),
+                        api: widget.api,
+                        onRedeemed: () => _add(codeAccepted: true))),
               FilledButton.icon(
                   key: const Key('link-add'),
-                  onPressed: _loaded && !_busy ? _add : null,
+                  onPressed: _loaded && !_busy ? () => _add() : null,
                   icon: const Icon(Icons.person_add_alt),
                   label: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
               if (_sent != null)

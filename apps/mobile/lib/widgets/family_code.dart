@@ -1,0 +1,205 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../localization/launch_copy.dart';
+import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+
+/// The code inside [text], so that pasting a relative's whole message works.
+String? familyCodeIn(String text) {
+  final found = RegExp(
+    r'(?<![A-Za-z0-9])[2-9A-HJ-NP-Za-hj-np-z]{4}-[2-9A-HJ-NP-Za-hj-np-z]{4}(?![A-Za-z0-9])',
+  ).firstMatch(text);
+  return found?.group(0)?.toUpperCase();
+}
+
+/// What a relative who is not yet in the tree sees: a place for the family
+/// code. Draws nothing until the server says it takes family codes.
+class FamilyCodeBox extends StatefulWidget {
+  const FamilyCodeBox({super.key, required this.api, required this.onRedeemed});
+
+  final GenealogyApiService api;
+  final VoidCallback onRedeemed;
+
+  @override
+  State<FamilyCodeBox> createState() => _FamilyCodeBoxState();
+}
+
+class _FamilyCodeBoxState extends State<FamilyCodeBox> {
+  final _code = TextEditingController();
+  late final int _session;
+  bool _available = false;
+  bool _busy = false;
+  bool _done = false;
+  String? _error;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    widget.api.capabilities().then((capabilities) {
+      if (_current && capabilities.familyCodes) {
+        setState(() => _available = true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    String text = '';
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (_) {
+      // Typing the code still works.
+    }
+    if (!_current || text.trim().isEmpty) return;
+    setState(() {
+      _code.text = familyCodeIn(text) ?? text.trim();
+      _error = null;
+    });
+  }
+
+  Future<void> _redeem() async {
+    if (!_current || _busy) return;
+    final copy = context.launchText;
+    final code = familyCodeIn(_code.text) ?? _code.text.trim();
+    if (code.replaceAll(RegExp(r'[\s\-–—]'), '').length != 8) {
+      setState(() => _error = copy(
+          ne: 'पारिवारिक कोडमा ८ वटा अक्षर र अङ्क हुन्छन्।',
+          en: 'A family code has 8 letters and numbers.'));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.requestJson('/genealogy/family-codes/redeem',
+          method: 'POST', data: {'code': code});
+      if (!_current) return;
+      setState(() {
+        _busy = false;
+        _done = true;
+      });
+      widget.onRedeemed();
+    } catch (error) {
+      if (!_current) return;
+      final errorCode =
+          error is ApiRequestException ? error.errorCode : null;
+      final status = error is ApiRequestException ? error.statusCode : null;
+      setState(() {
+        _busy = false;
+        _error = switch (errorCode) {
+          'FAMILY_CODE_INVALID' => copy(
+              ne: 'यो कोड चलेन। अक्षर जाँच्नुहोस्, वा आफन्तसँग नयाँ कोड माग्नुहोस्।',
+              en: 'This code did not work. Check it, or ask your relative for a new one.'),
+          'FAMILY_CODE_ALREADY_LINKED' => copy(
+              ne: 'तपाईं पहिल्यै वंशावलीमा हुनुहुन्छ। तपाईंलाई कोड चाहिँदैन।',
+              en: 'You are already in the family tree, so you do not need a code.'),
+          _ => status == 429
+              ? copy(
+                  ne: 'धेरै पटक प्रयास भयो। एक घण्टापछि फेरि प्रयास गर्नुहोस्।',
+                  en: 'Too many tries. Try again in an hour.')
+              : copy(
+                  ne: 'कोड जाँच्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                  en: 'Could not check the code. Try again.'),
+        };
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_available) return const SizedBox.shrink();
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    return Container(
+      key: const Key('family-code-box'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: context.colors.stone,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: _done
+          ? Semantics(
+              liveRegion: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.check_circle, color: context.colors.green),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      copy(
+                        ne: 'कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
+                        en: 'Code accepted. You can now find the family of the relative who sent it.',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  copy(
+                      ne: 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
+                      en: 'Did a relative send you a code?'),
+                  style: theme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('family-code-input'),
+                  controller: _code,
+                  enabled: !_busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _redeem(),
+                  decoration: InputDecoration(
+                    labelText: copy(ne: 'पारिवारिक कोड', en: 'Family code'),
+                    suffixIcon: IconButton(
+                      key: const Key('family-code-paste'),
+                      tooltip: copy(ne: 'टाँस्नुहोस्', en: 'Paste'),
+                      onPressed: _busy ? null : _paste,
+                      icon: const Icon(Icons.content_paste),
+                    ),
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  key: const Key('family-code-use'),
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: _busy ? null : _redeem,
+                  child: Text(_busy
+                      ? copy(ne: 'पर्खनुहोस्…', en: 'Please wait…')
+                      : copy(ne: 'कोड प्रयोग गर्नुहोस्', en: 'Use this code')),
+                ),
+              ],
+            ),
+    );
+  }
+}

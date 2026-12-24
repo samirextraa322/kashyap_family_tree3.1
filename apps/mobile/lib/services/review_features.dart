@@ -13,11 +13,15 @@ const chatCallsPermitted =
 /// build permits. Anything unknown or unreadable is treated as off.
 class Capabilities {
   final bool communityReels, chatCalls, chatVoiceMessages, bsConversionApproved;
+
+  /// Family codes can be made and used.
+  final bool familyCodes;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
     this.chatVoiceMessages = false,
     this.bsConversionApproved = false,
+    this.familyCodes = false,
   });
   static const none = Capabilities();
 
@@ -26,6 +30,7 @@ class Capabilities {
           communityReels: communityReelsPermitted && body['communityReels'] == true,
           chatCalls: chatCallsPermitted && body['chatCalls'] == true,
           chatVoiceMessages: body['chatVoiceMessages'] == true,
-          bsConversionApproved: body['bsConversionApproved'] == true)
+          bsConversionApproved: body['bsConversionApproved'] == true,
+          familyCodes: body['familyCodes'] == true)
       : none;
 }
