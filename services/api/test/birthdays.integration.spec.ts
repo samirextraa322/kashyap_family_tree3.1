@@ -8,7 +8,7 @@ import { DatabaseService } from '../src/database/database.service';
 import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
-import { ApplicationSettingsService } from '../src/modules/application-settings';
+import { FamilyCirclesService } from '../src/modules/genealogy';
 import { KinshipReadPort } from '../src/modules/genealogy';
 import { BirthdayService } from '../src/modules/calendar/birthday.service';
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
@@ -36,7 +36,7 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
   const savedSim = process.env.ALLOW_SIMULATED_NOTIFICATIONS;
 
   const cfg = (on: boolean) => loadAppConfig({ ...process.env, BIRTHDAY_NOTIFICATIONS_ENABLED: on ? 'true' : 'false' });
-  const svc = (on = true) => new BirthdayService(db, audit, module.get(KinshipReadPort), module.get(ApplicationSettingsService), cfg(on), () => clock);
+  const svc = (on = true) => new BirthdayService(db, audit, module.get(KinshipReadPort), module.get(FamilyCirclesService), cfg(on), () => clock);
   const dispatcher = () => new NotificationDispatcherService(db, undefined, inbox, undefined, undefined, undefined, undefined, undefined, cfg(true), () => clock);
 
   async function person(key: string, dob: string | null, extra: Record<string, unknown> = {}) {
@@ -122,8 +122,9 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
   it('adult birthday on 10 May: relatives + followers, minus blocked, opted-out and self; BS-only and deceased never', async () => {
     const out = await runAndDispatch();
     expect(out.emitted).toBe(1);
-    // Prem (parent), Chiran (cousin), Sona (spouse), Follower; not Bina (self), Blocker, OptOut, Stranger.
-    expect([...out.recipients].sort()).toEqual(named(['prem', 'chiran', 'sona', 'follower']));
+    // Prem (parent), Chiran (cousin), Sona (spouse); not Bina (self), Blocker, OptOut, Stranger,
+    // and not a follower outside the family, who may no longer see Bina.
+    expect([...out.recipients].sort()).toEqual(named(['prem', 'chiran', 'sona']));
     const occ = (await db.query('SELECT person_id FROM birthday_occurrences')).rows.map(r => r.person_id);
     expect(occ).toEqual([ids.bina]);
     for (const k of ['bsOnly', 'departed', 'departed2']) expect(occ).not.toContain(ids[k]);
@@ -151,8 +152,8 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
     expect((await db.query("SELECT count(*)::int AS n FROM audit_outbox WHERE action='BIRTHDAY_TODAY'")).rows[0].n).toBe(1);
     const rec = (await db.query("SELECT * FROM audit_outbox WHERE action='BIRTHDAY_TODAY'")).rows[0];
     await dispatcher().processRecord(rec);
-    expect((await db.query("SELECT count(*)::int AS n FROM notification_inbox WHERE category='BIRTHDAY'")).rows[0].n).toBe(4);
-    expect((await db.query("SELECT count(*)::int AS n FROM notification_dispatches WHERE event_type='BIRTHDAY_TODAY' AND channel='PUSH'")).rows[0].n).toBe(4);
+    expect((await db.query("SELECT count(*)::int AS n FROM notification_inbox WHERE category='BIRTHDAY'")).rows[0].n).toBe(3);
+    expect((await db.query("SELECT count(*)::int AS n FROM notification_dispatches WHERE event_type='BIRTHDAY_TODAY' AND channel='PUSH'")).rows[0].n).toBe(3);
   });
 
   it('a block placed after emission revokes delivery and the deep link', async () => {

@@ -146,6 +146,11 @@ describe('Organizer individual RSVP roster (EVT-07, AC-EVT-07-3, AC-EVT-12-1)', 
       kamalaPersonId,
     ]);
 
+    // The host's own children: people a member may invite.
+    for (const child of [hari, anil, sita, namelessAccount]) {
+      await db.query("INSERT INTO parent_links(parent_id,child_id,confidence) VALUES($1,$2,'VERIFIED')", [host.personId, child.personId]);
+    }
+
     event = await calendar.createEvent(host.id, {
       title: 'Fictional Dewali Gathering',
       eventType: 'KUL_PUJA',

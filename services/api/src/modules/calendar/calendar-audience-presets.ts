@@ -1,3 +1,4 @@
+import { appendPersonVisibilityConditions } from '../../database/repositories/person-visibility';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type {
   CalendarAudienceGroupDto,
@@ -154,12 +155,22 @@ export function stripClaimedUserForBasis(node: PresetPersonRow): PresetBasisNode
   };
 }
 
+/**
+ * The organizer's circles as SQL, so a row limit counts only people they may see and never cuts one off.
+ * People known by name only are left out.
+ */
+export function organizerSeesSql(viewer: ViewerContext, params: unknown[]): string {
+  const conditions: string[] = [];
+  appendPersonVisibilityConditions(viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
+  return conditions.join(' AND ');
+}
+
 function visibleNodes(
   rows: ReadonlyArray<PresetPersonRow>,
   privacy: PrivacyEngineService,
   viewer: ViewerContext,
 ): PresetPersonRow[] {
-  return rows.filter((row) => privacy.isRecordVisible(row, viewer));
+  return rows.filter((row) => privacy.isRecordVisible({ ...row, claimed_user_id: row.claimed_user_id ?? undefined }, viewer) && !privacy.isNameOnly(viewer, row.id, row.branch_id));
 }
 
 export interface DefaultSubgraphResult {
@@ -196,7 +207,7 @@ export async function resolveDefaultFamilySubgraph(params: {
     )
   ).rows[0];
 
-  if (!anchorRow || (!isSelfAnchor && !privacy.isRecordVisible(anchorRow, viewer))) {
+  if (!anchorRow || (!isSelfAnchor && !visibleNodes([anchorRow], privacy, viewer).length)) {
     throw new ForbiddenException('Partner is unavailable');
   }
 
@@ -249,6 +260,7 @@ export async function resolveDefaultFamilySubgraph(params: {
 
   const allowSelfRoot = rootIds.length === 1 && rootIds[0] === anchorPersonId && isSelfAnchor;
 
+  const walkParams: unknown[] = [rootIds, allowSelfRoot, anchorPersonId, maxPersons + 1];
   const descendantRows = visibleNodes(
     (
       await tx.query<PresetPersonRow>(
@@ -273,9 +285,10 @@ export async function resolveDefaultFamilySubgraph(params: {
          SELECT DISTINCT p.id, p.version, p.branch_id, p.generation, p.profile_visibility, p.is_minor_protected, p.is_archived, p.claimed_user_id
          FROM walk w
          JOIN persons p ON p.id = w.id
+         WHERE ${organizerSeesSql(viewer, walkParams)}
          ORDER BY p.id
          LIMIT $4`,
-        [rootIds, allowSelfRoot, anchorPersonId, maxPersons + 1],
+        walkParams,
       )
     ).rows,
     privacy,

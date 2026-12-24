@@ -380,7 +380,7 @@ describe('Genealogy Core & Duplicate Governance Integration (Real PostgreSQL / D
   });
 
   describe('5. Privacy Governance & Masking (PRIV-FR-001..004, 007..008, Amendment 2)', () => {
-    it('should mask contact info and sensitive data of protected minors for guests', async () => {
+    it('does not show a living child to guests, even on an open page', async () => {
       const minor = await createTestPerson({
         firstNameNepali: 'नाबालक बालक',
         birthYearBs: 2077,
@@ -389,9 +389,8 @@ describe('Genealogy Core & Duplicate Governance Integration (Real PostgreSQL / D
         privacyVisibility: PrivacyVisibility.PUBLIC,
       });
 
-      const guestView = await genealogyService.getPersonById(minor.id, undefined);
-      expect(guestView.birthPlace).toBeUndefined();
-      expect(guestView.moolGhar).toBeUndefined();
+      // Under 18: close family only, even when the page is marked open to everyone.
+      await expect(genealogyService.getPersonById(minor.id, undefined)).rejects.toMatchObject({ status: 404 });
 
       const adminView = await genealogyService.getPersonById(minor.id, {
         userId: superAdminUser.id,

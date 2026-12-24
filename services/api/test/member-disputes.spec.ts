@@ -6,7 +6,7 @@ describe('Account-owned member dispute boundaries',()=>{
  let service:MemberDisputesService,db:any,claims:any,genealogy:any,tx:any,audit:any;
  beforeEach(()=>{
   tx={query:jest.fn().mockResolvedValue({rows:[]})};db={query:jest.fn().mockResolvedValue({rows:[]}),transaction:jest.fn((f:any)=>f(tx))};
-  claims={fileDispute:jest.fn()};genealogy={getPersonById:jest.fn().mockResolvedValue({id:person})};
+  claims={fileDispute:jest.fn()};genealogy={getOpenPerson:jest.fn().mockResolvedValue({id:person}),getPersonById:jest.fn().mockResolvedValue({id:person})};
   audit={recordAuditIntent:jest.fn().mockResolvedValue('audit')};service=new MemberDisputesService(db,claims,genealogy,audit);
  });
  it.each([null,{}, {submissionKey:key,reason:''}, {submissionKey:key,reason:'x'.repeat(4001)},
@@ -14,12 +14,12 @@ describe('Account-owned member dispute boundaries',()=>{
   await expect(service.submit(person,actor,body as any)).rejects.toMatchObject({status:400});expect(db.transaction).not.toHaveBeenCalled();
  });
  it('normalizes UUID retry identity before acquiring its advisory lock',async()=>{
-  const retry='AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';genealogy.getPersonById.mockRejectedValue(new ForbiddenException());
+  const retry='AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';genealogy.getOpenPerson.mockRejectedValue(new ForbiddenException());
   await expect(service.submit(person,actor,{submissionKey:retry,reason:'Fictional reason'})).rejects.toMatchObject({status:403});
   expect(tx.query.mock.calls[0][1]).toEqual([`member-dispute:${actor.id}:${retry.toLowerCase()}`]);
  });
  it('denies an invisible target without looking up its claim identity or writing',async()=>{
-  genealogy.getPersonById.mockRejectedValue(new ForbiddenException());
+  genealogy.getOpenPerson.mockRejectedValue(new ForbiddenException());
   await expect(service.submit(person,actor,{submissionKey:key,reason:'Fictional reason'})).rejects.toMatchObject({status:403});
   expect(claims.fileDispute).not.toHaveBeenCalled();
   expect(tx.query.mock.calls.some(([sql]:[string])=>sql.includes('FROM profile_claims'))).toBe(false);
@@ -29,7 +29,7 @@ describe('Account-owned member dispute boundaries',()=>{
   expect(db.transaction).not.toHaveBeenCalled();expect(claims.fileDispute).not.toHaveBeenCalled();
  });
  it('does not let knowledge of a private claim UUID bypass Person visibility',async()=>{
-  tx.query.mockResolvedValue({rows:[{target_person_id:person}]});genealogy.getPersonById.mockRejectedValue(new ForbiddenException());
+  tx.query.mockResolvedValue({rows:[{target_person_id:person}]});genealogy.getOpenPerson.mockRejectedValue(new ForbiddenException());
   await expect(service.submitForClaim(key,actor,{reason:'Fictional private target'})).rejects.toMatchObject({status:403});
   expect(claims.fileDispute).not.toHaveBeenCalled();expect(tx.query).toHaveBeenCalledTimes(1);
  });
@@ -51,9 +51,9 @@ describe('Account-owned member dispute boundaries',()=>{
   claims.fileDispute.mockImplementation(async(_id:string,_actor:string,_body:any,context:any)=>{
    await context.authorize({target_person_id:person,claimant_user_id:'claimant'},tx);return saved;
   });
-  genealogy.getPersonById.mockResolvedValueOnce({id:person}).mockRejectedValueOnce(new ForbiddenException());
+  genealogy.getOpenPerson.mockResolvedValueOnce({id:person}).mockRejectedValueOnce(new ForbiddenException());
   await expect(service.submitForClaim(key,actor,{reason:'Fictional changed visibility'})).rejects.toMatchObject({status:403});
-  genealogy.getPersonById.mockResolvedValue({id:person});
+  genealogy.getOpenPerson.mockResolvedValue({id:person});
   expect(await service.submitForClaim(key,actor,{reason:' Fictional allowed target '})).toEqual(saved);
   expect(claims.fileDispute).toHaveBeenLastCalledWith(key,actor.id,{reason:'Fictional allowed target'},expect.objectContaining({client:tx,authorize:expect.any(Function)}));
  });
@@ -63,7 +63,7 @@ describe('Account-owned member dispute boundaries',()=>{
  });
  it('closes an absent owned request without a target lookup and records only redacted outcome intent',async()=>{
   expect(await service.resolve(person,actor,{submissionKey:key,reason:'Private reason'})).toEqual({outcome:'ABANDONED'});
-  expect(genealogy.getPersonById).not.toHaveBeenCalled();expect(claims.fileDispute).not.toHaveBeenCalled();
+  expect(genealogy.getOpenPerson).not.toHaveBeenCalled();expect(claims.fileDispute).not.toHaveBeenCalled();
   expect(audit.recordAuditIntent).toHaveBeenCalledWith(expect.objectContaining({action:'MEMBER_DISPUTE_SUBMISSION_ABANDONED',newValue:{outcome:'ABANDONED'}}),tx);
   expect(JSON.stringify(audit.recordAuditIntent.mock.calls)).not.toContain('Private reason');
  });

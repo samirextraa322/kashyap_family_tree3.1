@@ -25,6 +25,8 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 
 const keys=['title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId'];
 
+interface InviteeRow {id:string;userId:string;personId:string;name:string;invited:boolean;branch_id:string|null;claimed_user_id:string|null}
+
 @Injectable()
 export class CalendarService {
   constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService){}
@@ -110,7 +112,7 @@ export class CalendarService {
     }
     return u;
   }
-  async previewInvitations(userId:string,body:any,client?:any){
+  async previewInvitations(userId:string,body:any,client?:any,eventId?:string){
     if(body?.audienceSelection!==undefined)return this.audiences.preview(userId,body);
     if(!body||typeof body!=='object'||Array.isArray(body))throw new BadRequestException('Unexpected request fields');
     if(body.invitedUserIds===undefined&&(body.audienceScope===undefined||isFamilyAudienceScope(body.audienceScope))){
@@ -129,15 +131,19 @@ export class CalendarService {
       if(ids.length>policy.maxInvitees)throw new BadRequestException(`Select up to ${policy.maxInvitees} distinct invitees`);
       if(!ids.length)return {recipientCount:0,recipients:[]};
       if(!actor.roles.some((r:string)=>!['GUEST','REGISTERED_USER'].includes(r)))throw new ForbiddenException('Verified membership required to send invitations');
-      const rows=(await tx.query(`SELECT u.id AS "userId",p.id AS "personId",COALESCE(n.full_name,'Member') AS name
+      const found:InviteeRow[]=(await tx.query(`SELECT u.id AS "userId",p.id AS "personId",COALESCE(n.full_name,'Member') AS name,
+          p.id,p.branch_id,p.profile_visibility,p.claimed_user_id,p.living_status,p.birth_date_ad,p.birth_date_bs,p.birth_year_bs,EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=$5::uuid AND i.invited_user_id=u.id AND i.revoked_at IS NULL) AS invited
         FROM user_accounts u JOIN persons p ON p.id=u.person_id
         LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
         WHERE u.id=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
-          AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2)
+          AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES') OR u.id=$2)
           AND ($3::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$4 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
-        ORDER BY u.id`,[ids,userId,body.audienceScope??'PRIVATE',body.branchId??null])).rows;
+        ORDER BY u.id`,[ids,userId,body.audienceScope??'PRIVATE',body.branchId??null,eventId??null])).rows;
+      // Someone already invited to this event stays on its list when the organizer edits it.
+      const seen=new Set((await this.audiences.invitable({userId,personId:actor.linked_person_id??null,roles:actor.roles},found.filter(r=>!r.invited),tx)).map(p=>p.id));
+      const rows=found.filter(r=>r.invited||seen.has(r.id)).map(({userId:id,personId,name})=>({userId:id,personId,name}));
       if(rows.length!==ids.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
       return {recipientCount:rows.length,recipients:rows};
     };
@@ -365,7 +371,7 @@ export class CalendarService {
       const confirmed=dto.audienceSelection!==undefined?await this.audiences.confirm(actor.id,next,client):null;
       if(confirmed)await this.saveInvitations(e.id,confirmed.recipients,client,confirmed.unclaimedPersonIds);
       if(dto.invitedUserIds!==undefined){
-        const preview=await this.previewInvitations(actor.id,{invitedUserIds:dto.invitedUserIds,audienceScope:next.audienceScope,branchId:next.branchId},client);
+        const preview=await this.previewInvitations(actor.id,{invitedUserIds:dto.invitedUserIds,audienceScope:next.audienceScope,branchId:next.branchId},client,e.id);
         await this.saveInvitations(e.id,preview.recipients,client,[]);
       }
       const updated=(await client.query(`UPDATE calendar_events SET title=$2,description=$3,event_type=$4,audience_scope=$5,branch_id=$6,location=$7,

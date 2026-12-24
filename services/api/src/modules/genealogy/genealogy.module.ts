@@ -21,7 +21,7 @@ import { KinshipPathService } from './kinship-path.service';
 import { PersonPhotoService } from './person-photo.service';
 import { MemorialController } from './memorial.controller';
 import { MemorialService } from './memorial.service';
-import { RelativesContextService } from './privacy/relatives-context.service';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 
 @Module({
   imports: [ProfileModule],
@@ -42,7 +42,7 @@ import { RelativesContextService } from './privacy/relatives-context.service';
     PrivacyEngineService,
     LiveKinshipReadService,
     { provide: KinshipReadPort, useExisting: LiveKinshipReadService },
-    RelativesContextService,
+    FamilyCirclesService,
     KinshipPathService,
     PersonPhotoService,
     {
@@ -65,6 +65,7 @@ import { RelativesContextService } from './privacy/relatives-context.service';
     LinkSampleEscalationPollerService,
     PrivacyEngineService,
     KinshipReadPort,
+    FamilyCirclesService,
     PersonPhotoService,
   ],
 })

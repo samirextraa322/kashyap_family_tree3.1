@@ -735,6 +735,8 @@ describe('E3-5 + AC-REV-1 Link sample review, deadline escalation, GA sampling &
       claimedUserId: linkedChildId,
     });
     const linkedChildToken = await tokenFor(linkedChildId);
+    // Not family on record yet, so his page has to be open for the request to reach him.
+    await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [anilPersonId]);
     const { requestId: linkedReqId, sampleId: linkedSampleId } = await commitMutualLink(
       linkedChildToken,
       anilToken,
@@ -785,6 +787,7 @@ describe('E3-5 + AC-REV-1 Link sample review, deadline escalation, GA sampling &
         birthDateAd: '1980-01-10',
         claimedUserId: oldParentId,
       });
+      await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [oldParentPersonId]);
       const oldParentToken = await tokenFor(oldParentId);
 
       // Helper for GA linked<->linked commit with controllable score/branch/account ages
@@ -905,6 +908,7 @@ describe('E3-5 + AC-REV-1 Link sample review, deadline escalation, GA sampling &
         birthDateAd: '1981-01-10',
         claimedUserId: newParentId,
       });
+      await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [newParentPersonId]);
       const newParentToken = await tokenFor(newParentId);
       const oldChildId = await makeAccount({
         role: Role.VERIFIED_MEMBER,

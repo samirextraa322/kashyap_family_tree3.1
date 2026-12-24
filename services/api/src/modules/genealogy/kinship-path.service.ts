@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode, KinshipPathDto, KinshipPathResponseDto, LivingStatus, PrivacyVisibility } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
-import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import { KinshipReadPort, TYPED_EDGE_PREDICATE_SQL } from './privacy/kinship-read';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 import { findKinshipPaths, KINSHIP_PATH_MAX_DEPTH, PathEdge, RawPath } from './kinship-path';
@@ -46,7 +46,7 @@ export class KinshipPathService {
     private readonly db: DatabaseService,
     private readonly kinship: KinshipReadPort,
     private readonly privacy: PrivacyEngineService,
-    private readonly links: GenealogyLinkRepository,
+    private readonly circles: FamilyCirclesService,
   ) {}
 
   private notFound(): NotFoundException {
@@ -57,6 +57,7 @@ export class KinshipPathService {
     const origin = viewer?.personId;
     if (!viewer || !origin || !/^[0-9a-f-]{36}$/i.test(targetId)) throw this.notFound();
 
+    const familyViewer = await this.circles.withCircles(viewer);
     // Persons within the depth bound over verified edges (non-archived, node-capped); the target must be among them.
     const reachable = await this.kinship.distancesFrom(origin, KINSHIP_PATH_MAX_DEPTH);
     if (!reachable.has(targetId)) throw this.notFound();
@@ -80,18 +81,10 @@ export class KinshipPathService {
     const target = persons.get(targetId);
     if (!target) throw this.notFound();
 
-    const familyViewer: ViewerContext = {
-      ...viewer,
-      verifiedFamilyPersonIds: await this.links.getVerifiedImmediateFamilyIds(origin),
-    };
+    // Someone the viewer may not see is only "a relative" on the way.
     const canSee = (id: string): boolean => {
-      if (id === origin) return true;
       const p = persons.get(id);
-      if (!p || !this.privacy.isRecordVisible(privacyRecord(p), familyViewer)) return false;
-      // Minors (and unknown ages) stay out of paths unless the viewer is an authorised admin or verified immediate family.
-      if (this.privacy.isMinorOrUncertainAge(privacyRecord(p)) && !this.privacy.isAuthorizedAdmin(familyViewer, p.branch_id ?? undefined)
-          && !familyViewer.verifiedFamilyPersonIds?.has(id)) return false;
-      return true;
+      return id === origin || (!!p && this.privacy.isRecordVisible(privacyRecord(p), familyViewer));
     };
     if (!canSee(targetId)) throw this.notFound();
 

@@ -185,6 +185,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       addressVisibility: linkedPerson?.address_visibility ?? rawPrivacy.addressVisibility ?? defaultAccountPrivacy,
       dobVisibility: linkedPerson?.dob_visibility ?? rawPrivacy.dobVisibility ?? defaultAccountPrivacy,
       analyticsOptOut: Boolean(user.analytics_opt_out),
+      ...(linkedPerson ? { showInFamilyLine: Boolean(linkedPerson.show_in_family_line) } : {}),
     };
     const minorState = await this.minorState(userId, client);
     if (minorState.minor) {
@@ -400,7 +401,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     client?: any,
   ): Promise<PrivacySettingsDto> {
     const scopeFields = ['profileVisibility', 'contactVisibility', 'addressVisibility', 'dobVisibility'] as const;
-    const fields = [...scopeFields, 'analyticsOptOut'];
+    const fields = [...scopeFields, 'analyticsOptOut', 'showInFamilyLine'];
     const scopes = ['PUBLIC', 'VERIFIED_COMMUNITY', 'RELATIVES', 'IMMEDIATE_FAMILY', 'PRIVATE'];
     allowedFields(dto, fields);
     for (const field of scopeFields) {
@@ -410,6 +411,9 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     }
     if (dto.analyticsOptOut !== undefined && typeof dto.analyticsOptOut !== 'boolean') {
       throw new BadRequestException('Choose a valid analytics preference');
+    }
+    if (dto.showInFamilyLine !== undefined && typeof dto.showInFamilyLine !== 'boolean') {
+      throw new BadRequestException('Choose whether your name is shown in the family line');
     }
     const runner = async (txClient: any) => {
       // Ordinary clients omit DOB. Serialize with profile/account lifecycle
@@ -422,9 +426,13 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       const previousOptOut = Boolean(existing.analytics_opt_out);
       const nextOptOut = dto.analyticsOptOut !== undefined ? dto.analyticsOptOut : previousOptOut;
       const person = existing.person_id ? (await txClient.query(
-        'SELECT profile_visibility, phone_visibility, address_visibility, dob_visibility FROM persons WHERE id = $1 FOR UPDATE',
+        'SELECT profile_visibility, phone_visibility, address_visibility, dob_visibility, show_in_family_line FROM persons WHERE id = $1 FOR UPDATE',
         [existing.person_id],
       )).rows[0] : undefined;
+      if (dto.showInFamilyLine !== undefined && !person) {
+        throw new BadRequestException('Your name can be shown in the family line once you are in the family tree');
+      }
+      const showInFamilyLine: boolean | undefined = person ? dto.showInFamilyLine ?? Boolean(person.show_in_family_line) : undefined;
       const saved = existing.privacy_settings || {};
       const previous = {
         profileVisibility: person?.profile_visibility ?? saved.profileVisibility ?? defaultAccountPrivacy,
@@ -441,6 +449,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       if ((await this.minorState(userId, txClient)).minor) {
         const widened = (Object.keys(MINOR_MAX_SCOPE) as MinorPrivacyField[])
           .filter(key => dto[key] !== undefined && scopeExceeds(dto[key] as VisibilityScope, MINOR_MAX_SCOPE[key]));
+        if (dto.showInFamilyLine) throw minorVisibilityLocked([...widened, 'showInFamilyLine']);
         if (widened.length) throw minorVisibilityLocked(widened);
         // Omitted fields are clamped too, so stored values never stay wider than the locked defaults.
         for (const key of Object.keys(MINOR_MAX_SCOPE) as MinorPrivacyField[]) {
@@ -479,6 +488,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
                address_visibility = $2,
                profile_visibility = $3,
                dob_visibility = $4,
+               show_in_family_line = $6,
                updated_at = NOW()
            WHERE id = $5`,
           [
@@ -487,6 +497,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
             effective.profileVisibility,
             effective.dobVisibility,
             user.person_id,
+            showInFamilyLine,
           ],
         );
       }
@@ -502,8 +513,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
           entityId: userId,
           actorId: userId,
           actorRole: 'MEMBER',
-          oldValue: { ...previous, analyticsOptOut: previousOptOut },
-          newValue: { ...effective, analyticsOptOut: nextOptOut },
+          oldValue: { ...previous, analyticsOptOut: previousOptOut, showInFamilyLine: person?.show_in_family_line },
+          newValue: { ...effective, analyticsOptOut: nextOptOut, showInFamilyLine },
         },
         txClient,
       );
@@ -514,6 +525,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         addressVisibility: effective.addressVisibility,
         dobVisibility: effective.dobVisibility,
         analyticsOptOut: nextOptOut,
+        ...(showInFamilyLine === undefined ? {} : { showInFamilyLine }),
       };
     };
 

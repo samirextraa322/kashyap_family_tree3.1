@@ -6,6 +6,7 @@ import { PersonPhotoService } from './person-photo.service';
 import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE } from './family-suggestions.service';
 import { KinshipReadPort } from './privacy/kinship-read';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import { normalizeSearchQuery } from './search-normalization';
 import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
@@ -19,9 +20,11 @@ export class SearchService {
     @Optional() private readonly personPhotos?: PersonPhotoService,
     @Optional() private readonly db?: DatabaseService,
     @Optional() private readonly kinship?: KinshipReadPort,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
   ) {}
 
   async searchPersons(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<PersonSearchResponseDto> {
+    if (this.familyCircles) viewer = await this.familyCircles.withCircles(viewer);
     const result = await this.personRepo.searchPersons(filter, viewer, await this.familyScope(filter, viewer));
     const familyOnly = new Set(result.familyOnlyIds);
 

@@ -5,12 +5,15 @@ import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { EventAudienceScope, GenealogyAudienceSelection, PrivacyVisibility, Role } from '@kashyap/contracts';
-import { PrivacyEngineService } from '../genealogy';
+import type { PoolClient } from 'pg';
+import { livingMinorSql } from '../../common/privacy/known-minor';
+import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
 import { verifiedCalendarIdentity } from './calendar-eligibility';
 import { assertOrganizerLinkedForFamilyScope } from './calendar-organizer-policy';
 import {
   buildAudienceGroup,
   buildViewerContext,
+  organizerSeesSql,
   formatRelativesWithoutAppLabel,
   parseDefaultOrBothFamiliesSelection,
   parsePeopleSelection,
@@ -23,13 +26,20 @@ import {
   stripClaimedUserForBasis,
 } from './calendar-audience-presets';
 
-const visible="p.is_archived=FALSE AND p.is_minor_protected=FALSE AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES')";
+/**
+ * First cut in SQL; the organizer's family circles then decide ({@link CalendarAudienceService.listed}).
+ * An open page never offers a living child; close family reaches them through the circles.
+ */
+const visible=()=>`p.is_archived=FALSE AND p.is_minor_protected=FALSE AND (p.profile_visibility IN ('VERIFIED_COMMUNITY','RELATIVES')
+ OR (p.profile_visibility='PUBLIC' AND NOT ${livingMinorSql('p')}))`;
+
+interface InvitableRow {id:string;profile_visibility?:PrivacyVisibility;is_archived?:boolean;branch_id?:string|null;claimed_user_id?:string|null}
 
 @Injectable()
 export class CalendarAudienceService {
  // PRF-04 / AC-PRF-04-4: the preview lists Persons through the same engine decision as profile, search and tree.
  private readonly privacy=new PrivacyEngineService();
- constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly settings:ApplicationSettingsService){}
+ constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly settings:ApplicationSettingsService,private readonly circles:FamilyCirclesService){}
  selection(input:any):GenealogyAudienceSelection {
   if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Choose branch, generation, verified descendants or a family preset');
   if(input.type==='DEFAULT'||input.type==='BOTH_FAMILIES'){
@@ -74,10 +84,17 @@ export class CalendarAudienceService {
  private async scope(userId:string,branchId:string|null,tx:any){
   if(!(await this.hasScope(userId,branchId,tx)))throw new ForbiddenException('Selection is outside current branch membership');
  }
- /** Same engine decision as profile, search and tree: Persons the organizer may not see are never listed. */
- private listed<T extends {id:string;profile_visibility?:PrivacyVisibility;is_archived?:boolean;branch_id?:string}>(nodes:T[],actor:{person_id:string|null;roles:string[]},userId:string):T[]{
-  const viewer={userId,personId:actor.person_id??undefined,roles:actor.roles as Role[],isVerifiedMember:true};
-  return nodes.filter(p=>this.privacy.isRecordVisible(p,viewer));
+ private viewer(userId:string,personId:string|null,roles:string[],tx:PresetQueryExecutor):Promise<ViewerContext>{
+  return this.circles.withCircles(buildViewerContext(userId,personId,roles),tx as PoolClient);
+ }
+ /** Same decision as profile, search and tree. Someone known by name only is not offered: an invitation would tell more. */
+ private listed<T extends InvitableRow>(nodes:T[],viewer:ViewerContext):T[]{
+  return nodes.filter(p=>this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},viewer)
+   &&!this.privacy.isNameOnly(viewer,p.id,p.branch_id??undefined));
+ }
+ /** The people an organizer may pick by name. */
+ async invitable<T extends InvitableRow>(organizer:{userId:string;personId:string|null;roles:string[]},people:T[],tx:PresetQueryExecutor):Promise<T[]>{
+  return people.length?this.listed(people,await this.viewer(organizer.userId,organizer.personId,organizer.roles,tx)):[];
  }
  private async context(tx:any){return (await tx.query("SELECT txid_current_snapshot()::text AS snapshot,clock_timestamp() AS captured_at")).rows[0];}
  async resolve(userId:string,selection:GenealogyAudienceSelection,audienceScope:string,branchId:string|null,tx:any){
@@ -92,16 +109,19 @@ export class CalendarAudienceService {
    return this.resolvePreset(userId,actor,selection,audienceScope,branchId,policy,tx);
   }
   let nodes:any[],edges:any[]=[];
+  const viewer=await this.viewer(userId,actor.person_id,actor.roles,tx);
   if(selection.type==='DESCENDANTS'){
-   const root=(await tx.query(`SELECT p.id,p.branch_id FROM persons p WHERE p.id=$1 AND ${visible}`,[selection.ancestorPersonId])).rows[0];
+   // A hidden ancestor is refused like an unknown id, before their branch or anyone below them is looked at.
+   const [root]=this.listed((await tx.query(`SELECT p.id,p.branch_id,p.profile_visibility,p.is_minor_protected,p.is_archived FROM persons p WHERE p.id=$1 AND ${visible()}`,[selection.ancestorPersonId])).rows as InvitableRow[],viewer);
    if(!root)throw new ForbiddenException('Ancestor is unavailable');await this.scope(userId,root.branch_id,tx);
    // UNION deduplicates nodes and terminates cycles. No path-based exponential expansion.
+   const walked:unknown[]=[root.id,policy.maxPersons+1];
    nodes=(await tx.query(`WITH RECURSIVE walk(id) AS (
-    SELECT p.id FROM persons p WHERE p.id=$1 AND ${visible}
+    SELECT p.id FROM persons p WHERE p.id=$1 AND ${visible()}
     UNION SELECT p.id FROM walk w JOIN parent_links l ON l.parent_id=w.id AND l.confidence='VERIFIED' AND l.parent_type IN ('BIOLOGICAL','ADOPTIVE')
-     JOIN persons p ON p.id=l.child_id WHERE ${visible})
-    SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived FROM walk w JOIN persons p ON p.id=w.id LIMIT $2`,[root.id,policy.maxPersons+1])).rows;
-   nodes=this.listed(nodes,actor,userId);
+     JOIN persons p ON p.id=l.child_id WHERE ${visible()})
+    SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived FROM walk w JOIN persons p ON p.id=w.id WHERE ${organizerSeesSql(viewer,walked)} LIMIT $2`,walked)).rows;
+   nodes=this.listed(nodes,viewer);
    if(nodes.length>policy.maxPersons)throw new BadRequestException(`Selection exceeds ${policy.maxPersons} visible Persons; select a narrower audience`);
    const ids=nodes.map(p=>p.id);
    edges=(await tx.query(`SELECT id,parent_id,child_id,parent_type,confidence FROM parent_links
@@ -109,9 +129,10 @@ export class CalendarAudienceService {
    if(edges.length>policy.maxEdges)throw new BadRequestException('Selection graph is too large; select a narrower audience');
   }else{
    await this.scope(userId,selection.branchId,tx);
-   nodes=(await tx.query(`SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived FROM persons p WHERE ${visible}
-    AND p.branch_id=$1 AND ($2::int IS NULL OR p.generation=$2) ORDER BY p.id LIMIT $3`,[selection.branchId,selection.type==='GENERATION'?selection.generation:null,policy.maxPersons+1])).rows;
-   nodes=this.listed(nodes,actor,userId);
+   const chosen:unknown[]=[selection.branchId,selection.type==='GENERATION'?selection.generation:null,policy.maxPersons+1];
+   nodes=(await tx.query(`SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived FROM persons p WHERE ${visible()}
+    AND p.branch_id=$1 AND ($2::int IS NULL OR p.generation=$2) AND ${organizerSeesSql(viewer,chosen)} ORDER BY p.id LIMIT $3`,chosen)).rows;
+   nodes=this.listed(nodes,viewer);
    if(nodes.length>policy.maxPersons)throw new BadRequestException(`Selection exceeds ${policy.maxPersons} visible Persons; select a narrower audience`);
   }
   nodes.sort((a,b)=>a.id.localeCompare(b.id));
@@ -120,7 +141,7 @@ export class CalendarAudienceService {
    ARRAY(SELECT r.role||':'||COALESCE(r.branch_id::text,'') FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role,r.branch_id) AS roles
    FROM user_accounts u JOIN persons p ON p.id=u.person_id
    LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
-   WHERE p.id=ANY($1::uuid[]) AND ${visible} AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
+   WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
     AND u.is_active=TRUE AND ${verifiedCalendarIdentity()} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
     AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
     AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
@@ -129,7 +150,7 @@ export class CalendarAudienceService {
   if(recipients.length>policy.maxInvitees)throw new BadRequestException(`Audience exceeds ${policy.maxInvitees} eligible accounts; select a narrower audience`);
   const unclaimedPersonIds=(await tx.query(
    `SELECT p.id FROM persons p
-    WHERE p.id=ANY($1::uuid[]) AND ${visible} AND p.living_status<>'DECEASED'
+    WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED'
      AND p.is_claimed=FALSE AND p.claimed_user_id IS NULL
      AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ua.person_id=p.id)
     ORDER BY p.id`,
@@ -150,20 +171,20 @@ export class CalendarAudienceService {
  ){
   const actorPersonId=actor.linked_person_id;
   if(!actorPersonId)throw new ForbiddenException('Linked person required for family audience preset');
-  const viewer=buildViewerContext(userId,actorPersonId,actor.roles);
+  const viewer=await this.viewer(userId,actorPersonId,actor.roles,tx);
   const basisMap=new Map<string,PresetPersonRow>();
   let partnerAPersonIds=new Set<string>();
   let partnerBPersonIds=new Set<string>();
 
   if(selection.type==='DEFAULT'){
-   const sub=await resolveDefaultFamilySubgraph({tx,anchorPersonId:actorPersonId,actorPersonId,visibleSql:visible,maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
+   const sub=await resolveDefaultFamilySubgraph({tx,anchorPersonId:actorPersonId,actorPersonId,visibleSql:visible(),maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
    for(const n of sub.basisNodes)basisMap.set(n.id,n);
    partnerAPersonIds=sub.memberPersonIds;
   }else if(selection.type==='BOTH_FAMILIES'){
    const partnerAId=selection.partnerAPersonId??actorPersonId;
    const partnerBId=selection.partnerBPersonId??null;
-   const subA=await resolveDefaultFamilySubgraph({tx,anchorPersonId:partnerAId,actorPersonId,visibleSql:visible,maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
-   const subB=partnerBId?await resolveDefaultFamilySubgraph({tx,anchorPersonId:partnerBId,actorPersonId,visibleSql:visible,maxPersons:policy.maxPersons,privacy:this.privacy,viewer}):null;
+   const subA=await resolveDefaultFamilySubgraph({tx,anchorPersonId:partnerAId,actorPersonId,visibleSql:visible(),maxPersons:policy.maxPersons,privacy:this.privacy,viewer});
+   const subB=partnerBId?await resolveDefaultFamilySubgraph({tx,anchorPersonId:partnerBId,actorPersonId,visibleSql:visible(),maxPersons:policy.maxPersons,privacy:this.privacy,viewer}):null;
    if(partnerAId!==actorPersonId&&partnerBId!==actorPersonId){
     const allowedA=await this.hasScope(userId,subA.anchor.branch_id,tx);
     const allowedB=subB?await this.hasScope(userId,subB.anchor.branch_id,tx):false;
@@ -181,8 +202,8 @@ export class CalendarAudienceService {
   if(includePersonIds.length>0){
    const incRows=(await tx.query<PresetPersonRow>(
     `SELECT p.id,p.version,p.branch_id,p.generation,p.profile_visibility,p.is_minor_protected,p.is_archived,p.claimed_user_id
-     FROM persons p WHERE p.id=ANY($1::uuid[]) AND ${visible}`,[includePersonIds])).rows;
-   const visibleInc=incRows.filter(p=>this.privacy.isRecordVisible(p,viewer));
+     FROM persons p WHERE p.id=ANY($1::uuid[]) AND ${visible()}`,[includePersonIds])).rows;
+   const visibleInc=this.listed(incRows,viewer);
    // Picked people are checked in preview(): one relative who later hides must not cancel everyone else's invitation.
    if(selection.type!=='PEOPLE'&&visibleInc.length!==includePersonIds.length)throw new ForbiddenException('One or more selected persons are unavailable');
    for(const n of visibleInc)basisMap.set(n.id,n);
@@ -203,7 +224,7 @@ export class CalendarAudienceService {
       ARRAY(SELECT r.role||':'||COALESCE(r.branch_id::text,'') FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role,r.branch_id) AS roles
      FROM user_accounts u JOIN persons p ON p.id=u.person_id
      LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
-     WHERE p.id=ANY($1::uuid[]) AND ${visible} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
+     WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
       AND u.is_active=TRUE AND ${verifiedCalendarIdentity('u')} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
       AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
@@ -223,13 +244,13 @@ export class CalendarAudienceService {
      LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=p.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
      WHERE u.id=ANY($1::uuid[]) AND u.is_active=TRUE AND ${verifiedCalendarIdentity('u')} AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND (
-       (u.person_id IS NOT NULL AND ${visible} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
+       (u.person_id IS NOT NULL AND ${visible()} AND p.living_status<>'DECEASED' AND p.is_claimed=TRUE AND p.claimed_user_id=u.id
         AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER')))
        OR (u.person_id IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role<>'GUEST'))
       )
       AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
      ORDER BY u.id`,[includeUserIds,audienceScope,branchId])).rows
-     .filter(row=>row.p_id===null||this.privacy.isRecordVisible({id:row.p_id,branch_id:row.p_branch_id??undefined,profile_visibility:row.p_profile_visibility??undefined,is_archived:row.p_is_archived??undefined,claimed_user_id:row.p_claimed_user_id??undefined},viewer))
+     .filter(row=>row.p_id===null||this.listed([{id:row.p_id,branch_id:row.p_branch_id,profile_visibility:row.p_profile_visibility??undefined,is_archived:row.p_is_archived??undefined,claimed_user_id:row.p_claimed_user_id}],viewer).length>0)
    :[];
   if(includedUserRows.length!==includeUserIds.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
 
@@ -248,7 +269,7 @@ export class CalendarAudienceService {
   const unclaimedPersonIds=recipientPersonIdList.length>0
    ?(await tx.query<{id:string}>(
     `SELECT p.id FROM persons p
-     WHERE p.id=ANY($1::uuid[]) AND ${visible} AND p.living_status<>'DECEASED'
+     WHERE p.id=ANY($1::uuid[]) AND ${visible()} AND p.living_status<>'DECEASED'
       AND p.is_claimed=FALSE AND p.claimed_user_id IS NULL
       AND NOT EXISTS(SELECT 1 FROM user_accounts ua WHERE ua.person_id=p.id)
      ORDER BY p.id`,[recipientPersonIdList])).rows.map(r=>r.id)

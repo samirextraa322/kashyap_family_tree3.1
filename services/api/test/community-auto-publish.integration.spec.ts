@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -177,8 +178,13 @@ describe('COM-04 community posts publish automatically', () => {
       const comments = (await api(on).get(`/community/posts/${post.id}/comments/browse`).set('Authorization', bearer(as)).expect(200)).body.items;
       return [list.find((p: Post) => p.id === post.id), comments[0]];
     }
+    // Someone in the same branch who is not family reads the post, not whose it is.
+    for (const view of await views(reader)) expect(view).toMatchObject(hidden);
+    const relative = (await db.query("INSERT INTO persons(gender,living_status,generation,is_claimed,claimed_user_id) VALUES('UNKNOWN','LIVING',3,TRUE,$1) RETURNING id", [reader.id])).rows[0].id;
+    await db.query('UPDATE user_accounts SET person_id=$2 WHERE id=$1', [reader.id, relative]);
+    await makeSiblings(db, [person.id, relative]);
     for (const view of await views(reader)) expect(view).toMatchObject(shown);
-    for (const change of ["profile_visibility='RELATIVES'", "profile_visibility='PRIVATE'", 'is_minor_protected=TRUE', 'is_archived=TRUE', 'is_claimed=FALSE']) {
+    for (const change of ["profile_visibility='PRIVATE'", 'is_minor_protected=TRUE', 'is_archived=TRUE', 'is_claimed=FALSE']) {
       await db.query(`UPDATE persons SET ${change} WHERE id=$1`, [person.id]);
       for (const view of await views(reader)) expect(view).toMatchObject(hidden);
       if (change.includes('visibility') || change.includes('minor')) for (const view of await views(author)) expect(view).toMatchObject(shown);
@@ -186,7 +192,7 @@ describe('COM-04 community posts publish automatically', () => {
     }
     await db.query('UPDATE user_accounts SET is_suspended=TRUE WHERE id=$1', [author.id]);
     for (const view of await views(reader)) expect(view).toMatchObject(hidden);
-    await db.query('UPDATE user_accounts SET is_suspended=FALSE,person_id=NULL WHERE id=$1', [author.id]);
+    await db.query('UPDATE user_accounts SET is_suspended=FALSE,person_id=NULL WHERE id=ANY($1::uuid[])', [[author.id, reader.id]]);
   });
 
   it('an edit or sharing change keeps a published post published, with revision and version check', async () => {

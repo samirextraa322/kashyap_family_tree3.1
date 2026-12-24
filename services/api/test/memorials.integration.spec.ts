@@ -125,7 +125,7 @@ describe('LIFE-03 memorial profiles (PostgreSQL)', () => {
     const req = await submit(pid, { deathTithi: TITHI });
     await approve(req.id);
     await db.query("UPDATE persons SET profile_visibility = 'PRIVATE' WHERE id = $1", [pid]);
-    await expect(memorials.getMemorial(pid, viewer(plainUser))).rejects.toMatchObject({ status: 403 });
+    await expect(memorials.getMemorial(pid, viewer(plainUser))).rejects.toMatchObject({ status: 404 });
     await expect(memorials.getMemorial('00000000-0000-4000-8000-000000000000', viewer(plainUser))).rejects.toMatchObject({ status: 404 });
   });
 });

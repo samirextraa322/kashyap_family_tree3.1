@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -196,6 +197,9 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
     superAdmin = await createFixtureUser('+9779847800012', 'Fictional Super Admin', otherBranch, {
       role: Role.SUPER_ADMIN,
     });
+
+    // Everyone but Maya (a child) and the two platform roles is one family.
+    await makeSiblings(db, [anil, hari, gita, ram, bikash, maya, blockedInvitee, revokedInvitee, branchManager, otherBranchManager].map((u) => u.personId));
 
     kamalaPersonId = (
       await db.query<{ id: string }>(

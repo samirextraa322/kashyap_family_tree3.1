@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { GenealogyService } from '../genealogy/genealogy.service';
+import type { ViewerContext } from '../genealogy';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { uuid, allowedFields } from '../../common/validation/request-fields';
 import { member } from '../auth/membership.policy';
@@ -20,9 +21,14 @@ export class NotificationFollowsService {
     if(!row?.person_id)throw new ForbiddenException('A verified, linked person is required for family follows');
     return row.person_id;
   }
-  private async visiblePerson(id:string,user:AuthenticatedUser){
-    await this.genealogy.getPersonById(id,{userId:user.id,personId:user.personId,roles:user.roles,
+  /** The member with their family circles: read once, then used for every follow. */
+  private viewer(user:AuthenticatedUser){
+    return this.genealogy.withCircles({userId:user.id,personId:user.personId,roles:user.roles,
       roleAssignments:user.roleAssignments,branchIds:user.branchIds,isVerifiedMember:true});
+  }
+  private async visiblePerson(id:string,viewer:ViewerContext|undefined){
+    if(!viewer)throw new NotFoundException('Person not found');
+    await this.genealogy.getOpenPerson(id,viewer);
   }
   private async accessibleBranch(id:string,user:AuthenticatedUser){
     member(user);
@@ -42,7 +48,7 @@ export class NotificationFollowsService {
     let person:string|null=null,branch:string|null=null,generation:number|null=null,group:string|null=null;
     if(type==='PERSON'){
       if(body.branchId!==undefined||body.generation!==undefined||body.relationshipGroup!==undefined)throw new BadRequestException('Invalid person follow fields');
-      person=uuid(body.personId,'person');await this.visiblePerson(person,user);
+      person=uuid(body.personId,'person');await this.visiblePerson(person,await this.viewer(user));
     }else if(type==='IMMEDIATE_FAMILY'||type==='RELATIONSHIP_GROUP'){
       if(body.branchId!==undefined||body.generation!==undefined||body.personId!==undefined)throw new BadRequestException('Family follows use the linked person');
       person=await this.ownedPerson(user);
@@ -66,15 +72,16 @@ export class NotificationFollowsService {
         generation,relationship_group AS "relationshipGroup",created_at AS "createdAt"`,
       [user.id,type,key,person,branch,generation,group])).rows[0];
   }
-  async list(user:AuthenticatedUser){
+  async list(user:AuthenticatedUser,known?:ViewerContext){
     member(user);
     const rows=(await this.db.query(`SELECT id,target_type AS "targetType",person_id AS "personId",branch_id AS "branchId",
       generation,relationship_group AS "relationshipGroup",created_at AS "createdAt"
       FROM notification_follows WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200`,[user.id])).rows;
+    const viewer=known??(rows.some(r=>r.targetType==='PERSON')?await this.viewer(user):undefined);
     const result=[];
     for(const row of rows){
       try{
-        if(row.targetType==='PERSON')await this.visiblePerson(row.personId,user);
+        if(row.targetType==='PERSON')await this.visiblePerson(row.personId,viewer);
         else if(row.targetType==='IMMEDIATE_FAMILY'||row.targetType==='RELATIONSHIP_GROUP'){
           if(row.personId!==await this.ownedPerson(user))continue;
         }else await this.accessibleBranch(row.branchId,user);
@@ -120,9 +127,10 @@ export class NotificationFollowsService {
       if(!u||!u.roles?.some((r:Role)=>r!==Role.GUEST&&r!==Role.REGISTERED_USER))continue;
       const context={id:u.id,personId:u.person_id,roles:u.roles as Role[],branchIds:(u.branches??[]) as string[],
         roleAssignments:(await this.db.query('SELECT role,branch_id AS "branchId" FROM user_roles WHERE user_id=$1',[u.id])).rows};
-      const follows=await this.list(context as AuthenticatedUser);
+      const viewer=await this.viewer(context as AuthenticatedUser);
+      const follows=await this.list(context as AuthenticatedUser,viewer);
       if(!follows.some(f=>f.id===row.follow_id))continue;
-      try{await this.visiblePerson(personId,context as AuthenticatedUser);permitted.push(u.id);}
+      try{await this.visiblePerson(personId,viewer);permitted.push(u.id);}
       catch{ /* Do not send when visibility was revoked since the follow was saved. */ }
     }
     return permitted;

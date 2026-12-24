@@ -253,9 +253,9 @@ describe('R0 core journey (14 section 8) over HTTP against PostgreSQL', () => {
     expect(Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM parent_links')).rows[0].n)).toBe(linksBefore);
   });
 
-  it('step 2b: before linking, Ravi cannot see a RELATIVES-level field of Shyam (unlinked viewer is at infinity)', async () => {
+  it('step 2b: before linking, Ravi cannot see a RELATIVES-level field of Shyam (an account outside the tree is not a relative)', async () => {
     const res = await request(server()).get(`/genealogy/people/${shyamPersonId}`).set(bearer(ravi.token));
-    expect([200, 403]).toContain(res.status);
+    expect(res.status).toBe(404);
     expect(JSON.stringify(res.body)).not.toContain('Fictional Botanist');
   });
 
@@ -288,13 +288,18 @@ describe('R0 core journey (14 section 8) over HTTP against PostgreSQL', () => {
     expect(roles.rows.map((r) => r.role)).toContain(Role.VERIFIED_MEMBER);
   });
 
-  it('step 2d (AC-PRF-04-1): after linking, Shyam (distance 4) shows the RELATIVES field to Ravi', async () => {
-    const res = await request(server()).get(`/genealogy/people/${shyamPersonId}`).set(bearer(ravi.token));
-    expect(res.status).toBe(200);
-    expect(res.body.occupation).toBe('Fictional Botanist');
-    // A stranger (Bikash, no verified path) still does not see it.
-    const stranger = await request(server()).get(`/genealogy/people/${shyamPersonId}`).set(bearer(bikash.token));
-    expect(stranger.body).not.toHaveProperty('occupation');
+  it('step 2d (AC-PRF-04-1): after linking, his great-uncle Shyam is a relative as soon as relatives reach 3 generations', async () => {
+    const page = (token: string) => request(server()).get(`/genealogy/people/${shyamPersonId}`).set(bearer(token));
+    const reach = (value: number) => db.query("UPDATE application_settings SET value=$1::jsonb,version=version+1,updated_by=$2,reason='Fictional reach' WHERE setting_key='visibility.relatives_generations'", [JSON.stringify(value), hari.accountId]);
+    expect((await page(ravi.token)).status).toBe(404);
+    await reach(3);
+    try {
+      const res = await page(ravi.token);
+      expect(res.status).toBe(200);
+      expect(res.body.occupation).toBe('Fictional Botanist');
+      // A stranger (Bikash, no verified path) still does not see him.
+      expect((await page(bikash.token)).status).toBe(404);
+    } finally { await reach(2); }
   });
 
   it('step 3 (KIN-03): Ravi opens the tree and Anil is present with no invented kinship term', async () => {

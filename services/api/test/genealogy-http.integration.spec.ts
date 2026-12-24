@@ -1036,33 +1036,15 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       expect(res.body.claimedByUserId).toBe(selfUserId);
     });
 
-    it('2. Guest (unauthenticated) viewer should have sensitive minor contact and location masked', async () => {
-      const res = await request(app.getHttpServer())
-        .get(`/genealogy/people/${minorPersonId}`)
-        .expect(200);
-
-      expect(res.body.currentAddress).toBeUndefined();
-      expect(res.body.birthPlace).toBeUndefined();
-      expect(res.body.moolGhar).toBeUndefined();
-      expect(res.body.occupation).toBeUndefined();
-      expect(res.body.education).toBeUndefined();
-      expect(res.body.birthDateBs).toBe('2075 B.S.');
-      expect(res.body.birthDateAd).toBeUndefined();
-      expect(res.body.claimedByUserId).toBeUndefined();
-    });
-
-    it('3. Verified Member viewer should still receive minor masking for non-self record', async () => {
-      const res = await request(app.getHttpServer())
-        .get(`/genealogy/people/${minorPersonId}`)
-        .set('Authorization', `Bearer ${verifiedMemberToken}`)
-        .expect(200);
-
-      expect(res.body.currentAddress).toBeUndefined();
-      expect(res.body.birthPlace).toBeUndefined();
-      expect(res.body.moolGhar).toBeUndefined();
-      expect(res.body.occupation).toBeUndefined();
-      expect(res.body.birthDateBs).toBe('2075 B.S.');
-      expect(res.body.claimedByUserId).toBeUndefined();
+    it.each(['guest', 'verified member', 'admin of another branch'])('2-3, 5. a living child marked open to everyone is not there for a %s', async (who) => {
+      const token = { guest: undefined, 'verified member': verifiedMemberToken, 'admin of another branch': branchAdmin2Token }[who];
+      const read = (id: string) => {
+        const req = request(app.getHttpServer()).get(`/genealogy/people/${id}`);
+        return token ? req.set('Authorization', `Bearer ${token}`) : req;
+      };
+      const hidden = await read(minorPersonId).expect(404);
+      const unknown = await read('00000000-0000-4000-8000-000000000000').expect(404);
+      expect(hidden.body).toEqual(unknown.body);
     });
 
     it('4. Branch Admin of branch 1 should see admin facts but PRIVATE address must remain masked', async () => {
@@ -1076,19 +1058,6 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       expect(res.body.claimedByUserId).toBe(selfUserId);
       expect(res.body.birthDateBs).toBe('2075-02-15');
       expect(res.body.currentAddress).toBeUndefined(); // PRIVATE address is strictly for isSelf!
-    });
-
-    it('5. Branch Admin of branch 2 (non-admin for branch 1) should receive regular member minor masking', async () => {
-      const res = await request(app.getHttpServer())
-        .get(`/genealogy/people/${minorPersonId}`)
-        .set('Authorization', `Bearer ${branchAdmin2Token}`) // Branch 2 Admin
-        .expect(200);
-
-      expect(res.body.birthPlace).toBeUndefined();
-      expect(res.body.moolGhar).toBeUndefined();
-      expect(res.body.currentAddress).toBeUndefined();
-      expect(res.body.birthDateBs).toBe('2075 B.S.');
-      expect(res.body.claimedByUserId).toBeUndefined();
     });
 
     it('6. Super Admin should see admin facts but PRIVATE address must remain masked', async () => {
@@ -1175,12 +1144,12 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
     it('denies unverified or revoked family access without exposing hidden IDs', async () => {
       for (const suffix of ['', '/tree']) {
         await request(app.getHttpServer()).get(`/genealogy/people/${unverifiedParent}${suffix}`)
-          .set('Authorization', `Bearer ${memberToken}`).expect(403);
-        await request(app.getHttpServer()).get(`/genealogy/people/${parent}${suffix}`).expect(403);
+          .set('Authorization', `Bearer ${memberToken}`).expect(404);
+        await request(app.getHttpServer()).get(`/genealogy/people/${parent}${suffix}`).expect(404);
       }
       await db.query("UPDATE spouse_links SET confidence = 'UNVERIFIED' WHERE person_id = ANY($1) AND spouse_id = ANY($1)", [[self, spouse]]);
       await request(app.getHttpServer()).get(`/genealogy/people/${spouse}`)
-        .set('Authorization', `Bearer ${memberToken}`).expect(403);
+        .set('Authorization', `Bearer ${memberToken}`).expect(404);
       const detail = await request(app.getHttpServer()).get(`/genealogy/people/${self}`)
         .set('Authorization', `Bearer ${memberToken}`).expect(200);
       expect(detail.body.spouses).toEqual([]);
@@ -1416,6 +1385,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
         living_status: LivingStatus.LIVING,
         generation: 5,
         is_archived: false,
+        profile_visibility: PrivacyVisibility.PUBLIC,
       }, [
         { language: 'ne', first_name: `${authPrefix}_B2_Active`, last_name: 'अधिकारी', full_name: `${authPrefix}_B2_Active अधिकारी`, is_primary: true },
       ]);

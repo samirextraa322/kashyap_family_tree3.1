@@ -1,8 +1,7 @@
 import { PrivacyEngineService, ViewerContext } from '../src/modules/genealogy/privacy/privacy-engine.service';
 import { LiveKinshipReadService, KINSHIP_NODE_CAP } from '../src/modules/genealogy/privacy/kinship-read';
-import { RelativesContextService } from '../src/modules/genealogy/privacy/relatives-context.service';
+import { FamilyCircle } from '../src/modules/genealogy/privacy/family-circles';
 import { scopeExceeds } from '../src/modules/profile/minor-policy';
-import { appendPersonVisibilityConditions } from '../src/database/repositories/person-visibility';
 import { settingValue } from '../src/modules/application-settings/application-settings.catalog';
 import { PersonDetailDto, Role } from '@kashyap/contracts';
 
@@ -18,54 +17,51 @@ const detail = (privacy: Record<string, string>): PersonDetailDto => ({
   parents: [], spouses: [], children: [],
 } as unknown as PersonDetailDto);
 const member = (extra: Partial<ViewerContext> = {}): ViewerContext => ({ userId: 'u', personId: ANIL, roles: [Role.VERIFIED_MEMBER], isVerifiedMember: true, ...extra });
-const within = (max: number, distances: Record<string, number>): Partial<ViewerContext> => ({ relativesMaxDistance: max, kinshipDistances: new Map(Object.entries(distances)) });
+const inCircle = (circle: FamilyCircle, immediate = false): Partial<ViewerContext> => ({ circles: { seen: new Map([[GITA, circle]]), immediate: new Set(immediate ? [GITA] : []) } });
+const wire = (d: PersonDetailDto) => JSON.parse(JSON.stringify(d));
 
-describe('PrivacyEngineService RELATIVES level (AC-PRF-04-1, AC-PRF-04-4)', () => {
-  it('omits the profile group (key absent, not null) beyond the max distance and keeps it within', () => {
-    const near = engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member(within(4, { [GITA]: 4 })));
-    expect(near.occupation).toBe('Fictional baker');
-    const far = engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member({ personId: BIKASH, ...within(4, {}) }));
-    const wire = JSON.parse(JSON.stringify(far));
-    for (const key of ['occupation', 'education', 'biography', 'avatarUrl']) expect(wire).not.toHaveProperty(key);
+describe('PrivacyEngineService and the family circles', () => {
+  it.each(['RELATIVES', 'VERIFIED_COMMUNITY'])('shows a detail kept to %s to close family and relatives, and omits it for a member outside (key absent, not null)', (level) => {
+    const d = detail({ profileVisibility: level, addressVisibility: level, dobVisibility: level });
+    for (const circle of ['CLOSE', 'RELATIVES'] as const) {
+      const near = engine.filterPersonDetail(d, member(inCircle(circle)));
+      expect([near.occupation, near.currentAddress, near.birthDateAd]).toEqual(['Fictional baker', 'Fictional lane 7', '1983-04-18']);
+    }
+    const far = wire(engine.filterPersonDetail(d, member({ personId: BIKASH })));
+    for (const key of ['occupation', 'education', 'biography', 'avatarUrl', 'currentAddress', 'birthDateAd']) expect(far).not.toHaveProperty(key);
   });
-  it('fails closed without a kinship context (unlinked viewer, or a caller that did not load distances)', () => {
-    expect(engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member()).occupation).toBeUndefined();
-    expect(engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member({ personId: undefined, relativesMaxDistance: 4 })).occupation).toBeUndefined();
-    expect(engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), undefined).occupation).toBeUndefined();
-  });
-  it('lowering the max distance removes the field for the same graph (live comparison, AC-PRF-04-2)', () => {
-    const distances = { [GITA]: 4 };
-    expect(engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member(within(4, distances))).occupation).toBeDefined();
-    expect(engine.filterPersonDetail(detail({ profileVisibility: 'RELATIVES' }), member(within(3, distances))).occupation).toBeUndefined();
-  });
-  it('lets self, immediate family and admins through regardless of distance', () => {
-    const d = detail({ profileVisibility: 'RELATIVES' });
-    expect(engine.filterPersonDetail(d, member({ userId: 'gita-user', personId: GITA })).occupation).toBeDefined();
-    expect(engine.filterPersonDetail(d, member({ verifiedFamilyPersonIds: new Set([GITA]) })).occupation).toBeDefined();
-    expect(engine.filterPersonDetail(d, { userId: 'a', roles: [Role.SUPER_ADMIN] }).occupation).toBeDefined();
-  });
-  it('gates address and date of birth at RELATIVES the same way, and also for deceased Persons', () => {
-    const d = detail({ addressVisibility: 'RELATIVES', dobVisibility: 'RELATIVES' });
-    const far = engine.filterPersonDetail(d, member(within(4, {})));
-    expect(far.currentAddress).toBeUndefined();
-    expect(far.birthDateAd).toBeUndefined();
-    const near = engine.filterPersonDetail(d, member(within(4, { [GITA]: 2 })));
-    expect(near.currentAddress).toBe('Fictional lane 7');
-    const dead = engine.filterPersonDetail({ ...detail({ profileVisibility: 'RELATIVES' }), livingStatus: 'DECEASED' } as PersonDetailDto, member(within(4, {})));
+  it('covers someone who has passed away as well', () => {
+    const dead = engine.filterPersonDetail({ ...detail({ profileVisibility: 'RELATIVES' }), livingStatus: 'DECEASED' } as PersonDetailDto, member());
     expect(dead.occupation).toBeUndefined();
   });
-  it('lists the record for verified members and immediate family only, never by distance alone', () => {
-    const rec = { id: GITA, profile_visibility: 'RELATIVES' as never, is_archived: false };
-    expect(engine.isRecordVisible(rec, member())).toBe(true);
-    expect(engine.isRecordVisible(rec, { userId: 'x', personId: ANIL, roles: [Role.REGISTERED_USER], ...within(4, { [GITA]: 1 }) })).toBe(false);
-    expect(engine.isRecordVisible(rec, { userId: 'x', personId: ANIL, roles: [Role.REGISTERED_USER], verifiedFamilyPersonIds: new Set([GITA]) })).toBe(true);
-    expect(engine.isRecordVisible(rec, undefined)).toBe(false);
+  it('gives only name and generation on the family line', () => {
+    const line = wire(engine.filterPersonDetail(detail({}), member(inCircle('LINE'))));
+    expect(line).toEqual({
+      id: GITA, primaryNameNepali: 'गीता', primaryNameEnglish: 'Fictional Gita', generation: 3, nameOnly: true, names: [],
+      gender: 'UNKNOWN', livingStatus: 'UNKNOWN', branchId: '', branchName: '', isClaimed: false, gotra: '',
+      privacy: { phoneVisibility: 'PRIVATE', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE' }, parents: [], spouses: [], children: [],
+    });
   });
-  it('never loosens existing levels', () => {
-    const verifiedOnly = (v: string) => engine.isRecordVisible({ id: GITA, profile_visibility: v as never }, member());
-    expect(verifiedOnly('PRIVATE')).toBe(false);
-    expect(verifiedOnly('IMMEDIATE_FAMILY')).toBe(false);
-    expect(verifiedOnly('VERIFIED_COMMUNITY')).toBe(true);
+  it('hides the birth year from relatives when the date of birth is kept closer, not from close family', () => {
+    const d = detail({ dobVisibility: 'IMMEDIATE_FAMILY' });
+    expect(wire(engine.filterPersonDetail(d, member(inCircle('RELATIVES'))))).not.toHaveProperty('birthYearBs');
+    expect(wire(engine.filterPersonDetail(d, member(inCircle('RELATIVES'))))).not.toHaveProperty('birthDateBs');
+    expect(engine.filterPersonDetail(d, member(inCircle('CLOSE'))).birthYearBs).toBe(2040);
+    expect(engine.filterPersonDetail(d, member(inCircle('CLOSE'))).birthDateAd).toBeUndefined();
+    expect(engine.filterPersonDetail(d, member(inCircle('CLOSE', true))).birthDateAd).toBe('1983-04-18');
+  });
+  it('lets the person and administrators through', () => {
+    const d = detail({ profileVisibility: 'RELATIVES' });
+    expect(engine.filterPersonDetail(d, member({ userId: 'gita-user', personId: GITA })).occupation).toBeDefined();
+    expect(engine.filterPersonDetail(d, { userId: 'a', roles: [Role.SUPER_ADMIN] }).occupation).toBeDefined();
+  });
+  it('shows a record only through the circles, or when it is open to everyone', () => {
+    const sees = (visibility: string, viewer?: ViewerContext) => engine.isRecordVisible({ id: GITA, profile_visibility: visibility as never, is_archived: false }, viewer);
+    for (const v of ['PRIVATE', 'IMMEDIATE_FAMILY', 'RELATIVES', 'VERIFIED_COMMUNITY']) expect(sees(v, member())).toBe(false);
+    expect(sees('VERIFIED_COMMUNITY', member(inCircle('RELATIVES')))).toBe(true);
+    expect(sees('VERIFIED_COMMUNITY', { ...member(inCircle('RELATIVES')), personId: undefined })).toBe(false);
+    expect(sees('PUBLIC', member())).toBe(true);
+    expect(engine.isRecordVisible({ id: GITA, profile_visibility: 'PUBLIC' as never, birth_date_ad: '2020-01-01' }, member())).toBe(false);
   });
 });
 
@@ -77,25 +73,15 @@ describe('RELATIVES ordering and validation lists', () => {
     expect(scopeExceeds('VERIFIED_COMMUNITY', 'RELATIVES')).toBe(true);
     expect(scopeExceeds('RELATIVES', 'RELATIVES')).toBe(false);
   });
-  it('accepts 1..12 for the distance setting and nothing else', () => {
-    expect(settingValue('visibility.relatives_max_distance', 4)).toBe(4);
-    expect(settingValue('visibility.relatives_max_distance', 12)).toBe(12);
-    for (const bad of [0, 13, 1.5, '4', null]) expect(() => settingValue('visibility.relatives_max_distance', bad)).toThrow();
-  });
-  it('search SQL lists RELATIVES records for verified members only, and for family via verified edges', () => {
-    const verified: string[] = [];
-    appendPersonVisibilityConditions({ userId: 'u', personId: ANIL, roles: ['VERIFIED_MEMBER'], isVerifiedMember: true }, [], verified);
-    expect(verified.join(' ')).toContain("'RELATIVES'");
-    const unverified: string[] = [];
-    appendPersonVisibilityConditions({ userId: 'u', roles: [], isVerifiedMember: false }, [], unverified);
-    expect(unverified.join(' ')).not.toContain('RELATIVES');
-    const family: string[] = [];
-    appendPersonVisibilityConditions({ userId: 'u', personId: ANIL, roles: [], isVerifiedMember: false }, [], family);
-    expect(family.join(' ')).toMatch(/profile_visibility IN \('IMMEDIATE_FAMILY', 'RELATIVES'\)/);
+  it('accepts 1..5 for relatives, and 2..15 or no limit for the family line', () => {
+    for (const ok of [1, 2, 5]) expect(settingValue('visibility.relatives_generations', ok)).toBe(ok);
+    for (const bad of [0, 6, 1.5, '4', null]) expect(() => settingValue('visibility.relatives_generations', bad)).toThrow();
+    for (const ok of [0, 2, 15]) expect(settingValue('visibility.family_line_generations', ok)).toBe(ok);
+    for (const bad of [1, 16, -1, '4', null]) expect(() => settingValue('visibility.family_line_generations', bad)).toThrow();
   });
 });
 
-describe('KinshipReadPort live implementation and per-request context', () => {
+describe('KinshipReadPort live implementation', () => {
   const make = (rows: Array<{ id: string; depth: number }> = []) => {
     const query = jest.fn().mockResolvedValue({ rows });
     return { query, port: new LiveKinshipReadService({ query } as never) };
@@ -118,18 +104,5 @@ describe('KinshipReadPort live implementation and per-request context', () => {
     expect(sql).toMatch(/w\.depth < \$2/);
     expect(params).toEqual([ANIL, 4, KINSHIP_NODE_CAP]);
     expect(await port.distance(ANIL, 'someone-else', 4)).toBeNull();
-  });
-  it('reads the setting and walks once per call, and caches nothing between calls', async () => {
-    const distancesFrom = jest.fn().mockResolvedValue(new Map([[GITA, 4]]));
-    const relativesMaxDistance = jest.fn().mockResolvedValueOnce(4).mockResolvedValueOnce(3);
-    const ctx = new RelativesContextService({ distancesFrom, distance: jest.fn() }, { relativesMaxDistance } as never);
-    const first = await ctx.withKinship(member());
-    const second = await ctx.withKinship(member());
-    expect([first?.relativesMaxDistance, second?.relativesMaxDistance]).toEqual([4, 3]);
-    expect(distancesFrom).toHaveBeenCalledTimes(2);
-    expect(distancesFrom).toHaveBeenNthCalledWith(1, ANIL, 4, undefined);
-    expect(distancesFrom).toHaveBeenNthCalledWith(2, ANIL, 3, undefined);
-    expect(await ctx.withKinship(member({ personId: undefined }))).toMatchObject({ personId: undefined });
-    expect(distancesFrom).toHaveBeenCalledTimes(2);
   });
 });

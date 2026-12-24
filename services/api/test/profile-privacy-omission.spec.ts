@@ -27,7 +27,7 @@ describe('Profile privacy updates preserve omitted scopes', () => {
     const f = fixture();
     await f.service.updatePrivacySettings(userId, ordinarySave);
     const personWrite = f.query.mock.calls.find(([sql]) => sql.includes('UPDATE persons'));
-    expect(personWrite?.[1]).toEqual(['PRIVATE', 'PRIVATE', 'PUBLIC', 'PRIVATE', personId]);
+    expect(personWrite?.[1]).toEqual(['PRIVATE', 'PRIVATE', 'PUBLIC', 'PRIVATE', personId, false]);
     const accountWrite = f.query.mock.calls.find(([sql]) => sql.includes('UPDATE user_accounts'));
     expect(JSON.parse(accountWrite?.[1]?.[0])).toEqual({ ...ordinarySave, dobVisibility: 'PRIVATE' });
     expect(f.query.mock.calls[0]).toEqual([expect.stringContaining('FOR UPDATE'), [userId]]);
@@ -44,7 +44,7 @@ describe('Profile privacy updates preserve omitted scopes', () => {
   it('preserves all omitted grouped scopes in a partial update', async () => {
     const f = fixture();
     const result = await f.service.updatePrivacySettings(userId, { contactVisibility: 'IMMEDIATE_FAMILY' } as any);
-    expect(result).toEqual({ profileVisibility: 'PRIVATE', contactVisibility: 'IMMEDIATE_FAMILY', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE', analyticsOptOut: false });
+    expect(result).toEqual({ profileVisibility: 'PRIVATE', contactVisibility: 'IMMEDIATE_FAMILY', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE', analyticsOptOut: false, showInFamilyLine: false });
     expect(f.query.mock.calls.find(([sql]) => sql.startsWith('SELECT profile_visibility'))).toEqual([
       expect.stringContaining('FOR UPDATE'), [personId],
     ]);
@@ -66,6 +66,18 @@ describe('Profile privacy updates preserve omitted scopes', () => {
     const linked = fixture();
     await linked.service.updatePrivacySettings(userId, { ...ordinarySave, dobVisibility: 'IMMEDIATE_FAMILY' });
     expect(linked.query.mock.calls.find(([sql]) => sql.includes('UPDATE persons'))?.[1]?.[3]).toBe('IMMEDIATE_FAMILY');
+  });
+  it('shows a name in the family line only when the person chose it, and keeps the choice when it is not sent', async () => {
+    const f = fixture();
+    expect(await f.service.updatePrivacySettings(userId, { showInFamilyLine: true } as never)).toMatchObject({ showInFamilyLine: true });
+    expect(f.query.mock.calls.find(([sql]) => sql.includes('UPDATE persons'))?.[1]?.[5]).toBe(true);
+    expect(f.audit.recordAuditIntent).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ showInFamilyLine: true }) }), f.tx);
+    const kept = fixture();
+    Object.assign(kept.person, { show_in_family_line: true });
+    expect(await kept.service.updatePrivacySettings(userId, ordinarySave)).toMatchObject({ showInFamilyLine: true });
+    await expect(f.service.updatePrivacySettings(userId, { showInFamilyLine: 'yes' } as never)).rejects.toMatchObject({ status: 400 });
+    // Someone who is not in the tree has no name to show there.
+    await expect(fixture(false).service.updatePrivacySettings(userId, { showInFamilyLine: true } as never)).rejects.toMatchObject({ status: 400 });
   });
   it.each([null, [], { ...ordinarySave, dobVisibility: 'EVERYONE' }, { ...ordinarySave, dobVisibility: null },
     { ...ordinarySave, contactVisibility: '' }, { ...ordinarySave, personId: 'other' }])('rejects malformed scopes before writing: %p', async body => {
@@ -91,7 +103,7 @@ describe('Profile privacy updates preserve omitted scopes', () => {
     const service = new ProfileService(db as any, personRepo as any, {} as any, userRepo as any, {} as any, {} as any);
     const profile = await service.getMe(userId);
     expect(profile.privacy).toEqual({
-      profileVisibility: 'IMMEDIATE_FAMILY', contactVisibility: 'PRIVATE', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE', analyticsOptOut: false,
+      profileVisibility: 'IMMEDIATE_FAMILY', contactVisibility: 'PRIVATE', addressVisibility: 'PRIVATE', dobVisibility: 'PRIVATE', analyticsOptOut: false, showInFamilyLine: false,
     });
     expect(Reflect.get(profile.privacySettings, 'dobVisibility')).toBe('PRIVATE');
   });

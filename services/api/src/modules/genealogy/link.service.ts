@@ -51,6 +51,7 @@ import {
   selectLinkSample,
   splitFullNameParts,
 } from './link-eligibility';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import { KinshipReadPort } from './privacy/kinship-read';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
 
@@ -141,6 +142,8 @@ export interface PersonRow {
   living_status: string;
   birth_year_bs: number | null;
   birth_date_ad_text: string | null;
+  birth_date_bs: string | null;
+  is_minor_protected: boolean;
   profile_visibility: PrivacyVisibility;
   is_archived: boolean;
   is_claimed: boolean;
@@ -284,6 +287,7 @@ export class LinkService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() @Inject(LINK_CLOCK) private readonly clock?: () => Date,
     @Optional() @Inject(LINK_SAMPLE_RNG) private readonly sampleRng?: () => number,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
   ) {}
 
   private now(explicit?: Date): Date {
@@ -394,7 +398,7 @@ export class LinkService {
     const lock = forUpdate ? ' FOR UPDATE' : '';
     const res = await tx.query<PersonRow>(
       `SELECT id, branch_id, generation, gender, living_status, birth_year_bs,
-              TO_CHAR(birth_date_ad, 'YYYY-MM-DD') AS birth_date_ad_text,
+              birth_date_bs, is_minor_protected, TO_CHAR(birth_date_ad, 'YYYY-MM-DD') AS birth_date_ad_text,
               profile_visibility, is_archived, is_claimed, claimed_user_id
        FROM persons
        WHERE id = $1${lock}`,
@@ -487,11 +491,8 @@ export class LinkService {
     const roleAssignments = rolesRes.rows.map((r) => ({ role: r.role, branchId: r.branch_id }));
     const roles = roleAssignments.map((r) => r.role);
     const branchIds = roleAssignments.map((r) => r.branchId).filter((b): b is string => Boolean(b));
-    const verifiedFamilyPersonIds = callerAccount.person_id
-      ? await this.linkRepo.getVerifiedImmediateFamilyIds(callerAccount.person_id, tx)
-      : undefined;
 
-    const viewer: ViewerContext = {
+    const caller: ViewerContext = {
       userId: callerAccount.id,
       personId: callerAccount.person_id ?? undefined,
       roles,
@@ -507,15 +508,8 @@ export class LinkService {
           Role.SUPER_ADMIN,
         ].includes(r),
       ),
-      verifiedFamilyPersonIds,
     };
-
-    // Cousins see each other by distance (PRF-04), the same way the tree shows them.
-    if (viewer.personId) {
-      const max = await this.settings.relativesMaxDistance(tx);
-      viewer.relativesMaxDistance = max;
-      viewer.kinshipDistances = await this.kinship.distancesFrom(viewer.personId, max, tx);
-    }
+    const viewer = this.familyCircles ? await this.familyCircles.withCircles(caller, tx) : caller;
 
     if (
       this.privacyEngine.isRecordVisible(
@@ -523,16 +517,22 @@ export class LinkService {
           id: targetPerson.id,
           is_archived: targetPerson.is_archived,
           branch_id: targetPerson.branch_id ?? undefined,
-          living_status: targetPerson.living_status as never,
+          living_status: targetPerson.living_status,
+          is_minor_protected: targetPerson.is_minor_protected,
+          birth_year_bs: targetPerson.birth_year_bs,
+          birth_date_bs: targetPerson.birth_date_bs,
+          birth_date_ad: targetPerson.birth_date_ad_text,
           profile_visibility: targetPerson.profile_visibility,
           claimed_user_id: targetPerson.claimed_user_id ?? undefined,
         },
         viewer,
-      )
+      ) && !this.privacyEngine.isNameOnly(viewer, targetPerson.id, targetPerson.branch_id ?? undefined)
     ) {
       return true;
     }
 
+    // The inviter's family is only for an account that has no place in the tree yet.
+    if (viewer.personId) return false;
     // E3-2 Find-my-family scope: inviter (access invite or family code) neighbourhood <= 6 hops for PUBLIC / VERIFIED_COMMUNITY.
     if (targetPerson.profile_visibility === PrivacyVisibility.PUBLIC || targetPerson.profile_visibility === PrivacyVisibility.VERIFIED_COMMUNITY) {
       const issuerPersonId = await familyInviterPersonId(tx, callerAccount.id);

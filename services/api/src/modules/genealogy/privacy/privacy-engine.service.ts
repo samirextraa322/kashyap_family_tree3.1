@@ -5,8 +5,8 @@ import {
   PersonDetailDto,
   PersonSummaryDto,
   PersonSearchItemDto,
-  TreeNodeDto,
   LivingStatus,
+  Gender,
   DuplicateDetectionSignals,
 } from '@kashyap/contracts';
 import {
@@ -16,6 +16,8 @@ import {
   isSupportedBsYear,
   BsDate,
 } from '@kashyap/localization';
+import { isLivingMinor, type MinorFacts } from '../../../common/privacy/known-minor';
+import type { FamilyCircle, FamilyCircles } from './family-circles';
 
 export interface RoleAssignment {
   role: Role;
@@ -30,14 +32,11 @@ export interface ViewerContext {
   branchId?: string;
   branchIds?: string[];
   isVerifiedMember?: boolean;
-  /** Server-populated from current VERIFIED database links for this request. */
-  verifiedFamilyPersonIds?: ReadonlySet<string>;
   /**
-   * Server-populated per request (PRF-04): live kinship distances from the viewer's Person over verified
-   * links, already bounded by `relativesMaxDistance`. Absent means distance infinity (fail closed).
+   * TREE-CIRCLES: who this viewer sees through the family, filled per request by FamilyCirclesService.
+   * Absent means nobody but themself and what is PUBLIC (fail closed).
    */
-  kinshipDistances?: ReadonlyMap<string, number>;
-  relativesMaxDistance?: number;
+  circles?: FamilyCircles;
 }
 
 /** Exact age in whole years on today's date in Nepal, or null when the AD date is missing or invalid. */
@@ -76,15 +75,37 @@ export class PrivacyEngineService {
     return bs ? bs.year : null;
   }
 
+  /** The circle in which the viewer sees this person, after the person's own choice. */
+  public circleOf(viewer: ViewerContext | undefined, personId: string | undefined): FamilyCircle | undefined {
+    if (!viewer?.personId || !personId) return undefined;
+    return viewer.personId === personId ? 'CLOSE' : viewer.circles?.seen.get(personId);
+  }
+
+  /** Close family or relatives: whom a detail kept to "relatives" (or the older "verified community") is shown to. */
+  public isNearRelative(viewer: ViewerContext | undefined, personId: string | undefined): boolean {
+    const circle = this.circleOf(viewer, personId);
+    return circle === 'CLOSE' || circle === 'RELATIVES';
+  }
+
+  /** Parents, children and current spouse: whom a detail kept to "immediate family" is shown to. */
+  public isImmediateFamily(viewer: ViewerContext | undefined, personId: string | undefined): boolean {
+    return Boolean(viewer?.personId && personId && (viewer.personId === personId || viewer.circles?.immediate.has(personId)));
+  }
+
+  /** Someone further along the family line: only their name and generation may leave the server. */
+  public isNameOnly(viewer: ViewerContext | undefined, personId: string, branchId?: string): boolean {
+    return this.circleOf(viewer, personId) === 'LINE' && !this.isAuthorizedAdmin(viewer, branchId);
+  }
+
   /**
-   * PRF-04: true when the viewer's Person is the target or is within `relativesMaxDistance` of it.
-   * Without a populated context (unlinked viewer, or a caller that did not load distances) it is false.
+   * A birth year follows the person's date-of-birth choice for relatives. Close family, and anyone looking at
+   * a PUBLIC page, see it as before.
    */
-  public isRelativeOf(viewer: ViewerContext | undefined, targetPersonId: string | undefined): boolean {
-    if (!viewer?.personId || !targetPersonId || viewer.relativesMaxDistance === undefined) return false;
-    if (viewer.personId === targetPersonId) return true;
-    const distance = viewer.kinshipDistances?.get(targetPersonId);
-    return distance !== undefined && distance <= viewer.relativesMaxDistance;
+  public seesBirthYear(viewer: ViewerContext | undefined, personId: string, branchId: string | undefined, dobVisibility: string | null | undefined): boolean {
+    const circle = this.circleOf(viewer, personId);
+    if (this.isAuthorizedAdmin(viewer, branchId)) return true;
+    if (circle === 'LINE') return false;
+    return circle !== 'RELATIVES' || !['PRIVATE', 'IMMEDIATE_FAMILY'].includes(dobVisibility ?? '');
   }
 
   /**
@@ -229,6 +250,7 @@ export class PrivacyEngineService {
 
   private projectPersonDetail(detail: PersonDetailDto, viewer?: ViewerContext): PersonDetailDto {
     const isAdmin = this.isAuthorizedAdmin(viewer, detail.branchId);
+    if (this.isNameOnly(viewer, detail.id, detail.branchId)) return this.nameOnlyDetail(detail, viewer);
     const isMinor = this.isMinorOrUncertainAge(detail);
     const isDeceased = detail.livingStatus === LivingStatus.DECEASED;
     const isVerified = Boolean(viewer?.isVerifiedMember || viewer?.roles.includes(Role.VERIFIED_MEMBER));
@@ -331,20 +353,24 @@ export class PrivacyEngineService {
       return filtered;
     }
 
-    // RELATIVES level (PRF-04, AC-PRF-04-1): a field the viewer may not see is OMITTED (key absent), never
-    // null or "hidden". Applies to living and deceased adults; minors were handled above.
-    const isImmediateFamilyViewer = Boolean(viewer?.personId && viewer.verifiedFamilyPersonIds?.has(detail.id));
-    if (!isAdmin && !isImmediateFamilyViewer && !this.isRelativeOf(viewer, detail.id)) {
-      if (detail.privacy?.profileVisibility === PrivacyVisibility.RELATIVES) {
+    if (!this.seesBirthYear(viewer, detail.id, detail.branchId, detail.privacy?.dobVisibility)) {
+      filtered.birthYearBs = undefined;
+      filtered.birthYearAd = undefined;
+    }
+    // A detail kept to relatives is OMITTED for anyone else (key absent), never null or "hidden". This also
+    // covers a PUBLIC page opened by someone outside the family. Living and deceased adults alike.
+    const forRelatives = (v?: PrivacyVisibility) => v === PrivacyVisibility.RELATIVES || v === PrivacyVisibility.VERIFIED_COMMUNITY;
+    if (!isAdmin && !this.isNearRelative(viewer, detail.id)) {
+      if (forRelatives(detail.privacy?.profileVisibility)) {
         filtered.biography = undefined;
         filtered.occupation = undefined;
         filtered.education = undefined;
         filtered.avatarUrl = undefined;
       }
-      if (detail.privacy?.addressVisibility === PrivacyVisibility.RELATIVES) {
+      if (forRelatives(detail.privacy?.addressVisibility)) {
         filtered.currentAddress = undefined;
       }
-      if (detail.privacy?.dobVisibility === PrivacyVisibility.RELATIVES) {
+      if (forRelatives(detail.privacy?.dobVisibility)) {
         filtered.birthDateBs = filtered.birthYearBs ? `${filtered.birthYearBs} B.S.` : undefined;
         filtered.birthDateAd = undefined;
       }
@@ -352,9 +378,8 @@ export class PrivacyEngineService {
 
     // Adult Living Person Visibility Rules (PRIV-FR-001, PRIV-FR-002):
     if (!isDeceased) {
-      const isImmediateFamily = isSelf || Boolean(
-        viewer?.personId && viewer.verifiedFamilyPersonIds?.has(detail.id),
-      );
+      const isImmediateFamily = isSelf || this.isImmediateFamily(viewer, detail.id);
+      const isClose = isSelf || this.circleOf(viewer, detail.id) === 'CLOSE';
 
       // Address visibility:
       // - PRIVATE: strictly isSelf
@@ -391,7 +416,7 @@ export class PrivacyEngineService {
       const profVis = detail.privacy?.profileVisibility || PrivacyVisibility.PUBLIC;
       if (
         (profVis === PrivacyVisibility.PRIVATE && !isSelf && !isAdmin) ||
-        (profVis === PrivacyVisibility.IMMEDIATE_FAMILY && !isSelf && !isImmediateFamily && !isAdmin)
+        (profVis === PrivacyVisibility.IMMEDIATE_FAMILY && !isClose && !isAdmin)
       ) {
         filtered.biography = undefined;
         filtered.occupation = undefined;
@@ -406,11 +431,32 @@ export class PrivacyEngineService {
     return filtered;
   }
 
+  private nameOnlyDetail(detail: PersonDetailDto, viewer?: ViewerContext): PersonDetailDto {
+    return {
+      ...this.filterPersonSummary(detail, viewer),
+      names: (detail.names || []).map(({ language, firstName, middleName, lastName, fullName, isPrimary }) =>
+        ({ language, firstName, middleName, lastName, fullName, isPrimary })),
+      gotra: '',
+      privacy: {
+        phoneVisibility: PrivacyVisibility.PRIVATE, addressVisibility: PrivacyVisibility.PRIVATE, dobVisibility: PrivacyVisibility.PRIVATE,
+      },
+      parents: [], spouses: [], children: [],
+    };
+  }
+
   /**
    * Applies privacy filtering and explicit projection to PersonSummaryDto
    */
-  public filterPersonSummary(summary: PersonSummaryDto, viewer?: ViewerContext): PersonSummaryDto {
+  public filterPersonSummary(summary: PersonSummaryDto & { dobVisibility?: string }, viewer?: ViewerContext): PersonSummaryDto {
     const isAdmin = this.isAuthorizedAdmin(viewer, summary.branchId);
+    if (this.isNameOnly(viewer, summary.id, summary.branchId)) {
+      return {
+        id: summary.id, primaryNameNepali: summary.primaryNameNepali, primaryNameEnglish: summary.primaryNameEnglish,
+        generation: summary.generation, gender: Gender.UNKNOWN, livingStatus: LivingStatus.UNKNOWN,
+        branchId: '', branchName: '', isClaimed: false, nameOnly: true,
+      };
+    }
+    const showsYear = this.seesBirthYear(viewer, summary.id, summary.branchId, summary.dobVisibility);
     const isMinor = this.isMinorOrUncertainAge(summary);
     const isSelf = Boolean(viewer?.userId && summary.claimedByUserId && viewer.userId === summary.claimedByUserId);
 
@@ -423,8 +469,8 @@ export class PrivacyEngineService {
       generation: summary.generation,
       branchId: summary.branchId,
       branchName: summary.branchName,
-      birthYearBs: summary.birthYearBs,
-      birthYearAd: summary.birthYearAd,
+      birthYearBs: showsYear ? summary.birthYearBs : undefined,
+      birthYearAd: showsYear ? summary.birthYearAd : undefined,
       deathYearBs: summary.deathYearBs,
       avatarUrl: isMinor && !isAdmin ? undefined : summary.avatarUrl,
       isClaimed: summary.isClaimed,
@@ -438,8 +484,15 @@ export class PrivacyEngineService {
   /**
    * Applies privacy filtering and explicit projection to PersonSearchItemDto
    */
-  public filterSearchItem(item: PersonSearchItemDto, viewer?: ViewerContext): PersonSearchItemDto {
+  public filterSearchItem(item: PersonSearchItemDto & { dobVisibility?: string }, viewer?: ViewerContext): PersonSearchItemDto {
     const isAdmin = this.isAuthorizedAdmin(viewer, item.branchId);
+    if (this.isNameOnly(viewer, item.id, item.branchId)) {
+      return {
+        id: item.id, primaryNameNepali: item.primaryNameNepali, primaryNameEnglish: item.primaryNameEnglish,
+        generation: item.generation, gender: Gender.UNKNOWN, livingStatus: LivingStatus.UNKNOWN,
+        branchId: '', branchName: '', isClaimed: false, similarityScore: item.similarityScore, version: 0, nameOnly: true,
+      };
+    }
     const isMinor = this.isMinorOrUncertainAge(item);
 
     return {
@@ -451,77 +504,12 @@ export class PrivacyEngineService {
       generation: item.generation,
       branchId: item.branchId,
       branchName: item.branchName,
-      birthYearBs: item.birthYearBs,
+      birthYearBs: this.seesBirthYear(viewer, item.id, item.branchId, item.dobVisibility) ? item.birthYearBs : undefined,
       deathYearBs: item.deathYearBs,
       moolGhar: isMinor && !isAdmin ? undefined : item.moolGhar,
       isClaimed: item.isClaimed,
       similarityScore: item.similarityScore,
       version: item.version,
-    };
-  }
-
-  /**
-   * Filters tree nodes recursively for viewer privacy
-   */
-  public filterTreeNode(node: TreeNodeDto, viewer?: ViewerContext): TreeNodeDto {
-    const isVisible = this.isRecordVisible({
-      id: node.id,
-      is_archived: (node as any).isArchived,
-      profile_visibility: (node as any).profileVisibility,
-      claimed_user_id: (node as any).claimedByUserId,
-      branch_id: (node as any).branchId,
-    }, viewer);
-
-    const isMinor = this.isMinorOrUncertainAge({
-      isMinorProtected: false,
-      livingStatus: node.livingStatus,
-    });
-    const isAdmin = this.isAuthorizedAdmin(viewer);
-
-    const filteredSpouses = (node.spouses || [])
-      .filter((s) => this.isRecordVisible({ id: s.id, is_archived: (s as any).isArchived, profile_visibility: (s as any).profileVisibility, claimed_user_id: (s as any).claimedByUserId, branch_id: (s as any).branchId }, viewer))
-      .map((s) => this.filterTreeNode(s, viewer));
-
-    const filteredChildren = (node.children || [])
-      .filter((c) => this.isRecordVisible({ id: c.id, is_archived: (c as any).isArchived, profile_visibility: (c as any).profileVisibility, claimed_user_id: (c as any).claimedByUserId, branch_id: (c as any).branchId }, viewer))
-      .map((c) => this.filterTreeNode(c, viewer));
-
-    const filteredAncestors = (node.ancestors || [])
-      .filter((a) => this.isRecordVisible({ id: a.id, is_archived: (a as any).isArchived, profile_visibility: (a as any).profileVisibility, claimed_user_id: (a as any).claimedByUserId, branch_id: (a as any).branchId }, viewer))
-      .map((a) => this.filterTreeNode(a, viewer));
-
-    if (!isVisible && !isAdmin) {
-      return {
-        id: node.id,
-        nameNepali: 'गोप्य सदस्य',
-        nameEnglish: 'Private Member',
-        gender: node.gender,
-        generation: node.generation,
-        livingStatus: node.livingStatus,
-        isClaimed: false,
-        avatarUrl: undefined,
-        spouses: [],
-        children: [],
-        ancestors: [],
-        hasMoreAncestors: false,
-        hasMoreDescendants: false,
-      };
-    }
-
-    return {
-      id: node.id,
-      nameNepali: node.nameNepali,
-      nameEnglish: node.nameEnglish,
-      gender: node.gender,
-      generation: node.generation,
-      livingStatus: node.livingStatus,
-      isClaimed: node.isClaimed,
-      avatarUrl: isMinor && !isAdmin ? undefined : node.avatarUrl,
-      spouses: filteredSpouses,
-      children: filteredChildren,
-      ancestors: filteredAncestors,
-      hasMoreAncestors: node.hasMoreAncestors,
-      hasMoreDescendants: node.hasMoreDescendants,
     };
   }
 
@@ -548,17 +536,12 @@ export class PrivacyEngineService {
       isArchived?: boolean;
       branch_id?: string;
       branchId?: string;
-      living_status?: LivingStatus;
-      livingStatus?: LivingStatus;
       profile_visibility?: PrivacyVisibility;
       profileVisibility?: PrivacyVisibility;
       claimed_user_id?: string;
       claimedByUserId?: string;
       id?: string;
-      parents?: any[];
-      children?: any[];
-      spouses?: any[];
-    },
+    } & MinorFacts,
     viewer?: ViewerContext,
   ): boolean {
     const isArchived = Boolean(record.is_archived || record.isArchived);
@@ -567,43 +550,13 @@ export class PrivacyEngineService {
       return this.isAuthorizedAdmin(viewer, branchId);
     }
 
-    const profileVis = record.profile_visibility || record.profileVisibility || PrivacyVisibility.PUBLIC;
-    if (profileVis === PrivacyVisibility.PUBLIC) {
-      return true;
-    }
-
-    const isAdmin = this.isAuthorizedAdmin(viewer, branchId);
-    if (isAdmin) return true;
-
+    if (this.isAuthorizedAdmin(viewer, branchId)) return true;
     const claimedUser = record.claimed_user_id || record.claimedByUserId;
-    const isSelf = Boolean(
-      (viewer?.userId && claimedUser && viewer.userId === claimedUser) ||
-      (viewer?.personId && record.id && viewer.personId === record.id)
-    );
-    if (isSelf) return true;
+    if (viewer?.userId && claimedUser && viewer.userId === claimedUser) return true;
+    // The person's own choice, the under-18 rule and the family line rule are already in the circle.
+    if (this.circleOf(viewer, record.id)) return true;
 
-    if (profileVis === PrivacyVisibility.PRIVATE) {
-      return false;
-    }
-
-    if (profileVis === PrivacyVisibility.IMMEDIATE_FAMILY) {
-      return Boolean(viewer?.personId && record.id && viewer.verifiedFamilyPersonIds?.has(record.id));
-    }
-
-    if (profileVis === PrivacyVisibility.VERIFIED_COMMUNITY) {
-      return Boolean(viewer?.isVerifiedMember || viewer?.roles?.includes(Role.VERIFIED_MEMBER));
-    }
-
-    if (profileVis === PrivacyVisibility.RELATIVES) {
-      // The record is listed for verified members and immediate family. RELATIVES-level FIELDS are gated by
-      // kinship distance in projectPersonDetail. Record visibility never depends on distance, so SQL search
-      // (person-visibility.ts) and every other list agree without a graph walk.
-      return Boolean(
-        viewer?.isVerifiedMember || viewer?.roles?.includes(Role.VERIFIED_MEMBER) ||
-        (viewer?.personId && record.id && viewer.verifiedFamilyPersonIds?.has(record.id)),
-      );
-    }
-
-    return true;
+    const profileVis = record.profile_visibility || record.profileVisibility || PrivacyVisibility.PUBLIC;
+    return profileVis === PrivacyVisibility.PUBLIC && !isLivingMinor(record);
   }
 }

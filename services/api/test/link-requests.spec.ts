@@ -262,6 +262,7 @@ describe('E3-3 Mutual-consent link requests & G-13 eligibility (unit)', () => {
       };
       const privacyEngine = {
         isRecordVisible: jest.fn(() => true),
+        isNameOnly: jest.fn(() => false),
       };
       const linkRepo = {
         acquireGraphMutationLock: jest.fn(async () => undefined),
@@ -778,7 +779,7 @@ describe('E3-3 Mutual-consent link requests & G-13 eligibility (unit)', () => {
         { acquireGraphMutationLock: jest.fn(async () => undefined), checkWouldCreateCycle: jest.fn(async () => false) } as never,
         { assignRole: jest.fn(async () => undefined) } as never,
         { distance: jest.fn(async () => null), distancesFrom: jest.fn(async () => new Map()) } as never,
-        { isRecordVisible: jest.fn(() => true) } as never,
+        { isRecordVisible: jest.fn(() => true), isNameOnly: jest.fn(() => false) } as never,
         { isKnownMinor: jest.fn(async () => false) } as never,
         { mutualConsentBranches: jest.fn(async () => 'ALL' as const), matchingAutoProposeThreshold: jest.fn(async () => 0.8) } as never,
         analytics as never,

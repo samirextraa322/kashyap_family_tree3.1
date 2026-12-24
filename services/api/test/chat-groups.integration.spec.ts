@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -41,6 +42,7 @@ describe('Governed private/branch group roles and membership boundaries (Postgre
   }
   owner=await user('+9779847334441',Role.VERIFIED_MEMBER);b=await user('+9779847334442',Role.VERIFIED_MEMBER);
   c=await user('+9779847334443',Role.VERIFIED_MEMBER);outsider=await user('+9779847334444',Role.SUPER_ADMIN);
+  await makeSiblings(db,[owner.personId,b.personId,c.personId]);
  },60000);
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
 

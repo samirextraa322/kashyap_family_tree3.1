@@ -28,6 +28,8 @@ import {
 } from '../../common/matching/name-matcher';
 import { allowedFields } from '../../common/validation/request-fields';
 import { familyInviterPersonId } from './family-inviter';
+import { livingMinorSql } from '../../common/privacy/known-minor';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import { KinshipReadPort } from './privacy/kinship-read';
 
 export const FAMILY_SUGGESTIONS_MAX_DISTANCE = 6;
@@ -227,6 +229,7 @@ export class FamilySuggestionsService {
     private readonly kinship: KinshipReadPort,
     private readonly audit: AuditOutboxRepository,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   async getSuggestions(
@@ -416,7 +419,10 @@ export class FamilySuggestionsService {
     viewerLang: ScriptLanguage,
   ): Promise<FamilySuggestionItemDto[]> {
     const distances = await this.kinship.distancesFrom(issuerPersonId, FAMILY_SUGGESTIONS_MAX_DISTANCE, tx);
-    const scopeIds = Array.from(distances.keys()).filter((id) => id !== ownPersonId);
+    // Someone with a place in the tree is offered only the relatives they may see anyway.
+    const seen = ownPersonId ? (await this.circles?.forPerson(ownPersonId, true, tx))?.seen : undefined;
+    const scopeIds = Array.from(distances.keys()).filter((id) =>
+      id !== ownPersonId && (!ownPersonId || ['CLOSE', 'RELATIVES'].includes(seen?.get(id) ?? '')));
     if (scopeIds.length === 0) return [];
 
     const bestByPerson = new Map<
@@ -529,6 +535,7 @@ export class FamilySuggestionsService {
           WHERE p.id = ANY($1::uuid[])
             AND p.is_archived = FALSE
             AND p.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY')
+            AND NOT ${livingMinorSql('p')}
             AND (p.claimed_user_id IS NULL OR p.claimed_user_id <> $5::uuid)
             AND (
               n.name_key % $2
@@ -585,7 +592,8 @@ export class FamilySuggestionsService {
         WHERE pl.child_id = ANY($1::uuid[])
           AND pl.confidence = 'VERIFIED'
           AND p.is_archived = FALSE
-          AND p.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY')`,
+          AND p.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY')
+          AND NOT ${livingMinorSql('p')}`,
       [childIds],
     );
 

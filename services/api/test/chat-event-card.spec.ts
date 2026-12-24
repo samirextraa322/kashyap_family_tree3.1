@@ -288,7 +288,7 @@ describe('ChatService event card send and per-viewer read rules (unit)', () => {
     const rows = await service.messages(convId, user as never);
     expect(rows).toHaveLength(4);
     expect(query).toHaveBeenCalledTimes(4);
-    expect(query.mock.calls[3][1]).toEqual([[user.id], user.id]);
+    expect(query.mock.calls[3][1]).toEqual([[user.id], user.id, false]);
     expect(rows[0].eventCard).toMatchObject({ eventId: visibleEventId, available: true, title: 'Fictional Puja', myRsvp: 'MAYBE' });
     expect('eventCard' in rows[1]).toBe(false);
     expect('_eventId' in rows[1]).toBe(false);
@@ -313,7 +313,7 @@ describe('ChatService event card send and per-viewer read rules (unit)', () => {
     const rows = await service.messages(convId, user as never);
 
     expect(query).toHaveBeenCalledTimes(3);
-    expect(query.mock.calls[2][1]).toEqual([[shown, hidden], user.id]);
+    expect(query.mock.calls[2][1]).toEqual([[shown, hidden], user.id, false]);
     expect(rows[0]).toMatchObject({ senderName: 'Fictional Name', senderNameNepali: 'काल्पनिक नाम', senderNameEnglish: 'Fictional Name' });
     expect(rows[1]).toMatchObject({ senderName: null, senderNameNepali: null, senderNameEnglish: null });
     // A removed message says who sent it but keeps no content.

@@ -4,7 +4,7 @@ import { DatabaseService } from '../database.service';
 import { Gender, LivingStatus, PrivacyVisibility, PersonSearchQueryDto, PersonSearchResponseDto, PersonSearchItemDto } from '@kashyap/contracts';
 import { PoolClient } from 'pg';
 import { appendPersonVisibilityConditions } from './person-visibility';
-import { familyScopeCondition } from './person-family-scope';
+import { familyScopeCondition, nameMatchCondition } from './person-family-scope';
 import { personNameKeyColumns } from './name-keys';
 
 export interface PersonRecord {
@@ -41,6 +41,7 @@ export interface PersonRecord {
   version: number;
   created_at: string;
   updated_at: string;
+  show_in_family_line?: boolean;
 }
 
 export interface PersonNameRecord {
@@ -252,6 +253,7 @@ export class PersonRepository {
         dob_visibility: data.dob_visibility,
         profile_visibility: (data as any).profile_visibility,
         is_minor_protected: data.is_minor_protected,
+        show_in_family_line: data.show_in_family_line,
         is_claimed: data.is_claimed,
         claimed_user_id: data.claimed_user_id,
         is_archived: data.is_archived,
@@ -338,7 +340,10 @@ export class PersonRepository {
     const q = filter.query === undefined || filter.query === null ? '' : normalizeSearchQuery(filter.query);
     const alsoVisible = familyScopeIds?.length && q ? familyScopeCondition(familyScopeIds, q, params) : undefined;
     // Returns what the viewer would see without the family scope, to mark rows seen only through it.
-    const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible });
+    // Someone known by name only must not be found by anything else about them.
+    const aboutMore = filter.branchId || filter.livingStatus || filter.gender || filter.moolGhar?.trim();
+    const nameOnlyMatch = () => aboutMore ? 'FALSE' : q ? nameMatchCondition(q, params) : 'TRUE';
+    const usual = appendPersonVisibilityConditions(viewer, params, conditions, { includeArchived: filter.includeArchived, alsoVisible, nameOnlyMatch });
     // COALESCE: an unclaimed row makes the "own record" test NULL, and NOT NULL would not mark it.
     const familyOnlySql = usual ? `NOT COALESCE(${usual}, FALSE)` : 'FALSE';
     let paramIdx = params.length + 1;
@@ -405,6 +410,7 @@ export class PersonRepository {
         p.generation,
         p.branch_id,
         p.birth_year_bs,
+        p.dob_visibility,
         p.death_year_bs,
         p.mool_ghar,
         p.is_claimed,
@@ -429,7 +435,7 @@ export class PersonRepository {
 
     const dataRes = await this.db.query(dataSql, queryParams);
 
-    const items: PersonSearchItemDto[] = dataRes.rows.map((r: any) => ({
+    const items: Array<PersonSearchItemDto & { dobVisibility?: string }> = dataRes.rows.map((r: any) => ({
       id: r.id,
       primaryNameNepali: r.primary_name_nepali,
       primaryNameEnglish: r.primary_name_english,
@@ -439,6 +445,7 @@ export class PersonRepository {
       branchId: r.branch_id || undefined,
       branchName: r.branch_name || undefined,
       birthYearBs: r.birth_year_bs ? Number(r.birth_year_bs) : undefined,
+      dobVisibility: r.dob_visibility, // Read and dropped by the privacy engine.
       deathYearBs: r.death_year_bs ? Number(r.death_year_bs) : undefined,
       moolGhar: r.mool_ghar,
       isClaimed: r.is_claimed,

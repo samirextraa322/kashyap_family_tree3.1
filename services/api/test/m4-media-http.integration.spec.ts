@@ -138,6 +138,7 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
       dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6SAAAAABJRU5ErkJggg==',
       documentType: 'family_photo', evidenceNoticeAccepted: true});
     const id = uploaded.mediaAssetId;
+    await db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [personId]);
     const proposal = (await request(app.getHttpServer()).post('/change-requests').set('Authorization', `Bearer ${owner.token}`)
       .send({targetPersonId: personId, type: 'EDIT_PERSON', proposedChanges: {birthPlace: 'Synthetic place'},
         reason: 'Fictional evidence authorization regression', evidenceAssetIds: [id]}).expect(201)).body;

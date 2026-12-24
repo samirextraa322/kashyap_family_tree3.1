@@ -36,6 +36,9 @@ describe('Milestone 4: Genealogy Change Requests & Concurrency Isolation Integra
     await assertDatabaseIsolation(db, isoDb.dbName);
     console.log(`[DISPOSABLE DB TARGET] Change Requests test verified running exclusively against target: ${isoDb.dbName}`);
 
+    // These tests are about review, not about who sees whom: every page here is open.
+    await db.query("ALTER TABLE persons ALTER COLUMN profile_visibility SET DEFAULT 'PUBLIC'");
+
     const suffix = Math.floor(100000 + Math.random() * 900000);
     const randPhone = () => '+97798' + Math.floor(10000000 + Math.random() * 90000000);
 
