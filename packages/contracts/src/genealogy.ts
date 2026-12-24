@@ -397,6 +397,8 @@ export interface LinkRequestDto {
   childPersonId: string | null;
   /** Self-reported fullName when childPersonId is null and the newcomer has no Person; null otherwise or when unavailable. */
   childName: string | null;
+  /** For the child side of a listed request: the parent's name, when that parent may be found or has agreed. */
+  parentNames?: { ne?: string; en?: string };
   childAccountId: string | null;
   proposerAccountId: string;
   proposerRelation: LinkRequestRelation;

@@ -44,6 +44,7 @@ export class ChatController {
  @Post('conversations/:id/close') close(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:unknown){return this.chat.closeGroup(id,u,b);}
  @Post('conversations/:id/leave') leave(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.leave(id,u);}
  @Post('conversations/:id/block') block(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.block(id,u);}
+ @Post('conversations/:id/unblock') unblock(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.unblock(id,u);}
  @Get('conversations/:id') info(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser){return this.chat.info(id,u);}
  @Patch('conversations/:id') settings(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.updateGroup(id,u,b);}
  @Post('conversations/:id/members') add(@Param('id') id:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.addMember(id,u,b);}

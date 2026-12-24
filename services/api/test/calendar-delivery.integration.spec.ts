@@ -80,7 +80,8 @@ describe('Versioned events, private invitations and durable reminder scheduling 
     expect((await db.query('SELECT * FROM event_invitations WHERE event_id=$1',[first.id])).rows).toHaveLength(1);
     expect((await db.query('SELECT * FROM calendar_event_reminders WHERE event_id=$1',[first.id])).rows).toHaveLength(2);
     expect((await db.query("SELECT * FROM audit_outbox WHERE entity_id=$1 AND action='CALENDAR_EVENT_CREATED'",[first.id])).rows).toHaveLength(1);
-    expect((await db.query('SELECT * FROM calendar_notification_recipients WHERE event_id=$1',[first.id])).rows).toHaveLength(2);
+    // The guest is told; the organizer is not told about their own event.
+    expect((await db.query('SELECT user_id FROM calendar_notification_recipients WHERE event_id=$1',[first.id])).rows).toEqual([{user_id:guest.id}]);
     await request(app.getHttpServer()).post('/calendar').set(auth(host)).send(dto).expect(201).expect(r=>expect(r.body.id).toBe(first.id));
   });
   it('opens one organizer conversation for a current invitee and checks existing chat restrictions', async () => {
@@ -513,7 +514,9 @@ describe('Versioned events, private invitations and durable reminder scheduling 
       expect(await (delivery as any).emitEventDayForEvent(current,client,publication.id)).toBe(2);
     });
     const dayNotices=(await db.query("SELECT * FROM audit_outbox WHERE entity_id=$1 AND action='CALENDAR_EVENT_DAY_REMINDER'",[created.id])).rows;
-    expect((await db.query(`SELECT suppress_push FROM calendar_notification_recipients WHERE event_id=$1 AND outbox_id<>$2`,[created.id,publication.id])).rows.every(r=>r.suppress_push)).toBe(true);
+    // The guest's publication push stands for both. The organizer got no publication notice, so keeps the day reminder push.
+    const suppressed=(await db.query(`SELECT user_id,suppress_push FROM calendar_notification_recipients WHERE event_id=$1 AND outbox_id<>$2`,[created.id,publication.id])).rows;
+    expect(new Map(suppressed.map(r=>[r.user_id,r.suppress_push]))).toEqual(new Map([[guest.id,true],[host.id,false]]));
     await dispatcher.processRecord(publication);for(const notice of dayNotices)await dispatcher.processRecord(notice);
     expect((await inbox.list(guest.id)).items.filter(n=>n.calendarEventId===created.id).map(n=>n.action).sort()).toEqual(['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_DAY_REMINDER']);
     await db.query('UPDATE notification_preferences SET push_enabled=TRUE WHERE user_id=$1',[guest.id]);

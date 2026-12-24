@@ -52,3 +52,17 @@ export function assertOrganizerLinkedForFamilyScope(
     });
   }
 }
+
+const WIDE_AUDIENCE_SCOPES: ReadonlySet<string> = new Set([EventAudienceScope.COMMUNITY, EventAudienceScope.PUBLIC]);
+
+/** Someone who only signed up may plan privately; telling the whole family needs membership, as posts and chat do. */
+export function assertMemberForWideScope(scope: string | null | undefined, roles: readonly string[]): void {
+  if (typeof scope !== 'string' || !WIDE_AUDIENCE_SCOPES.has(scope)) return;
+  if (roles.some((role) => role !== 'GUEST' && role !== 'REGISTERED_USER')) return;
+  throw new UnprocessableEntityException({
+    statusCode: 422,
+    code: ORGANIZER_NOT_LINKED_CODE,
+    errorCode: ORGANIZER_NOT_LINKED_CODE,
+    message: ORGANIZER_NOT_LINKED_MESSAGE,
+  });
+}

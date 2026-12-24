@@ -42,7 +42,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       entityId:creationKey,actorId,newValue:{outcome:'ABANDONED'}},client);
   }
 
-  async recordNotice(event:any,action:string,actorId:string,client:any,onlyUser?:string,extra?:Record<string,unknown>){
+  async recordNotice(event:any,action:string,actorId:string,client:any,onlyUser?:string,extra?:Record<string,unknown>,skipActor=false){
     const record=await this.audit.recordAuditIntent({action,entityType:'CALENDAR_EVENT',entityId:event.id,actorId,
       newValue:{eventVersion:event.version,lifecycleState:event.lifecycle_state,...(extra??{})}},client);
     await client.query(`INSERT INTO calendar_notification_recipients(outbox_id,user_id,event_id,event_version)
@@ -50,8 +50,8 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i
           WHERE i.event_id=e.id AND i.revoked_at IS NULL
             AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$2 AND ($3::uuid IS NULL OR u.id=$3) AND ${eventVisibility()}
-      ON CONFLICT DO NOTHING`,[record.id,event.id,onlyUser??null]);
+      WHERE e.id=$2 AND ($3::uuid IS NULL OR u.id=$3) AND ($4::uuid IS NULL OR u.id<>$4) AND ${eventVisibility()}
+      ON CONFLICT DO NOTHING`,[record.id,event.id,onlyUser??null,skipActor?actorId:null]);
     return record.id;
   }
 

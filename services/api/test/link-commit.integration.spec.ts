@@ -369,6 +369,7 @@ describe('E3-4 Mutual-consent linking commit, duplicate stop & fault injection (
       .expect(200);
     const mineItem = raviMine.body.outgoing.find((r: { id: string }) => r.id === reqId);
     expect(mineItem.reviewCandidateIds).toBeUndefined();
+    expect(Object.values(mineItem.parentNames)).toEqual([expect.any(String)]);
     expect(mineItem.matchScore).toBeUndefined();
 
     // Out-of-branch verifier cannot see branch1 review candidates (403)

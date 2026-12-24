@@ -67,6 +67,8 @@ describe('Milestone 4: Profile Self-Service, Privacy, Deletion & Calendar Integr
       "INSERT INTO user_accounts (phone_number, is_phone_verified) VALUES ('" + randPhone() + "', TRUE) RETURNING id",
     );
     otherUserId = u2Res.rows[0].id;
+    // Events for the whole community need membership.
+    await db.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'VERIFIED_MEMBER'), ($2, 'VERIFIED_MEMBER')", [testUserId, otherUserId]);
 
     await db.query(
       'UPDATE persons SET claimed_user_id = $1, is_claimed = TRUE WHERE id = $2',

@@ -11,10 +11,11 @@ export function recurrenceVisibility(e = 'e', u = 'u'): string {
 // Alias arguments are internal SQL identifiers, never request values.
 export function eventVisibility(e = 'e', u = 'u'): string {
   return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
-    ${e}.host_user_id=${u}.id OR ${e}.audience_scope IN ('PUBLIC','COMMUNITY')
+    ${e}.host_user_id=${u}.id OR ${e}.audience_scope='PUBLIC'
+    OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
       AND br.branch_id=${e}.branch_id AND br.role NOT IN ('GUEST','REGISTERED_USER')))
-    OR (${e}.audience_scope IN ('PRIVATE','INVITED_ONLY','FAMILY','IMMEDIATE_FAMILY') AND EXISTS(
+    OR (${e}.audience_scope IN ('PRIVATE','INVITED_ONLY','FAMILY','IMMEDIATE_FAMILY','COMMUNITY') AND EXISTS(
       SELECT 1 FROM event_invitations i WHERE i.event_id=${e}.id AND i.revoked_at IS NULL
         AND (i.invited_user_id=${u}.id OR i.invited_person_id=${u}.person_id)))
     OR (${e}.audience_scope IN ('FAMILY','IMMEDIATE_FAMILY') AND EXISTS(

@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
-import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 
-/// A message's server time as a Nepal wall clock, or null when it has none.
+/// A message's server time on this phone's clock, or null when it has none.
+/// Family abroad reads chats in their own time; events stay in Nepal time.
 DateTime? chatWallTime(Map<dynamic, dynamic> message) {
   final parsed = DateTime.tryParse(message['createdAt']?.toString() ?? '');
-  return parsed == null ? null : nepalWallClock(parsed);
+  return parsed?.toLocal();
 }
 
-/// The Nepal calendar day of a message.
+/// The calendar day of a message on this phone.
 DateTime? chatDay(Map<dynamic, dynamic> message) {
   final wall = chatWallTime(message);
   return wall == null ? null : DateTime.utc(wall.year, wall.month, wall.day);
@@ -25,7 +25,7 @@ class ChatDaySeparator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = nepalWallClock(DateTime.now());
+    final now = DateTime.now();
     final age =
         DateTime.utc(now.year, now.month, now.day).difference(day).inDays;
     final label = age == 0

@@ -319,8 +319,11 @@ export class CalendarAudienceService {
  async recordHistoryRead(userId:string,event:any,tx:any){
   await this.audit.recordAuditIntent({action:'CALENDAR_AUDIENCE_HISTORY_READ',entityType:'CALENDAR_EVENT',entityId:event.id,actorId:userId,newValue:{eventVersion:event.version}},tx);
  }
- async historyAccess(userId:string,basis:any,tx:any){
-  await this.member(userId,tx);const selection=this.selection(basis.selection);
+ async historyAccess(userId:string,basis:any,tx:any,isOrganizer=false){
+  await this.member(userId,tx);
+  // The organizer chose this audience, so while still a member may read it back whatever branch it came from.
+  if(isOrganizer)return;
+  const selection=this.selection(basis.selection);
   if(selection.type==='DEFAULT'||selection.type==='BOTH_FAMILIES'||selection.type==='PEOPLE'){
    const anchorIds=[
     typeof basis.anchorPersonId==='string'?basis.anchorPersonId:null,

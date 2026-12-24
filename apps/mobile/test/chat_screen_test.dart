@@ -190,16 +190,16 @@ void main(){
     await _closeChat(tester);
   });
 
-  testWidgets('Day separators follow the Nepal calendar day', (tester) async {
+  testWidgets('Day separators and times follow this phone, not Nepal', (tester) async {
     final now = DateTime.now().toUtc();
     await _openChat(tester, type: 'DIRECT', messages: [
-      _message('m1', 'asha', 1, 'Old words', at: '2020-01-05T20:00:00Z'),
+      _message('m1', 'asha', 1, 'Old words',
+          at: DateTime(2020, 1, 5, 20).toUtc().toIso8601String()),
       _message('m2', 'asha', 2, 'Yesterday words', at: now.subtract(const Duration(days: 1)).toIso8601String()),
       _message('m3', 'asha', 3, 'Today words', at: now.toIso8601String()),
     ]);
-    // 20:00 UTC is already the next day in Nepal.
-    expect(find.text('6 Jan 2020'), findsOneWidget);
-    expect(find.text('1:45 AM'), findsOneWidget);
+    expect(find.text('5 Jan 2020'), findsOneWidget);
+    expect(find.text('8:00 PM'), findsOneWidget);
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
     await _closeChat(tester);

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../screens/access_invite_screen.dart';
-import '../screens/calendar_events_screen.dart';
+import '../screens/nepali_calendar_screen.dart';
 import '../screens/cultural_content_screen.dart';
 import '../screens/follow_manager_screen.dart';
 import '../screens/link_requests_screen.dart';
@@ -120,7 +120,7 @@ class AppMenu extends StatelessWidget {
               onFindFamily!();
             }),
           page(Icons.calendar_month_outlined, copy(ne: 'पात्रो', en: 'Calendar'),
-              () => CalendarEventsScreen(apiService: api)),
+              () => NepaliCalendarScreen(api: api)),
           if (signedIn) ...[
             page(
                 Icons.family_restroom,

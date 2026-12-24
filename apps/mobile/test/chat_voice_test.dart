@@ -253,12 +253,15 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('The conversation list says when the last message is a voice message', (tester) async {
+  testWidgets('The conversation list shows who wrote what last', (tester) async {
     for (final voice in [true, false]) {
       final api = ChatTestApi(FakeChatConnection(), MockClient((request) async {
         if (request.url.path.endsWith('/chat/conversations')) {
           return http.Response(jsonEncode([
-            {'id': conversation, 'type': 'GROUP', 'title': 'Fictional family', 'isParticipant': true, 'unreadCount': 0, 'lastMessageIsVoice': voice}
+            {'id': conversation, 'type': 'GROUP', 'title': 'Fictional family', 'isParticipant': true, 'unreadCount': 0, 'lastMessage': {
+              'kind': voice ? 'VOICE' : 'TEXT', 'text': voice ? '' : 'See you\nthere', 'isMine': !voice,
+              'senderName': 'Sita', 'senderNameNepali': null, 'senderNameEnglish': 'Sita', 'createdAt': '2026-12-24T08:11:20.180Z',
+            }}
           ]), 200);
         }
         return http.Response('{"id":"viewer","user":{"id":"viewer"}}', 200);
@@ -267,8 +270,8 @@ void main() {
       addTearDown(api.dispose);
       await tester.pumpWidget(MaterialApp(key: ValueKey(voice), home: ChatScreen(apiService: api)));
       await tester.pumpAndSettle();
-      expect(find.text('Voice message'), voice ? findsOneWidget : findsNothing);
-      expect(find.text('Group conversation'), voice ? findsNothing : findsOneWidget);
+      expect(find.text('Sita: Voice message'), voice ? findsOneWidget : findsNothing);
+      expect(find.text('You: See you there'), voice ? findsNothing : findsOneWidget);
     }
   });
 

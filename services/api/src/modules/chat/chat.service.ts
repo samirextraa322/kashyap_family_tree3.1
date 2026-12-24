@@ -71,17 +71,23 @@ export class ChatService {
    p.left_at IS NULL AND p.id IS NOT NULL AS "isParticipant",
    (SELECT count(*)::int FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sender_id<>$1 AND m.sequence>greatest(coalesce(p.last_read_sequence,0),coalesce(p.history_from_sequence,0))) AS "unreadCount",
    CASE WHEN p.left_at IS NULL AND p.id IS NOT NULL AND p.removed_at IS NULL THEN coalesce((SELECT EXISTS(SELECT 1 FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.mime_type='audio/mp4' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN')
-     FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1),false) ELSE false END AS "lastMessageIsVoice"
+     FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1),false) ELSE false END AS "lastMessageIsVoice",
+   CASE WHEN p.left_at IS NULL AND p.id IS NOT NULL AND p.removed_at IS NULL THEN (SELECT json_build_object('text',left(m.message_text,160),'createdAt',m.created_at,'senderUserId',m.sender_id,
+      'kind',CASE WHEN m.event_id IS NOT NULL THEN 'EVENT' ELSE coalesce((SELECT CASE WHEN a.mime_type='audio/mp4' THEN 'VOICE' WHEN a.mime_type LIKE 'image/%' THEN 'PHOTO' ELSE 'FILE' END
+        FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN' LIMIT 1),'TEXT') END)
+     FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1) ELSE NULL END AS "_last",
+   c.conversation_type='DIRECT' AND EXISTS(SELECT 1 FROM chat_blocks b JOIN chat_participants other ON other.conversation_id=c.id AND other.user_id=b.blocked_id WHERE b.blocker_id=$1) AS "blockedByMe"
    FROM chat_conversations c LEFT JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$1
    WHERE p.conversation_deleted_at IS NULL AND (p.id IS NOT NULL AND p.left_at IS NULL AND p.removed_at IS NULL OR c.conversation_type='FAMILY_BRANCH' AND c.branch_id=ANY($2::uuid[]) AND p.removed_at IS NULL)
      AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
   const eligibleDirectIds=new Set(await eligibleDirectConversationIds(this.db,user.id,rows.filter(row=>row.type==='DIRECT').map(row=>row.id)));
-  const visible=rows.filter(row=>row.type!=='DIRECT'||eligibleDirectIds.has(row.id));
-  if(!eligibleDirectIds.size)return visible;
+  const allowed=rows.filter(row=>row.type!=='DIRECT'||eligibleDirectIds.has(row.id));
   const partners=new Map((await this.db.query<{conversation_id:string;user_id:string}>('SELECT conversation_id,user_id FROM chat_participants WHERE conversation_id=ANY($1::uuid[]) AND user_id<>$2',
    [[...eligibleDirectIds],user.id])).rows.map(row=>[row.conversation_id,row.user_id]));
-  const names=await memberNames(this.db,[...partners.values()],user.id);
-  const photos=await this.photos?.memberPhotos(names.keys(),user);
+  const names=await memberNames(this.db,[...new Set([...partners.values(),...allowed.map(row=>row._last?.senderUserId).filter((id):id is string=>typeof id==='string')])],user.id);
+  // What the member would see on opening the chat, so the list says who wrote what last.
+  const visible=allowed.map(({_last,...row})=>_last?{...row,lastMessage:{..._last,isMine:_last.senderUserId===user.id,...senderFields(names,_last.senderUserId)}}:row);
+  const photos=await this.photos?.memberPhotos(partners.values(),user);
   return visible.map(row=>{
    if(row.type!=='DIRECT')return row;
    const partner=partners.get(row.id),partnerPhoto=photos?.get(partner??'');
@@ -611,6 +617,14 @@ export class ChatService {
    const conv=await this.access(id,user,client);if(conv.conversation_type!=='DIRECT')throw new BadRequestException('Only direct conversations can be blocked');
    await this.media.revoke(client,id);
    await client.query('INSERT INTO chat_blocks(blocker_id,blocked_id) SELECT $2,user_id FROM chat_participants WHERE conversation_id=$1 AND user_id<>$2 ON CONFLICT DO NOTHING',[id,user.id]);return {success:true};
+  });
+ }
+
+ /** Only removes the caller's own block; the other person's block, if any, stays. */
+ async unblock(id:string,user:AuthenticatedUser){
+  return this.tx(id,'membership',async client=>{
+   const conv=await this.access(id,user,client);if(conv.conversation_type!=='DIRECT')throw new BadRequestException('Only direct conversations can be unblocked');
+   await client.query('DELETE FROM chat_blocks WHERE blocker_id=$2 AND blocked_id IN (SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND user_id<>$2)',[id,user.id]);return {success:true};
   });
  }
 

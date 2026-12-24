@@ -51,7 +51,7 @@ describe('voice messages', () => {
 
   it('tells the reader a voice message arrived, in either language, with no content', () => {
     expect(inboxTexts(chatNoticeMessage({ voice: true }))).toEqual({ messageNe: 'नयाँ आवाज सन्देश आएको छ।', messageEn: 'You have a new voice message' });
-    expect(chatNoticeMessage({})).toContain('new private message');
+    expect(chatNoticeMessage({})).toContain('new message');
     expect(pushText('CHAT_VOICE_MESSAGE').body).toBe('नयाँ आवाज सन्देश / New voice message');
     expect(pushText('CHAT_MESSAGE_CREATED').body).toBe('नयाँ सन्देश / New message');
   });

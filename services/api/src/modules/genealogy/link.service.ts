@@ -117,6 +117,7 @@ export interface LinkRequestRow {
   updated_at: Date | string;
   linked_child_account_id?: string | null;
   child_name?: string | null;
+  parent_names?: { ne?: string; en?: string } | null;
 }
 
 export interface AccountEligibilityRow {
@@ -1068,8 +1069,15 @@ export class LinkService {
                  AND jsonb_typeof(cu.unlinked_profile->'personalProfile'->'fullName') = 'string'
                 THEN NULLIF(BTRIM(cu.unlinked_profile->'personalProfile'->>'fullName'), '')
                 ELSE NULL
-              END AS child_name
+              END AS child_name,
+              -- A newcomer cannot open the parent's record yet, but must see whom they asked.
+              (SELECT jsonb_object_agg(n.language, n.full_name)
+                 FROM (SELECT DISTINCT ON (pn.language) pn.language, pn.full_name
+                         FROM person_names pn WHERE pn.person_id = pp.id AND pn.language IN ('ne', 'en')
+                        ORDER BY pn.language, pn.is_primary DESC, pn.created_at, pn.id) n) AS parent_names
        FROM link_requests lr
+       LEFT JOIN persons pp ON pp.id = lr.parent_person_id AND pp.is_archived = FALSE AND pp.privacy_redacted_at IS NULL
+         AND (lr.parent_accepted_at IS NOT NULL OR pp.profile_visibility IN ('PUBLIC', 'VERIFIED_COMMUNITY'))
        LEFT JOIN persons cp ON cp.id = lr.child_person_id
        LEFT JOIN user_accounts cu ON cu.id = lr.child_account_id AND lr.child_person_id IS NULL
        WHERE lr.parent_account_id = $1
@@ -1083,6 +1091,7 @@ export class LinkService {
     const outgoing: LinkRequestDto[] = [];
     for (const row of res.rows) {
       const dto = this.mapDto(row, actor.id, row.child_name ?? null);
+      if (dto.viewerSide === 'child' && row.parent_names) dto.parentNames = row.parent_names;
       if (row.proposer_account_id === actor.id) {
         outgoing.push(dto);
       } else {

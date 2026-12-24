@@ -60,12 +60,15 @@ describe('voice messages in chat (real PostgreSQL)',()=>{
   expect(file.body).toEqual(voice);expect(file.headers['content-type']).toContain('audio/mp4');
   expect((await db.query('SELECT count(*)::int AS n FROM media_image_jobs WHERE source_asset_id=$1',[row.attachment.id])).rows[0].n).toBe(0);
   const list=(await http().get('/chat/conversations').set('Authorization',auth(reader)).expect(200)).body;
-  expect(list.find((c:any)=>c.id===group).lastMessageIsVoice).toBe(true);
+  expect(list.find((c:any)=>c.id===group)).toMatchObject({lastMessageIsVoice:true,lastMessage:{kind:'VOICE',isMine:false}});
   const audit=(await db.query("SELECT new_value FROM audit_outbox WHERE action='CHAT_MESSAGE_CREATED' AND entity_id=$1",[sent.id])).rows[0];
   expect(audit.new_value.voice).toBe(true);
   await http().post(`/chat/conversations/${group}/messages`).set('Authorization',auth(author)).send({content:'Fictional text',clientMessageId:randomUUID()}).expect(201);
   const after=(await http().get('/chat/conversations').set('Authorization',auth(reader)).expect(200)).body;
-  expect(after.find((c:any)=>c.id===group).lastMessageIsVoice).toBe(false);
+  expect(after.find((c:any)=>c.id===group)).toMatchObject({lastMessageIsVoice:false,lastMessage:{kind:'TEXT',text:'Fictional text',isMine:false}});
+  const mine=(await http().get('/chat/conversations').set('Authorization',auth(author)).expect(200)).body;
+  expect(mine.find((c:any)=>c.id===group).lastMessage.isMine).toBe(true);
+  expect(mine.find((c:any)=>c.id===group)).not.toHaveProperty('_last');
  });
  it('treats a fresh upload of the same file as the same message when the reply was lost',async()=>{
   const client=randomUUID();

@@ -264,7 +264,7 @@ describe('Delivery preferences and revoked chat access (real PostgreSQL)', () =>
       }
       for(const call of fetch.mock.calls) {
         const form=new URLSearchParams(call[1]!.body as string);
-        expect(form.get('text')).toBe('नयाँ निजी सन्देश आएको छ। (You have a new private message)');
+        expect(form.get('text')).toBe('नयाँ सन्देश आएको छ। (You have a new message)');
         expect(form.get('text')).not.toContain('Private fixture');
         expect(form.get('text')).not.toContain('verification code');
       }

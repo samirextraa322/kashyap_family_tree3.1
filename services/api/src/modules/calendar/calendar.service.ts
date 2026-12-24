@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { CalendarAudienceService } from './calendar-audience.service';
-import { calendarPeriod,periodCursor } from './calendar-period';
+import { bsInstantRange,calendarPeriod,periodCursor } from './calendar-period';
 import { validateViewerTimeZone,withDeviceLocal } from './calendar-local-time';
 import { BS_CALENDAR_DATASET_VERSION, bsToAdApproved, getBsYearConfidence, isValidBsDate } from '@kashyap/localization';
 import { Injectable, Optional, BadRequestException, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
@@ -19,7 +19,7 @@ import {
   syncLateClaimerReminders,
 } from './calendar-eligibility';
 import { SqlQueryExecutor } from './calendar-late-claimer';
-import { assertOrganizerLinkedForFamilyScope, isFamilyAudienceScope } from './calendar-organizer-policy';
+import { assertMemberForWideScope, assertOrganizerLinkedForFamilyScope, isFamilyAudienceScope } from './calendar-organizer-policy';
 import { buildCalendarEventRoster, CalendarRosterRow } from './calendar-roster';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
@@ -100,6 +100,7 @@ export class CalendarService {
       personClaimed:u.linked_person_claimed??null,
       personClaimedUserId:u.linked_person_claimed_user_id??null,
     });
+    assertMemberForWideScope(dto?.audienceScope,u.roles??[]);
     if(dto.audienceScope===EventAudienceScope.BRANCH){
       if(!dto.branchId)throw new BadRequestException('Branch audience requires a branch');
       if(!(await client.query(`SELECT 1 FROM branches b WHERE b.id=$1 AND
@@ -174,6 +175,7 @@ export class CalendarService {
     await client.query(
       `UPDATE event_invitations SET revoked_at=NOW(),updated_at=NOW()
        WHERE event_id=$1 AND revoked_at IS NULL
+         AND NOT EXISTS(SELECT 1 FROM calendar_events e WHERE e.id=$1 AND e.host_user_id=event_invitations.invited_user_id)
          AND NOT((invited_user_id IS NOT NULL AND invited_user_id=ANY($2::uuid[]))
            OR (invited_person_id IS NOT NULL AND invited_person_id=ANY($3::uuid[])))`,
       [eventId,userIds,personIds],
@@ -222,7 +224,7 @@ export class CalendarService {
     const ids=(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
     await client.query('INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot) VALUES($1,$2,$3,$4,$5)',
       [event.id,event.version,actorId,action,JSON.stringify({...event,invitedUserIds:ids})]);
-    const notice=await this.delivery.recordNotice(event,action,actorId,client);
+    const notice=await this.delivery.recordNotice(event,action,actorId,client,undefined,undefined,true);
     await this.delivery.reschedule(event,client,action==='CALENDAR_EVENT_CREATED'?notice:undefined);
   }
   private async selectionTransaction<T>(run:(client:any)=>Promise<T>):Promise<T>{
@@ -398,7 +400,7 @@ export class CalendarService {
         CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('previewId',p.id,'basis',p.basis,'previewContext',p.preview_context,'sendContext',p.send_context,'eventVersion',p.event_version) END AS "audienceEvidence"
         FROM calendar_event_revisions r LEFT JOIN calendar_audience_previews p ON p.id::text=r.snapshot->>'audience_preview_id'
         WHERE r.event_id=$1 ORDER BY r.version DESC,r.created_at DESC,r.id DESC LIMIT 100`,[id])).rows;
-      for(const row of rows)if(row.audienceEvidence)await this.audiences.historyAccess(actor.id,row.audienceEvidence.basis,client);
+      for(const row of rows)if(row.audienceEvidence)await this.audiences.historyAccess(actor.id,row.audienceEvidence.basis,client,e.host_user_id===actor.id);
       if(rows.some(r=>r.audienceEvidence))await this.audiences.recordHistoryRead(actor.id,e,client);
       return rows;
     });
@@ -484,12 +486,13 @@ export class CalendarService {
     await syncLateClaimerReminders(this.db,actor.id);
     const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN'))
-      AND ($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
-      AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
+      AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
+        AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
+        OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))
       AND ($4::uuid IS NULL OR e.branch_id=$4)
       AND ($5::text IS NULL OR e.audience_scope=$5)
       ORDER BY COALESCE(e.starts_at::text,e.date_bs,e.created_at::text),e.id LIMIT 100`,
-      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null])).rows;
+      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
     return Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id),viewerTz)));
   }
   async browseEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;before?:string;q?:string}){
@@ -504,14 +507,15 @@ export class CalendarService {
     await syncLateClaimerReminders(this.db,actor.id);
     const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN'))
-      AND ($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
-      AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
+      AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
+        AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
+        OR (e.date_bs IS NULL AND e.starts_at>=$8::timestamptz AND e.starts_at<$9::timestamptz))
       AND ($4::uuid IS NULL OR e.branch_id=$4)
       AND ($5::text IS NULL OR e.audience_scope=$5)
       AND ($6::bigint IS NULL OR e.browse_sequence<$6)
       AND ($7::text IS NULL OR e.title ILIKE $7 ESCAPE '\\' OR e.description ILIKE $7 ESCAPE '\\')
       ORDER BY e.browse_sequence DESC LIMIT 51`,
-      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,before??null,pattern])).rows;
+      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,before??null,pattern,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
     return {items:await Promise.all(rows.slice(0,50).map(e=>this.detail(e,actor.id))),nextBefore:rows.length>50?String(rows[49].browse_sequence):null};
   }
   async periodEvents(actor:AuthenticatedUser,options:{source?:string;view?:string;date?:string;before?:string}){

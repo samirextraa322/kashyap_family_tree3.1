@@ -41,7 +41,7 @@ function linkRequestInboxMessage(action: string): string {
 export function chatNoticeMessage(newValue?: Record<string, unknown> | null): string {
   return newValue?.voice === true
     ? 'नयाँ आवाज सन्देश आएको छ। (You have a new voice message)'
-    : 'नयाँ निजी सन्देश आएको छ। (You have a new private message)';
+    : 'नयाँ सन्देश आएको छ। (You have a new message)';
 }
 
 /** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
@@ -77,6 +77,7 @@ export class NotificationInboxService {
           ? 'भोलि बिहान पारिवारिक कार्यक्रम छ। (Tomorrow morning: family ceremony)'
         : ['CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_DAY_REMINDER'].includes(action) ? 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)'
         : action === 'CALENDAR_EVENT_RSVP_CHANGED' ? 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)'
+        : action === 'CALENDAR_EVENT_CREATED' ? 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
     };
     if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) return {

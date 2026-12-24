@@ -14,6 +14,7 @@ class LinkRequest {
     required this.parentPersonId,
     required this.childPersonId,
     this.childName,
+    this.parentNames = const {},
     required this.viewerSide,
     required this.parentRole,
     required this.status,
@@ -48,6 +49,13 @@ class LinkRequest {
           (raw['childPersonId'] == null && childName != null && childName.isNotEmpty)
               ? childName
               : null,
+      parentNames: {
+        if (raw['parentNames'] case final Map names)
+          for (final language in const ['ne', 'en'])
+            if (names[language] case final String name
+                when name.trim().isNotEmpty)
+              language: name.trim(),
+      },
       viewerSide: side,
       parentRole: raw['parentRole'] as String,
       status: raw['status'] as String,
@@ -64,6 +72,9 @@ class LinkRequest {
 
   /// Self-reported full name for a newcomer when [childPersonId] is null.
   final String? childName;
+
+  /// The asked parent's name, for a newcomer who cannot open their record yet.
+  final Map<String, String> parentNames;
   final String viewerSide;
   final String parentRole;
   final String status;
@@ -246,6 +257,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         final name = await _personName(id);
         if (name.isNotEmpty) names[id] = name;
       }));
+      for (final request in [...incoming, ...outgoing]) {
+        if (request.viewerSide == 'child' && request.parentNames.isNotEmpty) {
+          names.putIfAbsent(request.parentPersonId, () => request.parentNames);
+        }
+      }
       if (!_current || serial != _loadSerial) return;
       setState(() {
         _personId = personId;

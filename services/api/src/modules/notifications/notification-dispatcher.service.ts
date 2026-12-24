@@ -847,7 +847,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       case 'CALENDAR_EVENT_RSVP_CHANGED':
         return 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)';
       case 'CALENDAR_EVENT_CREATED':
-        return 'नयाँ सांस्कृतिक/पारिवारिक कार्यक्रम थपिएको छ। (New calendar event added)';
+        return 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)';
       case 'LINK_REQUEST_PROPOSED':
         return 'एक नातेदारले तपाईंसँग वंशवृक्षमा जोडिन अनुरोध पठाएका छन्। (A relative asked to link with you)';
       case 'LINK_REQUEST_ACCEPTED':

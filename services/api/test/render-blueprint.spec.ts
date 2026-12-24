@@ -7,11 +7,11 @@ import { MediaStorageService } from '../src/media/media-storage.service';
  * The free Render staging Blueprint (render.yaml) must boot in production mode: every env var it sets,
  * plus fictional stand-ins for the secrets the owner types into Render, must pass the real startup checks.
  */
+const text = () => readFileSync(join(__dirname, '../../../render.yaml'), 'utf8');
 function blueprintEnv(): Record<string, string> {
-  const text = readFileSync(join(__dirname, '../../../render.yaml'), 'utf8');
   const env: Record<string, string> = {};
   let key: string | undefined;
-  for (const line of text.split('\n')) {
+  for (const line of text().split('\n')) {
     const k = line.match(/^\s*- key: (\S+)\s*$/);
     if (k) { key = k[1]; continue; }
     const v = line.match(/^\s*value: "?([^"]*)"?\s*$/);
@@ -38,7 +38,8 @@ const OWNER_VALUES: Record<string, string> = {
 
 describe('Render free staging Blueprint', () => {
   const raw = blueprintEnv();
-  const env = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.startsWith('__owner_') ? OWNER_VALUES[k] ?? 'missing' : v]));
+  // Render adds the service's own name.
+  const env: Record<string, string> = { RENDER_SERVICE_NAME: text().match(/^\s*name: (\S+)/m)![1], ...Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.startsWith('__owner_') ? OWNER_VALUES[k] ?? 'missing' : v])) };
 
   it('lists only owner secrets the test knows about, and keeps decision-gated switches off', () => {
     const ownerKeys = Object.entries(raw).filter(([, v]) => v.startsWith('__owner_')).map(([k]) => k).sort();

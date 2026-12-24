@@ -287,6 +287,21 @@ void main() {
     expect(paths, ['/genealogy/link-requests/r1/accept']);
   });
 
+  testWidgets('a newcomer sees whom they asked before the record opens to them',
+      (tester) async {
+    await show(
+        tester,
+        fakeApi(personId: null, outgoing: [
+          {
+            ...linkRequest('one', childPersonId: null),
+            'parentPersonId': 'hidden-1',
+            'parentNames': {'ne': 'हरि टेस्ट', 'en': 'Hari Test'},
+          },
+        ]));
+    expect(find.textContaining('Hari Test is your parent'), findsOneWidget);
+    expect(find.textContaining('no name shown'), findsNothing);
+  });
+
   testWidgets('a newcomer with blank childName still disables Confirm',
       (tester) async {
     await show(

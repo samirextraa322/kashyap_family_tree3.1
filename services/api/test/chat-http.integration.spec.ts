@@ -81,6 +81,16 @@ describe('Chat persistent membership, messages and receipts (real PostgreSQL)',(
   await chat.block(direct,reader);
   await expect(chat.send(direct,author,{content:'Blocked message',clientMessageId:randomUUID()})).rejects.toThrow('Direct messaging is blocked');
   await expect(chat.create(author,{type:'DIRECT',personId:reader.personId})).rejects.toThrow('Direct messaging is blocked');
+  // Only the person who blocked can undo it, and only they are told it is their block.
+  const blockedByMe=async(user:any)=>(await chat.list(user)).find((c:any)=>c.id===direct)?.blockedByMe;
+  expect([await blockedByMe(reader),await blockedByMe(author)]).toEqual([true,false]);
+  await request(app.getHttpServer()).post(`/chat/conversations/${direct}/unblock`).set('Authorization',auth(author)).expect(201);
+  await expect(chat.send(direct,author,{content:'Still blocked',clientMessageId:randomUUID()})).rejects.toThrow('Direct messaging is blocked');
+  await request(app.getHttpServer()).post(`/chat/conversations/${direct}/unblock`).set('Authorization',auth(outsider)).expect(404);
+  await request(app.getHttpServer()).post(`/chat/conversations/${direct}/unblock`).set('Authorization',auth(reader)).expect(201);
+  expect(await blockedByMe(reader)).toBe(false);
+  await chat.send(direct,author,{content:'Fictional hello again',clientMessageId:randomUUID()});
+  await chat.block(direct,reader);
  });
  it('streams durable messages and receipts over an authenticated WebSocket and denies nonmembers',async()=>{
   const url=`ws://127.0.0.1:${(app.getHttpServer().address() as any).port}/chat/socket`;

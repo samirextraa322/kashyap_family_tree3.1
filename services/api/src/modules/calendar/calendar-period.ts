@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { BS_YEAR_MONTHS, isValidBsDate } from '@kashyap/localization';
+import { BS_YEAR_MONTHS, bsToAd, isValidBsDate } from '@kashyap/localization';
 
 export function calendarPeriod(source:unknown,view:unknown,date:unknown){
  if(!['AD','BS'].includes(source as string)||!['DAY','MONTH','AGENDA'].includes(view as string)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new BadRequestException('Choose a source, view and valid YYYY-MM-DD date');
@@ -30,4 +30,16 @@ export function periodCursor(before:unknown,period:ReturnType<typeof calendarPer
   if(period.view==='DAY'?parts[0]!==period.date:parts[0].slice(0,7)!==period.prefix)throw new BadRequestException('Cursor belongs to another period');
  }
  return {date:parts[0],sequence:parts[1]};
+}
+
+/** Start and end instants (Nepal midnight) of a BS year or month, for events stored with an AD time only. */
+export function bsInstantRange(year?:number,month?:number):[string|null,string|null]{
+ if(year===undefined)return [null,null];
+ const first=month??1,next=month===undefined||month===12?{year:year+1,month:1}:{year,month:month+1};
+ const from=bsToAd(year,first,1);
+ const to=bsToAd(next.year,next.month,1);
+ if(!from)return [null,null];
+ // The table has no year after its last one, so there the days are counted instead.
+ const days=BS_YEAR_MONTHS[year].slice(first-1,month??12).reduce((sum,n)=>sum+n,0);
+ return [from.toISOString(),(to??new Date(from.getTime()+days*86_400_000)).toISOString()];
 }

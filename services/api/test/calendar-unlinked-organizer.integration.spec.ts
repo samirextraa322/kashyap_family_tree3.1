@@ -159,6 +159,53 @@ describe('E4-6 Unlinked organizer family-scope publish guard (G-11, AC-EVT-02-2)
     expect(afterCount).toBe(beforeCount);
   });
 
+  it('keeps community events to members: someone who only signed up neither sees nor creates them', async () => {
+    const community = (
+      await request(app.getHttpServer()).post('/calendar/events').set(auth(linkedOrganizer))
+        .send({ title: 'Fictional community puja', eventType: 'GENERAL_EVENT', audienceScope: EventAudienceScope.COMMUNITY, startsAt: '2027-01-06T07:00:00.000Z' })
+        .expect(201)
+    ).body;
+    const seenBy = async (actor: any, path = '/calendar/browse') => {
+      const body = (await request(app.getHttpServer()).get(path).set(auth(actor)).expect(200)).body;
+      return body.items.some((e: { id: string }) => e.id === community.id);
+    };
+    expect(await seenBy(invitee)).toBe(true);
+    expect(await seenBy(unlinkedMember)).toBe(false);
+    await request(app.getHttpServer()).get(`/calendar/events/${community.id}`).set(auth(unlinkedMember)).expect(404);
+
+    // The BS month filter also finds events stored with an AD time: 6 Jan 2027 is 22 Poush 2083.
+    expect(await seenBy(invitee, '/calendar/browse?yearBs=2083&monthBs=9')).toBe(true);
+    expect(await seenBy(invitee, '/calendar/browse?yearBs=2083')).toBe(true);
+    expect(await seenBy(invitee, '/calendar/browse?yearBs=2083&monthBs=10')).toBe(false);
+    expect(await seenBy(invitee, '/calendar/browse?yearBs=2090&monthBs=12')).toBe(false);
+
+    for (const audienceScope of [EventAudienceScope.COMMUNITY, EventAudienceScope.PUBLIC]) {
+      const res = await request(app.getHttpServer()).post('/calendar/events').set(auth(unlinkedMember))
+        .send({ title: 'Fictional wide event', eventType: 'GENERAL_EVENT', audienceScope, startsAt: futureIso() }).expect(422);
+      expect(res.body.errorCode).toBe('ORGANIZER_NOT_LINKED');
+    }
+  });
+
+  it('lets the organizer read the history of an event for chosen people, keeps their own reply, and does not notify them', async () => {
+    const audienceSelection = { type: 'PEOPLE', personIds: [invitee.personId] };
+    const preview = async () => (await request(app.getHttpServer()).post('/calendar/events/preview').set(auth(linkedOrganizer))
+      .send({ audienceSelection }).expect((r) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); })).body;
+    const event = (await request(app.getHttpServer()).post('/calendar/events').set(auth(linkedOrganizer))
+      .send({ title: 'Fictional chosen lunch', eventType: 'GENERAL_EVENT', audienceScope: EventAudienceScope.INVITED_ONLY, startsAt: futureIso(), audienceSelection, audiencePreviewId: (await preview()).previewId })
+      .expect(201)).body;
+    await request(app.getHttpServer()).get(`/calendar/events/${event.id}/history`).set(auth(linkedOrganizer)).expect(200);
+    await request(app.getHttpServer()).get(`/calendar/events/${event.id}/history`).set(auth(invitee)).expect(404);
+
+    await db.query(`INSERT INTO event_invitations(event_id, invited_user_id, rsvp_status) VALUES($1, $2, 'GOING')`, [event.id, linkedOrganizer.id]);
+    await request(app.getHttpServer()).patch(`/calendar/events/${event.id}`).set(auth(linkedOrganizer))
+      .send({ version: event.version, audienceSelection, audiencePreviewId: (await preview()).previewId }).expect(200);
+    const own = await db.query('SELECT rsvp_status, revoked_at FROM event_invitations WHERE event_id=$1 AND invited_user_id=$2', [event.id, linkedOrganizer.id]);
+    expect(own.rows).toEqual([{ rsvp_status: 'GOING', revoked_at: null }]);
+
+    const told = await db.query('SELECT DISTINCT user_id FROM calendar_notification_recipients WHERE event_id=$1', [event.id]);
+    expect(told.rows).toEqual([{ user_id: invitee.id }]);
+  });
+
   it('AC-EVT-02-2: allows unlinked users to create PRIVATE events, but blocks updating them to family scope until linked', async () => {
     const created = await request(app.getHttpServer())
       .post('/calendar/events')

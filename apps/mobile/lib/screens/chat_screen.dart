@@ -529,12 +529,33 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// "You: See you there", "Sita: Photo"; the partner of a private chat needs no name.
+  String _lastMessage(Map<dynamic, dynamic> last, {required bool group}) {
+    final copy = context.launchText;
+    final text = last['text']?.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final body = switch (last['kind']) {
+      'VOICE' => copy(ne: 'आवाज सन्देश', en: 'Voice message'),
+      'PHOTO' => copy(ne: 'फोटो', en: 'Photo'),
+      'FILE' => copy(ne: 'फाइल', en: 'File'),
+      'EVENT' => copy(ne: 'कार्यक्रम', en: 'Event'),
+      _ => text == null || text.isEmpty ? copy(ne: 'सन्देश', en: 'Message') : text,
+    };
+    final who = last['isMine'] == true
+        ? copy(ne: 'तपाईं', en: 'You')
+        : group
+            ? memberName(last, 'senderName', nepali: context.usesNepali)
+            : null;
+    return who == null ? body : '$who: $body';
+  }
+
   Widget _conversationTile(
       Map<String, dynamic> row, MaterialLocalizations locale) {
     final title = _conversationTitle(row, context.usesNepali);
     final unread = row['unreadCount'] as int? ?? 0;
-    final date =
-        DateTime.tryParse(row['updatedAt']?.toString() ?? '')?.toLocal();
+    final last = row['lastMessage'] is Map ? row['lastMessage'] as Map : null;
+    final date = DateTime.tryParse(
+            (last?['createdAt'] ?? row['updatedAt'])?.toString() ?? '')
+        ?.toLocal();
     final group = row['type'] != 'DIRECT';
     final description = row['description'] as String?;
     final join = row['isParticipant'] != true;
@@ -544,8 +565,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्',
             en: 'Join branch conversation',
           )
-        : row['lastMessageIsVoice'] == true
-            ? context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')
+        : last != null
+            ? _lastMessage(last, group: group)
             : description?.isNotEmpty == true
             ? description!
             : group
@@ -982,12 +1003,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final title = action == 'Leave'
         ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave conversation?')
         : action == 'Block'
-            ? copy(ne: 'सन्देश रोक्ने?', en: 'Block conversation?')
+            ? copy(ne: 'सन्देश रोक्ने?', en: 'Block messages?')
+            : action == 'Unblock'
+            ? copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')
             : '$action conversation?';
     final confirmLabel = action == 'Leave'
         ? copy(ne: 'छोड्नुहोस्', en: 'Leave')
         : action == 'Block'
             ? copy(ne: 'रोक्नुहोस्', en: 'Block')
+            : action == 'Unblock'
+            ? copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')
             : action;
     final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
     if(confirmed!=true){return;}
@@ -1745,11 +1770,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
               if (widget.conversation['type'] == 'DIRECT')
                 PopupMenuItem(
-                  value: 'Block',
-                  child: Text(copy(
-                    ne: 'सन्देश रोक्नुहोस्',
-                    en: 'Block messages',
-                  )),
+                  value: widget.conversation['blockedByMe'] == true
+                      ? 'Unblock'
+                      : 'Block',
+                  child: Text(widget.conversation['blockedByMe'] == true
+                      ? copy(
+                          ne: 'सन्देश फेरि खोल्नुहोस्', en: 'Unblock messages')
+                      : copy(ne: 'सन्देश रोक्नुहोस्', en: 'Block messages')),
                 ),
             ],
           ),

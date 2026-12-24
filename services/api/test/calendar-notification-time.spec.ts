@@ -178,7 +178,7 @@ describe('AC-EVT-04-5 lock-screen & inbox calendar templates contain no names, p
       },
     };
     const cases: Array<[string, Record<string, unknown>, string]> = [
-      ['CALENDAR_EVENT_CREATED', sensitiveRecord, 'नयाँ सांस्कृतिक/पारिवारिक कार्यक्रम थपिएको छ। (New calendar event added)'],
+      ['CALENDAR_EVENT_CREATED', sensitiveRecord, 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)'],
       ['CALENDAR_EVENT_UPDATED', sensitiveRecord, 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)'],
       ['CALENDAR_EVENT_CANCELLED', sensitiveRecord, 'कार्यक्रम रद्द भएको छ। (An event was cancelled)'],
       ['CALENDAR_EVENT_REMINDER_DUE', sensitiveRecord, 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)'],

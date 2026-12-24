@@ -83,8 +83,11 @@ services:
 
       # Media: production mode requires private S3 storage (the app refuses to start
       # without it). Staging uses Supabase Storage's S3 endpoint
-      # (https://<project>.storage.supabase.co/storage/v1/s3, path-style). Without ClamAV every
-      # upload is held back (fail-closed), so photos/attachments are not testable here.
+      # (https://<project>.storage.supabase.co/storage/v1/s3, path-style). This test server
+      # has no virus scanner: uploads get the built-in pattern check only. Allowed for this service
+      # name alone; a server for real relatives needs CLAMAV_HOST instead.
+      - key: MALWARE_SCAN_DEV_HEURISTIC_ONLY
+        value: "true"
       - key: MEDIA_STORAGE_BACKEND
         value: s3
       - key: MEDIA_S3_ENDPOINT

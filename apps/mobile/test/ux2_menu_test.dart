@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/widgets/app_menu.dart';
 import 'native_session_test.dart' show jsonResponse;
@@ -89,6 +90,18 @@ void main() {
           findsOneWidget);
     });
   }
+
+  testWidgets('Calendar opens the month, not the event list', (tester) async {
+    _size(tester, const Size(800, 2000));
+    await tester.pumpWidget(_app(
+        AppMenu(api: _api(_token(['MEMBER'])), onSignOut: () async {}),
+        const Locale('en')));
+    await _open(tester);
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+  });
 
   testWidgets('signed out menu has no private entries', (tester) async {
     _size(tester, const Size(800, 2000));

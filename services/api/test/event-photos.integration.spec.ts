@@ -226,7 +226,7 @@ describe('Event photos routes (PostgreSQL/HTTP)', () => {
       clientUploadId: randomUUID(),
       mimeType: 'image/png',
       dataBase64: PNG_1,
-    }).expect(403);
+    }).expect(404); // a guest cannot see community events at all
 
     for (const eventId of [privateEventId, randomUUID(), 'not-an-id']) {
       const res = await listPhotos('member', eventId).expect(404);
