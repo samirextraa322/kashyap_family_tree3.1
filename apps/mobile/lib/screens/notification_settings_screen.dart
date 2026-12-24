@@ -35,10 +35,26 @@ class _NotificationSettingsScreenState
   bool _busy = false, _failed = false;
   String? _pushStatusKey;
 
+  /// Whether this sign-in is registered for notifications on the server.
+  bool _deviceOn = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    if (widget.onEnablePush != null) _loadDevice();
+  }
+
+  Future<void> _loadDevice() async {
+    try {
+      final result = await widget.apiService.currentPushRegistration();
+      if (mounted && !_busy && _pushStatusKey == null) {
+        setState(() =>
+            _deviceOn = result is Map && result['registration'] != null);
+      }
+    } catch (_) {
+      // Unknown stays off; turning it on registers again safely.
+    }
   }
 
   Future<void> _load() async {
@@ -89,7 +105,10 @@ class _NotificationSettingsScreenState
     try {
       final enabled = await widget.onEnablePush!();
       if (!mounted) return;
-      setState(() => _pushStatusKey = enabled ? 'enabled' : 'notEnabled');
+      setState(() {
+        _pushStatusKey = enabled ? 'enabled' : 'notEnabled';
+        _deviceOn = enabled;
+      });
       if (enabled && defaultTargetPlatform == TargetPlatform.android) {
         final alreadyShown = await _oemService.hasShownChecklist();
         if (!alreadyShown && mounted) {
@@ -111,7 +130,12 @@ class _NotificationSettingsScreenState
     });
     try {
       await widget.onDisablePush!();
-      if (mounted) setState(() => _pushStatusKey = 'disabled');
+      if (mounted) {
+        setState(() {
+          _pushStatusKey = 'disabled';
+          _deviceOn = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _pushStatusKey = 'removeFailed');
     } finally {
@@ -159,29 +183,21 @@ class _NotificationSettingsScreenState
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
           if (widget.onEnablePush != null) ...[
-            Text(
-              copy(ne: 'उपकरण सूचना', en: 'Device notifications'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: _busy ? null : _enable,
-                  child: Text(
-                    copy(ne: 'उपकरण सूचना खोल्नुहोस्', en: 'Enable'),
-                  ),
-                ),
-                if (widget.onDisablePush != null)
-                  OutlinedButton(
-                    onPressed: _busy ? null : _disable,
-                    child: Text(
-                      copy(ne: 'उपकरण सूचना बन्द गर्नुहोस्', en: 'Disable'),
-                    ),
-                  ),
-              ],
+            SwitchListTile(
+              key: const Key('device-notifications'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                copy(ne: 'यो फोनमा सूचना', en: 'Notifications on this phone'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              subtitle: Text(copy(
+                  ne: 'एप बन्द हुँदा पनि सन्देश र कार्यक्रमको खबर आउँछ।',
+                  en: 'Hear about messages and events even when the app is closed.')),
+              value: _deviceOn,
+              onChanged: _busy ||
+                      (_deviceOn && widget.onDisablePush == null)
+                  ? null
+                  : (on) => on ? _enable() : _disable(),
             ),
             if (pushStatus != null)
               Padding(

@@ -228,6 +228,7 @@ void main() {
         apiService: api,
         oemBatteryService: service,
         onEnablePush: () async => allowGrant,
+        onDisablePush: () async {},
       ),
     ));
     await tester.pumpAndSettle();
@@ -238,14 +239,14 @@ void main() {
         find.byKey(const ValueKey('oem-battery-checklist-tile')), findsOneWidget);
 
     // Denied grant does not show checklist or mark it shown.
-    await tester.tap(find.text('Enable'));
+    await tester.tap(find.byKey(const Key('device-notifications')));
     await tester.pumpAndSettle();
     expect(find.byType(OemBatteryChecklistScreen), findsNothing);
     expect(shown, isFalse);
 
     // First successful grant opens checklist automatically once.
     allowGrant = true;
-    await tester.tap(find.text('Enable'));
+    await tester.tap(find.byKey(const Key('device-notifications')));
     await tester.pumpAndSettle();
     expect(find.byType(OemBatteryChecklistScreen), findsOneWidget);
     expect(find.byKey(const ValueKey('oem-vendor-vivo')), findsOneWidget);
@@ -258,7 +259,9 @@ void main() {
     expect(find.byType(OemBatteryChecklistScreen), findsNothing);
 
     // Second successful grant does NOT auto-open checklist again.
-    await tester.tap(find.text('Enable'));
+    await tester.tap(find.byKey(const Key('device-notifications'))); // off
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device-notifications')));
     await tester.pumpAndSettle();
     expect(find.byType(OemBatteryChecklistScreen), findsNothing);
 
@@ -291,7 +294,7 @@ void main() {
 
     expect(
         find.byKey(const ValueKey('oem-battery-checklist-tile')), findsNothing);
-    await tester.tap(find.text('Enable'));
+    await tester.tap(find.byKey(const Key('device-notifications')));
     await tester.pumpAndSettle();
 
     expect(find.byType(OemBatteryChecklistScreen), findsNothing);

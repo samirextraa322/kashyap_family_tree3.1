@@ -24,8 +24,12 @@ void main() {
     await tester.tap(find.text('Notifications'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('Enable'));
+    final toggle = find.byKey(const Key('device-notifications'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pump();
     await tester.pump();
     expect(asked, 1);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
   });
 }
