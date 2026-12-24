@@ -175,8 +175,8 @@ void main() {
 
       // Verify PersonDetailScreen loaded with relative sections
       expect(find.text('Parents'), findsOneWidget);
-      expect(find.text('Spouses'), findsOneWidget);
-      expect(find.text('Children (1)'), findsOneWidget);
+      expect(find.text('Spouse'), findsOneWidget);
+      expect(find.text('Children'), findsOneWidget);
       expect(find.text('सरिता अधिकारी (परीक्षण)'), findsOneWidget);
       expect(find.text('सन्तोष अधिकारी (परीक्षण)'), findsOneWidget);
 

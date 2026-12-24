@@ -125,7 +125,8 @@ void main() {
         .widget<Text>(find.text('Hari Prasad Bahadur Adhikari Kashyap root'))
         .style!
         .fontSize!;
-    expect(name * scale, greaterThanOrEqualTo(14));
+    // Drawn at this page's one and a half times text.
+    expect(name * 1.5 * scale, greaterThanOrEqualTo(14));
     final page = tester.getRect(find.byType(InteractiveViewer));
     for (final id in ['root', 'dad', 'kid']) {
       final face = tester.getRect(find

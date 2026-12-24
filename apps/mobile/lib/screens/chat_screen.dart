@@ -415,16 +415,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     _group();
                   }
                 },
-                icon: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: context.colors.stone,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: const AppIcon(AppGlyph.more, size: 22),
-                ),
+                icon: const AppIcon(AppGlyph.more),
                 itemBuilder: (_) => [
                   PopupMenuItem(
                     value: 'private',
@@ -460,7 +451,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               onRefresh: _busy ? () async {} : _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
                 children: [
                   if (_access == SocialAccess.failed)
                     HeritageEmpty(
@@ -621,7 +612,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : Text(
             today
                 ? friendlyClock(date, nepali: context.usesNepali)
-                : locale.formatShortDate(date),
+                : friendlyDate(date, nepali: context.usesNepali),
             style: Theme.of(context).textTheme.bodySmall,
           );
     final count = unread > 0
@@ -2148,16 +2139,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           child: PopupMenuButton<String>(
             tooltip: copy(ne: 'कुराकानी विकल्पहरू', en: 'Conversation options'),
             onSelected: _action,
-            icon: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: context.colors.stone,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: const AppIcon(AppGlyph.more, size: 22),
-            ),
+            icon: const AppIcon(AppGlyph.more),
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: 'Search',

@@ -260,7 +260,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                                     ),
                                   )
                                 : ListView.separated(
-                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                                     itemCount:
                                         _results.length + (_hasMore ? 1 : 0),
                                     separatorBuilder: (_, __) =>

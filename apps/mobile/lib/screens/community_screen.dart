@@ -732,7 +732,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final copy = context.launchText;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
       child: Row(
         children: [
           if (canPop)

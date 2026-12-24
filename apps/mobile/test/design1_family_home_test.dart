@@ -272,7 +272,7 @@ void main() {
       final server = backend();
       await tester.pumpWidget(home(server.api()));
       await tester.pumpAndSettle();
-      expect(words('Thu, 24 Dec 2026'), findsOneWidget);
+      expect(words('Thu, 24 Dec'), findsOneWidget);
       expect(words('Tomorrow'), findsWidgets);
       server.hold = Completer<void>();
       clock = DateTime.utc(2026, 12, 25, 2);
@@ -287,7 +287,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump();
-      expect(words('Fri, 25 Dec 2026'), findsOneWidget);
+      expect(words('10 Poush · Fri, 25 Dec'), findsOneWidget);
       expect(words('Tomorrow'), findsNothing);
       expect(words('Today'), findsWidgets);
       server.hold!.complete();
@@ -322,17 +322,17 @@ void main() {
       await tester.pumpWidget(
           _app(NepaliCalendarScreen(api: api, now: () => clock)));
       await tester.pumpAndSettle();
-      expect(find.text('9 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('9 Poush 2083 BS'), findsOneWidget);
       clock = clock.add(const Duration(minutes: 2));
       await tester.pump(const Duration(minutes: 2));
       await tester.pumpAndSettle();
-      expect(find.text('10 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('10 Poush 2083 BS'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('bs-calendar-day-2083-09-05')));
       await tester.pumpAndSettle();
       clock = clock.add(const Duration(days: 1));
       await tester.pump(const Duration(days: 1));
       await tester.pumpAndSettle();
-      expect(find.text('5 Poush 2083 BS'), findsOneWidget);
+      expect(find.textContaining('5 Poush 2083 BS'), findsOneWidget);
       await _finish(tester);
     });
   });

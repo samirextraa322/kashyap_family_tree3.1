@@ -1237,7 +1237,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                     errorBuilder: (_, __, ___) => const SizedBox(
                         height: 100,
                         child: Center(
-                            child: Icon(Icons.auto_stories, size: 44)))),
+                            child: Icon(Icons.menu_book_outlined, size: 44)))),
                 Padding(
                     padding: const EdgeInsets.all(18),
                     child: Column(

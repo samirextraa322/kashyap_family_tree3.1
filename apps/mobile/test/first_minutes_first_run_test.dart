@@ -109,6 +109,9 @@ void main() {
   setUpAll(loadFonts);
 
   Future<void> open(WidgetTester tester, Widget page) async {
+    // Tall enough for the reminder below the family.
+    await tester.binding.setSurfaceSize(const Size(400, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home: page));
     await tester.pumpAndSettle();
   }

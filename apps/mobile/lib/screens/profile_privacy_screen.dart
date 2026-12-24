@@ -571,7 +571,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               : null,
           title: Text(widget.editDetails
               ? copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile')
-              : copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy')),
+              : copy(
+                  ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details')),
         ),
         body: _buildBody(context),
       ),

@@ -874,7 +874,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   static const _lowestScale = .35, _highestScale = 2.5;
 
   /// Names are 17, so they are never drawn below 14 on opening.
-  static const _readableScale = .83;
+  /// Large text stays larger than that, but gives way a little to whole faces.
+  double get _readableScale =>
+      .83 / (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.3);
 
   /// Closer to the place that was tapped, or back to where it opened.
   void _toggleZoom() {
@@ -1004,7 +1006,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final couple = <Widget>[
       _person(context, node, me, size,
           level: level,
-          cutUp: cutUp ? node.ancestors.length : 0,
           cutDown: cutDown ? node.children.length : 0)
     ];
     for (var i = 0; i < node.spouses.length; i++) {
@@ -1046,6 +1047,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ),
           const SizedBox(height: 36),
         ],
+        // Older generations are above, so what is folded there is above too.
+        for (final chip in _foldedUp(
+            context, node, cutUp ? node.ancestors.length : 0))
+          Padding(padding: const EdgeInsets.only(bottom: 12), child: chip),
         Row(
           key: row,
           mainAxisSize: MainAxisSize.min,
@@ -1089,7 +1094,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     double size, {
     int? level,
     bool spouse = false,
-    int cutUp = 0,
     int cutDown = 0,
   }) {
     final focus = node.id == _treeRoot?.id;
@@ -1127,7 +1131,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         onTap: () => _showNodeActions(context, node, focus: focus),
       ),
     );
-    final more = _folded(context, node, cutUp: cutUp, cutDown: cutDown);
+    final more = [
+      if (spouse) ..._foldedUp(context, node),
+      ..._foldedDown(context, node, cutDown),
+    ];
     if (more.isEmpty) return person;
     // Under the person and outside their key, so the lines still meet the face.
     return Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1138,12 +1145,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   /// "+12 more": parts of the family that are not drawn yet. One opens there.
-  List<Widget> _folded(BuildContext context, TreeNode node,
-          {int cutUp = 0, int cutDown = 0}) =>
+  List<Widget> _foldedUp(BuildContext context, TreeNode node,
+          [int cutUp = 0]) =>
       [
         if (_direction != 'Descendants' &&
             (node.hiddenAncestors ?? 0) + cutUp > 0)
           _more(context, node, (node.hiddenAncestors ?? 0) + cutUp, up: true),
+      ];
+
+  List<Widget> _foldedDown(BuildContext context, TreeNode node, int cutDown) =>
+      [
         if (_direction != 'Ancestors' &&
             (node.hiddenChildren ?? 0) + cutDown > 0)
           _more(context, node, (node.hiddenChildren ?? 0) + cutDown, up: false),
@@ -1239,7 +1250,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             : Text(heading.join(' · '), style: Theme.of(context).textTheme.bodySmall),
       ),
       _listRow(context, node),
-      ..._folded(context, node).map((more) => Padding(
+      ...[..._foldedUp(context, node), ..._foldedDown(context, node, 0)]
+          .map((more) => Padding(
             padding: const EdgeInsets.only(top: 8),
             child:
                 Align(alignment: AlignmentDirectional.centerStart, child: more),

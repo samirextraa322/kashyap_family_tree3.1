@@ -152,12 +152,12 @@ class SettingsScreen extends StatelessWidget {
               ),
             ],
             LinkRow(
-              icon: Icons.security_outlined,
+              icon: Icons.verified_user_outlined,
               title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
               onTap: () => Navigator.push(context, securityRoute(api)),
             ),
             LinkRow(
-              icon: Icons.policy_outlined,
+              icon: Icons.description_outlined,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
               onTap: () => open(PolicyAcknowledgementsScreen(api: api)),
             ),

@@ -545,7 +545,7 @@ class _CommentRemovalReasonScreenState
         title: Text(copy(ne: 'टिप्पणी हटाउनुहोस्', en: 'Remove comment')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(

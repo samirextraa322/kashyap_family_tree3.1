@@ -178,4 +178,18 @@ void main() {
       }
     });
   }
+
+  testWidgets('Settings stay in reach when the profile cannot load',
+      (tester) async {
+    final api = GenealogyApiService(
+        client: MockClient((_) async => jsonResponse({}, 500)))
+      ..setAuthToken('member');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(_app(MemberAccountScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('We couldn’t open your profile.'), findsOneWidget);
+    for (final label in ['My requests', 'Settings']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
 }

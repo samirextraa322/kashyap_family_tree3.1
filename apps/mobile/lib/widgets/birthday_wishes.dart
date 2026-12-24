@@ -226,6 +226,7 @@ class _WishesSheetState extends State<_WishesSheet> {
     } catch (error) {
       if (!mounted || !current()) return;
       if (isMessageRefusal(error)) {
+        setState(() => _busy = false);
         await showCannotMessageDialog(
             context: context, api: api, isCurrent: current);
       } else {

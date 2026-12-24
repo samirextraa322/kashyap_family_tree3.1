@@ -20,11 +20,16 @@ class AppIcon extends StatelessWidget {
     final theme = IconTheme.of(context);
     final side = size ?? theme.size ?? 24;
     return ExcludeSemantics(
-      child: SizedBox.square(
-        dimension: side,
-        child: CustomPaint(
-          painter: _GlyphPainter(
-              glyph, color ?? theme.color ?? const Color(0xFF201A1E), filled),
+      // A field gives its icon a fixed box; the drawing keeps its own size.
+      child: Align(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: SizedBox.square(
+          dimension: side,
+          child: CustomPaint(
+            painter: _GlyphPainter(glyph,
+                color ?? theme.color ?? const Color(0xFF201A1E), filled),
+          ),
         ),
       ),
     );

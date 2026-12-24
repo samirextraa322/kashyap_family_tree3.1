@@ -611,7 +611,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onSignOut: widget.onSignOut,
           onLanguageSelected: widget.onLanguageSelected,
           onEnablePush: widget.onEnablePush,
-          onDisablePush: widget.onDisablePush);
+          onDisablePush: widget.onDisablePush,
+          selectedPerson: _selectedPerson);
     }
     if (_tab == AppTab.tree && _treeId != null) {
       return _treeWithMessages(_treeId!);
@@ -627,7 +628,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         decoration: InputDecoration(
             hintText: context.launchText(
                 ne: 'परिवारका सदस्य खोज्नुहोस्…', en: 'Search family members…'),
-            prefixIcon: const AppIcon(AppGlyph.search, size: 21),
+            prefixIcon: const AppIcon(AppGlyph.search, size: 20),
             suffixIcon: _searchController.text.isEmpty
                 ? null
                 : IconButton(

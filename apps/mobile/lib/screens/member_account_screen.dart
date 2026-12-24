@@ -112,6 +112,55 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     if (_current && widget.api.authToken != null) _load();
   }
 
+  Widget _pages(BuildContext context, String? personId) {
+    final copy = context.launchText;
+    return RowsCard(children: [
+      LinkRow(
+        glyph: AppGlyph.people,
+        title: copy(ne: 'मेरो परिवार', en: 'My family'),
+        onTap: () => _open(MyFamilyScreen(
+            api: widget.api,
+            canInvite: personId != null)),
+      ),
+      LinkRow(
+        icon: Icons.assignment_outlined,
+        title: copy(
+            ne: 'मेरा अनुरोधहरू', en: 'My requests'),
+        onTap: () =>
+            _open(MyRequestsScreen(
+                api: widget.api,
+                selectedPerson:
+                    widget.selectedPerson)),
+      ),
+      FutureBuilder<bool>(
+        future: _culture,
+        initialData: widget.api.cultureStoriesSeen,
+        builder: (context, snapshot) =>
+            snapshot.data == true
+                ? LinkRow(
+                    icon: Icons.menu_book_outlined,
+                    title: copy(
+                        ne: 'संस्कृति', en: 'Culture'),
+                    onTap: () => _open(
+                        CulturalContentScreen(
+                            apiService: widget.api)),
+                  )
+                : const SizedBox.shrink(),
+      ),
+      LinkRow(
+        glyph: AppGlyph.settings,
+        title: copy(ne: 'सेटिङ', en: 'Settings'),
+        onTap: () => _open(SettingsScreen(
+          api: widget.api,
+          onLanguageSelected: widget.onLanguageSelected,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush,
+          onSignOut: widget.onSignOut,
+        )),
+      ),
+    ]);
+  }
+
   Widget _buildHeader(BuildContext context, String title) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
         child: Row(
@@ -247,23 +296,29 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             _buildHeader(context, headerTitle),
             Expanded(
               child: _loadFailed
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(copy(
-                            ne: 'प्रोफाइल खोल्न सकिएन।',
-                            en: 'We couldn’t open your profile.',
-                          )),
-                          TextButton(
+                  // Settings and signing out never wait for the profile.
+                  ? ListView(
+                      padding: pageInsets(
+                          context, const EdgeInsets.fromLTRB(20, 32, 20, 32)),
+                      children: [
+                        Text(
+                            copy(
+                              ne: 'प्रोफाइल खोल्न सकिएन।',
+                              en: 'We couldn’t open your profile.',
+                            ),
+                            textAlign: TextAlign.center),
+                        Center(
+                          child: TextButton(
                             onPressed: _load,
                             child: Text(copy(
                               ne: 'फेरि प्रयास गर्नुहोस्',
                               en: 'Try again',
                             )),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 24),
+                        _pages(context, null),
+                      ],
                     )
                   : _profile == null
                       ? const LoadingPerson()
@@ -350,51 +405,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ),
                             ] else
                               const SizedBox(height: 24),
-                            RowsCard(children: [
-                              LinkRow(
-                                glyph: AppGlyph.people,
-                                title: copy(ne: 'मेरो परिवार', en: 'My family'),
-                                onTap: () => _open(MyFamilyScreen(
-                                    api: widget.api,
-                                    canInvite: personId != null)),
-                              ),
-                              LinkRow(
-                                icon: Icons.assignment_outlined,
-                                title: copy(
-                                    ne: 'मेरा अनुरोधहरू', en: 'My requests'),
-                                onTap: () =>
-                                    _open(MyRequestsScreen(
-                                        api: widget.api,
-                                        selectedPerson:
-                                            widget.selectedPerson)),
-                              ),
-                              FutureBuilder<bool>(
-                                future: _culture,
-                                initialData: widget.api.cultureStoriesSeen,
-                                builder: (context, snapshot) =>
-                                    snapshot.data == true
-                                        ? LinkRow(
-                                            icon: Icons.menu_book_outlined,
-                                            title: copy(
-                                                ne: 'संस्कृति', en: 'Culture'),
-                                            onTap: () => _open(
-                                                CulturalContentScreen(
-                                                    apiService: widget.api)),
-                                          )
-                                        : const SizedBox.shrink(),
-                              ),
-                              LinkRow(
-                                glyph: AppGlyph.settings,
-                                title: copy(ne: 'सेटिङ', en: 'Settings'),
-                                onTap: () => _open(SettingsScreen(
-                                  api: widget.api,
-                                  onLanguageSelected: widget.onLanguageSelected,
-                                  onEnablePush: widget.onEnablePush,
-                                  onDisablePush: widget.onDisablePush,
-                                  onSignOut: widget.onSignOut,
-                                )),
-                              ),
-                            ]),
+                            _pages(context, personId),
                             RowsCard(
                               title: copy(ne: 'मेरो विवरण', en: 'My details'),
                               children: [

@@ -214,6 +214,8 @@ void main() {
     await tester.ensureVisible(more);
     await tester.pumpAndSettle();
     await tester.tap(more);
+    // The page waits a moment for a second tap.
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'son');
     // Every word is now counted from the son, so the page says so.
@@ -310,6 +312,7 @@ void main() {
       frames.add(watch.elapsedMilliseconds);
     }
     frames.sort();
+    await tester.pump(const Duration(milliseconds: 350));
     debugPrint('300 people: middle frame ${frames[10]} ms, slowest ${frames.last} ms (test engine)');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

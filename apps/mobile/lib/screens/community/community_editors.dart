@@ -418,7 +418,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(widget.title),
           TextField(
@@ -558,7 +558,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
         title: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -713,7 +713,7 @@ class _CommunityModerationHistoryScreenState
       body: _loading
           ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
                 if (_error != null) ...[
                   Text(_error!),
@@ -896,7 +896,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         title: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -994,7 +994,7 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
@@ -1038,8 +1038,8 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
           ),
           Text(
             copy(
-              ne: 'स्थान र सम्पर्क साझेदारी हालको गोपनीयता सेटिङअनुसार हुन्छ। फोन नम्बर संस्करण इतिहासमा राखिँदैन।',
-              en: 'Location/contact sharing follows current profile address/contact privacy and adult-profile protection. Phone numbers are not copied into revision history.',
+              ne: 'तपाईंको ठेगाना र फोन नम्बर तपाईंको गोपनीयता सेटिङअनुसार देखिन्छ। पोस्टको पुरानो रूपमा फोन नम्बर राखिँदैन।',
+              en: 'Your address and phone number follow your own privacy settings. Old versions of the post do not keep the phone number.',
             ),
           ),
           if (needsPreReviewNote)
@@ -1162,7 +1162,7 @@ class _CommunityReportEvidenceScreenState
       body: _loading
           ? const LoadingRows.page()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
                 if (_error != null) ...[
                   Text(_error!),
@@ -1410,7 +1410,7 @@ class _CommunityReelEditorState extends State<CommunityReelEditor> {
         title: Text(copy(ne: 'नयाँ भिडियो', en: 'New reel')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(

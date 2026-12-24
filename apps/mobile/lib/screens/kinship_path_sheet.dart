@@ -340,7 +340,7 @@ class _ChainNodeCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isEndpoint ? context.colors.softPeach : context.colors.stone,
+          color: context.colors.stone,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(

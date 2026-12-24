@@ -733,6 +733,15 @@ void main() {
             'myRsvp': 'INVITED',
             'createdAt': _now.toIso8601String(),
           },
+          {
+            'id': 'e-4',
+            'title': 'Supper',
+            'startsAt': '2026-12-29T04:15:00Z',
+            'audienceScope': 'COMMUNITY',
+            'lifecycleState': 'ACTIVE',
+            'myRsvp': 'INVITED',
+            'createdAt': _now.toIso8601String(),
+          },
         ]
         ..postsPage1 = [_post('p-1', title: 'Morning walk')]
         ..postsPage2 = [
@@ -787,16 +796,16 @@ void main() {
       await tester.scrollUntilVisible(find.text('Old autumn photo'), 300, scrollable: verticalScroll);
       expect(find.text('Old autumn photo'), findsOneWidget);
 
-      // Answering event e-3 (in the feed, not already in Needs your reply top 2) removes it.
+      // e-1 and e-2 wait for a reply and e-3 is coming up. Answering e-4 in the feed removes it.
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('feed-rsvp-going-e-3')),
+        find.byKey(const ValueKey('feed-rsvp-going-e-4')),
         -300,
         scrollable: verticalScroll,
       );
-      await tester.tap(find.byKey(const ValueKey('feed-rsvp-going-e-3')));
+      await tester.tap(find.byKey(const ValueKey('feed-rsvp-going-e-4')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('feed-event-e-3')), findsNothing);
-      expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
+      expect(find.byKey(const ValueKey('feed-event-e-4')), findsNothing);
+      expect(backend.rsvpCalls.single, contains('/calendar/events/e-4/rsvp'));
     });
 
     testWidgets('pulling to refresh brings in a new family request', (tester) async {

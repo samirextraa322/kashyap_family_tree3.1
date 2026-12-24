@@ -65,7 +65,7 @@ void main() {
     }
 
     final cell = find.byKey(ValueKey('bs-calendar-day-${other.iso}'));
-    expect(tester.widget<Semantics>(cell).properties.label,
+    expect(tester.widget<CalendarDay>(cell).label,
         contains('Has family events'));
     final requestCount = requests.length;
     await tester.tap(cell);

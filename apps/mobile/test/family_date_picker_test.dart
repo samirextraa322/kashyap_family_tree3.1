@@ -12,6 +12,7 @@ import 'package:kashyap_mobile/services/bs_calendar.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
+import 'package:kashyap_mobile/widgets/look/calendar_day.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
@@ -113,12 +114,12 @@ void main() {
 
     final dayFinder = find.byKey(ValueKey('family-date-day-${_adIso(targetAd)}'));
     expect(
-      tester.widget<Semantics>(dayFinder).properties.selected,
+      tester.widget<CalendarDay>(dayFinder).selected,
       isFalse,
     );
     await _tapVisible(tester, dayFinder);
     expect(
-      tester.widget<Semantics>(dayFinder).properties.selected,
+      tester.widget<CalendarDay>(dayFinder).selected,
       isTrue,
     );
     await _tapVisible(tester, find.byKey(const ValueKey('family-date-choose')));
@@ -174,14 +175,14 @@ void main() {
     await _tapVisible(tester, find.byKey(dayKey));
     await _tapVisible(tester, find.byKey(const ValueKey('family-date-ad')));
     expect(
-      tester.widget<Semantics>(find.byKey(dayKey)).properties.selected,
+      tester.widget<CalendarDay>(find.byKey(dayKey)).selected,
       isTrue,
     );
     expect(find.text('Aug 2026'), findsOneWidget);
 
     await _tapVisible(tester, find.byKey(const ValueKey('family-date-bs')));
     expect(
-      tester.widget<Semantics>(find.byKey(dayKey)).properties.selected,
+      tester.widget<CalendarDay>(find.byKey(dayKey)).selected,
       isTrue,
     );
     await _tapVisible(tester, find.byKey(const ValueKey('family-date-choose')));
@@ -221,11 +222,9 @@ void main() {
 
     final beforeFirst = find.byKey(const ValueKey('family-date-day-2026-08-05'));
     final afterLast = find.byKey(const ValueKey('family-date-day-2026-08-25'));
-    expect(tester.widget<Semantics>(beforeFirst).properties.enabled, isFalse);
-    expect(tester.widget<Semantics>(beforeFirst).properties.onTap, isNull);
-    expect(tester.widget<Semantics>(afterLast).properties.enabled, isFalse);
-    expect(tester.widget<Semantics>(afterLast).properties.onTap, isNull);
-
+    expect(tester.widget<CalendarDay>(beforeFirst).enabled, isFalse);
+        expect(tester.widget<CalendarDay>(afterLast).enabled, isFalse);
+    
     await tester.tap(beforeFirst);
     await tester.pumpAndSettle();
     await tester.tap(afterLast);

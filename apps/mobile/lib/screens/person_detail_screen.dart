@@ -381,12 +381,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         valueListenable: _nameInBar,
         builder: (context, shown, _) => ExcludeSemantics(
           excluding: !shown,
-          child: AnimatedOpacity(
-            opacity: shown ? 1 : 0,
+          child: AnimatedSwitcher(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 200),
-            child: Text(name),
+            child: shown ? Text(name) : const SizedBox.shrink(),
           ),
         ),
       );

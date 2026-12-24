@@ -19,7 +19,7 @@ PersonDetail _person(String id,
       ])
         key: [
           for (final other in ids)
-            {'id': '$id-$other', 'relationshipKey': key, 'targetPersonId': other}
+            {'id': '$id-$other', 'relationshipKey': key, key == 'spouses' ? 'spousePersonId' : 'personId': other}
         ],
     });
 
