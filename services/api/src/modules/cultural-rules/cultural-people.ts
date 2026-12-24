@@ -1,0 +1,44 @@
+import { ForbiddenException } from '@nestjs/common';
+import { PoolClient } from 'pg';
+import { Role } from '@kashyap/contracts';
+
+/** Who may write culture stories, and check any of them. */
+export const WRITER_ROLES: string[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.CULTURAL_HISTORIAN];
+export const ADMIN_ROLES: string[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN];
+export const isWriter = (roles: string[]) => roles.some((r) => WRITER_ROLES.includes(r));
+export const isAdmin = (roles: string[]) => roles.some((r) => ADMIN_ROLES.includes(r));
+export const isMemberRole = (roles: string[]) => roles.some((r) => r !== Role.REGISTERED_USER && r !== Role.GUEST);
+
+/** An account as it is now: may it act at all, and with which roles. */
+export interface Standing {
+  /** Active, not suspended or deleted, and signed in with a verified phone or email. */
+  ready: boolean;
+  roles: string[];
+}
+
+/**
+ * Reads the accounts and their roles under shared row locks, so a suspension or role removal cannot
+ * slip in between this check and the commit. Ids are locked in one order.
+ */
+export async function standings(client: PoolClient, ids: string[]): Promise<Map<string, Standing>> {
+  const unique = [...new Set(ids)].sort();
+  const accounts = await client.query<{ id: string; ready: boolean }>(
+    `SELECT u.id, (u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND (u.is_phone_verified OR EXISTS(
+        SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL))) AS ready
+     FROM user_accounts u WHERE u.id = ANY($1::uuid[]) ORDER BY u.id FOR SHARE OF u`,
+    [unique],
+  );
+  const roles = await client.query<{ user_id: string; role: string }>(
+    'SELECT user_id, role FROM user_roles WHERE user_id = ANY($1::uuid[]) ORDER BY user_id, role FOR SHARE',
+    [unique],
+  );
+  return new Map(
+    accounts.rows.map((a) => [a.id, { ready: a.ready === true, roles: roles.rows.filter((r) => r.user_id === a.id).map((r) => r.role) }]),
+  );
+}
+
+export async function requireWriter(client: PoolClient, userId: string): Promise<void> {
+  const me = (await standings(client, [userId])).get(userId);
+  if (!me || !isWriter(me.roles)) throw new ForbiddenException('Only an admin or a culture historian can write stories');
+  if (!me.ready) throw new ForbiddenException('Your account must be active, with a verified phone or email');
+}

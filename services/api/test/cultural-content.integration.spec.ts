@@ -1,84 +1,312 @@
-import { Test } from '@nestjs/testing';
+import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import * as request from 'supertest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { AppModule } from '../src/app.module';
 import { DatabaseService } from '../src/database/database.service';
 import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
-import { CulturalContentService } from '../src/modules/cultural-rules/cultural-content.service';
+import { ImageDerivativesService } from '../src/media/image-derivatives.service';
 import { Role } from '@kashyap/contracts';
-import { getJwtSecret, JWT_ISSUER, JWT_AUDIENCE, JWT_ALGORITHM } from '../src/modules/auth/auth.constants';
-import { createDisposableDatabase, DisposableDatabase, assertDatabaseIsolation } from './helpers/disposable-db';
+import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
+import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
 
-describe('Governed cultural revision CMS (fictional content only)',()=>{
- let app:INestApplication,db:DatabaseService,audit:AuditOutboxRepository,iso:DisposableDatabase,url:string;
- let author:any,reviewer:any,approver:any,member:any;
- const draft=(slug='fictional-'+randomUUID())=>({slug,titleNepali:'परीक्षण इतिहास',titleEnglish:'Fictional history',contentNepali:'यो परीक्षण सामग्री मात्र हो।',contentEnglish:'Fictional source text.',category:'HISTORY',keywords:['fictionalkeyword'],provenance:'Isolated fictional test fixture; no cultural authority evidence'});
- async function call(actor:any,path:string,body?:any){return fetch(url+'/cultural/content'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+actor.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});}
- async function create(){const res=await call(author,'/documents',draft());expect(res.status).toBe(201);return res.json() as Promise<any>;}
- async function step(d:any,actor:any,action:string,revision=1){const res=await call(actor,`/documents/${d.id}/transition`,{version:d.version,revision,action,reason:'Fictional independent '+action});expect(res.status).toBe(201);Object.assign(d,await res.json());}
- async function prepare(d:any,revision=1){
-  const res=await call(author,`/documents/${d.id}/approver`,{version:d.version,approverId:approver.id,reason:'Explicit fictional test representative designation'});expect(res.status).toBe(201);Object.assign(d,await res.json());
-  await step(d,author,'SUBMIT',revision);await step(d,reviewer,'REVIEW',revision);await step(d,approver,'APPROVE',revision);
- }
- beforeAll(async()=>{
-  iso=await createDisposableDatabase('cultural_cms');process.env.DB_NAME=iso.dbName;
-  const module=await Test.createTestingModule({imports:[AppModule]}).compile();app=module.createNestApplication();await app.init();await app.listen(0,'127.0.0.1');url=await app.getUrl();
-  db=app.get(DatabaseService);audit=app.get(AuditOutboxRepository);await assertDatabaseIsolation(db,iso.dbName);
-  const users=app.get(UserRepository),sessions=app.get(SessionRepository),jwt=app.get(JwtService);
-  async function actor(role:Role,n:number){const u=await users.findOrCreateByPhone('+97798577000'+n);await users.assignRole(u.id,role);await users.setPhoneVerified(u.id);
-   const s=await sessions.createSession({userId:u.id,refreshTokenHash:randomUUID(),devicePlatform:'web',expiresAt:new Date(Date.now()+3600000)});
-   return {id:u.id,token:jwt.sign({sub:u.id,sid:s.id,tokenType:'access'},{secret:getJwtSecret(),issuer:JWT_ISSUER,audience:JWT_AUDIENCE,algorithm:JWT_ALGORITHM,expiresIn:'15m'})};}
-  author=await actor(Role.SUPER_ADMIN,1);reviewer=await actor(Role.CULTURAL_HISTORIAN,2);approver=await actor(Role.VERIFIED_MEMBER,3);member=await actor(Role.VERIFIED_MEMBER,4);
- },45000);
- afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
- it('hides draft history from members, rejects forged actors and self-review, and requires explicit independent designation',async()=>{
-  const d=await create();expect((await call(member,`/documents/${d.id}/history`)).status).toBe(404);
-  expect((await call(member,'/documents',draft())).status).toBe(403);
-  expect((await call(author,'/documents',{...draft(),authorId:approver.id})).status).toBe(400);
-  expect((await call(author,`/documents/${d.id}/approver`,{version:d.version,approverId:author.id,reason:'Invalid self approval'})).status).toBe(403);
-  await step(d,author,'SUBMIT');expect((await call(author,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'REVIEW',reason:'Invalid self review'})).status).toBe(403);
-  expect((await call(approver,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'APPROVE',reason:'Unassigned approval'})).status).toBe(404);
-  expect((await call(author,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'PUBLISH',reason:'Unapproved publish'})).status).toBe(409);
- });
- it('publishes only reviewed approved content, searches approved keywords/body and persists across a service instance',async()=>{
-  const d=await create();let articles=await (await call(member,'/published?q=fictionalkeyword')).json() as any[];expect(articles.some(a=>a.id===d.id)).toBe(false);
-  await prepare(d);await step(d,author,'PUBLISH');
-  articles=await (await call(member,'/published?q=fictionalkeyword')).json() as any[];const article=articles.find(a=>a.id===d.id);expect(article).toMatchObject({version:1,author_id:author.id,reviewer_id:reviewer.id,approved_by:approver.id});expect(article.published_at).toBeTruthy();
-  const restarted=new CulturalContentService(db,audit);expect((await restarted.published('source')).some(a=>a.id===d.id)).toBe(true);
-  expect((await call(member,`/documents/${d.id}/events`)).status).toBe(404);
-  const history=await (await call(approver,`/documents/${d.id}/history`)).json() as any;expect(history.items[0].state).toBe('PUBLISHED');
- });
- it('retains old published content during drafts, supersedes it without overwriting and archives current visibility',async()=>{
-  const d=await create();await prepare(d);await step(d,author,'PUBLISH');
-  const {slug:_slug,...b}=draft();const res=await call(author,`/documents/${d.id}/revisions`,{...b,contentNepali:'नयाँ परीक्षण सामग्री।',version:d.version,reason:'New fictional revision'});expect(res.status).toBe(201);Object.assign(d,await res.json());
-  const current=await (await call(member,'/published?q=fictionalkeyword')).json() as any[];expect(current.find(x=>x.id===d.id).version).toBe(1);
-  await prepare(d,2);await step(d,author,'PUBLISH',2);
-  const h=await (await call(author,`/documents/${d.id}/history`)).json() as any;expect(h.items[0].state).toBe('PUBLISHED');expect(h.items[1]).toMatchObject({state:'SUPERSEDED',content_nepali:'यो परीक्षण सामग्री मात्र हो।'});
-  await step(d,author,'ARCHIVE',2);expect((await (await call(member,'/published?q=fictionalkeyword')).json() as any[]).some(x=>x.id===d.id)).toBe(false);
- });
- it('serializes duplicate concurrent publication and atomically rolls back audit failures',async()=>{
-  const d=await create();await prepare(d);const spy=jest.spyOn(audit,'recordAuditIntent').mockRejectedValueOnce(new Error('Fictional unavailable audit outbox'));
-  try{expect((await call(author,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'PUBLISH',reason:'Audit rollback test'})).status).toBe(500);}finally{spy.mockRestore();}
-  const after=(await db.query('SELECT * FROM cultural_documents WHERE id=$1',[d.id])).rows[0];expect(after.version).toBe(d.version);expect(after.published_revision).toBeNull();
-  const body={version:d.version,revision:1,action:'PUBLISH',reason:'Concurrent publication'};
-  const results=await Promise.all([call(author,`/documents/${d.id}/transition`,body),call(author,`/documents/${d.id}/transition`,body)]);expect(results.map(x=>x.status).sort()).toEqual([201,409]);
-  expect(Number((await db.query("SELECT count(*) FROM cultural_revision_events WHERE document_id=$1 AND action='PUBLISH'",[d.id])).rows[0].count)).toBe(1);
- });
- it('refuses publication after approval account suspension or reviewer role revocation',async()=>{
-  const d=await create();await prepare(d);await db.query('UPDATE user_accounts SET is_suspended=TRUE WHERE id=$1',[approver.id]);
-  try{expect((await call(author,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'PUBLISH',reason:'Inactive signer'})).status).toBe(403);}finally{await db.query('UPDATE user_accounts SET is_suspended=FALSE WHERE id=$1',[approver.id]);}
-  await db.query('DELETE FROM user_roles WHERE user_id=$1',[reviewer.id]);
-  try{expect((await call(author,`/documents/${d.id}/transition`,{version:d.version,revision:1,action:'PUBLISH',reason:'Revoked reviewer'})).status).toBe(403);}finally{await app.get(UserRepository).assignRole(reviewer.id,Role.CULTURAL_HISTORIAN);}
- });
- it('preserves replaced drafts and decisions, rejects invalid pagination and protects concurrent revision edits',async()=>{
-  const d=await create();const {slug:_slug,...b}=draft();const body={...b,version:d.version,reason:'Correct fictional source text'};
-  const results=await Promise.all([call(author,`/documents/${d.id}/revisions`,body),call(author,`/documents/${d.id}/revisions`,body)]);expect(results.map(x=>x.status).sort()).toEqual([201,409]);
-  const h=await (await call(author,`/documents/${d.id}/history`)).json() as any;expect(h.items.map((x:any)=>x.state)).toEqual(['DRAFT','ARCHIVED']);
-  const events=await (await call(author,`/documents/${d.id}/events`)).json() as any;expect(events.items.map((x:any)=>x.action)).toEqual(['REVISED','DRAFT_REPLACED','CREATED']);
-  expect((await call(author,`/documents/${d.id}/events?before=9223372036854775808`)).status).toBe(400);
-  expect((await call(author,`/documents/${d.id}/history?before=NaN`)).status).toBe(400);
- });
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=';
+
+/** CULTURE-1: one writer, one different checker. Made-up names and made-up text only. */
+describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
+  let iso: DisposableDatabase;
+  let module: TestingModule;
+  let app: INestApplication;
+  let db: DatabaseService;
+  let tempStorage: string;
+  let phoneSeq = 0;
+  const oldStorage = process.env.STORAGE_PATH;
+  const who: Record<string, { id: string; token: string }> = {};
+
+  const base = '/cultural/content';
+  const get = (actor: string, url: string) => request(app.getHttpServer()).get(base + url).set({ Authorization: `Bearer ${who[actor].token}` });
+  const post = (actor: string, url: string, body: object) =>
+    request(app.getHttpServer()).post(base + url).set({ Authorization: `Bearer ${who[actor].token}` }).send(body);
+
+  const story = (extra: Record<string, unknown> = {}) => ({
+    titleNepali: 'बनावटी परीक्षण कथा', titleEnglish: 'Made-up test story', contentNepali: 'यो बनावटी परीक्षण पाठ मात्र हो।',
+    category: 'STORY', provenance: 'Made-up test source', toldBy: 'Test Storyteller', ...extra,
+  });
+
+  type Doc = { id: string; version: number; revision: number };
+  async function create(actor = 'writer', extra: Record<string, unknown> = {}): Promise<Doc> {
+    const res = await post(actor, '/documents', story(extra)).expect(201);
+    return { id: res.body.id, version: res.body.version, revision: 1 };
+  }
+  const move = (actor: string, d: Doc, action: string, extra: Record<string, unknown> = {}) =>
+    post(actor, `/documents/${d.id}/transition`, { version: d.version, revision: d.revision, action, ...extra });
+  async function step(d: Doc, actor: string, action: string, extra: Record<string, unknown> = {}) {
+    const res = await move(actor, d, action, extra).expect(201);
+    d.version = res.body.version;
+  }
+  async function revise(d: Doc, actor: string, extra: Record<string, unknown> = {}) {
+    const res = await post(actor, `/documents/${d.id}/revisions`, { ...story(extra), version: d.version }).expect(201);
+    d.version = res.body.version;
+    d.revision += 1;
+  }
+  const publishedIds = async (actor = 'member') => (await get(actor, '/published').expect(200)).body.map((s: { id: string }) => s.id);
+
+  async function account(key: string, role: Role, verified: 'phone' | 'email' | 'none' = 'phone') {
+    const users = module.get(UserRepository);
+    const user = await users.findOrCreateByPhone(`+97798476880${String(++phoneSeq).padStart(2, '0')}`);
+    await users.assignRole(user.id, role);
+    await db.query('UPDATE user_accounts SET is_phone_verified=$2 WHERE id=$1', [user.id, verified === 'phone']);
+    if (verified === 'email') await db.query('INSERT INTO account_email_identities(email,user_id) VALUES($1,$2)', [`${key}@example.test`, user.id]);
+    const session = await module.get(SessionRepository).createSession({
+      userId: user.id, refreshTokenHash: randomUUID(), devicePlatform: 'WEB', expiresAt: new Date(Date.now() + 3600000),
+    });
+    const token = module.get(JwtService).sign(
+      { sub: user.id, sid: session.id, tokenType: 'access' },
+      { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM },
+    );
+    who[key] = { id: user.id, token };
+  }
+
+  beforeAll(async () => {
+    iso = await createDisposableDatabase('culture_stories');
+    process.env.DB_NAME = iso.dbName;
+    tempStorage = fs.mkdtempSync(path.join(os.tmpdir(), 'culture-'));
+    process.env.STORAGE_PATH = tempStorage;
+    module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = module.createNestApplication();
+    await app.init();
+    db = module.get(DatabaseService);
+    await assertDatabaseIsolation(db, iso.dbName);
+    await account('writer', Role.CULTURAL_HISTORIAN);
+    await account('checker', Role.CULTURAL_HISTORIAN, 'email');
+    await account('admin', Role.SUPER_ADMIN);
+    await account('central', Role.CENTRAL_ADMIN);
+    await account('chosen', Role.VERIFIED_MEMBER);
+    await account('member', Role.VERIFIED_MEMBER);
+    await account('unlinked', Role.REGISTERED_USER);
+    await account('unverified', Role.CULTURAL_HISTORIAN, 'none');
+  }, 60000);
+
+  afterAll(async () => {
+    if (app) await app.close();
+    if (iso) await iso.drop();
+    if (tempStorage) fs.rmSync(tempStorage, { recursive: true, force: true });
+    if (oldStorage === undefined) delete process.env.STORAGE_PATH;
+    else process.env.STORAGE_PATH = oldStorage;
+  });
+
+  it('needs a second person: the writer sends it, someone else checks and that publishes it', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    const refused = await move('writer', d, 'APPROVE').expect(403);
+    expect(JSON.stringify(refused.body)).toContain('You wrote this, so someone else must check it');
+    expect(await publishedIds()).not.toContain(d.id);
+    const detail = (await get('writer', `/documents/${d.id}`).expect(200)).body;
+    expect(detail.can).toMatchObject({ approve: false, edit: false, sendBack: true });
+    expect(detail.cannotApproveReason).toBe('You wrote this, so someone else must check it');
+    await step(d, 'checker', 'APPROVE');
+
+    const res = await get('member', '/published').expect(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    const published = res.body.find((s: { id: string }) => s.id === d.id);
+    expect(published).toMatchObject({ told_by: 'Test Storyteller', has_picture: false, provenance: 'Made-up test source' });
+    for (const url of ['/published', '/stories']) {
+      const text = JSON.stringify((await get('member', url).expect(200)).body);
+      expect(text).not.toContain(who.writer.id);
+      expect(text).not.toContain(who.checker.id);
+      expect(text).not.toMatch(/author_id|approved_by|reviewer_id|published_by|asset_id/);
+    }
+    const events = (await get('writer', `/documents/${d.id}/events`).expect(200)).body.items;
+    expect(events.map((e: { action: string }) => e.action)).toEqual(['PUBLISH', 'APPROVE', 'SUBMIT', 'CREATED']);
+  });
+
+  it('refuses anyone who wrote any draft since the last publication, on old revisions too', async () => {
+    const d = await create('writer');
+    await revise(d, 'admin'); // the admin changes the writer's draft and becomes the latest writer
+    await step(d, 'admin', 'SUBMIT');
+    await move('writer', d, 'APPROVE').expect(403);
+    await move('admin', d, 'APPROVE').expect(403);
+    await move('writer', { ...d, revision: 1 }, 'APPROVE').expect(409);
+    await step(d, 'checker', 'APPROVE');
+    // Once published, an earlier writer may check someone else's later change.
+    await revise(d, 'admin');
+    await step(d, 'admin', 'SUBMIT');
+    await step(d, 'writer', 'APPROVE');
+  });
+
+  it('publishes once when two people act at the same moment', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    const both = await Promise.all([move('checker', d, 'APPROVE'), move('admin', d, 'APPROVE')]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const e = await create();
+    await step(e, 'writer', 'SUBMIT');
+    const mixed = await Promise.all([move('writer', e, 'APPROVE'), move('checker', e, 'APPROVE')]);
+    expect(mixed[0].status).not.toBe(201);
+    expect(mixed[1].status).toBe(201);
+    const count = await db.query("SELECT count(*)::int AS n FROM cultural_revision_events WHERE document_id=ANY($1::uuid[]) AND action='PUBLISH'", [[d.id, e.id]]);
+    expect(count.rows[0].n).toBe(2);
+  });
+
+  it('refuses a suspended or unverified checker, and a writer who is no longer in good standing', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    await move('unverified', d, 'APPROVE').expect(403);
+    await post('unverified', '/documents', story()).expect(403);
+    for (const key of ['checker', 'writer']) {
+      await db.query('UPDATE user_accounts SET is_suspended=TRUE WHERE id=$1', [who[key].id]);
+      try {
+        const res = await move('checker', d, 'APPROVE');
+        expect([401, 403]).toContain(res.status);
+        if (key === 'writer') expect(JSON.stringify(res.body)).toContain('The writer can no longer publish');
+      } finally {
+        await db.query('UPDATE user_accounts SET is_suspended=FALSE WHERE id=$1', [who[key].id]);
+      }
+    }
+    expect(await publishedIds()).not.toContain(d.id);
+    await step(d, 'checker', 'APPROVE');
+  });
+
+  it('asks what the checker relied on for a festival or ceremony', async () => {
+    for (const category of ['FESTIVAL', 'CEREMONY']) {
+      const d = await create('writer', { category });
+      await step(d, 'writer', 'SUBMIT');
+      await move('checker', d, 'APPROVE').expect(400);
+      await step(d, 'checker', 'APPROVE', { reliedOn: 'Made-up test note' });
+    }
+    await post('writer', '/documents', story({ category: 'HISTORY' })).expect(400);
+    await post('writer', '/documents', story({ provenance: '' })).expect(400);
+  });
+
+  it('lets a chosen member check that one story, and tells everyone else it does not exist', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    await get('chosen', `/documents/${d.id}`).expect(404);
+    await move('chosen', d, 'APPROVE').expect(404);
+    await post('writer', `/documents/${d.id}/approver`, { version: d.version, approverId: who.chosen.id }).expect(403);
+    await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverId: who.writer.id }).expect(403);
+    await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverId: who.unlinked.id }).expect(400);
+    await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverPersonId: randomUUID() }).expect(400);
+    const chosen = await post('admin', `/documents/${d.id}/approver`, { version: d.version, approverId: who.chosen.id }).expect(201);
+    d.version = chosen.body.version;
+    const list = (await get('chosen', '/documents?tab=waiting').expect(200)).body.items;
+    expect(list.map((x: { id: string }) => x.id)).toEqual([d.id]);
+    await get('member', `/documents/${d.id}`).expect(404);
+    expect((await get('member', '/documents').expect(200)).body.items).toEqual([]);
+    await step(d, 'chosen', 'APPROVE');
+    expect(await publishedIds()).toContain(d.id);
+  });
+
+  it('sends a story back only with a note, and keeps every revision', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    await post('writer', `/documents/${d.id}/revisions`, { ...story(), version: d.version }).expect(409);
+    await move('checker', d, 'RETURN').expect(400);
+    await step(d, 'checker', 'RETURN', { reason: 'Please add who told this' });
+    expect((await get('writer', `/documents/${d.id}`).expect(200)).body).toMatchObject({ sentBackNote: 'Please add who told this', can: { send: true, edit: true } });
+    await revise(d, 'writer');
+    const history = (await get('writer', `/documents/${d.id}/history`).expect(200)).body.items;
+    expect(history.map((r: { state: string }) => r.state)).toEqual(['DRAFT', 'ARCHIVED']);
+  });
+
+  it('keeps a picture from members until its revision is published', async () => {
+    const upload = { clientUploadId: randomUUID(), mimeType: 'image/png', dataBase64: PNG };
+    await post('member', '/pictures', upload).expect(403);
+    const first = await post('writer', '/pictures', upload).expect(201);
+    expect((await post('writer', '/pictures', upload).expect(201)).body.assetId).toBe(first.body.assetId);
+    const picture = { pictureAssetId: first.body.assetId, pictureDescription: 'Made-up picture', pictureCredit: 'Test Photographer' };
+    // Someone else's unused upload, or an id that is not a story picture, cannot be attached.
+    await post('admin', '/documents', story(picture)).expect(400);
+    await post('writer', '/documents', story({ ...picture, pictureAssetId: randomUUID() })).expect(400);
+    await post('writer', '/documents', story({ pictureAssetId: first.body.assetId })).expect(400);
+    const d = await create('writer', picture);
+    await module.get(ImageDerivativesService).processPending();
+
+    await get('member', `/documents/${d.id}/picture`).expect(404);
+    await get('member', `/published/${d.id}/picture`).expect(404);
+    const seen = await get('writer', `/documents/${d.id}/picture`).expect(200);
+    expect(seen.headers['content-type']).toBe('image/webp');
+    expect(seen.headers['cache-control']).toBe('private, no-store');
+    await get('writer', `/documents/${d.id}/picture?variant=original`).expect(400);
+    await step(d, 'writer', 'SUBMIT');
+    await get('checker', `/documents/${d.id}/picture`).expect(200);
+    await get('member', `/published/${d.id}/picture`).expect(404);
+    await step(d, 'checker', 'APPROVE');
+    await get('unlinked', `/published/${d.id}/picture`).expect(200);
+    const published = (await get('member', '/published').expect(200)).body.find((s: { id: string }) => s.id === d.id);
+    expect(published).toMatchObject({ has_picture: true, picture_description: 'Made-up picture', picture_credit: 'Test Photographer' });
+
+    // A later draft without the picture changes nothing for members until it is checked.
+    await revise(d, 'writer');
+    await get('member', `/published/${d.id}/picture`).expect(200);
+    await step(d, 'writer', 'SUBMIT');
+    await step(d, 'checker', 'APPROVE');
+    await get('member', `/published/${d.id}/picture`).expect(404);
+    await step(d, 'writer', 'ARCHIVE');
+    expect(await publishedIds()).not.toContain(d.id);
+    expect((await get('writer', '/documents?tab=drafts').expect(200)).body.items.map((x: { id: string }) => x.id)).toContain(d.id);
+  });
+
+  it('lets signed-in people who are not linked read stories and pages them newest first', async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 22; i++) {
+      const d = await create();
+      await step(d, 'writer', 'SUBMIT');
+      await step(d, 'checker', 'APPROVE');
+      made.push(d.id);
+    }
+    await request(app.getHttpServer()).get(`${base}/stories`).expect(401);
+    await post('unlinked', '/documents', story()).expect(403);
+    const one = (await get('unlinked', '/stories').expect(200)).body;
+    expect(one.items.map((s: { id: string }) => s.id)).toEqual(made.slice().reverse().slice(0, 20));
+    const two = (await get('unlinked', `/stories?before=${encodeURIComponent(one.nextBefore)}`).expect(200)).body;
+    expect(two.items.slice(0, 2).map((s: { id: string }) => s.id)).toEqual([made[1], made[0]]);
+    const seen = [...one.items, ...two.items].map((s: { id: string }) => s.id);
+    expect(new Set(seen).size).toBe(seen.length);
+    await get('unlinked', '/stories?before=nonsense').expect(400);
+  });
+
+  it('serves one weekly question to everyone and lets only admins change them, audited', async () => {
+    const all = (await get('admin', '/questions').expect(200)).body;
+    expect(all.items).toHaveLength(12);
+    await get('writer', '/questions').expect(403);
+    await post('writer', '/questions', { textNepali: 'बनावटी प्रश्न?' }).expect(403);
+    const a = (await get('unlinked', '/questions/this-week').expect(200)).body;
+    const b = (await get('member', '/questions/this-week').expect(200)).body;
+    expect(a).toEqual(b);
+    expect(a.question.id).toBe(all.currentId);
+
+    const added = (await post('central', '/questions', { textNepali: 'बनावटी प्रश्न?', textEnglish: 'Made-up question?' }).expect(201)).body;
+    await post('admin', `/questions/${added.id}/move`, { direction: 'up' }).expect(201);
+    let items = (await get('admin', '/questions').expect(200)).body.items;
+    expect(items[11].id).toBe(added.id);
+    for (const q of items.filter((x: { id: string }) => x.id !== added.id)) {
+      await post('admin', `/questions/${q.id}`, { textNepali: q.textNepali, textEnglish: q.textEnglish ?? '', isActive: false }).expect(201);
+    }
+    expect((await get('member', '/questions/this-week').expect(200)).body.question.id).toBe(added.id);
+    await post('admin', `/questions/${added.id}`, { textNepali: added.textNepali, isActive: false }).expect(201);
+    expect((await get('member', '/questions/this-week').expect(200)).body).toEqual({ question: null });
+    items = (await db.query("SELECT DISTINCT action FROM audit_outbox WHERE action LIKE 'CULTURAL_QUESTION%'")).rows;
+    expect(items.map((r: { action: string }) => r.action).sort()).toEqual(['CULTURAL_QUESTION_ADDED', 'CULTURAL_QUESTION_CHANGED', 'CULTURAL_QUESTION_MOVED']);
+  });
+
+  it('rolls publication back when the audit record cannot be written', async () => {
+    const d = await create();
+    await step(d, 'writer', 'SUBMIT');
+    const spy = jest.spyOn(module.get(AuditOutboxRepository), 'recordAuditIntent').mockRejectedValueOnce(new Error('Made-up audit failure'));
+    try {
+      await move('checker', d, 'APPROVE').expect(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await publishedIds()).not.toContain(d.id);
+    await step(d, 'checker', 'APPROVE');
+  });
 });
