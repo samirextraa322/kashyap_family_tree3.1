@@ -26,6 +26,8 @@ export interface Capabilities {
   communityReactionCountsPublic: boolean;
   minAppVersion: string;
   calendarDatasetVersion: string;
+  /** PLAY-READY: optional public help email; null while not set up. */
+  publicHelpEmail: string | null;
 }
 
 export const communityReelsEnabled = (env: NodeJS.ProcessEnv = process.env) => env.COMMUNITY_REELS_ENABLED === 'true';
@@ -47,7 +49,10 @@ export function capabilities(
   minAppVersion = '0.0.0',
   bsConversionApproved = false,
   reelsCohortAllows = true,
+  publicHelpEmail?: string | null,
 ): Capabilities {
+  const rawHelp = publicHelpEmail !== undefined ? publicHelpEmail : (env.PUBLIC_HELP_EMAIL ?? '').trim();
+  const helpEmail = rawHelp && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawHelp) ? rawHelp : null;
   return {
     communityReels: communityReelsEnabled(env) && reelsCohortAllows,
     chatCalls: chatCallsEnabled(env),
@@ -61,6 +66,7 @@ export function capabilities(
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,
     minAppVersion,
     calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
+    publicHelpEmail: helpEmail,
   };
 }
 

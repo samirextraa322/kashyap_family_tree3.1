@@ -76,4 +76,10 @@ describe('Typed app config (E0-2)', () => {
     expect(loadAppConfig({ CALENDAR_REMINDER_EDGES_ENABLED: 'false' }).calendar).toEqual({ reminderEdgesEnabled: false });
     expect(problems({ CALENDAR_REMINDER_EDGES_ENABLED: 'yes' }).join()).toContain('CALENDAR_REMINDER_EDGES_ENABLED');
   });
+  it('PLAY-READY: PUBLIC_HELP_EMAIL defaults to null and validates format', () => {
+    expect(loadAppConfig({}).publicHelpEmail).toBeNull();
+    expect(loadAppConfig({ PUBLIC_HELP_EMAIL: '   ' }).publicHelpEmail).toBeNull();
+    expect(loadAppConfig({ PUBLIC_HELP_EMAIL: 'help@example.test' }).publicHelpEmail).toBe('help@example.test');
+    expect(problems({ PUBLIC_HELP_EMAIL: 'not-an-email' }).join()).toContain('PUBLIC_HELP_EMAIL');
+  });
 });

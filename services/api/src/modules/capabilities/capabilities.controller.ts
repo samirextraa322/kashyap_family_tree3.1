@@ -26,7 +26,7 @@ export class CapabilitiesController {
     // (membership or rollout edits that matter) and carries no cohort names or other users.
     const user = (req as Request & { user?: AuthenticatedUser }).user;
     const reels = this.cohorts && user ? await this.cohorts.communityReelsFor(user.id) : true;
-    const payload = capabilities(process.env, this.config.minAppVersion, bsApproved, reels);
+    const payload = capabilities(process.env, this.config.minAppVersion, bsApproved, reels, this.config.publicHelpEmail ?? null);
     const etag = capabilitiesEtag(payload);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');

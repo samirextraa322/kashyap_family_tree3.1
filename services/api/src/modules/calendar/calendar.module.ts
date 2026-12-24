@@ -3,6 +3,7 @@ import { CalendarRecurrenceController } from './calendar-recurrence.controller';
 import { ApplicationSettingsModule } from '../application-settings/application-settings.module';
 import { ProfileModule } from '../profile/profile.module';
 import { EventPhotosService } from './event-photos.service';
+import { ContentReportsService } from './content-reports.service';
 import { CalendarAudienceReresolveService } from './calendar-audience-reresolve.service';
 import { CalendarAudienceService } from './calendar-audience.service';
 import { Module } from '@nestjs/common';
@@ -17,7 +18,7 @@ import { CalendarController } from './calendar.controller';
 @Module({
   imports: [DatabaseModule, ApplicationSettingsModule, GenealogyModule, ProfileModule],
   controllers: [CalendarController, CalendarRecurrenceController, LifeController],
-  providers: [CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService],
+  providers: [CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService, ContentReportsService],
   exports: [CalendarService],
 })
 export class CalendarModule {}

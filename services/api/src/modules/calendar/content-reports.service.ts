@@ -1,0 +1,303 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Role } from '@kashyap/contracts';
+import type { PoolClient } from 'pg';
+import { DatabaseService } from '../../database/database.service';
+import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
+import { AuthenticatedUser } from '../auth';
+import { eventVisibility } from './calendar-eligibility';
+
+export type ContentReportTargetType = 'EVENT' | 'EVENT_PHOTO';
+export type ContentReportStatus = 'OPEN' | 'DISMISSED' | 'ACTIONED';
+
+export interface ContentReportItemDto {
+  id: string;
+  targetType: ContentReportTargetType;
+  targetId: string;
+  eventId: string;
+  eventTitle: string;
+  reason: string;
+  status: ContentReportStatus;
+  reviewNotes: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+interface ReportRow {
+  id: string;
+  target_type: ContentReportTargetType;
+  target_id: string;
+  event_id: string;
+  event_title: string;
+  reason: string;
+  status: ContentReportStatus;
+  review_notes: string | null;
+  created_at: Date | string;
+  reviewed_at: Date | string | null;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function tryUuid(value: string | undefined): string | null {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) return null;
+  return value.toLowerCase();
+}
+
+function normalizeReason(body: unknown): string {
+  allowedFields(body, ['reason']);
+  const raw = (body as { reason?: unknown }).reason;
+  const trimmed = textField(raw, 'reason', 1000);
+  if (trimmed.length < 5) {
+    throw new BadRequestException('Please describe what happened in at least 5 characters');
+  }
+  return trimmed;
+}
+
+function isModeratorOrAdmin(user: AuthenticatedUser): boolean {
+  return user.roles.some((role) =>
+    [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.COMMUNITY_MODERATOR].includes(role),
+  );
+}
+
+@Injectable()
+export class ContentReportsService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly audit: AuditOutboxRepository,
+  ) {}
+
+  private async ensureVisibleEvent(
+    eventId: string,
+    userId: string,
+    client: PoolClient,
+  ): Promise<void> {
+    const found = await client.query<{ id: string }>(
+      `SELECT e.id
+       FROM calendar_events e
+       JOIN user_accounts u ON u.id = $2
+       WHERE e.id = $1 AND ${eventVisibility('e', 'u')}`,
+      [eventId, userId],
+    );
+    if (!found.rows.length) {
+      throw new NotFoundException('Event not found');
+    }
+  }
+
+  private async insertReport(
+    client: PoolClient,
+    targetType: ContentReportTargetType,
+    targetId: string,
+    eventId: string,
+    reporterUserId: string,
+    reason: string,
+  ): Promise<{ id: string; status: 'OPEN' }> {
+    const existing = await client.query<{ id: string }>(
+      `SELECT id FROM content_reports
+       WHERE target_type = $1 AND target_id = $2 AND reporter_user_id = $3 AND status = 'OPEN'`,
+      [targetType, targetId, reporterUserId],
+    );
+    if (existing.rows.length) {
+      throw new ConflictException('You already have an open report for this item');
+    }
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO content_reports (target_type, target_id, event_id, reporter_user_id, reason)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id`,
+      [targetType, targetId, eventId, reporterUserId, reason],
+    );
+    const id = inserted.rows[0].id;
+    await this.audit.recordAuditIntent(
+      {
+        action: 'CONTENT_REPORT_CREATED',
+        entityType: targetType === 'EVENT' ? 'calendar_event' : 'calendar_event_photo',
+        entityId: targetId,
+        actorId: reporterUserId,
+        newValue: { reportId: id, targetType, eventId },
+      },
+      client,
+    );
+    return { id, status: 'OPEN' };
+  }
+
+  async reportEvent(
+    eventIdParam: string,
+    user: AuthenticatedUser,
+    body: unknown,
+  ): Promise<{ id: string; status: 'OPEN' }> {
+    const eventId = tryUuid(eventIdParam);
+    if (!eventId) throw new NotFoundException('Event not found');
+    const reason = normalizeReason(body);
+
+    return this.db.transaction(async (client) => {
+      await this.ensureVisibleEvent(eventId, user.id, client);
+      return this.insertReport(client, 'EVENT', eventId, eventId, user.id, reason);
+    });
+  }
+
+  async reportEventPhoto(
+    eventIdParam: string,
+    photoIdParam: string,
+    user: AuthenticatedUser,
+    body: unknown,
+  ): Promise<{ id: string; status: 'OPEN' }> {
+    const eventId = tryUuid(eventIdParam);
+    const photoId = tryUuid(photoIdParam);
+    if (!eventId || !photoId) throw new NotFoundException('Photo not found');
+    const reason = normalizeReason(body);
+
+    return this.db.transaction(async (client) => {
+      await this.ensureVisibleEvent(eventId, user.id, client);
+      const photo = await client.query<{ id: string }>(
+        `SELECT p.id
+         FROM calendar_event_photos p
+         WHERE p.id = $1 AND p.event_id = $2 AND p.removed_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM chat_blocks b
+             WHERE (b.blocker_id = $3 AND b.blocked_id = p.uploader_user_id)
+                OR (b.blocker_id = p.uploader_user_id AND b.blocked_id = $3)
+           )`,
+        [photoId, eventId, user.id],
+      );
+      if (!photo.rows.length) {
+        throw new NotFoundException('Photo not found');
+      }
+      return this.insertReport(client, 'EVENT_PHOTO', photoId, eventId, user.id, reason);
+    });
+  }
+
+  async listReports(
+    user: AuthenticatedUser,
+    statusParam?: string,
+  ): Promise<{ items: ContentReportItemDto[] }> {
+    if (!isModeratorOrAdmin(user)) {
+      throw new ForbiddenException('Moderator authority required');
+    }
+    const status =
+      statusParam === undefined || statusParam === '' ? 'OPEN' : statusParam.toUpperCase();
+    if (!['OPEN', 'DISMISSED', 'ACTIONED', 'ALL'].includes(status)) {
+      throw new BadRequestException('Invalid status filter');
+    }
+    const global = user.roles.some((r) => r === Role.SUPER_ADMIN || r === Role.CENTRAL_ADMIN);
+    const branchIds = user.roleAssignments
+      .filter((a) => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId)
+      .map((a) => a.branchId as string);
+    if (!global && branchIds.length === 0) {
+      return { items: [] };
+    }
+
+    const result = await this.db.query<ReportRow>(
+      `SELECT r.id, r.target_type, r.target_id, r.event_id, e.title AS event_title,
+              r.reason, r.status, r.review_notes, r.created_at, r.reviewed_at
+       FROM content_reports r
+       JOIN calendar_events e ON e.id = r.event_id
+       WHERE ($1 = 'ALL' OR r.status = $1)
+         AND ($2 OR e.branch_id = ANY($3::uuid[]))
+       ORDER BY CASE WHEN r.status = 'OPEN' THEN 0 ELSE 1 END, r.created_at DESC
+       LIMIT 100`,
+      [status, global, branchIds],
+    );
+
+    return {
+      items: result.rows.map((row) => ({
+        id: row.id,
+        targetType: row.target_type,
+        targetId: row.target_id,
+        eventId: row.event_id,
+        eventTitle: row.event_title,
+        reason: row.reason,
+        status: row.status,
+        reviewNotes: row.review_notes,
+        createdAt: new Date(row.created_at).toISOString(),
+        reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : null,
+      })),
+    };
+  }
+
+  async resolveReport(
+    reportIdParam: string,
+    user: AuthenticatedUser,
+    body: unknown,
+  ): Promise<{ id: string; status: ContentReportStatus }> {
+    if (!isModeratorOrAdmin(user)) {
+      throw new ForbiddenException('Moderator authority required');
+    }
+    const reportId = uuid(reportIdParam, 'report').toLowerCase();
+    allowedFields(body, ['decision', 'notes']);
+    const payload = body as { decision?: unknown; notes?: unknown };
+    const decision = payload.decision;
+    if (decision !== 'DISMISSED' && decision !== 'ACTIONED') {
+      throw new BadRequestException('Choose DISMISSED or ACTIONED');
+    }
+    const notes =
+      payload.notes === undefined || payload.notes === null || payload.notes === ''
+        ? null
+        : textField(payload.notes, 'notes', 1000);
+
+    const global = user.roles.some((r) => r === Role.SUPER_ADMIN || r === Role.CENTRAL_ADMIN);
+    const branchIds = user.roleAssignments
+      .filter((a) => (a.role === Role.BRANCH_ADMIN || a.role === Role.COMMUNITY_MODERATOR) && a.branchId)
+      .map((a) => a.branchId as string);
+
+    return this.db.transaction(async (client) => {
+      const row = (
+        await client.query<{
+          id: string;
+          target_type: ContentReportTargetType;
+          target_id: string;
+          event_id: string;
+          branch_id: string | null;
+          status: ContentReportStatus;
+        }>(
+          `SELECT r.id, r.target_type, r.target_id, r.event_id, e.branch_id, r.status
+           FROM content_reports r
+           JOIN calendar_events e ON e.id = r.event_id
+           WHERE r.id = $1
+           FOR UPDATE OF r`,
+          [reportId],
+        )
+      ).rows[0];
+
+      if (!row || (!global && (!row.branch_id || !branchIds.includes(row.branch_id)))) {
+        throw new NotFoundException('Report not found');
+      }
+      if (row.status !== 'OPEN') {
+        throw new ConflictException('This report has already been resolved');
+      }
+
+      if (decision === 'ACTIONED' && row.target_type === 'EVENT_PHOTO') {
+        await client.query(
+          `UPDATE calendar_event_photos
+           SET removed_at = COALESCE(removed_at, NOW()), removed_by = COALESCE(removed_by, $2)
+           WHERE id = $1 AND event_id = $3`,
+          [row.target_id, user.id, row.event_id],
+        );
+      }
+
+      await client.query(
+        `UPDATE content_reports
+         SET status = $2, reviewed_by = $3, reviewed_at = NOW(), review_notes = $4
+         WHERE id = $1`,
+        [row.id, decision, user.id, notes],
+      );
+
+      await this.audit.recordAuditIntent(
+        {
+          action: 'CONTENT_REPORT_RESOLVED',
+          entityType: row.target_type === 'EVENT' ? 'calendar_event' : 'calendar_event_photo',
+          entityId: row.target_id,
+          actorId: user.id,
+          newValue: { reportId: row.id, decision, targetType: row.target_type },
+        },
+        client,
+      );
+
+      return { id: row.id, status: decision };
+    });
+  }
+}

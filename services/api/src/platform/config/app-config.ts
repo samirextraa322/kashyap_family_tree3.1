@@ -72,6 +72,8 @@ const schema = z.object({
   ANALYTICS_RETENTION_DAYS: int(1, 3650).optional(),
   COMMUNITY_REACTION_TYPE: z.string().optional().refine(v => v === undefined || v === '' || (COMMUNITY_REACTION_TYPES as readonly string[]).includes(v),
     `must be one of ${COMMUNITY_REACTION_TYPES.join(', ')}`),
+  PUBLIC_HELP_EMAIL: z.string().trim().optional().refine(v => v === undefined || v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+    'must be empty or a valid email address'),
 }).passthrough();
 
 export interface AppConfig {
@@ -108,6 +110,8 @@ export interface AppConfig {
   communityReactions: CommunityReactionConfig;
   /** COM-04: verified members' posts publish at once; property/room, assistance, missing-person posts and reels still wait for review. Default off. */
   communityPosts: { autoPublish: boolean };
+  /** PLAY-READY: optional public help contact email; null while unset so nothing is invented. */
+  publicHelpEmail: string | null;
   devLoginEnabled: boolean;
   devHeuristicOnlyScan: boolean;
   /** api | worker | all (default). See platform/runtime/process-role.ts. */
@@ -199,6 +203,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     birthdays: { enabled: env.BIRTHDAY_NOTIFICATIONS_ENABLED === 'true' },
     communityReactions: communityReactionConfig(env),
     communityPosts: { autoPublish: env.COMMUNITY_POSTS_AUTO_PUBLISH === 'true' },
+    publicHelpEmail: data.PUBLIC_HELP_EMAIL ? data.PUBLIC_HELP_EMAIL.trim() : null,
     devLoginEnabled: devLogin,
     devHeuristicOnlyScan: devScan,
     role,
