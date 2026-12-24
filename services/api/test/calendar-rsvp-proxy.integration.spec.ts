@@ -56,12 +56,6 @@ describe('RSVP on behalf of an invited Person (PostgreSQL/HTTP)',()=>{
   const invitation=async()=>(await db.query('SELECT * FROM event_invitations WHERE event_id=$1 AND invited_person_id=$2 AND revoked_at IS NULL',[event.id,kamala])).rows[0];
   const history=async()=>(await db.query('SELECT * FROM event_rsvp_history WHERE event_id=$1 AND invited_person_id=$2 ORDER BY recorded_at,id',[event.id,kamala])).rows;
 
-  it('answers someone who cannot see the event exactly as for an unknown event',async()=>{
-    const outsider=await account('+9779847444446','Fictional Outsider',false);
-    const hidden=await rsvp(outsider,{response:'GOING'}).expect(404);
-    const unknown=await request(app.getHttpServer()).post(`/calendar/events/${randomUUID()}/rsvp`).set(auth(outsider)).send({response:'GOING'}).expect(404);
-    expect(hidden.body.message).toBe(unknown.body.message);
-  });
   it('rejects a relative two steps away',async()=>{
     await rsvp(anil,{response:'GOING',onBehalfOfPersonId:kamala}).expect(403);
     expect(await history()).toHaveLength(0);

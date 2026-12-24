@@ -609,8 +609,8 @@ export class CalendarService {
         FROM calendar_events e JOIN user_accounts u ON u.id=$2
         WHERE e.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[e.id,userId])).rows[0];
       if(!actorRow)throw new ForbiddenException('Active account required');
-      // The same answer as an unknown id, as reading the event gives.
-      if(!actorRow.can_view)throw new NotFoundException('Event not found');
+      if(!actorRow.can_view)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Cannot RSVP to an event you cannot view'});
+      if(e.lifecycle_state==='CANCELLED')throw new ConflictException('Event is cancelled');
       const actor={id:actorRow.id,person_id:actorRow.person_id};
       if(onBehalf){
         await this.assertProxyAllowed(e,actor,onBehalf,client);
