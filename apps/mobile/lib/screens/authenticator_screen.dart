@@ -20,12 +20,32 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
   String? _secret;
   List<String>? _recoveryCodes;
   String? _errorKey;
-  bool _busy = false;
+  bool _busy = true;
   bool _recovery = false;
   bool _complete = false;
   bool _replacement = false;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() { super.initState(); _open(); }
+
+  /// An account that needed no extra check last time opens at once; the server
+  /// is still asked, and refuses data itself if that has changed.
+  Future<void> _open() async {
+    if (!widget.manageCredentials && !widget.enrollmentRequested) {
+      final saved = await widget.apiService.lastSeen.get('/auth/mfa/status');
+      if (!mounted) { return; }
+      if (saved != null && saved.value['required'] == false) {
+        setState(() => _complete = true);
+        try {
+          final value = await widget.apiService.requestJson('/auth/mfa/status');
+          if (mounted && value is Map<String, dynamic> && value['required'] == true && value['verified'] != true) {
+            await _load();
+          }
+        } catch (_) { /* Stays open on the saved answer. */ }
+        return;
+      }
+    }
+    if (mounted) { await _load(); }
+  }
   @override
   void dispose() { _code.clear(); _code.dispose(); _secret = null; _recoveryCodes = null; super.dispose(); }
 

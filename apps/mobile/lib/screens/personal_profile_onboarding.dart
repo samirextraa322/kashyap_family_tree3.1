@@ -4,6 +4,7 @@ import '../widgets/date_typing.dart';
 import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/friendly_error.dart';
 import '../services/review_features.dart';
 import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
@@ -60,29 +61,48 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     }
   }
 
+  // Older APIs do not advertise onboarding; preserve rolling compatibility.
+  static bool _done(Object? onboarding) =>
+      onboarding is! Map ||
+      onboarding['required'] != true ||
+      onboarding['completed'] == true;
+
+  void _use(Map<String, dynamic> profile) {
+    final onboarding = profile['onboarding'];
+    setState(() {
+      _profile = profile;
+      _ready = _done(onboarding);
+      _canFindFamily = onboarding is Map &&
+          onboarding['completed'] == true &&
+          onboarding['familyStatus'] == 'UNLINKED';
+    });
+  }
+
   Future<void> _load() async {
     if (!_current) {
       return;
     }
     setState(() => _error = null);
+    // Someone who finished signing up sees the app at once.
+    final saved = await widget.api.lastSeen.get('/profile/me');
+    if (!_current) return;
+    if (saved != null && _done(saved.value['onboarding'])) {
+      _use(Map<String, dynamic>.from(saved.value as Map));
+    }
     try {
       final profile = await widget.api.getMyProfile();
       if (!_current) {
         return;
       }
-      final onboarding = profile['onboarding'];
-      setState(() {
-        _profile = profile;
-        // Older APIs do not advertise onboarding; preserve rolling compatibility.
-        _ready = onboarding is! Map ||
-            onboarding['required'] != true ||
-            onboarding['completed'] == true;
-        _canFindFamily = onboarding is Map &&
-            onboarding['completed'] == true &&
-            onboarding['familyStatus'] == 'UNLINKED';
-      });
-    } catch (_) {
+      _use(profile);
+    } catch (error) {
+      if (_current &&
+          _ready &&
+          !const {403, 404}.contains(failureStatus(error))) {
+        return; // The screens say for themselves that they show a saved copy.
+      }
       if (_current) {
+        _ready = false;
         setState(() => _error = context.launchText(
             ne: 'प्रोफाइल लोड भएन। फेरि प्रयास गर्नुहोस्।',
             en: 'Could not load your profile. Please retry.'));
@@ -192,6 +212,52 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   static const _steps = 3;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
+  /// Typed but not yet saved, so going back or closing the app keeps it.
+  static const _draftKey = 'draft/onboarding';
+  bool _keepDraft = false;
+
+  List<TextEditingController> get _typed => [_name, _birth, _father, _mother];
+
+  Future<void> _restoreDraft() async {
+    final before = [for (final field in _typed) field.text];
+    final saved = await widget.api.lastSeen.get(_draftKey);
+    if (!_current) return;
+    final draft = saved?.value;
+    final untouched = [
+      for (var i = 0; i < before.length; i++) _typed[i].text == before[i]
+    ].every((same) => same);
+    if (draft is Map && untouched) {
+      setState(() {
+        _name.text = draft['name']?.toString() ?? '';
+        _birth.text = draft['birth']?.toString() ?? '';
+        _father.text = draft['father']?.toString() ?? '';
+        _mother.text = draft['mother']?.toString() ?? '';
+        _calendar = draft['calendar'] == 'BS' ? 'BS' : 'AD';
+      });
+    }
+    _keepDraft = true;
+    for (final field in _typed) {
+      field.addListener(_storeDraft);
+    }
+    // Anything typed while the draft was being read.
+    if (!untouched) _storeDraft();
+  }
+
+  void _storeDraft() {
+    if (!_keepDraft || !_current) return;
+    if (_typed.every((field) => field.text.isEmpty)) {
+      widget.api.lastSeen.remove(_draftKey);
+      return;
+    }
+    widget.api.lastSeen.put(_draftKey, {
+      'name': _name.text,
+      'birth': _birth.text,
+      'father': _father.text,
+      'mother': _mother.text,
+      'calendar': _calendar,
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -207,6 +273,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         _birth.text = birth['value']?.toString() ?? '';
       }
     }
+    _restoreDraft();
     _checkBs();
   }
 
@@ -336,12 +403,16 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           birthDate: _birthValue(_birth.text),
           fatherName: _father.text.trim(),
           motherName: _mother.text.trim());
+      _keepDraft = false;
+      await widget.api.lastSeen.remove(_draftKey);
       if (_current) {
         widget.onCompleted(profile['onboarding']['familyStatus'] == 'LINKED');
       }
     } catch (error) {
       if (_current) {
-        setState(() => _error = error is ApiRequestException &&
+        setState(() => _error = isConnectionProblem(error)
+            ? offlineMessage(nepali: context.usesNepali)
+            : error is ApiRequestException &&
                 const {400, 503}.contains(error.statusCode) &&
                 _calendar == 'BS'
             ? context.launchText(
@@ -461,11 +532,14 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           ],
           onChanged: _busy
               ? null
-              : (v) => setState(() {
+              : (v) {
+                  setState(() {
                     _calendar = v!;
                     _birth.clear();
                     _error = null;
-                  })),
+                  });
+                  _storeDraft();
+                }),
       const SizedBox(height: 12),
       TextFormField(
           key: const Key('onboarding-birth'),

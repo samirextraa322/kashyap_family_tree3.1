@@ -1,4 +1,5 @@
 import '../localization/bs_calendar_labels.dart';
+import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
@@ -186,9 +187,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       await widget.apiService.rsvpEvent(eventId, response);
       if (!checkCalendarSession()) return;
       await _loadEvents();
-    } catch (_) {
+    } catch (error) {
       if (mounted && checkCalendarSession()) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.launchText(
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isConnectionProblem(error)
+            ? offlineMessage(nepali: context.usesNepali)
+            : context.launchText(
             ne: 'तपाईंको जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
             en: 'Your reply was not saved. Please try again.'))));
       }
@@ -763,12 +766,15 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           Navigator.pop(dialogContext);
                                         }
                                         await _loadEvents();
-                                      } catch (_) {
+                                      } catch (failure) {
                                         if (dialogContext.mounted &&
                                             checkCalendarSession()) {
+                                          final offline = isConnectionProblem(failure)
+                                              ? offlineMessage(nepali: context.usesNepali)
+                                              : null;
                                           update(() {
                                             busy = false;
-                                            error = labels['createFailed'];
+                                            error = offline ?? labels['createFailed'];
                                           });
                                           reveal(errorBox);
                                         }

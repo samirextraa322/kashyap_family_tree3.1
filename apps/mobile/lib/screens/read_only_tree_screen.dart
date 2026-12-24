@@ -15,6 +15,7 @@ import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
+import '../widgets/stale_notice.dart';
 import 'change_request_screen.dart';
 import 'family_book_screen.dart';
 import 'memorial/memorial_page.dart';
@@ -47,6 +48,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   bool _expired = false;
   bool _listView = false;
   String? _errorKey;
+  DateTime? _staleAt;
   late String _focusId;
   late int _session;
   int _request = 0;
@@ -83,6 +85,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _expired = true;
         _request++;
         _treeRoot = null;
+        _staleAt = null;
         _history.clear();
         _isLoading = false;
         _errorKey = 'sessionChanged';
@@ -108,27 +111,58 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _isLoading = true;
       _errorKey = null;
       _treeRoot = null;
+      _staleAt = null;
       _focusId = target;
     });
+    final key = _copyKey(target);
+    final saved = await widget.apiService.lastSeen.get(key);
+    if (!_current() || request != _request) return;
+    if (saved != null) {
+      _show(TreeNode.fromJson(Map<String, dynamic>.from(saved.value as Map)));
+    }
+    await _refresh(target, request);
+  }
+
+  String _copyKey(String id) =>
+      '/genealogy/people/$id/tree?ancestorGenerations=2&descendantGenerations=2';
+
+  void _show(TreeNode root) {
+    setState(() {
+      _treeRoot = root;
+      _isLoading = false;
+      _transform.value = Matrix4.identity();
+      _personKeys.clear();
+      _openPending = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+  }
+
+  /// Asks the server; a tree already drawn keeps its place and zoom.
+  Future<void> _refresh(String target, int request) async {
     try {
       // Refocus a bounded context rather than appending an ever-growing graph.
       // The API rechecks current record/field visibility on every expansion.
       final root =
           await widget.apiService.getTree(target, ancestors: 2, descendants: 2);
       if (!_current() || request != _request) return;
-      setState(() {
-        _treeRoot = root;
-        _isLoading = false;
-        _transform.value = Matrix4.identity();
-        _personKeys.clear();
-        _openPending = true;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+      if (_treeRoot == null) {
+        _show(root);
+      } else {
+        setState(() => _treeRoot = root);
+      }
+      setState(() => _staleAt = null);
     } catch (_) {
+      final saved = await widget.apiService.lastSeen.get(_copyKey(target));
       if (!_current() || request != _request) return;
       setState(() {
-        _errorKey = 'unavailable';
-        _isLoading = false;
+        if (saved != null && _treeRoot != null) {
+          _staleAt = saved.at;
+        } else {
+          _treeRoot = null;
+          _staleAt = null;
+          _errorKey = 'unavailable';
+          _isLoading = false;
+        }
       });
     }
   }
@@ -387,6 +421,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     }
     return Column(
       children: [
+        if (_staleAt != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: StaleNotice(
+                savedAt: _staleAt!,
+                onRetry: () => _refresh(_focusId, _request)),
+          ),
         _directionChips(context),
         Expanded(
           child: _listView

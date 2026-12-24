@@ -4,7 +4,10 @@ import 'genealogy_api_service.dart';
 /// Parents, spouses and children of [personId], each person once.
 Future<List<PersonSummary>> loadCloseFamily(
     GenealogyApiService api, String personId) async {
-  final person = await api.getPerson(personId);
+  return closeFamilyOf(await api.getPerson(personId));
+}
+
+List<PersonSummary> closeFamilyOf(PersonDetail person) {
   final family = [
     ...person.parents.map((p) => p.person),
     ...person.spouses.map((p) => p.person),

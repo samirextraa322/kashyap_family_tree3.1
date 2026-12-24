@@ -6,6 +6,7 @@ import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/stale_notice.dart';
 import '../widgets/look/arch_frame.dart';
 import '../widgets/look/look_parts.dart';
 import 'access_invite_screen.dart';
@@ -40,6 +41,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   bool _isLoading = true;
   bool _messaging = false;
   String? _errorKey;
+  DateTime? _staleAt;
 
   bool get _current =>
       mounted &&
@@ -52,6 +54,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       setState(() {
         _expired = true;
         _person = null;
+        _staleAt = null;
         _isLoading = false;
         _messaging = false;
         _errorKey = 'sessionChanged';
@@ -69,17 +72,37 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   }
 
   Future<void> _fetchDetail() async {
+    final key = '/genealogy/people/${widget.personId}';
+    if (_person == null) {
+      final saved = await _api.lastSeen.get(key);
+      if (!_current) return;
+      if (saved != null) {
+        setState(() {
+          _person = PersonDetail.fromJson(
+              Map<String, dynamic>.from(saved.value as Map));
+          _isLoading = false;
+        });
+      }
+    }
     try {
       final data = await _api.getPerson(widget.personId);
       if (!_current) return;
       setState(() {
         _person = data;
         _isLoading = false;
+        _staleAt = null;
       });
     } catch (_) {
+      final saved = await _api.lastSeen.get(key);
       if (!_current) return;
       setState(() {
-        _errorKey = 'unavailable';
+        if (saved != null && _person != null) {
+          _staleAt = saved.at;
+        } else {
+          _person = null;
+          _staleAt = null;
+          _errorKey = 'unavailable';
+        }
         _isLoading = false;
       });
     }
@@ -307,6 +330,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_staleAt != null)
+              StaleNotice(savedAt: _staleAt!, onRetry: _fetchDetail),
             _header(context, p, displayName),
             const SizedBox(height: 20),
             ..._actions(context, p, displayName),
