@@ -1114,7 +1114,6 @@ export default function CalendarAdminPage() {
                   <option value={EventAudienceScope.COMMUNITY}>Community</option>
                   <option value={EventAudienceScope.BRANCH}>Branch</option>
                   <option value={EventAudienceScope.FAMILY}>Family</option>
-                  <option value={EventAudienceScope.PUBLIC}>Public</option>
                   <option value={EventAudienceScope.PRIVATE}>Private</option>
                 </Select>
               </Field>

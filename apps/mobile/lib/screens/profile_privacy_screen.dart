@@ -471,6 +471,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                       _scopes['profileVisibility']!.code, _inLine ?? false),
               // An older server does not know the family line yet.
               lineKnown: _inLine != null,
+              wasEveryone:
+                  _savedScopes['profileVisibility'] == _Visibility.public,
               onChanged: !_editable ||
                       (_scopes['profileVisibility'] == null &&
                           !_unknownScopes.containsKey('profileVisibility'))

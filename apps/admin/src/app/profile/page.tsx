@@ -320,7 +320,7 @@ export default function ProfileAdminPage() {
                   setPrivacy({ ...privacy, profileVisibility: e.target.value as VisibilityScope })
                 }
               >
-                <option value="PUBLIC">Public</option>
+                {profile?.privacySettings?.profileVisibility === 'PUBLIC' && <option value="PUBLIC">Public</option>}
                 <option value="VERIFIED_COMMUNITY">Verified community</option>
                 <option value="IMMEDIATE_FAMILY">Immediate family</option>
                 <option value="PRIVATE">Private</option>
@@ -335,7 +335,7 @@ export default function ProfileAdminPage() {
                   setPrivacy({ ...privacy, contactVisibility: e.target.value as VisibilityScope })
                 }
               >
-                <option value="PUBLIC">Public</option>
+                {profile?.privacySettings?.contactVisibility === 'PUBLIC' && <option value="PUBLIC">Public</option>}
                 <option value="VERIFIED_COMMUNITY">Verified community</option>
                 <option value="IMMEDIATE_FAMILY">Immediate family</option>
                 <option value="PRIVATE">Private</option>
@@ -350,7 +350,7 @@ export default function ProfileAdminPage() {
                   setPrivacy({ ...privacy, addressVisibility: e.target.value as VisibilityScope })
                 }
               >
-                <option value="PUBLIC">Public</option>
+                {profile?.privacySettings?.addressVisibility === 'PUBLIC' && <option value="PUBLIC">Public</option>}
                 <option value="VERIFIED_COMMUNITY">Verified community</option>
                 <option value="IMMEDIATE_FAMILY">Immediate family</option>
                 <option value="PRIVATE">Private</option>
