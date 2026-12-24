@@ -120,8 +120,9 @@ class FamilyDateTile extends StatelessWidget {
       return OutlinedButton(
         key: ValueKey('send-wishes-${item.id}'),
         style: OutlinedButton.styleFrom(
+            backgroundColor: context.colors.softPeach,
             foregroundColor: context.colors.accent,
-            side: BorderSide(color: context.colors.accent, width: 1.5),
+            side: BorderSide.none,
             minimumSize: const Size(48, 48)),
         onPressed: onSendWishes,
         child:

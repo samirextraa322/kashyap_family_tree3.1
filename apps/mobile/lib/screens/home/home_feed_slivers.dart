@@ -241,7 +241,7 @@ class HomeFeedTopBlock extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 backgroundColor: context.colors.softPeach,
                 foregroundColor: context.colors.accent,
-                side: BorderSide(color: context.colors.accent, width: 1.2),
+                side: BorderSide.none,
               ),
               onPressed: controller.applyPendingUpdates,
               icon: const Icon(Icons.arrow_upward, size: 18),

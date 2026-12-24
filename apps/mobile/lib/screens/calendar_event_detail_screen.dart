@@ -429,8 +429,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 key: shareKey,
                 tooltip: shareLabel,
                 style: IconButton.styleFrom(
+                    backgroundColor: context.colors.stone,
                     minimumSize: const Size(52, 52),
-                    side: BorderSide(color: context.colors.outline, width: 1.5)),
+                    side: BorderSide.none),
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],

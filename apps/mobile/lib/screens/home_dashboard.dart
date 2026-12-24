@@ -799,7 +799,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   en: 'Your reviewer has asked for more information.'),
               (_, _, true) => context.launchText(
                   ne: 'तपाईंको परिवार जोड्ने अनुरोध समीक्षामा छ।',
-                  en: 'Your request to link a family record is under review.'),
+                  en: 'Your request to join the family tree is under review.'),
               _ when _checkingFamily && _profile == null => context.launchText(
                   ne: 'पारिवारिक स्थिति हेर्दै…',
                   en: 'Checking your family-link status…'),

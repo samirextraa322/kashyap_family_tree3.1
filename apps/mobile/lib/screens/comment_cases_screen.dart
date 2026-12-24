@@ -118,11 +118,15 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
                     children: [
                       if (c['canRestore'] == true)
                         OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              backgroundColor: context.colors.raised),
                           onPressed: _busy ? null : () => _restore(c as Map),
                           child: Text(copy(ne: 'फेरि राख्नुहोस्', en: 'Restore comment')),
                         ),
                       if (c['status'] == 'OPEN' && c['removed'] != true) ...[
                         OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                              backgroundColor: context.colors.raised),
                           onPressed: _busy ? null : () => _review(c as Map, 'KEEP'),
                           child: Text(copy(ne: 'टिप्पणी राख्नुहोस्', en: 'Keep comment')),
                         ),

@@ -120,6 +120,8 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
           if (item['isCurrent'] != true) ...[
             const SizedBox(height: 10),
             OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  backgroundColor: context.colors.raised),
               onPressed: _busy ? null : () => _revoke(item['id'] as String),
               child: Text(copy(ne: 'साइन आउट गर्नुहोस्', en: 'Sign out device')),
             ),

@@ -449,7 +449,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       title: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SoftPill(statuses[claim.status]!,
-                              background: context.colors.stone)),
+                              background: context.colors.raised)),
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(

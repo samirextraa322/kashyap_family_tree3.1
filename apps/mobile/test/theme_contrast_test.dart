@@ -102,4 +102,26 @@ void main() {
           reason: '$mode button shape avoids egg pills on wrapped text');
     }
   });
+
+  test('resting cards, secondary buttons, fields, and chips avoid wireframe borders', () {
+    for (final (mode, theme) in [
+      ('light', AppTheme.light),
+      ('dark', AppTheme.dark),
+    ]) {
+      final cardShape = theme.cardTheme.shape as RoundedRectangleBorder;
+      expect(cardShape.side, BorderSide.none, reason: '$mode card border');
+      final outlinedSide =
+          theme.outlinedButtonTheme.style!.side!.resolve({});
+      expect(outlinedSide, BorderSide.none, reason: '$mode OutlinedButton');
+      final enabledBorder =
+          theme.inputDecorationTheme.enabledBorder as OutlineInputBorder;
+      expect(enabledBorder.borderSide, BorderSide.none,
+          reason: '$mode resting input border');
+      final focusedBorder =
+          theme.inputDecorationTheme.focusedBorder as OutlineInputBorder;
+      expect(focusedBorder.borderSide.width, greaterThan(0),
+          reason: '$mode focused input keeps visible border');
+      expect(theme.chipTheme.side, BorderSide.none, reason: '$mode chip');
+    }
+  });
 }
