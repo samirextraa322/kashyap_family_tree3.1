@@ -213,6 +213,8 @@ class PersonDetail extends PersonSummary {
   final List<SpouseRelation> spouses;
   final List<ChildRelation> children;
   final String? canonicalPersonId;
+  /// Verified phone number, present only when the server permits this viewer to see it.
+  final String? contactPhone;
 
   PersonDetail({
     required super.id,
@@ -258,6 +260,7 @@ class PersonDetail extends PersonSummary {
     this.spouses = const [],
     this.children = const [],
     this.canonicalPersonId,
+    this.contactPhone,
   });
 
   factory PersonDetail.fromJson(Map<String, dynamic> json) {
@@ -322,6 +325,10 @@ class PersonDetail extends PersonSummary {
       spouses: spousesList,
       children: childrenList,
       canonicalPersonId: json['canonicalPersonId'],
+      contactPhone: json['contactPhone'] is String &&
+              (json['contactPhone'] as String).trim().isNotEmpty
+          ? (json['contactPhone'] as String).trim()
+          : null,
     );
   }
 }

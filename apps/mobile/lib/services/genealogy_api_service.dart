@@ -1355,11 +1355,17 @@ class GenealogyApiService {
     String response, {
     String? onBehalfOfPersonId,
     int? seenVersion,
+    int? partySize,
+    bool clearPartySize = false,
   }) async {
     final payload = <String, dynamic>{
       'response': response,
       if (onBehalfOfPersonId != null) 'onBehalfOfPersonId': onBehalfOfPersonId,
       if (seenVersion != null) 'seenVersion': seenVersion,
+      if (clearPartySize)
+        'partySize': null
+      else if (partySize != null)
+        'partySize': partySize,
     };
     final result = await _send(
       'POST',

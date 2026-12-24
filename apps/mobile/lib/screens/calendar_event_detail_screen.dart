@@ -8,6 +8,7 @@ import '../services/calendar_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/content_report_dialog.dart';
+import '../widgets/event_party_size.dart';
 import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
@@ -421,15 +422,21 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     );
   }
 
-  Future<void> _rsvp(String response) async {
+  Future<void> _rsvp(String response,
+      {int? partySize, bool clearPartySize = false}) async {
     if (_busy || !checkCalendarSession()) return;
     setState(() {
       _busy = true;
       _newsKey = null;
     });
     try {
-      await widget.api.rsvpEvent(widget.eventId, response,
-          seenVersion: _event?['version'] as int?);
+      await widget.api.rsvpEvent(
+        widget.eventId,
+        response,
+        seenVersion: _event?['version'] as int?,
+        partySize: partySize,
+        clearPartySize: clearPartySize,
+      );
       if (checkCalendarSession()) await _load();
     } catch (error) {
       final status = error is ApiRequestException ? error.statusCode : null;
@@ -898,6 +905,20 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         const SizedBox(height: 18),
         EventReplyButtons(
             selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),
+        if (event['askPartySize'] == true && event['myRsvp'] == 'GOING') ...[
+          const SizedBox(height: 10),
+          EventPartySizePicker(
+            value: event['myPartySize'] is int
+                ? event['myPartySize'] as int
+                : null,
+            enabled: !_busy,
+            onChanged: (next) => _rsvp(
+              'GOING',
+              partySize: next,
+              clearPartySize: next == null,
+            ),
+          ),
+        ],
         if (ownProxyNote != null) ...[
           const SizedBox(height: 8),
           Text(

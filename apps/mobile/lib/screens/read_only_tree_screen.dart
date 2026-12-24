@@ -13,6 +13,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/tree_depth.dart';
 import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/relation_line.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/add_relative.dart';
 import '../widgets/stale_notice.dart';
@@ -264,6 +265,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                           displayName,
                           style: Theme.of(sheetContext).textTheme.titleMedium,
                         ),
+                        if (widget.apiService.authToken != null)
+                          AsyncRelationLine(
+                            api: widget.apiService,
+                            personId: node.id,
+                            style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                                  color: sheetContext.colors.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
                         Text(
                           [
                             if (generationText != null) generationText,
