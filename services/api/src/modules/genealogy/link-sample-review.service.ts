@@ -739,7 +739,14 @@ export class LinkSampleReviewService {
       }
 
       // Archive the parent_links edge via removeParentLink (acquires graph lock and fires E3-6 delete cascade trigger).
-      const edgeRemoved = await this.linkRepo.removeParentLink(linkReq.parent_person_id, childPersonId, tx);
+      // A spouse has a marriage link; a brother or sister has one link to each common parent.
+      const parentIds = linkReq.kind !== 'sibling' ? [linkReq.parent_person_id] : (
+        await tx.query<{ parent_id: string }>('SELECT parent_id FROM parent_links WHERE child_id = $1 AND source_request_id = $2 ORDER BY parent_id', [childPersonId, linkReq.id])
+      ).rows.map((edge) => edge.parent_id);
+      let edgeRemoved = linkReq.kind === 'spouse' && (await this.linkRepo.removeSpouseLink(linkReq.parent_person_id, childPersonId, tx));
+      if (linkReq.kind !== 'spouse') {
+        for (const parentId of parentIds) edgeRemoved = (await this.linkRepo.removeParentLink(parentId, childPersonId, tx)) || edgeRemoved;
+      }
 
       let personArchived = false;
       let claimRevoked = false;

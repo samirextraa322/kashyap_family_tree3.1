@@ -128,7 +128,7 @@ describe('E3-4 LinkService.commit() (unit)', () => {
         if (sql.includes('FROM parent_links pl') && sql.includes('pl.child_id = $1')) {
           return { rows: opts.existingParents ?? [] };
         }
-        if (sql.includes('FROM parent_links pl') && sql.includes('pl.parent_id = $1') && sql.includes('p.is_claimed = FALSE')) {
+        if (sql.includes('FROM parent_links pl') && sql.includes('pl.parent_id = ANY($1::uuid[])') && sql.includes('p.is_claimed = FALSE')) {
           return { rows: opts.unclaimedChildren ?? [] };
         }
         if (sql.includes('INSERT INTO persons')) {

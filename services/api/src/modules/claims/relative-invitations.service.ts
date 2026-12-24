@@ -18,7 +18,7 @@ import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { joinLink } from '../../platform/config/relative-invites';
 import { AnalyticsService, daysSince } from '../analytics';
 import { AuthenticatedUser, member } from '../auth';
-import { closeRelationTo, closeRelatives, linkedAdultPersonId, LinkService, nptDayWindow, PersonPhotoService } from '../genealogy';
+import { closeRelationTo, closeRelatives, linkedAdultPersonId, LinkService, nptDayWindow, PersonPhotoService, tellCloseFamily } from '../genealogy';
 import { MinorPolicyService } from '../profile';
 import { ClaimsService } from './claims.service';
 import {
@@ -277,29 +277,15 @@ export class RelativeInvitationsService {
       await tx.query("UPDATE relative_invitations SET status = 'JOINED', decided_by = $2, decided_at = CURRENT_TIMESTAMP, claim_id = $3 WHERE id = $1", [id, actor.id, claimId]);
       await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_CONFIRMED', entityType: 'RELATIVE_INVITATION', entityId: id, actorId: actor.id,
         newValue: { personId: person.id, accountId: user.id, claimId, role: Role.VERIFIED_MEMBER, branchId: person.branch_id } }, tx);
-      await this.tellFamily(tx, id, person.id, [actor.id, user.id]);
+      const joined = await this.audit.recordAuditIntent({ action: 'RELATIVE_JOINED', entityType: 'RELATIVE_INVITATION', entityId: id, actorId: actor.id,
+        newValue: { personId: person.id } }, tx);
+      await tellCloseFamily(tx, joined.id, person.id, [actor.id, user.id]);
       return { status: 'JOINED' as const, joined: { accountId: user.id, days: daysSince(await profileStartedAt(tx, user)) } };
     });
     if (outcome.joined) {
       this.analytics?.record(AnalyticsEventName.LINK_COMPLETED, outcome.joined.accountId, { path: 'invitation', days_since_profile: outcome.joined.days });
     }
     return { status: outcome.status };
-  }
-
-  /** Quiet: one line in the app for the other parents, children and spouse. No phone notification is sent for it. */
-  private async tellFamily(tx: PoolClient, invitationId: string, personId: string, except: string[]): Promise<void> {
-    const near = (await closeRelatives(tx, personId)).filter((relative) => relative.relation !== 'SIBLING').map((relative) => relative.personId);
-    const outbox = await this.audit.recordAuditIntent({ action: 'RELATIVE_JOINED', entityType: 'RELATIVE_INVITATION', entityId: invitationId, actorId: except[0],
-      newValue: { personId } }, tx);
-    await tx.query(
-      `INSERT INTO notification_inbox (outbox_id, recipient_user_id, category, action, message, destination)
-       SELECT $1, u.id, 'WORKFLOW', 'RELATIVE_JOINED', $4, '/link-requests'
-         FROM persons p JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
-         LEFT JOIN notification_preferences np ON np.user_id = u.id
-        WHERE p.id = ANY($2::uuid[]) AND u.id <> ALL($3::uuid[]) AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
-          AND COALESCE(np.in_app_enabled, TRUE) AND COALESCE(np.workflow_enabled, TRUE)
-       ON CONFLICT (outbox_id, recipient_user_id) DO NOTHING`,
-      [outbox.id, near, except, 'तपाईंको परिवारका एक जना एपमा जोडिनुभयो। (Someone in your family joined the app.)']);
   }
 
   /** Every relative invitation, newest first, for a super administrator. */
