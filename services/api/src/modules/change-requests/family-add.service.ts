@@ -340,8 +340,9 @@ export class FamilyAddService {
       [p.targetPersonId, viewer.personId],
     );
     if (!found.rowCount) return false;
-    // Nobody is given a spouse over their head: a member someone else names must confirm it.
-    if (p.type === 'ADD_SPOUSE' && viewer.personId !== p.targetPersonId) {
+    // Nobody is given a child or spouse over their head: a member someone else names must confirm it.
+    // A parent may be confirmed by a sibling or child, who know that person too.
+    if (p.type !== 'ADD_PARENT' && viewer.personId !== p.targetPersonId) {
       const spoken = await client.query(
         'SELECT 1 FROM persons WHERE id = $1 AND claimed_user_id IS NOT NULL AND claimed_user_id <> $2',
         [p.targetPersonId, p.requesterUserId],
