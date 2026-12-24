@@ -1,0 +1,1052 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/models/tree_node.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_builder.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_models.dart';
+import 'package:kashyap_mobile/screens/home/tree_gap_store.dart';
+import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/services/chat_connection.dart';
+import 'package:kashyap_mobile/services/family_dates.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/services/last_seen.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+
+import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
+import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
+
+/// 24 Dec 2026, 11:45 NPT (06:00 UTC).
+final _now = DateTime.utc(2026, 12, 24, 6);
+
+/// Minimal valid 1x1 PNG (transparent pixel) for lazy image tests.
+final _tinyPng = Uint8List.fromList(base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+));
+
+String _jwt(String userId) =>
+    'header.${base64Url.encode(utf8.encode(jsonEncode({'sub': userId})))}.signature';
+
+class _NoSocketApi extends GenealogyApiService {
+  _NoSocketApi({
+    super.sessionStore,
+    super.chatOutboxStore,
+    super.lastSeenStore,
+    super.client,
+  });
+
+  @override
+  Future<ChatConnection> openChatConnection() async =>
+      throw StateError('No live chat socket in tests');
+}
+
+class _FakeElderQuestionSource implements ElderQuestionSource {
+  _FakeElderQuestionSource(this.question);
+  ElderQuestion? question;
+
+  @override
+  Future<ElderQuestion?> fetchWeeklyQuestion() async => question;
+}
+
+PersonSummary _person(
+  String id,
+  String en,
+  String ne, {
+  int generation = 3,
+}) =>
+    PersonSummary(
+      id: id,
+      primaryNameEnglish: en,
+      primaryNameNepali: ne,
+      gender: Gender.male,
+      livingStatus: LivingStatus.living,
+      generation: generation,
+    );
+
+FamilyDateItem _event({
+  required String id,
+  required String title,
+  required int daysAway,
+  String? myRsvp,
+  DateTime? createdAt,
+  bool isPrivate = false,
+}) {
+  final day = DateTime.utc(2026, 12, 24).add(Duration(days: daysAway));
+  final ymd =
+      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+  return FamilyDateItem(
+    kind: FamilyDateKind.event,
+    id: id,
+    title: title,
+    nepalDateYmd: ymd,
+    daysAway: daysAway,
+    startsAt: '${ymd}T04:15:00Z',
+    myRsvp: myRsvp,
+    isPrivate: isPrivate,
+    rawEvent: {
+      'id': id,
+      'title': title,
+      'createdAt': (createdAt ?? _now).toIso8601String(),
+      'myRsvp': myRsvp,
+    },
+  );
+}
+
+Map<String, dynamic> _post(
+  String id, {
+  String title = 'Sample post',
+  String content = 'Fictional family news.',
+  String authorEn = 'Hari Adhikari',
+  String authorNe = 'हरि अधिकारी',
+  Duration ago = const Duration(hours: 2),
+  String? mediaAssetId,
+  bool liked = false,
+  int likesCount = 3,
+}) =>
+    {
+      'id': id,
+      'title': title,
+      'content': content,
+      'authorNameEnglish': authorEn,
+      'authorNameNepali': authorNe,
+      'createdAt': _now.subtract(ago).toIso8601String(),
+      'category': 'DISCUSSION',
+      'moderationStatus': 'PUBLISHED',
+      'isLiked': liked,
+      'likesCount': likesCount,
+      'commentsCount': 0,
+      'commentsEnabled': true,
+      if (mediaAssetId != null)
+        'media': {
+          'assetId': mediaAssetId,
+          'mimeType': 'image/png',
+          'fileName': '$mediaAssetId.png',
+        },
+    };
+
+CultureArticle _article(String id, {String titleEn = 'Old bridge story'}) =>
+    CultureArticle(
+      id: id,
+      titleNepali: 'पुरानो पुलको कथा',
+      titleEnglish: titleEn,
+      contentNepali: 'यो एक काल्पनिक कथा हो।',
+      contentEnglish: 'This is a fictional story from the village archive.',
+      provenance: 'Fictional Family Archive',
+      publishedAt: _now.subtract(const Duration(days: 2)),
+    );
+
+const _sampleQuestion = ElderQuestion(
+  id: 'q-week-1',
+  questionEn: 'What was your school like when you were small?',
+  questionNe: 'तपाईं सानो हुँदा विद्यालय कस्तो थियो?',
+  suggestedPersonId: 'p-hari',
+  suggestedPersonName: 'Hari',
+);
+
+Widget _wrap(
+  Widget child, {
+  Locale locale = const Locale('en'),
+  ThemeData? theme,
+  double textScale = 1.0,
+}) =>
+    MaterialApp(
+      theme: theme ?? AppTheme.light,
+      locale: locale,
+      supportedLocales: const [Locale('en'), Locale('ne')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, widget) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: widget!,
+      ),
+      home: Scaffold(body: child),
+    );
+
+class _FakeBackend {
+  bool linked = true;
+  bool offline = false;
+  String? avatarAssetId;
+  List<Map<String, dynamic>> familyChildren = [];
+  List<Map<String, dynamic>> events = [];
+  List<Map<String, dynamic>> birthdays = [];
+  bool birthdaysEnabled = false;
+  Map<String, dynamic> linkRequests = {
+    'incoming': <Map<String, dynamic>>[],
+    'outgoing': <Map<String, dynamic>>[],
+  };
+  List<Map<String, dynamic>> postsPage1 = [];
+  List<Map<String, dynamic>> postsPage2 = [];
+  String? nextCursor;
+  List<Map<String, dynamic>> broadcasts = [];
+  List<Map<String, dynamic>> culture = [];
+  Map<String, dynamic>? tree;
+  final List<String> requestedPaths = [];
+  final List<String> mediaRequests = [];
+  int rsvpStatus = 200;
+  int postLikeStatus = 200;
+  final List<String> rsvpCalls = [];
+
+  Future<http.Response> handle(http.Request request) async {
+    final full = request.url.query.isEmpty
+        ? request.url.path
+        : '${request.url.path}?${request.url.query}';
+    requestedPaths.add('${request.method} $full');
+
+    if (request.url.path.contains('/media/')) {
+      mediaRequests.add(request.url.path);
+      if (offline) throw http.ClientException('offline');
+      return http.Response.bytes(_tinyPng, 200,
+          headers: {'content-type': 'image/png'});
+    }
+
+    if (offline) throw http.ClientException('offline');
+
+    switch (request.url.path) {
+      case '/profile/me':
+        return jsonResponse({
+          'id': 'u-maya',
+          'personId': linked ? 'p-maya' : null,
+          if (avatarAssetId != null) 'avatarAssetId': avatarAssetId,
+          'personalProfile': {'fullName': 'Maya Adhikari'},
+          'person': linked
+              ? {
+                  'primaryNameEnglish': 'Maya Adhikari',
+                  'primaryNameNepali': 'माया अधिकारी',
+                }
+              : null,
+        });
+      case '/claims/mine':
+        return jsonResponse({'items': const [], 'nextCursor': null});
+      case '/genealogy/people/p-maya':
+        return jsonResponse({
+          'id': 'p-maya',
+          'primaryNameEnglish': 'Maya Adhikari',
+          'primaryNameNepali': 'माया अधिकारी',
+          'gender': 'FEMALE',
+          'livingStatus': 'LIVING',
+          'children': familyChildren,
+        });
+      case '/genealogy/people/p-maya/tree':
+        return jsonResponse(tree ??
+            {
+              'id': 'p-maya',
+              'nameEnglish': 'Maya Adhikari',
+              'nameNepali': 'माया अधिकारी',
+              'gender': 'FEMALE',
+              'livingStatus': 'LIVING',
+              'spouses': const [],
+              'children': const [],
+              'ancestors': const [],
+              'hasMoreAncestors': true,
+              'hasMoreDescendants': false,
+            });
+      case '/life/birthdays/upcoming':
+        return jsonResponse(
+            {'enabled': birthdaysEnabled, 'items': birthdays});
+      case '/calendar/events':
+        return jsonResponse(events);
+      case '/genealogy/link-requests':
+        return jsonResponse(linkRequests);
+      case '/notifications/broadcasts':
+        return jsonResponse(broadcasts);
+      case '/cultural/content/published':
+        return jsonResponse(culture);
+      case '/community/posts':
+        if (request.url.queryParameters['cursor'] != null) {
+          return jsonResponse({'items': postsPage2, 'nextCursor': null});
+        }
+        return jsonResponse({
+          'items': postsPage1,
+          'nextCursor': nextCursor,
+        });
+      case '/chat/conversations':
+        if (request.method == 'POST') {
+          return jsonResponse({
+            'id': 'conv-1',
+            'type': 'DIRECT',
+            'title': 'Hari Adhikari',
+            'isParticipant': true,
+          }, 201);
+        }
+        return jsonResponse([
+          {'id': 'conv-1', 'type': 'DIRECT', 'unreadCount': 2},
+        ]);
+    }
+
+    if (request.url.path.endsWith('/rsvp') && request.method == 'POST') {
+      rsvpCalls.add('${request.url.path}:${request.body}');
+      return jsonResponse({'success': true}, rsvpStatus);
+    }
+    if (request.url.path.endsWith('/like') && request.method == 'PUT') {
+      return jsonResponse({'success': true}, postLikeStatus);
+    }
+    return jsonResponse([]);
+  }
+
+  GenealogyApiService api({MemoryLastSeenStore? lastSeenStore}) {
+    final api = _NoSocketApi(
+      sessionStore: MemorySessionStore(),
+      chatOutboxStore: MemoryChatOutboxStore(),
+      lastSeenStore: lastSeenStore ?? MemoryLastSeenStore(),
+      client: MockClient(handle),
+    );
+    api.setAuthToken(_jwt('u-maya'));
+    return api;
+  }
+}
+
+void main() {
+  group('Pure builder rules', () {
+    test('Needs your reply excludes answered, private, and past events', () {
+      final items = buildNeedsReply(
+        upcomingDates: [
+          _event(id: 'past', title: 'Past', daysAway: -1),
+          _event(id: 'gone', title: 'Answered', daysAway: 2, myRsvp: 'GOING'),
+          _event(
+            id: 'priv',
+            title: 'Private',
+            daysAway: 2,
+            isPrivate: true,
+          ),
+          _event(id: 'open1', title: 'Open 1', daysAway: 1, myRsvp: 'INVITED'),
+          _event(id: 'open2', title: 'Open 2', daysAway: 3),
+          _event(id: 'open3', title: 'Open 3', daysAway: 5),
+        ],
+        incomingLinkRequests: const [
+          LinkRequest(
+            id: 'lr-1',
+            parentPersonId: 'p-me',
+            childPersonId: 'p-child',
+            childName: 'Nisha',
+            viewerSide: 'parent',
+            parentRole: 'BIOLOGICAL',
+            status: 'proposed',
+            viewerAccepted: false,
+          ),
+          LinkRequest(
+            id: 'lr-done',
+            parentPersonId: 'p-me',
+            childPersonId: 'p-child2',
+            viewerSide: 'parent',
+            parentRole: 'BIOLOGICAL',
+            status: 'committed',
+            viewerAccepted: true,
+          ),
+        ],
+        outgoingLinkRequests: const [],
+        closeFamily: [_person('p-child', 'Nisha', 'निशा')],
+        nepali: false,
+      );
+      expect(items.map((i) => i.id), ['open1', 'open2', 'open3', 'lr-1']);
+    });
+
+    test('groups by day in Nepal time (UTC+05:45)', () {
+      // 2026-12-23T18:20:00Z == 2026-12-24 00:05 NPT (Today!)
+      // 2026-12-23T18:00:00Z == 2026-12-23 23:45 NPT (Yesterday!)
+      final built = buildHomeFeed(
+        posts: [
+          {
+            ..._post('today-npt'),
+            'createdAt': '2026-12-23T18:20:00Z',
+          },
+          {
+            ..._post('yesterday-npt'),
+            'createdAt': '2026-12-23T18:00:00Z',
+          },
+          {
+            ..._post('this-week'),
+            'createdAt': _now.subtract(const Duration(days: 4)).toIso8601String(),
+          },
+          {
+            ..._post('older'),
+            'createdAt': _now.subtract(const Duration(days: 9)).toIso8601String(),
+          },
+        ],
+        upcomingDates: const [],
+        notices: const [],
+        confirmedLinks: const [],
+        cultureArticles: const [],
+        elderQuestion: null,
+        treeGap: null,
+        closeFamily: const [],
+        now: _now,
+      );
+      expect(
+        built.thisWeekGroups.map((g) => g.bucket),
+        [HomeDayBucket.today, HomeDayBucket.yesterday, HomeDayBucket.thisWeek],
+      );
+      expect(built.thisWeekGroups[0].items.single.id, 'today-npt');
+      expect(built.thisWeekGroups[1].items.single.id, 'yesterday-npt');
+      expect(built.thisWeekGroups[2].items.single.id, 'this-week');
+      expect(built.olderGroups.single.items.single.id, 'older');
+    });
+
+    test('closest relatives come first inside the same day', () {
+      final built = buildHomeFeed(
+        posts: [
+          _post('distant-newer',
+              authorEn: 'Distant Cousin',
+              authorNe: 'टाढाको आफन्त',
+              ago: const Duration(minutes: 10)),
+          _post('close-older',
+              authorEn: 'Hari Adhikari', ago: const Duration(hours: 3)),
+        ],
+        upcomingDates: const [],
+        notices: const [],
+        confirmedLinks: const [],
+        cultureArticles: const [],
+        elderQuestion: null,
+        treeGap: null,
+        closeFamily: [_person('p-hari', 'Hari Adhikari', 'हरि अधिकारी')],
+        now: _now,
+      );
+      expect(
+        built.thisWeekGroups.single.items.map((i) => i.id),
+        ['close-older', 'distant-newer'],
+      );
+    });
+
+    test('joins multiple notices and confirmed links within the same day', () {
+      final built = buildHomeFeed(
+        posts: const [],
+        upcomingDates: const [],
+        notices: [
+          HomeNotice(id: 'n1', title: 'Notice 1', createdAt: _now),
+          HomeNotice(id: 'n2', title: 'Notice 2', createdAt: _now),
+        ],
+        confirmedLinks: [
+          ConfirmedLinkItem(
+            id: 'l1',
+            linkRequest: const LinkRequest(
+              id: 'l1',
+              parentPersonId: 'p-me',
+              childPersonId: 'p-1',
+              viewerSide: 'parent',
+              parentRole: 'BIOLOGICAL',
+              status: 'committed',
+              viewerAccepted: true,
+            ),
+            otherNameEnglish: 'Rohan',
+            otherNameNepali: 'रोहन',
+            confirmedAt: _now,
+            isCloseFamily: true,
+          ),
+          ConfirmedLinkItem(
+            id: 'l2',
+            linkRequest: const LinkRequest(
+              id: 'l2',
+              parentPersonId: 'p-me',
+              childPersonId: 'p-2',
+              viewerSide: 'parent',
+              parentRole: 'BIOLOGICAL',
+              status: 'committed',
+              viewerAccepted: true,
+            ),
+            otherNameEnglish: 'Nisha',
+            otherNameNepali: 'निशा',
+            confirmedAt: _now,
+            isCloseFamily: true,
+          ),
+        ],
+        cultureArticles: const [],
+        elderQuestion: null,
+        treeGap: null,
+        closeFamily: const [],
+        now: _now,
+      );
+      final kinds = built.thisWeekGroups.single.items.map((i) => i.kind).toList();
+      expect(kinds, [
+        HomeFeedItemKind.confirmedLinkGroup,
+        HomeFeedItemKind.noticeGroup,
+      ]);
+      expect(built.thisWeekGroups.single.items[0].confirmedLinks!.length, 2);
+      expect(built.thisWeekGroups.single.items[1].notices!.length, 2);
+    });
+
+    test('never places two culture/question items in a row and caps at 1 per 4 family items', () {
+      final built = buildHomeFeed(
+        posts: [
+          for (var i = 0; i < 8; i++)
+            _post('p-$i', ago: Duration(minutes: i + 1)),
+        ],
+        upcomingDates: const [],
+        notices: const [],
+        confirmedLinks: const [],
+        cultureArticles: [_article('c-1'), _article('c-2'), _article('c-3')],
+        elderQuestion: _sampleQuestion,
+        treeGap: null,
+        closeFamily: const [],
+        now: _now,
+      );
+      final items = built.allThisWeekItems;
+      final extras = items.where((i) => i.isExtra).toList();
+      final family = items.where((i) => i.isFamilyItem).toList();
+      expect(family.length, 8);
+      expect(extras.length, lessThanOrEqualTo(family.length ~/ 4));
+      expect(extras.length, 2);
+      for (var i = 1; i < items.length; i++) {
+        expect(items[i].isExtra && items[i - 1].isExtra, isFalse,
+            reason: 'Two culture/question items in a row at index $i');
+      }
+    });
+
+    test('nothing happening moves question to top and never puts two extras in a row', () {
+      final built = buildHomeFeed(
+        posts: const [],
+        upcomingDates: const [],
+        notices: const [],
+        confirmedLinks: const [],
+        cultureArticles: [_article('c-1')],
+        elderQuestion: _sampleQuestion,
+        treeGap: const TreeGapPrompt(
+          gapId: 'parents:p-anil',
+          personId: 'p-anil',
+          nameEnglish: 'Anil',
+          nameNepali: 'अनिल',
+        ),
+        closeFamily: const [],
+        now: _now,
+      );
+      expect(built.nothingHappening, isTrue);
+      final kinds = built.allThisWeekItems.map((i) => i.kind).toList();
+      expect(kinds, [
+        HomeFeedItemKind.elderQuestion,
+        HomeFeedItemKind.treeGap,
+        HomeFeedItemKind.culture,
+      ]);
+
+      // Without a separator (no tree gap), only 1 extra is shown.
+      final noGap = buildHomeFeed(
+        posts: const [],
+        upcomingDates: const [],
+        notices: const [],
+        confirmedLinks: const [],
+        cultureArticles: [_article('c-1')],
+        elderQuestion: _sampleQuestion,
+        treeGap: null,
+        closeFamily: const [],
+        now: _now,
+      );
+      expect(noGap.allThisWeekItems.map((i) => i.kind).toList(), [
+        HomeFeedItemKind.elderQuestion,
+      ]);
+    });
+
+    test('tree gap respects 30-day dismissal and hasMoreAncestors', () {
+      final tree = TreeNode(
+        id: 'p-maya',
+        nameNepali: 'माया',
+        nameEnglish: 'Maya',
+        gender: Gender.female,
+        livingStatus: LivingStatus.living,
+        hasMoreAncestors: true,
+        spouses: [
+          TreeNode(
+            id: 'p-anil',
+            nameNepali: 'अनिल',
+            nameEnglish: 'Anil',
+            gender: Gender.male,
+            livingStatus: LivingStatus.living,
+          ),
+        ],
+      );
+      final found = findTreeGap(tree: tree, dismissedUntilMs: const {}, now: _now);
+      expect(found?.personId, 'p-anil');
+
+      final hidden = findTreeGap(
+        tree: tree,
+        dismissedUntilMs: {
+          'parents:p-anil': _now.add(const Duration(days: 30)).millisecondsSinceEpoch,
+        },
+        now: _now,
+      );
+      expect(hidden, isNull);
+
+      final expired = findTreeGap(
+        tree: tree,
+        dismissedUntilMs: {
+          'parents:p-anil': _now.subtract(const Duration(seconds: 1)).millisecondsSinceEpoch,
+        },
+        now: _now,
+      );
+      expect(expired?.personId, 'p-anil');
+    });
+
+    test('scales cleanly with 3, 30, and 300 relatives', () {
+      for (final count in [3, 30, 300]) {
+        final close = [
+          for (var i = 0; i < count; i++)
+            _person('p-$i', 'Relative $i', 'आफन्त $i'),
+        ];
+        final built = buildHomeFeed(
+          posts: [
+            for (var i = 0; i < (count < 10 ? count : 10); i++)
+              _post('post-$i', authorEn: 'Relative $i'),
+          ],
+          upcomingDates: const [],
+          notices: [
+            for (var i = 0; i < 4; i++)
+              HomeNotice(id: 'n-$i', title: 'Notice $i', createdAt: _now),
+          ],
+          confirmedLinks: const [],
+          cultureArticles: [_article('c-1')],
+          elderQuestion: _sampleQuestion,
+          treeGap: null,
+          closeFamily: close,
+          now: _now,
+        );
+        final items = built.allThisWeekItems;
+        for (var i = 1; i < items.length; i++) {
+          expect(items[i].isExtra && items[i - 1].isExtra, isFalse);
+        }
+        expect(
+          items.where((i) => i.kind == HomeFeedItemKind.noticeGroup).length,
+          1,
+        );
+      }
+    });
+  });
+
+  group('Weak internet and lastSeen privacy', () {
+    test('caches safe feed endpoints and never caches messages', () {
+      expect(keepsLastSeen('/community/posts?limit=10'), isTrue);
+      expect(keepsLastSeen('/genealogy/link-requests'), isTrue);
+      expect(keepsLastSeen('/notifications/broadcasts'), isTrue);
+      expect(keepsLastSeen('/cultural/content/published'), isTrue);
+      expect(keepsLastSeen('/chat/conversations'), isFalse);
+      expect(keepsLastSeen('/chat/conversations/abc/messages'), isFalse);
+      expect(
+        lastSeenCopy('/chat/conversations/abc/messages', [
+          {'content': 'private message'}
+        ]),
+        isNull,
+      );
+      final scrubbed = lastSeenCopy('/community/posts?limit=10', {
+        'items': [
+          {'id': '1', 'title': 'Hi', 'contactPhone': '+9779800000000'}
+        ],
+        'nextCursor': null,
+      }) as Map;
+      expect((scrubbed['items'] as List).first.containsKey('contactPhone'),
+          isFalse);
+    });
+  });
+
+  group('HomeDashboard widget integration', () {
+    testWidgets('shows blocks, max 2 needs-reply + See all, composer audience, footer, and hides empty culture/question', (tester) async {
+      final backend = _FakeBackend()
+        ..events = [
+          {
+            'id': 'e-1',
+            'title': 'Gathering',
+            'startsAt': '2026-12-26T04:15:00Z',
+            'audienceScope': 'COMMUNITY',
+            'lifecycleState': 'ACTIVE',
+            'myRsvp': 'INVITED',
+            'createdAt': _now.toIso8601String(),
+          },
+          {
+            'id': 'e-2',
+            'title': 'Lunch',
+            'startsAt': '2026-12-27T04:15:00Z',
+            'audienceScope': 'COMMUNITY',
+            'lifecycleState': 'ACTIVE',
+            'myRsvp': null,
+            'createdAt': _now.toIso8601String(),
+          },
+          {
+            'id': 'e-3',
+            'title': 'Tea',
+            'startsAt': '2026-12-28T04:15:00Z',
+            'audienceScope': 'COMMUNITY',
+            'lifecycleState': 'ACTIVE',
+            'myRsvp': 'INVITED',
+            'createdAt': _now.toIso8601String(),
+          },
+        ]
+        ..postsPage1 = [_post('p-1', title: 'Morning walk')]
+        ..postsPage2 = [
+          _post('p-old', title: 'Old autumn photo', ago: const Duration(days: 12))
+        ]
+        ..nextCursor = 'cursor-2';
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      final verticalScroll = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      // Needs your reply caps at 2 and shows See all.
+      expect(find.text('Needs your reply'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-needs-reply-see-all')), findsOneWidget);
+      // Audience disclosure on writing box.
+      await tester.scrollUntilVisible(
+        find.text('Everyone in your family branch will see this.'),
+        200,
+        scrollable: verticalScroll,
+      );
+      expect(
+        find.text('Everyone in your family branch will see this.'),
+        findsOneWidget,
+      );
+      // No culture articles, no elder question invented.
+      expect(find.text('Culture'), findsNothing);
+      expect(find.text('Ask an elder'), findsNothing);
+      // Scroll to footer and load older news.
+      final seeOlder = find.byKey(const ValueKey('home-see-older-news'));
+      await tester.scrollUntilVisible(seeOlder, 300, scrollable: verticalScroll);
+      await tester.ensureVisible(seeOlder);
+      await tester.pumpAndSettle();
+      expect(find.text('You have seen this week’s news'), findsOneWidget);
+      await tester.tap(seeOlder);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Old autumn photo'), 300, scrollable: verticalScroll);
+      expect(find.text('Old autumn photo'), findsOneWidget);
+
+      // Answering event e-3 (in the feed, not already in Needs your reply top 2) removes it.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('feed-rsvp-going-e-3')),
+        -300,
+        scrollable: verticalScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('feed-rsvp-going-e-3')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('feed-event-e-3')), findsNothing);
+      expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
+    });
+
+    testWidgets('unlinked user never requests /community/posts and shows While you wait + culture', (tester) async {
+      final backend = _FakeBackend()
+        ..linked = false
+        ..culture = [
+          {
+            'id': 'cult-1',
+            'title_nepali': 'पुरानो मन्दिर',
+            'title_english': 'A temple on the hill',
+            'content_nepali': 'कथा',
+            'content_english': 'Story text here.',
+            'provenance': 'Archive',
+            'published_at': _now.toIso8601String(),
+          },
+        ];
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        now: () => _now,
+        elderQuestionSource: _FakeElderQuestionSource(_sampleQuestion),
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+        onFindFamily: () {},
+        onTurnOnAlerts: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      expect(
+        backend.requestedPaths.any((p) => p.contains('/community/posts')),
+        isFalse,
+      );
+      expect(find.text('Find yourself in the family tree'), findsOneWidget);
+      expect(find.text('While you wait'), findsOneWidget);
+      expect(find.text('Add your photo'), findsOneWidget);
+      expect(find.text('Turn on alerts'), findsOneWidget);
+      expect(find.text('A temple on the hill'), findsOneWidget);
+      expect(find.text('Ask at home tonight'), findsOneWidget);
+    });
+
+    testWidgets('shows cached feed with stale notice when offline', (tester) async {
+      final store = MemoryLastSeenStore();
+      final backend = _FakeBackend()
+        ..postsPage1 = [_post('p-cached', title: 'Saved family news')];
+      final onlineApi = backend.api(lastSeenStore: store);
+      addTearDown(onlineApi.dispose);
+
+      // Warm cache while online.
+      await onlineApi.getMyProfile();
+      await onlineApi.requestJson('/community/posts?limit=10');
+
+      // Now go offline.
+      backend.offline = true;
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: onlineApi,
+        useSliverList: true,
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('home-stale')), findsOneWidget);
+      final verticalScroll = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(find.text('Saved family news'), 300,
+          scrollable: verticalScroll);
+      expect(find.text('Saved family news'), findsOneWidget);
+    });
+
+    testWidgets('dismisses tree gap with Not now for 30 days', (tester) async {
+      final gapStore = MemoryTreeGapDismissalStore();
+      final backend = _FakeBackend()
+        ..tree = {
+          'id': 'p-maya',
+          'nameEnglish': 'Maya',
+          'nameNepali': 'माया',
+          'gender': 'FEMALE',
+          'livingStatus': 'LIVING',
+          'hasMoreAncestors': true,
+          'spouses': [
+            {
+              'id': 'p-anil',
+              'nameEnglish': 'Anil',
+              'nameNepali': 'अनिल',
+              'gender': 'MALE',
+              'livingStatus': 'LIVING',
+            },
+          ],
+        };
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        treeGapStore: gapStore,
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      final dismiss =
+          find.byKey(const ValueKey('feed-tree-gap-dismiss-parents:p-anil'));
+      final verticalScroll = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(dismiss, 300, scrollable: verticalScroll);
+      expect(find.text('Who were Anil’s parents?'), findsOneWidget);
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Who were Anil’s parents?'), findsNothing);
+      expect(gapStore.dismissals['parents:p-anil'], isNotNull);
+    });
+
+    testWidgets('lazy list does not request offscreen post images until scrolled near', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final backend = _FakeBackend()
+        ..postsPage1 = [
+          for (var i = 0; i < 8; i++)
+            _post(
+              'img-$i',
+              title: 'Photo story $i',
+              content: 'Long fictional paragraph ' * 12,
+              mediaAssetId: 'asset-$i',
+              ago: Duration(minutes: i + 1),
+            ),
+        ];
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      // The last post is far below the fold, so its photo must not be fetched yet.
+      expect(
+        backend.mediaRequests.any((p) => p.contains('asset-7')),
+        isFalse,
+      );
+      final verticalScroll = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(find.text('Photo story 7'), 500,
+          scrollable: verticalScroll);
+      await tester.pumpAndSettle();
+      expect(
+        backend.mediaRequests.any((p) => p.contains('asset-7')),
+        isTrue,
+      );
+    });
+
+    testWidgets('fits 320px at 2x text in English and Nepali, light and dark', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      for (final locale in const [Locale('en'), Locale('ne')]) {
+        for (final theme in [AppTheme.light, AppTheme.dark]) {
+          final backend = _FakeBackend()
+            ..events = [
+              {
+                'id': 'e-1',
+                'title': 'Family gathering in Bhaktapur',
+                'startsAt': '2026-12-25T04:15:00Z',
+                'audienceScope': 'COMMUNITY',
+                'lifecycleState': 'ACTIVE',
+                'myRsvp': 'INVITED',
+                'createdAt': _now.toIso8601String(),
+              },
+            ]
+            ..postsPage1 = [_post('p-1', title: 'Old photos')]
+            ..broadcasts = [
+              {
+                'id': 'bc-1',
+                'title': 'Bring old photographs',
+                'createdAt': _now.toIso8601String(),
+              },
+            ]
+            ..culture = [
+              {
+                'id': 'c-1',
+                'title_nepali': 'हाम्रो गाउँको कथा',
+                'title_english': 'Our village story',
+                'content_nepali': 'कथा',
+                'content_english': 'A short story from the archive.',
+                'provenance': 'Archive',
+                'published_at': _now.toIso8601String(),
+              },
+            ];
+          final api = backend.api();
+          addTearDown(api.dispose);
+
+          await tester.pumpWidget(_wrap(
+            HomeDashboard(
+              api: api,
+              useSliverList: true,
+              elderQuestionSource: _FakeElderQuestionSource(_sampleQuestion),
+              now: () => _now,
+              directory: const [],
+              onPerson: (_) {},
+              onTree: (_) {},
+              onCalendar: () {},
+              onNotices: () {},
+              onCulture: () {},
+              onProfile: () {},
+            ),
+            locale: locale,
+            theme: theme,
+            textScale: 2.0,
+          ));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      }
+    });
+
+    testWidgets('Ask an elder opens direct chat with question draft', (tester) async {
+      final backend = _FakeBackend()
+        ..familyChildren = [
+          {
+            'id': 'rel-1',
+            'personId': 'p-hari',
+            'parentType': 'BIOLOGICAL',
+            'person': {
+              'id': 'p-hari',
+              'primaryNameEnglish': 'Hari Adhikari',
+              'primaryNameNepali': 'हरि अधिकारी',
+              'gender': 'MALE',
+              'livingStatus': 'LIVING',
+            },
+          },
+        ];
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
+        api: api,
+        useSliverList: true,
+        elderQuestionSource: _FakeElderQuestionSource(_sampleQuestion),
+        now: () => _now,
+        directory: const [],
+        onPerson: (_) {},
+        onTree: (_) {},
+        onCalendar: () {},
+        onNotices: () {},
+        onCulture: () {},
+        onProfile: () {},
+      )));
+      await tester.pumpAndSettle();
+
+      final ask = find.text('Ask Hari');
+      final verticalScroll = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(ask, 300, scrollable: verticalScroll);
+      await tester.ensureVisible(ask);
+      await tester.pumpAndSettle();
+      await tester.tap(ask);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatConversationScreen), findsOneWidget);
+      final field = tester.widget<TextField>(find.descendant(
+        of: find.byType(ChatConversationScreen),
+        matching: find.byType(TextField),
+      ));
+      expect(field.controller!.text, _sampleQuestion.questionEn);
+    });
+  });
+}

@@ -266,6 +266,64 @@ void main() {
   for (final code in const ['en', 'ne']) {
     final locale = Locale(code);
 
+    for (final (shotName, scenario) in const [
+      ('70-home-feed-normal', GalleryHomeScenario.feedNormal),
+      ('71-home-feed-few', GalleryHomeScenario.feedFewRelatives),
+      ('72-home-feed-quiet', GalleryHomeScenario.feedNothingHappening),
+      ('73-home-feed-new', GalleryHomeScenario.feedNewUser),
+      ('74-home-feed-weak', GalleryHomeScenario.feedWeakInternet),
+    ]) {
+      _registerShot(
+        name: shotName,
+        code: code,
+        homeScenario: scenario,
+        draw: (tester, fixture, api) async {
+          if (scenario == GalleryHomeScenario.feedWeakInternet) {
+            await api.getMyProfile();
+            await api.getCalendarEvents();
+            await api.requestJson('/genealogy/people/${GalleryFixture.mePersonId}');
+            await api.requestJson('/genealogy/link-requests');
+            await api.requestJson('/community/posts?limit=10');
+            await api.requestJson('/notifications/broadcasts');
+            await api.requestJson('/cultural/content/published');
+            fixture.offline = true;
+          }
+          await tester.pumpWidget(
+            _galleryShell(
+              PersonSearchScreen(
+                apiService: api,
+                onLanguageSelected: (_) {},
+                onEnablePush: () async => true,
+              ),
+              locale: locale,
+            ),
+          );
+          await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+        },
+      );
+    }
+
+    _registerShot(
+      name: '70b-home-feed-normal-scrolled',
+      code: code,
+      homeScenario: GalleryHomeScenario.feedNormal,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(
+          _galleryShell(
+            PersonSearchScreen(
+              apiService: api,
+              onLanguageSelected: (_) {},
+            ),
+            locale: locale,
+          ),
+        );
+        await _precacheAssets(tester, const ['assets/heritage/temple.jpg']);
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -680));
+        await tester.pumpAndSettle();
+      },
+    );
+
     _registerShot(
       name: '01-welcome',
       code: code,
