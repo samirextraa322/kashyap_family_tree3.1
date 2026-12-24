@@ -334,4 +334,42 @@ void main() {
       expect(find.text(name), findsOneWidget);
     }
   });
+
+  testWidgets('E7: a chosen "Puja" is never shown as a general event',
+      (tester) async {
+    await _form(tester);
+    await _tap(tester, find.byKey(const ValueKey('calendar-quick-puja')));
+    await _tap(tester, find.byKey(const ValueKey('calendar-more-options')));
+    expect(find.byKey(const ValueKey('calendar-event-type')), findsNothing);
+    expect(find.textContaining('General event'), findsNothing);
+  });
+
+  testWidgets('E9: picking the date does not bring the keyboard back',
+      (tester) async {
+    await _form(tester);
+    await tester.tap(find.byKey(titleKey));
+    await tester.enterText(find.byKey(titleKey), 'Fictional puja');
+    await tester.pump();
+    bool typing() =>
+        tester.widget<EditableText>(find.descendant(
+            of: find.byKey(titleKey), matching: find.byType(EditableText)))
+        .focusNode
+        .hasFocus;
+    expect(typing(), isTrue);
+    await chooseDate(tester);
+    expect(typing(), isFalse);
+  });
+}
+
+/// The "Add event" form, open.
+Future<void> _form(WidgetTester tester) async {
+  _phone(tester);
+  final api = GenealogyApiService(
+      client: MockClient((request) async => jsonResponse([])))
+    ..setAuthToken(_token('host'));
+  addTearDown(api.dispose);
+  await tester.pumpWidget(_app(CalendarEventsScreen(apiService: api)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Add event'));
+  await tester.pumpAndSettle();
 }
