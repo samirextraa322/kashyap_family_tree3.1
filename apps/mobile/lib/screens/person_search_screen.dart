@@ -68,6 +68,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   String? _error;
   int _searchVersion = 0;
   AppTab _tab = AppTab.home;
+  bool _menuOpen = false;
   final _scaffold = GlobalKey<ScaffoldState>();
   int _unread = 0;
   int _unreadSession = -1;
@@ -392,13 +393,14 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     // Back closes the menu, then returns to Home, and leaves the app only from
     // there.
     return PopScope(
-      canPop: _tab == AppTab.home || !_shows(AppTab.home),
+      // Android asks beforehand whether Back may leave, so an open menu counts.
+      canPop: !_menuOpen && (_tab == AppTab.home || !_shows(AppTab.home)),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final scaffold = _scaffold.currentState;
         if (scaffold?.isDrawerOpen == true) {
           scaffold!.closeDrawer();
-        } else {
+        } else if (_tab != AppTab.home && _shows(AppTab.home)) {
           _selectTab(AppTab.home);
         }
       },
@@ -415,6 +417,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           : null,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
+      onDrawerChanged: (open) => setState(() => _menuOpen = open),
       drawer: AppMenu(
           api: widget.apiService,
           selectedPerson: _selectedPerson,

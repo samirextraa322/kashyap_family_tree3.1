@@ -11,9 +11,16 @@ void main() {
   testWidgets('Back closes the menu, then goes Home, then leaves the app',
       (tester) async {
     var left = 0;
+    // What Android was last told: true means the app wants to hear about Back.
+    // While it is false the phone leaves the app without asking.
+    bool? hearsBack;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform, (call) async {
       if (call.method == 'SystemNavigator.pop') left++;
+      if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+        hearsBack = call.arguments as bool;
+      }
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger
@@ -38,13 +45,15 @@ void main() {
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
+    expect(hearsBack, isTrue);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
     expect(left, 0);
+    expect(hearsBack, isFalse);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(left, 1);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
