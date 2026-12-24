@@ -46,7 +46,7 @@ describe('MSG-03 chat attachments through the upload-intent pipeline (real Postg
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();if(storage)await files.rm(storage,{recursive:true,force:true});if(oldStorage===undefined)delete process.env.STORAGE_PATH;else process.env.STORAGE_PATH=oldStorage;});
  const http=()=>request(app.getHttpServer());
  const intent=(u:any,conv:string,mimeType='image/png',byteSize=pngBytes.length)=>http().post(`/chat/conversations/${conv}/attachment-intents`).set('Authorization',auth(u)).send({mimeType,byteSize});
- const put=(u:any,target:string,bytes:Buffer,type='image/png')=>http().put(target.replace('/api/v1','')).set('Authorization',auth(u)).set('Content-Type',type).send(bytes);
+ const put=(u:any,target:string,bytes:Buffer,type='image/png')=>http().put(target).set('Authorization',auth(u)).set('Content-Type',type).send(bytes);
  const attach=(u:any,conv:string,intentId:string,clientMessageId=randomUUID())=>http().post(`/chat/conversations/${conv}/attachments`).set('Authorization',auth(u)).send({content:'Fictional attachment',clientMessageId,intentId});
  async function ready(u:any,conv:string,bytes=pngBytes,type='image/png'){
   const made=(await intent(u,conv,type,bytes.length).expect(201)).body;
@@ -106,16 +106,16 @@ describe('MSG-03 chat attachments through the upload-intent pipeline (real Postg
  it('lets a current participant download through a short-lived signed URL, and nobody else',async()=>{
   const issued=await http().get(`/chat/conversations/${group}/messages/${message.id}/attachment-url`).set('Authorization',auth(reader)).expect(200);
   const ttl=new Date(issued.body.expiresAt).getTime()-Date.now();expect(ttl).toBeGreaterThan(0);expect(ttl).toBeLessThanOrEqual(300_000);
-  const file=await http().get(issued.body.url.replace('/api/v1','')).set('Authorization',auth(reader)).expect(200);
+  const file=await http().get(issued.body.url).set('Authorization',auth(reader)).expect(200);
   expect(file.body).toEqual(pngBytes);expect(file.headers['cache-control']).toBe('private, no-store');
-  await http().get(issued.body.url.replace('/api/v1','')).expect(401);
-  await http().get(issued.body.url.replace('/api/v1','')).set('Authorization',auth(author)).expect(403);
-  await http().get(issued.body.url.replace('/api/v1','').replace(/sig=[a-f0-9]/,'sig=0')).set('Authorization',auth(reader)).expect(403);
+  await http().get(issued.body.url).expect(401);
+  await http().get(issued.body.url).set('Authorization',auth(author)).expect(403);
+  await http().get(issued.body.url.replace(/sig=[a-f0-9]/,'sig=0')).set('Authorization',auth(reader)).expect(403);
   await http().get(`/chat/conversations/${group}/messages/${message.id}/attachment-url`).set('Authorization',auth(outsider)).expect(404);
   await http().get(`/chat/conversations/${group}/messages/${randomUUID()}/attachment-url`).set('Authorization',auth(reader)).expect(404);
   // a link issued before removal stops working at once
   const info=await chat.info(group,author);await chat.removeMember(group,reader.id,author,{version:info.version});
-  await http().get(issued.body.url.replace('/api/v1','')).set('Authorization',auth(reader)).expect(404);
+  await http().get(issued.body.url).set('Authorization',auth(reader)).expect(404);
   await http().get(`/chat/conversations/${group}/messages/${message.id}/attachment-url`).set('Authorization',auth(reader)).expect(404);
   await intent(reader,group).expect(404);
  });

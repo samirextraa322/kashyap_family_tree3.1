@@ -68,12 +68,12 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
     const upload = await profile.uploadPhoto(owner.id, 'image/png',
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6SAAAAABJRU5ErkJggg==');
     assetId = upload.assetId;
-    signedProfile = upload.url.replace('/api/v1', '');
+    signedProfile = upload.url;
     const claim = await module.get(ClaimsService).submitClaim(owner.id, {
       targetPersonId: person.id, relationshipDescription: 'Fictional HTTP evidence fixture', statementOfTruth: true,
       evidenceAttachments: [{ mediaAssetId: assetId, documentType: 'family_photo' }],
     });
-    signedEvidence = claim.evidenceAttachments[0].mediaUrl!.replace('/api/v1', '');
+    signedEvidence = claim.evidenceAttachments[0].mediaUrl!;
     claimId = claim.id;
   });
 
@@ -86,7 +86,7 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
   });
 
   it('rejects central authority on alternate evidence routes, including valid signed and processing URLs', async () => {
-    const signed = profile.generateSignedMediaUrl(assetId, central.id).replace('/api/v1', '');
+    const signed = profile.generateSignedMediaUrl(assetId, central.id);
     for (const url of [`/claims/evidence/${assetId}`, `/profile/media/${assetId}`,
       `/me/media/${assetId}`, `/profile/media/${assetId}?variant=display`, signed,
       `/profile/media/${assetId}/processing`]) {
@@ -124,10 +124,10 @@ describe('Private media HTTP authorization (real sessions/PostgreSQL; test scann
     const action = (await request(app.getHttpServer()).post(`/claims/${claimId}/correction-request`)
       .set('Authorization', `Bearer ${reviewer.token}`)
       .send({notes: 'Please clarify this synthetic relationship'}).expect(201)).body;
-    const actionUrl = action.evidenceAttachments[0].mediaUrl.replace('/api/v1', '');
+    const actionUrl = action.evidenceAttachments[0].mediaUrl;
     expect(new URL(actionUrl, 'https://synthetic.invalid').searchParams.get('user')).toBe(reviewer.id);
     await request(app.getHttpServer()).get(actionUrl).set('Authorization', `Bearer ${reviewer.token}`).expect(200);
-    const signed = detail.evidenceAttachments[0].mediaUrl.replace('/api/v1', '');
+    const signed = detail.evidenceAttachments[0].mediaUrl;
     expect(new URL(signed, 'https://synthetic.invalid').searchParams.get('user')).toBe(reviewer.id);
     await request(app.getHttpServer()).get(signed).set('Authorization', `Bearer ${reviewer.token}`).expect(200);
     await request(app.getHttpServer()).get(signed).set('Authorization', `Bearer ${owner.token}`).expect(403);

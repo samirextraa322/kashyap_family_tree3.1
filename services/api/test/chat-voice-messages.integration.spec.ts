@@ -46,7 +46,7 @@ describe('voice messages in chat (real PostgreSQL)',()=>{
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();if(storage)await files.rm(storage,{recursive:true,force:true});if(oldStorage===undefined)delete process.env.STORAGE_PATH;else process.env.STORAGE_PATH=oldStorage;});
  const http=()=>request(app.getHttpServer());
  const intent=(u:any,conv:string,body:object={})=>http().post(`/chat/conversations/${conv}/attachment-intents`).set('Authorization',auth(u)).send({mimeType:'audio/mp4',byteSize:voice.length,durationSeconds:42,...body});
- const put=(u:any,target:string,bytes:Buffer)=>http().put(target.replace('/api/v1','')).set('Authorization',auth(u)).set('Content-Type','audio/mp4').send(bytes);
+ const put=(u:any,target:string,bytes:Buffer)=>http().put(target).set('Authorization',auth(u)).set('Content-Type','audio/mp4').send(bytes);
  const attach=(u:any,conv:string,intentId:string,clientMessageId=randomUUID())=>http().post(`/chat/conversations/${conv}/attachments`).set('Authorization',auth(u)).send({content:'Voice message',clientMessageId,intentId});
  async function ready(u:any,conv:string){const made=(await intent(u,conv).expect(201)).body;await put(u,made.upload.url,voice).expect(200);return made.intentId as string;}
  it('sends, lists and downloads a voice message with its length, never through image processing',async()=>{

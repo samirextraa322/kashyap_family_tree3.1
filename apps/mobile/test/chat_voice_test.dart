@@ -26,7 +26,7 @@ Future<_Page> _open(WidgetTester tester,
     if (reply != null) return reply(request);
     final path = request.url.path;
     if (path.endsWith('/attachment-intents')) {
-      return http.Response(jsonEncode({'intentId': 'intent-1', 'upload': {'url': '/api/v1/chat/attachment-uploads/intent-1?expires=1&sig=abc'}}), 201);
+      return http.Response(jsonEncode({'intentId': 'intent-1', 'upload': {'url': '/chat/attachment-uploads/intent-1?expires=1&sig=abc'}}), 201);
     }
     if (request.method == 'PUT') return http.Response('{}', 200);
     if (path.endsWith('/attachment')) return http.Response.bytes([9, 9, 9], 200);

@@ -68,7 +68,7 @@ export class ClaimsService {
     const payload = claimantUserId ? `${mediaAssetId}:${claimantUserId}:${expiresAt}` : `${mediaAssetId}:${expiresAt}`;
     const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     const userParam = claimantUserId ? `&user=${claimantUserId}` : '';
-    return `/api/v1/claims/evidence/${mediaAssetId}?expires=${expiresAt}${userParam}&sig=${sig}`;
+    return `/claims/evidence/${mediaAssetId}?expires=${expiresAt}${userParam}&sig=${sig}`;
   }
 
   private async validateEvidenceAttachments(

@@ -68,7 +68,7 @@ export class ChatAttachmentUploadsService {
     const signature = this.sign('chat-upload', [intent.id, user.id, mimeType, String(byteSize)], expires);
     return {
       intentId: intent.id, maxBytes, expiresAt: expiresAt.toISOString(),
-      upload: { method: 'PUT', url: `/api/v1/chat/attachment-uploads/${intent.id}?expires=${expires}&sig=${signature}`, headers: { 'Content-Type': mimeType } },
+      upload: { method: 'PUT', url: `/chat/attachment-uploads/${intent.id}?expires=${expires}&sig=${signature}`, headers: { 'Content-Type': mimeType } },
     };
   }
 
@@ -171,7 +171,7 @@ export class ChatAttachmentUploadsService {
     const expires = Math.floor(Date.now() / 1000) + DOWNLOAD_TTL_SECONDS;
     const signature = this.sign('chat-download', [conversationId, messageId, user.id, variant], expires);
     const query = `variant=${encodeURIComponent(variant)}&expires=${expires}&sig=${signature}`;
-    return { url: `/api/v1/chat/conversations/${conversationId}/messages/${messageId}/attachment-signed?${query}`, expiresAt: new Date(expires * 1000).toISOString() };
+    return { url: `/chat/conversations/${conversationId}/messages/${messageId}/attachment-signed?${query}`, expiresAt: new Date(expires * 1000).toISOString() };
   }
 
   /** Verifies a signed read target. Access is re-evaluated at use, so removal or a block ends it at once. */

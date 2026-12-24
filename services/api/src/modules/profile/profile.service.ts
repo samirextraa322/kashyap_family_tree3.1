@@ -627,7 +627,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const expiresAt = Math.floor(Date.now() / 1000) + expiresInSec;
     const payload = `${assetId}:${userId}:${expiresAt}`;
     const hmac = crypto.createHmac('sha256', this.hmacSecret).update(payload).digest('hex');
-    return `/api/v1/profile/media/${assetId}?expires=${expiresAt}&user=${userId}&sig=${hmac}`;
+    return `/profile/media/${assetId}?expires=${expiresAt}&user=${userId}&sig=${hmac}`;
   }
 
   verifySignedMediaUrl(assetId: string, userId: string, expiresAt: number, signature: string): boolean {
