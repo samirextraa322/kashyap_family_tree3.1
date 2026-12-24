@@ -1,3 +1,4 @@
+import { livingMinorSql } from '../../common/privacy/known-minor';
 import { EmailProvider } from '../auth/email/email-provider';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { getMediaHmacSecret } from '../../common/utils/media-hmac.config';
@@ -426,7 +427,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       const previousOptOut = Boolean(existing.analytics_opt_out);
       const nextOptOut = dto.analyticsOptOut !== undefined ? dto.analyticsOptOut : previousOptOut;
       const person = existing.person_id ? (await txClient.query(
-        'SELECT profile_visibility, phone_visibility, address_visibility, dob_visibility, show_in_family_line FROM persons WHERE id = $1 FOR UPDATE',
+        `SELECT profile_visibility, phone_visibility, address_visibility, dob_visibility, show_in_family_line, ${livingMinorSql('persons')} AS living_minor
+           FROM persons WHERE id = $1 FOR UPDATE`,
         [existing.person_id],
       )).rows[0] : undefined;
       if (dto.showInFamilyLine !== undefined && !person) {
@@ -446,10 +448,14 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
         addressVisibility: dto.addressVisibility ?? previous.addressVisibility,
         dobVisibility: dto.dobVisibility ?? previous.dobVisibility,
       };
+      // Holds for every known date, also while the minimum-age setting is off.
+      if (dto.showInFamilyLine
+        && (person?.living_minor || isMinor((await loadAccountBirthDate(txClient, userId)).birthDate, todayInNepal()) === true)) {
+        throw minorVisibilityLocked(['showInFamilyLine']);
+      }
       if ((await this.minorState(userId, txClient)).minor) {
         const widened = (Object.keys(MINOR_MAX_SCOPE) as MinorPrivacyField[])
           .filter(key => dto[key] !== undefined && scopeExceeds(dto[key] as VisibilityScope, MINOR_MAX_SCOPE[key]));
-        if (dto.showInFamilyLine) throw minorVisibilityLocked([...widened, 'showInFamilyLine']);
         if (widened.length) throw minorVisibilityLocked(widened);
         // Omitted fields are clamped too, so stored values never stay wider than the locked defaults.
         for (const key of Object.keys(MINOR_MAX_SCOPE) as MinorPrivacyField[]) {

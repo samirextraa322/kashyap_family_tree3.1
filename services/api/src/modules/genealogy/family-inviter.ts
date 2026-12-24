@@ -18,10 +18,10 @@ export async function familyInviterPersonId(
 ): Promise<string | null> {
   const res = await runner.query<{ issuer_person_id: string | null }>(
     `SELECT issuer_person_id FROM (
-       SELECT issuer_person_id, used_at, created_at
-         FROM access_invites
-        WHERE used_by = $1 AND status = 'used'
-          AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM user_accounts me WHERE me.id = $1 AND me.person_id IS NULL))
+       SELECT a.issuer_person_id, a.used_at, a.created_at
+         FROM access_invites a
+         JOIN user_accounts me ON me.id = a.used_by
+        WHERE a.used_by = $1 AND a.status = 'used' AND (NOT $3::boolean OR me.person_id IS NULL)
        UNION ALL
        SELECT c.issuer_person_id, u.used_at, c.created_at
          FROM family_code_uses u
