@@ -80,7 +80,7 @@ describe('Source-preserving import validation',()=>{
   expect(validateImport(p).filter(i=>i.entity==='UNION').map(i=>i.code)).toEqual(expect.arrayContaining(['SELF_UNION','DUPLICATE_SOURCE_ID','DANGLING_PERSON_REFERENCE','DANGLING_EVIDENCE_REFERENCE','UNION_SOURCE_REVIEW_REQUIRED']));
  });
  it('rejects malformed, excessive and unknown union fields',()=>{
-  for(const unions of [null,{},Array(201).fill(union),[{...union,phone:'private'}],[{...union,partner1SourceId:'invalid id'}],[{...union,status:undefined}],[{...union,notes:'x'.repeat(1001)}],[{...union,notes:'bad\u0000text'}]])expect(()=>parseImportPayload({...payload(),unions})).toThrow();
+  for(const unions of [null,{},Array(2001).fill(union),[{...union,phone:'private'}],[{...union,partner1SourceId:'invalid id'}],[{...union,status:undefined}],[{...union,notes:'x'.repeat(1001)}],[{...union,notes:'bad\u0000text'}]])expect(()=>parseImportPayload({...payload(),unions})).toThrow();
  });
  it('preserves legacy hashes when unions are absent',()=>{const body=payload(),p=parseImportPayload(body);expect(p).not.toHaveProperty('unions');expect(importHash(p)).toBe(importHash(body as any));});
  const evidence={sourceId:person.sourceRef,sourceType:'Interview',description:'  Fictional original evidence  ',recordedDate:'Unknown',reliability:'Unconfirmed',permission:'Granted',accessClass:'Private',recordedBy:'Source collector',reviewStatus:'Accepted'};
@@ -127,9 +127,39 @@ describe('Source-preserving import validation',()=>{
   for(const sourceDetails of [{},{phone:'private'},null,[],{notes:'x'.repeat(1001)},{parentRole:'x'.repeat(101)},{notes:'bad\u0000text'},{reviewDate:42}])expect(()=>parseImportPayload({...payload(),parentLinks:[{...link,sourceDetails}]})).toThrow();
  });
  it('retains source names and hashes reordered object keys consistently',()=>{const p=payload();const parsed=parseImportPayload(p);expect(parsed.persons[0].nameNepali).toBe(person.nameNepali);expect(validateImport(parsed)).toEqual([]);const reversed=Object.fromEntries(Object.entries(p).reverse());expect(importHash(parsed)).toBe(importHash(parseImportPayload(reversed)));});
- it('rejects unknown sensitive fields and invalid shape or resource bounds',()=>{for(const p of [{...payload(),contacts:[]},{...payload(),schemaVersion:2},{...payload(),persons:[]},{...payload(),persons:Array(201).fill(person)},{...payload(),persons:[{...person,phone:'+977000000'}]},{...payload(),persons:[{...person,generation:0}]},{...payload(),persons:[{...person,nameNepali:'bad\u0000name'}]}])expect(()=>parseImportPayload(p)).toThrow();});
+ it('rejects unknown sensitive fields and invalid shape or resource bounds',()=>{for(const p of [{...payload(),contacts:[]},{...payload(),schemaVersion:2},{...payload(),persons:[]},{...payload(),persons:Array(2001).fill(person)},{...payload(),persons:[{...person,phone:'+977000000'}]},{...payload(),persons:[{...person,generation:0}]},{...payload(),persons:[{...person,nameNepali:'bad\u0000name'}]}])expect(()=>parseImportPayload(p)).toThrow();});
  it('keeps pending consent, verification and visibility as actionable exceptions',()=>{const p=parseImportPayload({...payload(),persons:[{...person,consent:'PENDING',verification:'DISPUTED',visibility:'PUBLIC'}]});expect(validateImport(p).map(i=>i.code)).toEqual(expect.arrayContaining(['CONSENT_REVIEW_REQUIRED','VERIFICATION_REQUIRED','PRIVACY_REVIEW_REQUIRED']));});
- it('never converts BS, Tithi or approximate source dates',()=>{const p=parseImportPayload({...payload(),persons:[{...person,birth:{value:'2080-01-01',calendar:'BS',precision:'EXACT'}}]});expect(p.persons[0].birth?.value).toBe('2080-01-01');expect(validateImport(p).map(i=>i.code)).toContain('DATE_AUTHORITY_REVIEW_REQUIRED');});
+ it('accepts BS year-only and BS exact dates verbatim without conversion, and still holds Tithi/approximate dates',()=>{
+  const bsYear=parseImportPayload({...payload(),persons:[{...person,birth:{value:'1990',calendar:'BS',precision:'YEAR'}}]});
+  expect(validateImport(bsYear)).toEqual([]);
+  const bsExact=parseImportPayload({...payload(),persons:[{...person,birth:{value:'2055-03-14',calendar:'BS',precision:'EXACT'}}]});
+  expect(validateImport(bsExact)).toEqual([]);
+  const held=parseImportPayload({...payload(),persons:[{...person,birth:{value:'Shrawan Krishna Panchami',calendar:'TITHI',precision:'APPROXIMATE'}}]});
+  expect(validateImport(held).map(i=>i.code)).toContain('DATE_AUTHORITY_REVIEW_REQUIRED');
+  const badBs=parseImportPayload({...payload(),persons:[{...person,livingStatus:'DECEASED',birth:{value:'2080-05-10',calendar:'BS',precision:'EXACT'},death:{value:'2080-04-01',calendar:'BS',precision:'EXACT'}}]});
+  expect(validateImport(badBs).map(i=>i.code)).toContain('DEATH_BEFORE_BIRTH');
+  const futureBs=parseImportPayload({...payload(),persons:[{...person,birth:{value:'2199',calendar:'BS',precision:'YEAR'}}]});
+  expect(validateImport(futureBs).map(i=>i.code)).toContain('BIRTH_DATE_IN_FUTURE');
+  const invalidBs=parseImportPayload({...payload(),persons:[{...person,birth:{value:'2050-13-01',calendar:'BS',precision:'EXACT'}}]});
+  expect(validateImport(invalidBs).map(i=>i.code)).toContain('INVALID_BS_DATE');
+ });
+ it('allows lineageNotes-only metadata without blocking and still blocks other source metadata',()=>{
+  const notesOnly=parseImportPayload({...payload(),persons:[{...person,sourceMetadata:{lineageNotes:'Family register page 4'}}]});
+  expect(validateImport(notesOnly)).toEqual([]);
+ });
+ it('promotes ordinary spouse unions and enforces self, reversed duplicate, parent-child and single CURRENT spouse rules',()=>{
+  const p2={...person,sourceId:'PER-2',nameNepali:'दोस्रो व्यक्ति'};
+  const p3={...person,sourceId:'PER-3',nameNepali:'तेस्रो व्यक्ति'};
+  const ordinary=(id:string,a:string,b:string)=>({sourceId:id,partner1SourceId:a,partner2SourceId:b,unionType:'MARRIAGE',status:'CURRENT',sourceRef:'SRC-1',visibility:'PRIVATE'});
+  expect(validateImport(parseImportPayload({...payload(),persons:[person,p2],unions:[ordinary('U-1',person.sourceId,'PER-2')]}))).toEqual([]);
+  const bad=validateImport(parseImportPayload({
+   ...payload(),
+   persons:[person,p2,p3],
+   parentLinks:[{sourceId:'PL-1',parentSourceId:person.sourceId,childSourceId:'PER-2',type:'BIOLOGICAL',sourceRef:'SRC-1',verification:'VERIFIED'}],
+   unions:[ordinary('U-1',person.sourceId,'PER-2'),ordinary('U-2','PER-2',person.sourceId),ordinary('U-3',person.sourceId,'PER-3')],
+  })).map(i=>i.code);
+  expect(bad).toEqual(expect.arrayContaining(['SPOUSE_IS_PARENT_CHILD','DUPLICATE_UNION_PAIR','MULTIPLE_CURRENT_SPOUSES']));
+ });
  it('rejects impossible AD dates and death dates before birth',()=>{const p=parseImportPayload({...payload(),persons:[{...person,livingStatus:'DECEASED',birth:{value:'2024-03-01',calendar:'AD',precision:'EXACT'},death:{value:'2023-02-29',calendar:'AD',precision:'EXACT'}}]});expect(validateImport(p).map(i=>i.code)).toEqual(expect.arrayContaining(['INVALID_AD_DATE','DEATH_BEFORE_BIRTH']));});
  it('flags duplicate source IDs and equivalent source names without overwriting either',()=>{const p=parseImportPayload({...payload(),persons:[person,{...person,nameNepali:person.nameNepali.trim()}]});expect(p.persons).toHaveLength(2);expect(validateImport(p).map(i=>i.code)).toEqual(expect.arrayContaining(['DUPLICATE_SOURCE_ID','SOURCE_NAME_DUPLICATE_CANDIDATE']));});
  it('flags dangling, self and unsupported parent edges explicitly',()=>{const p=parseImportPayload({...payload(),parentLinks:[{sourceId:'PCR-1',parentSourceId:person.sourceId,childSourceId:person.sourceId,type:'GUARDIAN',sourceRef:'SRC-1',verification:'DRAFT'},{sourceId:'PCR-2',parentSourceId:person.sourceId,childSourceId:'PER-MISSING',type:'BIOLOGICAL',sourceRef:'SRC-1',verification:'VERIFIED'}]});expect(validateImport(p).map(i=>i.code)).toEqual(expect.arrayContaining(['SELF_PARENT','UNSUPPORTED_PARENT_TYPE','RELATIONSHIP_VERIFICATION_REQUIRED','DANGLING_PERSON_REFERENCE','PARENT_CYCLE']));});

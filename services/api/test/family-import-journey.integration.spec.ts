@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { JwtService } from '@nestjs/jwt';
 import * as request from 'supertest';
 import { randomUUID } from 'crypto';
@@ -78,7 +79,8 @@ describe('FAMILY-IMPORT journey, email-verified admins, wrong branch, and 200/20
       .overrideProvider(APP_CONFIG)
       .useValue(config)
       .compile();
-    app = module.createNestApplication();
+    app = module.createNestApplication<NestExpressApplication>();
+    (app as NestExpressApplication).useBodyParser('json', { limit: '16mb' });
     await app.init();
     db = module.get(DatabaseService);
     imports = module.get(GenealogyImportService);
@@ -152,16 +154,20 @@ describe('FAMILY-IMPORT journey, email-verified admins, wrong branch, and 200/20
       .send({ sourceHash: staged.sourceHash })
       .expect(403);
 
-    // Wrong branch steward (Branch B) is refused for Branch A batch.
+    // Wrong branch steward (Branch B) gets 404 (never reveals Branch A batch exists).
+    await request(app.getHttpServer())
+      .get(`${base}/${staged.id}`)
+      .set(auth(emailStewardB))
+      .expect(404);
     await request(app.getHttpServer())
       .get(`${base}/${staged.id}/promotion`)
       .set(auth(emailStewardB))
-      .expect(403);
+      .expect(404);
     await request(app.getHttpServer())
       .post(`${base}/${staged.id}/promotion/review`)
       .set(auth(emailStewardB))
       .send({ sourceHash: staged.sourceHash })
-      .expect(403);
+      .expect(404);
 
     // Email-verified dual-role person sends for approval, then cannot self-approve.
     const selfReview = await request(app.getHttpServer())
@@ -218,52 +224,120 @@ describe('FAMILY-IMPORT journey, email-verified admins, wrong branch, and 200/20
     expect(undone.body).toMatchObject({ state: 'ROLLED_BACK', archivedPersons: 5, removedParentLinks: 0 });
   });
 
-  it('measures local timing to add 200 and 2,000 made-up people through the full pipeline', async () => {
-    const runBatch = async (datasetKey: string, count: number, offset: number) => {
-      const staged = await imports.stage(emailAdmin.id, makeFamilyPayload(datasetKey, branchA, count, offset));
-      await imports.dryRun(emailAdmin.id, staged.id, {
-        sourceHash: staged.sourceHash,
-        requestKey: randomUUID(),
-        reason: 'Benchmark check before promotion',
-      });
-      await request(app.getHttpServer())
-        .post(`${base}/${staged.id}/promotion/review`)
-        .set(auth(emailStewardA))
-        .send({ sourceHash: staged.sourceHash })
-        .expect(201);
-      await request(app.getHttpServer())
-        .post(`${base}/${staged.id}/promotion/approve`)
-        .set(auth(emailAdmin))
-        .send({ sourceHash: staged.sourceHash })
-        .expect(201);
-      const promoted = await request(app.getHttpServer())
-        .post(`${base}/${staged.id}/promote`)
-        .set(auth(emailAdmin))
-        .send({ sourceHash: staged.sourceHash })
-        .expect(201);
-      return { staged, promoted: promoted.body };
+  it('measures local timing to add ONE single batch of 2,000 made-up people (with BS years, spouse links, notes) over HTTP', async () => {
+    const build2000 = () => {
+      const persons = [];
+      const parentLinks = [];
+      const unions = [];
+      for (let i = 1; i <= 2000; i++) {
+        const gen = i <= 10 ? 1 : i <= 50 ? 2 : i <= 250 ? 3 : 4;
+        const birthYear = gen === 1 ? 1980 : gen === 2 ? 2005 : gen === 3 ? 2030 : 2055;
+        persons.push({
+          sourceId: `R-${i}`,
+          nameNepali: `काल्पनिक परिवार सदस्य ${i}`,
+          nameEnglish: `Fictional Member ${i}`,
+          gender: i % 2 === 0 ? 'FEMALE' : 'MALE',
+          livingStatus: gen === 1 ? 'DECEASED' : 'LIVING',
+          generation: gen,
+          birth: { value: String(birthYear), calendar: 'BS', precision: 'YEAR' },
+          sourceMetadata: { lineageNotes: `Fictional note ${i}` },
+          sourceRef: 'SHEET-1',
+          consent: gen === 1 ? 'NOT_REQUIRED' : 'GRANTED',
+          verification: 'VERIFIED',
+          visibility: 'PRIVATE',
+        });
+        if (i > 10) {
+          const parentIdx = ((i - 11) % 10) + 1;
+          parentLinks.push({
+            sourceId: `PL-${i}-F`,
+            parentSourceId: `R-${parentIdx}`,
+            childSourceId: `R-${i}`,
+            type: 'BIOLOGICAL',
+            sourceRef: 'SHEET-1',
+            verification: 'VERIFIED',
+          });
+        }
+        if (i % 2 === 0 && i <= 1000) {
+          unions.push({
+            sourceId: `U-${i - 1}-${i}`,
+            partner1SourceId: `R-${i - 1}`,
+            partner2SourceId: `R-${i}`,
+            unionType: 'MARRIAGE',
+            status: 'CURRENT',
+            sourceRef: 'SHEET-1',
+            visibility: 'PRIVATE',
+          });
+        }
+      }
+      return {
+        schemaVersion: 1,
+        datasetKey: 'BENCH_SINGLE_2000',
+        branchId: branchA,
+        sourceDescription: 'Fictional single-batch 2,000-row benchmark',
+        persons,
+        parentLinks,
+        unions,
+      };
     };
 
-    const t200Start = Date.now();
-    const res200 = await runBatch('BENCH_200', 200, 1000);
-    const t200Ms = Date.now() - t200Start;
-    expect(res200.promoted).toMatchObject({ state: 'PROMOTED', createdPersons: 200, createdParentLinks: 190 });
+    const tStart = Date.now();
+    const stagedRes = await request(app.getHttpServer())
+      .post(base)
+      .set(auth(emailAdmin))
+      .send(build2000())
+      .expect(201);
+    const tStage = Date.now();
+    const batchId = stagedRes.body.id;
+    const sourceHash = stagedRes.body.sourceHash;
 
-    const t2000Start = Date.now();
-    let totalCreated = 0;
-    let totalLinks = 0;
-    for (let i = 0; i < 10; i++) {
-      const r = await runBatch(`BENCH_2000_P${i + 1}`, 200, 2000 + i * 200);
-      totalCreated += r.promoted.createdPersons;
-      totalLinks += r.promoted.createdParentLinks;
-    }
-    const t2000Ms = Date.now() - t2000Start;
-    expect(totalCreated).toBe(2000);
-    expect(totalLinks).toBe(1900);
+    const runRes = await request(app.getHttpServer())
+      .post(`${base}/${batchId}/dry-runs`)
+      .set(auth(emailAdmin))
+      .send({ sourceHash, requestKey: randomUUID(), reason: 'Single batch 2000 check' })
+      .expect(201);
+    expect(runRes.body.report.validationPassed).toBe(true);
+    const tCheck = Date.now();
+
+    await request(app.getHttpServer())
+      .post(`${base}/${batchId}/promotion/review`)
+      .set(auth(emailStewardA))
+      .send({ sourceHash })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`${base}/${batchId}/promotion/approve`)
+      .set(auth(emailAdmin))
+      .send({ sourceHash })
+      .expect(201);
+    const promoted = await request(app.getHttpServer())
+      .post(`${base}/${batchId}/promote`)
+      .set(auth(emailAdmin))
+      .send({ sourceHash })
+      .expect(201);
+    const tPromote = Date.now();
+
+    expect(promoted.body).toMatchObject({
+      state: 'PROMOTED',
+      createdPersons: 2000,
+      createdParentLinks: 1990,
+      createdSpouseLinks: 500,
+    });
+
+    const undone = await request(app.getHttpServer())
+      .post(`${base}/${batchId}/rollback`)
+      .set(auth(emailAdmin))
+      .send({ sourceHash, reason: 'Undo single batch 2000 benchmark' })
+      .expect(201);
+    const tUndo = Date.now();
+    expect(undone.body).toMatchObject({
+      state: 'ROLLED_BACK',
+      archivedPersons: 2000,
+      removedParentLinks: 1990,
+      removedSpouseLinks: 500,
+    });
 
     // eslint-disable-next-line no-console
     console.log(
-      `[FAMILY-IMPORT BENCH] 200 people (1 batch, 190 links): ${t200Ms} ms | 2,000 people (10 batches, 1,900 links): ${t2000Ms} ms`,
+      `[FAMILY-IMPORT-2 BENCH] 2,000 people (1 batch, 1,990 parent links, 500 spouse links, BS years, notes): stage=${tStage - tStart}ms check=${tCheck - tStage}ms promote=${tPromote - tCheck}ms undo=${tUndo - tPromote}ms total=${tUndo - tStart}ms`,
     );
   }, 180000);
 });
