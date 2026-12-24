@@ -407,9 +407,17 @@ void main() {
       await tester.pumpWidget(screen(_Backend().api(), _now));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsNothing);
+      // The chosen side is a whole pill, not a segment with a square edge.
+      expect(
+          tester
+              .widget<Material>(find.byKey(const ValueKey('events-upcoming')))
+              .shape,
+          const StadiumBorder());
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+      expect(find.text('On this day'), findsOneWidget);
+      expect(find.text('Day agenda'), findsNothing);
       expect(find.byType(AppBar), findsOneWidget);
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
