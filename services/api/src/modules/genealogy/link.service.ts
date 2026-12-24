@@ -40,6 +40,7 @@ import { AnalyticsService, daysSince } from '../analytics';
 import { ApplicationSettingsService } from '../application-settings';
 import { AuthenticatedUser } from '../auth';
 import { MinorPolicyService, minorNotAllowed } from '../profile';
+import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE, nptDayWindow } from './family-suggestions.service';
 import {
   evaluateMutualConsentInvariants,
@@ -491,17 +492,9 @@ export class LinkService {
       return true;
     }
 
-    // E3-2 Find-my-family scope: access-invite issuer neighbourhood <= 6 hops for PUBLIC / VERIFIED_COMMUNITY.
+    // E3-2 Find-my-family scope: inviter (access invite or family code) neighbourhood <= 6 hops for PUBLIC / VERIFIED_COMMUNITY.
     if (targetPerson.profile_visibility === PrivacyVisibility.PUBLIC || targetPerson.profile_visibility === PrivacyVisibility.VERIFIED_COMMUNITY) {
-      const inviteRes = await tx.query<{ issuer_person_id: string | null }>(
-        `SELECT issuer_person_id
-         FROM access_invites
-         WHERE used_by = $1 AND status = 'used'
-         ORDER BY used_at DESC NULLS LAST, created_at DESC
-         LIMIT 1`,
-        [callerAccount.id],
-      );
-      const issuerPersonId = inviteRes.rows[0]?.issuer_person_id ?? null;
+      const issuerPersonId = await familyInviterPersonId(tx, callerAccount.id);
       if (issuerPersonId) {
         const dist = await this.kinship.distance(issuerPersonId, targetPerson.id, FAMILY_SUGGESTIONS_MAX_DISTANCE, tx);
         if (dist !== null && dist <= FAMILY_SUGGESTIONS_MAX_DISTANCE) {

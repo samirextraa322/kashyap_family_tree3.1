@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/family_code.dart';
 import '../../widgets/look/app_icon.dart';
+import '../link_request_create_screen.dart';
 import '../link_requests_screen.dart';
 
 /// Offered once, right after the first profile is saved. Nothing here is
 /// required: [onDone] leaves for Home at any time.
-class FamilyStep extends StatelessWidget {
+class FamilyStep extends StatefulWidget {
   const FamilyStep(
       {super.key,
       required this.api,
@@ -22,16 +24,71 @@ class FamilyStep extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
+  State<FamilyStep> createState() => _FamilyStepState();
+}
+
+class _FamilyStepState extends State<FamilyStep> {
+  late final int _session;
+  String? _sent;
+  String? _error;
+  bool _opening = false;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+  }
+
+  /// Straight to the add form with the side already chosen.
+  Future<void> _add({bool child = false, bool codeAccepted = false}) async {
+    if (!_current || _opening) return;
+    setState(() {
+      _opening = true;
+      _sent = null;
+      _error = null;
+    });
+    try {
+      // Only an account already in the tree has a Person to add a child to.
+      String? personId;
+      if (widget.canAddChild) {
+        final value = (await widget.api.getMyProfile())['personId'];
+        if (value is! String) throw const FormatException('No linked person');
+        personId = value;
+      }
+      if (!mounted || !_current) return;
+      final status = await Navigator.push<String>(
+          context,
+          MaterialPageRoute<String>(
+              builder: (_) => LinkRequestCreateScreen(
+                  api: widget.api,
+                  ownPersonId: personId,
+                  childFirst: child,
+                  codeAccepted: codeAccepted)));
+      if (mounted && _current && status != null) {
+        setState(() => _sent = linkRequestSentMessage(context, status));
+      }
+    } catch (_) {
+      if (mounted && _current) {
+        setState(() => _error = context.launchText(
+            ne: 'खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+            en: 'Could not open this. Try again.'));
+      }
+    } finally {
+      if (_current) setState(() => _opening = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    void openConnections() => Navigator.push(context,
-        MaterialPageRoute<void>(builder: (_) => LinkRequestsScreen(api: api)));
     const size = Size.fromHeight(52);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          onDone();
+          widget.onDone();
         }
       },
       child: Scaffold(
@@ -76,6 +133,29 @@ class FamilyStep extends StatelessWidget {
                       ),
                 ),
                 const SizedBox(height: 28),
+                if (!widget.canAddChild) ...[
+                  FamilyCodeBox(
+                      api: widget.api,
+                      onRedeemed: () => _add(codeAccepted: true)),
+                  const SizedBox(height: 16),
+                ],
+                if (_sent != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_sent!, textAlign: TextAlign.center)),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_error!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error))),
+                  ),
                 FilledButton.icon(
                   key: const Key('family-step-parent'),
                   style: FilledButton.styleFrom(
@@ -83,7 +163,7 @@ class FamilyStep extends StatelessWidget {
                     foregroundColor: Colors.white,
                     minimumSize: size,
                   ),
-                  onPressed: openConnections,
+                  onPressed: _opening ? null : () => _add(),
                   icon: const Icon(Icons.person_add_alt),
                   label: Text(
                     copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add a parent'),
@@ -98,13 +178,15 @@ class FamilyStep extends StatelessWidget {
                     side: BorderSide.none,
                     minimumSize: size,
                   ),
-                  onPressed: canAddChild ? openConnections : null,
+                  onPressed: widget.canAddChild && !_opening
+                      ? () => _add(child: true)
+                      : null,
                   icon: const Icon(Icons.child_care),
                   label: Text(
                     copy(ne: 'सन्तान थप्नुहोस्', en: 'Add a child'),
                   ),
                 ),
-                if (!canAddChild)
+                if (!widget.canAddChild)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
@@ -123,10 +205,12 @@ class FamilyStep extends StatelessWidget {
                     foregroundColor: context.colors.muted,
                     minimumSize: const Size.fromHeight(48),
                   ),
-                  onPressed: onDone,
+                  onPressed: widget.onDone,
                   icon: const Icon(Icons.arrow_forward),
                   label: Text(
-                    copy(ne: 'अहिले छोड्नुहोस्', en: 'Skip for now'),
+                    _sent == null
+                        ? copy(ne: 'अहिले छोड्नुहोस्', en: 'Skip for now')
+                        : copy(ne: 'अगाडि', en: 'Continue'),
                   ),
                 ),
               ],

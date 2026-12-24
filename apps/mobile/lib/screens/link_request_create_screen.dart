@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import 'change_request_screen.dart';
@@ -13,12 +16,22 @@ import 'link_requests_screen.dart';
 /// `unconfirmed` when the request exists but the sender's side is not recorded.
 class LinkRequestCreateScreen extends StatefulWidget {
   const LinkRequestCreateScreen(
-      {super.key, required this.api, required this.ownPersonId});
+      {super.key,
+      required this.api,
+      required this.ownPersonId,
+      this.childFirst = false,
+      this.codeAccepted = false});
   final GenealogyApiService api;
 
   /// Null for an account that is not yet in the tree; the server then only
   /// lets it ask for a parent.
   final String? ownPersonId;
+
+  /// Open with "My child" already chosen. Ignored outside the tree.
+  final bool childFirst;
+
+  /// A family code was just used: say so above the search.
+  final bool codeAccepted;
   @override
   State<LinkRequestCreateScreen> createState() =>
       _LinkRequestCreateScreenState();
@@ -38,6 +51,10 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
   bool _searching = false;
   bool _busy = false;
   int _searchSerial = 0;
+  Timer? _debounce;
+  bool _nobody = false;
+  bool _codesOn = false;
+  late bool _codeAccepted;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -46,19 +63,33 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     super.initState();
     _session = widget.api.pushSessionGeneration;
     widget.api.sessionChanges.addListener(_changed);
+    if (widget.childFirst && widget.ownPersonId != null) {
+      _relation = 'CHILD_OF_ME';
+    }
+    _codeAccepted = widget.codeAccepted;
+    if (widget.ownPersonId == null) {
+      widget.api.capabilities().then((capabilities) {
+        if (_current && capabilities.familyCodes) {
+          setState(() => _codesOn = true);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
     widget.api.sessionChanges.removeListener(_changed);
+    _debounce?.cancel();
     _query.dispose();
     super.dispose();
   }
 
   void _changed() {
     if (mounted && !_current) {
+      _debounce?.cancel();
       _query.clear();
       setState(() {
+        _nobody = false;
         _results = [];
         _selected = null;
         _searchMessage = null;
@@ -80,7 +111,48 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
         : context.launchText(ne: 'नाम उपलब्ध छैन', en: 'Name unavailable');
   }
 
+  /// Searches by itself once typing pauses, from two letters on.
+  void _typed(String value) {
+    _debounce?.cancel();
+    // An answer for the earlier text is no longer wanted.
+    _searchSerial++;
+    final enough = value.trim().characters.length >= 2;
+    setState(() {
+      _searching = false;
+      if (!enough) {
+        _results = [];
+        _selected = null;
+        _searchMessage = null;
+        _nobody = false;
+      }
+    });
+    if (enough) {
+      _debounce = Timer(const Duration(milliseconds: 400), _search);
+    }
+  }
+
+  Future<void> _enterCode() async {
+    await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 0, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
+            child: SingleChildScrollView(
+                child: FamilyCodeBox(
+                    api: widget.api,
+                    onRedeemed: () {
+                      if (!_current) return;
+                      setState(() => _codeAccepted = true);
+                      Navigator.pop(sheet);
+                      _search();
+                    }))));
+  }
+
   Future<void> _search() async {
+    _debounce?.cancel();
     final query = _query.text.trim();
     if (!_current || _busy || query.isEmpty) return;
     final serial = ++_searchSerial;
@@ -89,6 +161,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
       _selected = null;
       _results = [];
       _searchMessage = null;
+      _nobody = false;
       _error = null;
     });
     try {
@@ -105,9 +178,14 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
         _results = results;
         _searching = false;
         if (results.isEmpty) {
-          _searchMessage = context.launchText(
-              ne: 'कोही भेटिएन। नाम मिलाएर फेरि खोज्नुहोस्।',
-              en: 'Nobody found. Refine the name and search again.');
+          _nobody = true;
+          _searchMessage = _codesOn && !_codeAccepted
+              ? context.launchText(
+                  ne: 'कोही भेटिएन। एप चलाउने आफन्तसँग उहाँको पारिवारिक कोड माग्नुहोस्।',
+                  en: 'Nobody found. Ask a relative who uses the app for their family code.')
+              : context.launchText(
+                  ne: 'कोही भेटिएन। नाम मिलाएर फेरि खोज्नुहोस्।',
+                  en: 'Nobody found. Refine the name and search again.');
         }
       });
     } catch (_) {
@@ -198,6 +276,22 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
             child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
                     children: [
+              if (_codeAccepted)
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.check_circle,
+                                  color: context.colors.green),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                  child: Text(copy(
+                                      ne: 'कोड मिल्यो। अब तपाईं कोड पठाउने आफन्तको परिवार खोज्न सक्नुहुन्छ।',
+                                      en: 'Code accepted. You can now find the family of the relative who sent it.'))),
+                            ]))),
               Text(
                   copy(
                       ne: 'एपमा भएका आफन्तलाई खोज्नुहोस्। उहाँले पुष्टि गरेपछि सम्बन्ध जोडिन्छ।',
@@ -223,6 +317,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                   controller: _query,
                   enabled: !_busy,
                   textInputAction: TextInputAction.search,
+                  onChanged: _typed,
                   onSubmitted: (_) => _search(),
                   decoration: InputDecoration(
                       labelText: copy(
@@ -241,6 +336,18 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                         liveRegion: true, child: Text(_searchMessage!))),
+              if (_nobody && _codesOn && !_codeAccepted)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: OutlinedButton.icon(
+                        key: const Key('link-enter-code'),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48)),
+                        onPressed: _busy ? null : _enterCode,
+                        icon: const Icon(Icons.vpn_key_outlined),
+                        label: Text(copy(
+                            ne: 'पारिवारिक कोड लेख्नुहोस्',
+                            en: 'Enter a family code')))),
               for (final person in _results)
                 ListTile(
                   key: Key('link-person-${person.id}'),

@@ -6,7 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
@@ -144,7 +144,7 @@ void main() {
     });
   });
 
-  testWidgets('Add a parent opens Family connections and Skip stays available',
+  testWidgets('Add a parent opens the add form and Skip stays available',
       (tester) async {
     var done = 0;
     await tester.pumpWidget(app(FamilyStep(
@@ -158,7 +158,8 @@ void main() {
             .onPressed,
         isNull);
     await press(tester, const Key('family-step-parent'));
-    expect(find.byType(LinkRequestsScreen), findsOneWidget);
+    expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
+    expect(find.byKey(const Key('link-search')), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(done, 0);
@@ -170,7 +171,12 @@ void main() {
     await tester.pumpWidget(app(FamilyStep(
         api: fakeApi(personId: 'me'), canAddChild: true, onDone: () {})));
     await press(tester, const Key('family-step-child'));
-    expect(find.byType(LinkRequestsScreen), findsOneWidget);
+    expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
+    expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('link-relation-child')))
+            .selected,
+        isTrue);
   });
 
   for (final signOut in [false, true]) {
