@@ -74,6 +74,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   List<dynamic>? _notices;
   List<PersonSummary> _family = [];
   bool _profileFailed = false, _noticesFailed = false;
+  bool _hasCulture = false;
   /// When the profile and the dates on screen came from the server.
   DateTime? _profileAt, _datesAt;
   bool _profileStale = false, _datesStale = false;
@@ -101,6 +102,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadProfile();
       _loadDates();
       _loadNotices();
+      _loadCulture();
     }
   }
 
@@ -110,6 +112,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _profile = null;
         _dates = null;
         _notices = null;
+        _hasCulture = false;
         _family = [];
         _familyLoaded = false;
         _claimStatus = null;
@@ -236,7 +239,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _refreshDashboard() async {
     if (!_current || _checkingFamily) return;
     setState(() => _noticesFailed = false);
-    await Future.wait([_loadProfile(), _loadDates(), _loadNotices()]);
+    await Future.wait(
+        [_loadProfile(), _loadDates(), _loadNotices(), _loadCulture()]);
   }
 
   Future<void> _loadDates() async {
@@ -276,6 +280,11 @@ class _HomeDashboardState extends State<HomeDashboard>
     ].whereType<DateTime>().toList()
       ..sort();
     return times.firstOrNull;
+  }
+
+  Future<void> _loadCulture() async {
+    final has = await widget.api.hasCultureStories();
+    if (_current && has != _hasCulture) setState(() => _hasCulture = has);
   }
 
   Future<void> _loadNotices() async {
@@ -813,7 +822,9 @@ class _HomeDashboardState extends State<HomeDashboard>
     ]);
   }
 
-  Widget _culture(BuildContext context) {
+  Widget? _culture(BuildContext context) {
+    // Nothing to open until there are stories.
+    if (!_hasCulture) return null;
     final copy = context.launchText;
     return Card(
       clipBehavior: Clip.antiAlias,

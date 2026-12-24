@@ -38,6 +38,7 @@ import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_claims_screen.dart';
+import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/my_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
@@ -811,6 +812,7 @@ void main() {
           personName: _tabLabel(code, 'Hari Adhikari', 'हरि अधिकारी'),
           apiService: api),
       '41-my-requests': (_, api) => MyRequestsScreen(api: api),
+      '41b-my-family': (_, api) => MyFamilyScreen(api: api),
       '42-my-claims': (_, api) => MyClaimsScreen(api: api),
       '43-my-changes': (_, api) => MyChangeRequestsScreen(api: api),
       '44-devices': (_, api) => DeviceSessionsScreen(apiService: api),

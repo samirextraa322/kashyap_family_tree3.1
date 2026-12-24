@@ -269,6 +269,16 @@ void main() {
     expect(find.text('Accept family invitation'), findsOneWidget);
     expect(find.text('Check family link requests'), findsOneWidget);
     expect(find.text('Invite family', skipOffstage: false), findsNothing);
+    final settings = find.text('Settings');
+    await tester.scrollUntilVisible(
+      settings,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(settings);
+    await tester.pumpAndSettle();
+    await tester.tap(settings.hitTestable());
+    await tester.pumpAndSettle();
     final privacy = find.text('Profile privacy');
     await tester.scrollUntilVisible(
       privacy,

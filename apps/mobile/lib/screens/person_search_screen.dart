@@ -323,7 +323,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           api: widget.apiService,
           onSignIn: widget.onSignIn,
           onSignOut: widget.onSignOut,
-          onLanguageSelected: widget.onLanguageSelected),
+          onLanguageSelected: widget.onLanguageSelected,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush),
       // Home and the tree chooser live in this screen.
       AppTab.home || AppTab.tree => null,
     };
@@ -534,7 +536,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           api: widget.apiService,
           onSignIn: widget.onSignIn,
           onSignOut: widget.onSignOut,
-          onLanguageSelected: widget.onLanguageSelected);
+          onLanguageSelected: widget.onLanguageSelected,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush);
     }
     if (_tab == AppTab.tree && _treeId != null) {
       return _treeWithMessages(_treeId!);
