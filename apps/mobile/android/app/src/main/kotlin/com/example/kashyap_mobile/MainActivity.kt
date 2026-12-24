@@ -42,6 +42,9 @@ class MainActivity : FlutterActivity() {
 
     private var pending: MethodChannel.Result? = null
     private var photoPick = false
+    private var manyPhotos = false
+    // Only photos the person just chose may be read, and each one only once.
+    private val chosenPhotos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var saveBytes: ByteArray? = null
     private var profilePick = false
     private var reelPick = false
@@ -347,16 +350,22 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) { pending = null; saveBytes = null; result.error("SAVE", "Attachment save unavailable", null) }
                 }
             }
-            else if (call.method == "pickPhoto") {
+            else if (call.method == "readPhoto") {
+                val chosen = call.arguments as? String
+                if (chosen == null || !chosenPhotos.remove(chosen)) result.error("FILE", "This photo could not be opened", null)
+                else readPhoto(Uri.parse(chosen), result)
+            }
+            else if (call.method == "pickPhoto" || call.method == "pickPhotos") {
                 if (pending != null) { result.error("BUSY", "Attachment picker already open", null) }
                 else {
-                    pending = result; photoPick = true
+                    pending = result; photoPick = true; manyPhotos = call.method == "pickPhotos"
                     try {
                         startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "image/*"
+                            if (manyPhotos) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                         }, 4402)
-                    } catch (error: Exception) { pending = null; photoPick = false; result.error("PICKER", "Photo picker unavailable", null) }
+                    } catch (error: Exception) { pending = null; photoPick = false; manyPhotos = false; result.error("PICKER", "Photo picker unavailable", null) }
                 }
             }
             else if (call.method != "pick" && call.method != "pickProfile" && call.method != "pickReel") { result.notImplemented() }
@@ -381,7 +390,20 @@ class MainActivity : FlutterActivity() {
         val result = pending ?: return
         pending = null
         val photo = photoPick
+        val many = manyPhotos
         photoPick = false
+        manyPhotos = false
+        if (photo && many) {
+            val clip = data?.clipData
+            val chosen = when {
+                resultCode != Activity.RESULT_OK -> emptyList()
+                clip != null -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri?.toString() }
+                else -> listOfNotNull(data?.data?.toString())
+            }.distinct()
+            chosenPhotos.addAll(chosen)
+            result.success(chosen)
+            return
+        }
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) { saveBytes = null; result.success(null); return }
         if (requestCode == 4403) {
@@ -396,12 +418,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (photo) {
-            Thread {
-                try {
-                    val encoded = Base64.encodeToString(smallerPhoto(uri), Base64.NO_WRAP)
-                    runOnUiThread { result.success(mapOf("mimeType" to "image/jpeg", "dataBase64" to encoded)) }
-                } catch (error: Throwable) { runOnUiThread { result.error("FILE", "This photo could not be opened", null) } }
-            }.start()
+            readPhoto(uri, result)
             return
         }
         val profile = profilePick
@@ -424,6 +441,15 @@ class MainActivity : FlutterActivity() {
                 runOnUiThread { if (reel) result.success(bytes)
                     else result.success(mapOf("mimeType" to mime, "dataBase64" to Base64.encodeToString(bytes, Base64.NO_WRAP))) }
             } catch (error: Exception) { runOnUiThread { result.error("FILE", if (reel) "Choose an MP4 up to 20 MiB" else if (profile) "Choose a JPEG, PNG or WebP up to 10 MB" else "Choose a PNG, JPEG, WebP or PDF up to 5 MB", null) } }
+        }.start()
+    }
+
+    private fun readPhoto(uri: Uri, result: MethodChannel.Result) {
+        Thread {
+            try {
+                val encoded = Base64.encodeToString(smallerPhoto(uri), Base64.NO_WRAP)
+                runOnUiThread { result.success(mapOf("mimeType" to "image/jpeg", "dataBase64" to encoded)) }
+            } catch (error: Throwable) { runOnUiThread { result.error("FILE", "This photo could not be opened", null) } }
         }.start()
     }
 

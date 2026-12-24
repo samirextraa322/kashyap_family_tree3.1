@@ -28,6 +28,7 @@ class EventPhotosSection extends StatefulWidget {
   static const _maxBytes = 5 * 1024 * 1024;
   static const _allowedMimeTypes = ['image/png', 'image/jpeg', 'image/webp'];
   static const _maxPollAttempts = 6;
+  static const _maxBatch = 20;
   static const _pollInterval = Duration(seconds: 5);
 
   final GenealogyApiService api;
@@ -235,79 +236,123 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
-  Future<void> _addPhoto() async {
+  /// Opens the phone's photo picker. Returns one reader per chosen photo, so
+  /// large photos are opened one at a time instead of all being held in memory.
+  Future<List<Future<Map<String, String>?> Function()>> _choosePhotos() async {
+    final channel = widget.pickerChannel;
+    try {
+      final chosen = await channel.invokeListMethod<String>('pickPhotos');
+      return [
+        for (final id in chosen ?? const <String>[])
+          () => channel.invokeMapMethod<String, String>('readPhoto', id),
+      ];
+    } on MissingPluginException {
+      // iPhones still pick one photo at a time.
+      final file =
+          await channel.invokeMapMethod<String, String>('pickPhoto');
+      return [if (file != null) () async => file];
+    }
+  }
+
+  static bool _usable(Map<String, String>? file) {
+    final data = file?['dataBase64'];
+    if (data == null ||
+        data.isEmpty ||
+        data.length > EventPhotosSection._maxBase64Length ||
+        !EventPhotosSection._allowedMimeTypes.contains(file!['mimeType'])) {
+      return false;
+    }
+    try {
+      final bytes = base64Decode(data);
+      return bytes.isNotEmpty && bytes.length <= EventPhotosSection._maxBytes;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<void> _addPhotos() async {
     final owner = _owner;
-    if (!widget.canAdd || owner == null || widget.api.chatAccountId != owner) {
+    if (!widget.canAdd ||
+        _uploadingCount > 0 ||
+        owner == null ||
+        widget.api.chatAccountId != owner) {
       return;
     }
     final epoch = _epoch;
     setState(() => _error = null);
-    Map<String, String>? file;
+    final List<Future<Map<String, String>?> Function()> chosen;
     try {
-      file = await widget.pickerChannel.invokeMapMethod<String, String>('pickPhoto');
+      chosen = await _choosePhotos();
     } catch (error) {
       if (!mounted || !_isCurrent(epoch, owner)) return;
       setState(() => _error = friendlyError(error, nepali: context.usesNepali));
       return;
     }
-    if (!mounted || !_isCurrent(epoch, owner) || file == null) return;
+    if (!mounted || !_isCurrent(epoch, owner) || chosen.isEmpty) return;
 
-    final mimeType = file['mimeType'];
-    final dataBase64 = file['dataBase64'];
-    if (mimeType == null ||
-        !EventPhotosSection._allowedMimeTypes.contains(mimeType) ||
-        dataBase64 == null ||
-        dataBase64.isEmpty ||
-        dataBase64.length > EventPhotosSection._maxBase64Length) {
-      setState(() {
-        _error = context.launchText(
-          ne: '५ एमबी सम्मको PNG, JPEG वा WebP तस्बिर छान्नुहोस्।',
-          en: 'Choose PNG, JPEG or WebP up to 5 MB.',
-        );
-      });
-      return;
-    }
-    try {
-      final decoded = base64Decode(dataBase64);
-      if (decoded.isEmpty || decoded.length > EventPhotosSection._maxBytes) {
-        throw const FormatException('Photo too large');
+    final batch = chosen.take(EventPhotosSection._maxBatch).toList();
+    var added = 0;
+    var unreadable = 0;
+    Object? stopped;
+    setState(() => _uploadingCount = batch.length);
+    for (final read in batch) {
+      Map<String, String>? file;
+      try {
+        file = await read();
+      } catch (_) {
+        file = null;
       }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = context.launchText(
-          ne: '५ एमबी सम्मको PNG, JPEG वा WebP तस्बिर छान्नुहोस्।',
-          en: 'Choose PNG, JPEG or WebP up to 5 MB.',
-        );
-      });
-      return;
-    }
-
-    setState(() {
-      _uploadingCount++;
-      _error = null;
-    });
-    try {
-      await widget.api.uploadEventPhoto(
-        widget.eventId,
-        owner,
-        clientUploadId: _generateUuidV4(),
-        mimeType: mimeType,
-        dataBase64: dataBase64,
-      );
       if (!_isCurrent(epoch, owner)) return;
-      setState(() => _uploadingCount = max(0, _uploadingCount - 1));
-      // Not a fresh start: another photo may still be uploading.
+      if (!_usable(file)) {
+        unreadable++;
+        setState(() => _uploadingCount--);
+        continue;
+      }
+      try {
+        await widget.api.uploadEventPhoto(
+          widget.eventId,
+          owner,
+          clientUploadId: _generateUuidV4(),
+          mimeType: file!['mimeType']!,
+          dataBase64: file['dataBase64']!,
+        );
+      } catch (error) {
+        // No connection or a full album would fail the rest as well.
+        stopped = error;
+        break;
+      }
+      if (!_isCurrent(epoch, owner)) return;
+      added++;
+      setState(() => _uploadingCount--);
       _pollAttempts = 0;
       await _loadInitial(isPoll: true);
-    } catch (error) {
-      if (!mounted || !_isCurrent(epoch, owner)) return;
-      setState(() {
-        _uploadingCount = max(0, _uploadingCount - 1);
-        _error = friendlyError(error, nepali: context.usesNepali);
-      });
+      if (!_isCurrent(epoch, owner)) return;
     }
+    if (!mounted || !_isCurrent(epoch, owner)) return;
+    final nepali = context.usesNepali;
+    final notes = <String>[
+      if (added < batch.length && batch.length > 1)
+        nepali
+            ? '${_digits(batch.length)} मध्ये ${_digits(added)} तस्बिर थपियो।'
+            : '$added of ${batch.length} photos added.',
+      if (unreadable > 0)
+        nepali
+            ? '५ एमबी सम्मको PNG, JPEG वा WebP तस्बिर छान्नुहोस्।'
+            : 'Choose PNG, JPEG or WebP up to 5 MB.',
+      if (stopped != null) friendlyError(stopped, nepali: nepali),
+      if (chosen.length > batch.length)
+        nepali
+            ? 'एक पटकमा ${_digits(batch.length)} वटा तस्बिर मात्र थप्न सकिन्छ।'
+            : 'You can add ${batch.length} photos at a time.',
+    ];
+    setState(() {
+      _uploadingCount = 0;
+      _error = notes.isEmpty ? null : notes.join(' ');
+    });
   }
+
+  static String _digits(int value) => String.fromCharCodes(
+      value.toString().codeUnits.map((unit) => unit - 0x30 + 0x966));
 
   void _openViewer(int index) {
     final owner = _owner;
@@ -370,13 +415,13 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                     minimumSize: const Size(48, 48),
                     foregroundColor: AppTheme.sindoor,
                   ),
-                  onPressed: _addPhoto,
+                  onPressed: _uploadingCount > 0 ? null : _addPhotos,
                   icon: const AppIcon(
                     AppGlyph.plus,
                     size: 20,
                     color: AppTheme.sindoor,
                   ),
-                  label: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add a photo')),
+                  label: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photos')),
                 ),
             ],
           ),

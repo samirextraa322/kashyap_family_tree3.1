@@ -95,7 +95,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Photos'), findsOneWidget);
-    expect(find.text('Add a photo'), findsOneWidget);
+    expect(find.text('Add photos'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p1')), findsOneWidget);
     expect(find.byKey(const ValueKey('event-photo-tile-p4')), findsOneWidget);
@@ -151,7 +151,9 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,
       (call) async {
-        expect(call.method, 'pickPhoto');
+        if (call.method == 'pickPhotos') return ['photo-1'];
+        expect(call.method, 'readPhoto');
+        expect(call.arguments, 'photo-1');
         return {'mimeType': 'image/png', 'dataBase64': _pngBase64};
       },
     );
@@ -204,6 +206,78 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+  });
+
+  Future<List<String>> addBatch(
+    WidgetTester tester,
+    List<String> chosen, {
+    int? failFrom,
+    Set<String> unreadable = const {},
+  }) async {
+    const channel = MethodChannel('kashyap/event_photos_batch_picker');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async {
+      if (call.method == 'pickPhotos') return chosen;
+      if (unreadable.contains(call.arguments)) {
+        throw PlatformException(code: 'FILE');
+      }
+      return {'mimeType': 'image/png', 'dataBase64': _pngBase64};
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    final uploads = <String>[];
+    final api = GenealogyApiService(
+      client: MockClient((request) async {
+        if (request.method == 'POST') {
+          if (failFrom != null && uploads.length >= failFrom) {
+            uploads.add('refused');
+            return jsonResponse({'message': 'Too many'}, 429);
+          }
+          final body = jsonDecode(request.body) as Map;
+          uploads.add(body['clientUploadId'] as String);
+          return jsonResponse({'id': 'photo-${uploads.length}'}, 201);
+        }
+        return jsonResponse({'items': <Object>[], 'nextBefore': null});
+      }),
+    )..setAuthToken(_token('member-1'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(_app(EventPhotosSection(
+        api: api, eventId: 'evt-1', canAdd: true, pickerChannel: channel)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('event-photos-add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('event-photo-uploading-0')), findsNothing);
+    return uploads;
+  }
+
+  testWidgets('several chosen photos are all uploaded once each',
+      (tester) async {
+    final uploads = await addBatch(tester, ['a', 'b', 'c']);
+    expect(uploads.toSet(), hasLength(3));
+    expect(find.textContaining('photos added'), findsNothing);
+  });
+
+  testWidgets('one unreadable photo does not stop the others', (tester) async {
+    final uploads =
+        await addBatch(tester, ['a', 'b', 'c'], unreadable: {'b'});
+    expect(uploads, hasLength(2));
+    expect(find.textContaining('2 of 3 photos added.'), findsOneWidget);
+  });
+
+  testWidgets('a refused upload stops the batch and says how many were added',
+      (tester) async {
+    final uploads =
+        await addBatch(tester, ['a', 'b', 'c', 'd'], failFrom: 1);
+    expect(uploads, hasLength(2));
+    expect(uploads.last, 'refused');
+    expect(find.textContaining('1 of 4 photos added.'), findsOneWidget);
+  });
+
+  testWidgets('a very large choice is limited and explained', (tester) async {
+    final uploads =
+        await addBatch(tester, [for (var i = 0; i < 23; i++) 'photo $i']);
+    expect(uploads, hasLength(20));
+    expect(find.textContaining('20 photos at a time'), findsOneWidget);
   });
 
   testWidgets('viewer shows delete only when canRemove and asks before removing',
@@ -321,7 +395,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text(locale == 'ne' ? 'तस्बिर थप्नुहोस्' : 'Add a photo'),
+        find.text(locale == 'ne' ? 'तस्बिर थप्नुहोस्' : 'Add photos'),
         findsOneWidget,
       );
       expect(
