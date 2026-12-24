@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
 import { GenealogyService, ActorContext } from './genealogy.service';
@@ -75,6 +75,14 @@ class FamilySuggestionsQueryDto {
   @IsString()
   @MaxLength(8)
   language?: string;
+}
+
+class KinshipRelationsBodyDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  personIds!: string[];
 }
 
 @ApiTags('Genealogy')
@@ -250,6 +258,21 @@ export class GenealogyController {
       },
       this.extractViewer(user),
     );
+  }
+
+  @Post('relations')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Batch neutral relation summaries from my Person to up to 50 targets (RELATED #1)' })
+  @ApiResponse({ status: 200, description: 'Map of personId to neutral relation summary; hidden/unreachable omitted' })
+  async getRelationSummaries(
+    @Body() body: KinshipRelationsBodyDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.kinshipPathService!.getRelationSummaries(body.personIds, this.extractViewer(user));
   }
 
   @Get('people/:id/path')

@@ -231,8 +231,12 @@ export class PrivacyEngineService {
    * Applies privacy filtering and explicit field projection to PersonDetailDto
    * Removes unconditional admin bypass so user-level PRIVATE fields and minor protections are respected.
    */
-  public filterPersonDetail(detail: PersonDetailDto, viewer?: ViewerContext): PersonDetailDto {
-    return this.dropRedactedBsOnly(detail, this.projectPersonDetail(detail, viewer));
+  public filterPersonDetail(
+    detail: PersonDetailDto,
+    viewer?: ViewerContext,
+    opts?: { accountContactVisibility?: PrivacyVisibility | string | null },
+  ): PersonDetailDto {
+    return this.dropRedactedBsOnly(detail, this.projectPersonDetail(detail, viewer, opts));
   }
 
   /** CAL-08: a BS-only label must never outlive a redacted birth or death date. */
@@ -248,7 +252,65 @@ export class PrivacyEngineService {
     return filtered;
   }
 
-  private projectPersonDetail(detail: PersonDetailDto, viewer?: ViewerContext): PersonDetailDto {
+  private static readonly PHONE_VISIBILITY_RANK: readonly string[] = [
+    PrivacyVisibility.PRIVATE,
+    PrivacyVisibility.IMMEDIATE_FAMILY,
+    PrivacyVisibility.RELATIVES,
+    PrivacyVisibility.VERIFIED_COMMUNITY,
+    PrivacyVisibility.PUBLIC,
+  ];
+
+  private stricterPhoneVisibility(
+    personVis?: PrivacyVisibility | string | null,
+    accountVis?: PrivacyVisibility | string | null,
+  ): PrivacyVisibility | null {
+    const rank = (v?: PrivacyVisibility | string | null) =>
+      typeof v === 'string' ? PrivacyEngineService.PHONE_VISIBILITY_RANK.indexOf(v) : -1;
+    const pRank = rank(personVis);
+    const aRank = rank(accountVis);
+    if (pRank < 0 && aRank < 0) return null;
+    if (pRank < 0) return PrivacyEngineService.PHONE_VISIBILITY_RANK[aRank] as PrivacyVisibility;
+    if (aRank < 0) return PrivacyEngineService.PHONE_VISIBILITY_RANK[pRank] as PrivacyVisibility;
+    return PrivacyEngineService.PHONE_VISIBILITY_RANK[Math.min(pRank, aRank)] as PrivacyVisibility;
+  }
+
+  private canSeeContactPhone(
+    detail: PersonDetailDto,
+    viewer: ViewerContext | undefined,
+    opts: {
+      isMinor: boolean;
+      isDeceased: boolean;
+      isAdmin: boolean;
+      isSelf: boolean;
+      isVerified: boolean;
+      accountContactVisibility?: PrivacyVisibility | string | null;
+    },
+  ): boolean {
+    if (typeof detail.contactPhone !== 'string' || detail.contactPhone.trim().length === 0) return false;
+    if (!viewer?.userId) return false;
+    if (detail.isArchived || opts.isDeceased || opts.isMinor) return false;
+    const effective = this.stricterPhoneVisibility(detail.privacy?.phoneVisibility, opts.accountContactVisibility);
+    if (!effective) return false;
+    switch (effective) {
+      case PrivacyVisibility.PRIVATE:
+        return opts.isSelf;
+      case PrivacyVisibility.IMMEDIATE_FAMILY:
+        return opts.isSelf || this.isImmediateFamily(viewer, detail.id);
+      case PrivacyVisibility.RELATIVES:
+      case PrivacyVisibility.VERIFIED_COMMUNITY:
+        return opts.isSelf || this.isNearRelative(viewer, detail.id) || opts.isAdmin;
+      case PrivacyVisibility.PUBLIC:
+        return opts.isSelf || this.isNearRelative(viewer, detail.id) || opts.isVerified || opts.isAdmin;
+      default:
+        return false;
+    }
+  }
+
+  private projectPersonDetail(
+    detail: PersonDetailDto,
+    viewer?: ViewerContext,
+    opts?: { accountContactVisibility?: PrivacyVisibility | string | null },
+  ): PersonDetailDto {
     const isAdmin = this.isAuthorizedAdmin(viewer, detail.branchId);
     if (this.isNameOnly(viewer, detail.id, detail.branchId)) return this.nameOnlyDetail(detail, viewer);
     const isMinor = this.isMinorOrUncertainAge(detail);
@@ -324,6 +386,19 @@ export class PrivacyEngineService {
         person: this.filterPersonSummary(c.person, viewer),
       })),
     };
+
+    if (
+      this.canSeeContactPhone(detail, viewer, {
+        isMinor,
+        isDeceased,
+        isAdmin,
+        isSelf,
+        isVerified,
+        accountContactVisibility: opts?.accountContactVisibility,
+      })
+    ) {
+      filtered.contactPhone = detail.contactPhone!.trim();
+    }
 
     if (isSelf) {
       return filtered;

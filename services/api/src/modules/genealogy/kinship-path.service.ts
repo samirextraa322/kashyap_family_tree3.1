@@ -1,10 +1,10 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ErrorCode, KinshipPathDto, KinshipPathResponseDto, LivingStatus, PrivacyVisibility } from '@kashyap/contracts';
+import { ErrorCode, KinshipPathDto, KinshipPathResponseDto, KinshipRelationSummaryDto, KinshipRelationsResponseDto, LivingStatus, PrivacyVisibility } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 import { KinshipReadPort, TYPED_EDGE_PREDICATE_SQL } from './privacy/kinship-read';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
-import { findKinshipPaths, KINSHIP_PATH_MAX_DEPTH, PathEdge, RawPath } from './kinship-path';
+import { findKinshipPaths, findShortestPathsFromOrigin, KINSHIP_PATH_MAX_DEPTH, PathEdge, RawPath, RELATION_SUMMARY_MAX_DEPTH, RELATION_SUMMARY_MAX_TARGETS } from './kinship-path';
 
 interface PathPersonRow {
   id: string;
@@ -101,5 +101,88 @@ export class KinshipPathService {
     const response: KinshipPathResponseDto = { path: render(found.canonical) };
     if (wantAlternates) response.alternates = found.alternates.map(render);
     return response;
+  }
+
+  /**
+   * RELATED #1: batch neutral relation labels from the viewer's Person to many targets in one request.
+   * Uses the same verified edges and privacy rules as `getPath`, bounded to depth 6 and 50 targets.
+   * Hidden or unreachable targets are omitted; if ANY intermediate person is hidden, returns `{ kind: 'relative' }`
+   * with no steps, no hop count, and no hidden count.
+   */
+  async getRelationSummaries(
+    rawIds: readonly string[],
+    viewer: ViewerContext | undefined,
+  ): Promise<KinshipRelationsResponseDto> {
+    const origin = viewer?.personId?.toLowerCase();
+    if (!viewer || !origin || !Array.isArray(rawIds) || rawIds.length === 0) {
+      return { relations: {} };
+    }
+
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const requested = new Map<string, string>();
+    for (const raw of rawIds) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!uuidRe.test(trimmed)) continue;
+      const lower = trimmed.toLowerCase();
+      if (!requested.has(lower)) requested.set(lower, trimmed);
+      if (requested.size >= RELATION_SUMMARY_MAX_TARGETS) break;
+    }
+    if (requested.size === 0) return { relations: {} };
+
+    const relations: Record<string, KinshipRelationSummaryDto> = {};
+    const selfKey = requested.get(origin);
+    if (selfKey !== undefined) {
+      relations[selfKey] = { kind: 'self' };
+    }
+    const others = [...requested.keys()].filter((id) => id !== origin);
+    if (others.length === 0) return { relations };
+
+    const familyViewer = await this.circles.withCircles(viewer);
+    const reachable = await this.kinship.distancesFrom(origin, RELATION_SUMMARY_MAX_DEPTH);
+    const reachableTargets = others.filter((id) => reachable.has(id));
+    if (reachableTargets.length === 0) return { relations };
+
+    const ids = [...reachable.keys()];
+    const edgeRes = await this.db.query<PathEdge>(
+      `WITH ${TYPED_EDGE_PREDICATE_SQL}
+       SELECT a, b, kind FROM edges WHERE a = ANY($1::uuid[]) AND b = ANY($1::uuid[])`,
+      [ids],
+    );
+    const paths = findShortestPathsFromOrigin(edgeRes.rows, origin, reachableTargets, {
+      maxDepth: RELATION_SUMMARY_MAX_DEPTH,
+    });
+    if (paths.size === 0) return { relations };
+
+    const pathNodeIds = new Set<string>();
+    for (const p of paths.values()) {
+      for (const id of p.nodes) pathNodeIds.add(id);
+    }
+    const personRes = await this.db.query<PathPersonRow>(
+      `SELECT id, branch_id, is_archived, profile_visibility, claimed_user_id, living_status, is_minor_protected,
+              birth_year_bs, birth_date_bs, birth_date_ad
+         FROM persons WHERE id = ANY($1::uuid[])`,
+      [[...pathNodeIds]],
+    );
+    const persons = new Map(personRes.rows.map((p) => [p.id.toLowerCase(), p]));
+    const canSee = (id: string): boolean => {
+      const lower = id.toLowerCase();
+      if (lower === origin) return true;
+      const p = persons.get(lower);
+      return !!p && this.privacy.isRecordVisible(privacyRecord(p), familyViewer);
+    };
+
+    for (const [targetId, path] of paths.entries()) {
+      if (!canSee(targetId)) continue;
+      const outputKey = requested.get(targetId) ?? targetId;
+      const middleIds = path.nodes.slice(1, -1);
+      if (middleIds.some((id) => !canSee(id))) {
+        relations[outputKey] = { kind: 'relative' };
+      } else {
+        relations[outputKey] = { kind: 'steps', steps: path.steps };
+      }
+    }
+
+    return { relations };
   }
 }
