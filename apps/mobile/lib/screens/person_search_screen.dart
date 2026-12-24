@@ -561,6 +561,157 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       _searchController.clear();
                       _performSearch('');
                     })));
+    final searchResultWidgets = <Widget>[
+      if (discovery && !hasQuery)
+        HeritageEmpty(
+            icon: Icons.person_search_outlined,
+            message: context.launchText(
+                ne: 'नेपाली वा अङ्ग्रेजीमा नाम लेख्नुहोस्।',
+                en: 'Enter a name in Nepali or English.')),
+      if (searching && _isLoading)
+        Semantics(
+            liveRegion: true,
+            label: context.launchText(
+                ne: 'खोज हुँदैछ', en: 'Searching family records'),
+            child: const LinearProgressIndicator()),
+      // Home has its own line for a lost signal.
+      if (_error != null && (!home || searching))
+        HeritageEmpty(
+            icon: Icons.cloud_off_outlined,
+            message: context.launchText(
+                ne: 'खोज अहिले उपलब्ध छैन।',
+                en: 'Search is temporarily unavailable.'),
+            action: TextButton(
+                onPressed: () => _performSearch(_searchController.text),
+                child: Text(context.launchText(
+                    ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry search')))),
+      if (searching && !_isLoading && _error == null) ...[
+        if (_results.isEmpty)
+          HeritageEmpty(
+              icon: Icons.person_search_outlined,
+              message: context.launchText(
+                  ne: 'मिल्दो नाम भेटिएन। अर्को हिज्जे वा आफन्तको नाम प्रयोग गर्नुहोस्।',
+                  en: 'No matching records. Try another spelling or a relative’s name.'),
+              action: discovery
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                          context.launchText(
+                            ne: 'अझै भेटिएन भने परिवारका समीक्षकसँग पुरानो अभिलेख जाँच्न अनुरोध गर्नुहोस्। यसले दोहोरो अभिलेख बन्नबाट जोगाउँछ।',
+                            en: 'Still unsure? Ask a family reviewer to check the existing records. This helps avoid duplicates.',
+                          ),
+                          textAlign: TextAlign.center),
+                    )
+                  : null),
+        ..._results.map((person) => Card(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      selected: _selectedPerson?.id == person.id,
+                      onTap: () {
+                        if (_tab == AppTab.tree && !discovery) {
+                          setState(() {
+                            _selectedPerson = person;
+                            _treeId = person.id;
+                          });
+                        } else {
+                          _openPerson(person);
+                        }
+                      },
+                      leading: PersonAvatar(
+                          api: widget.apiService,
+                          personId: person.id,
+                          photoVersion: person.photoVersion,
+                          name: person.displayName(usesNepali),
+                          deceased:
+                              person.livingStatus == LivingStatus.deceased),
+                      title: Text(person.displayName(usesNepali),
+                          style: Theme.of(context).textTheme.titleMedium),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (person.secondaryName(usesNepali)
+                              case final other?)
+                            Text(other,
+                                style:
+                                    Theme.of(context).textTheme.bodySmall),
+                          if ([
+                                if (person.branchName?.isNotEmpty == true)
+                                  person.branchName!,
+                                if (person.generation case final generation?)
+                                  copy(
+                                      ne: 'पुस्ता ${context.bsNumber(generation)}',
+                                      en: 'Generation $generation'),
+                                if (person.livingStatus ==
+                                    LivingStatus.deceased)
+                                  copy(ne: 'दिवंगत', en: 'Deceased'),
+                              ]
+                              case final meta when meta.isNotEmpty)
+                            Text(meta.join(' · '),
+                                style:
+                                    Theme.of(context).textTheme.bodySmall),
+                        ],
+                      ),
+                      trailing: const Icon(Icons.chevron_right, size: 18),
+                    ),
+                    if (discovery &&
+                        person.livingStatus == LivingStatus.living &&
+                        !person.isClaimed &&
+                        !person.isArchived &&
+                        !person.isMinorProtected)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: OutlinedButton.icon(
+                          onPressed: () => _claimExistingRecord(person),
+                          icon: const Icon(Icons.assignment_ind_outlined),
+                          label: Text(context.launchText(
+                              ne: 'यो मेरो अभिलेख हो',
+                              en: 'This is my record')),
+                        ),
+                      ),
+                  ]),
+            )),
+      ],
+    ];
+    if (home) {
+      return HomeDashboard(
+          key: const ValueKey('home-dashboard'),
+          api: widget.apiService,
+          directory: _directory,
+          useSliverList: true,
+          onPerson: _openPerson,
+          onTree: _openTree,
+          onCalendar: _openCalendar,
+          onEvents: () => _selectTab(AppTab.events),
+          onProfile: () => _selectTab(AppTab.profile),
+          searchField: searchField,
+          searching: searching,
+          searchResultWidgets: searchResultWidgets,
+          headerLeading: const DrawerButton(),
+          headerActions: _topActions(),
+          onSignIn: widget.onSignIn,
+          onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
+          onViewVerification: _openVerification,
+          onTurnOnAlerts: widget.onEnablePush == null
+              ? null
+              : () => widget.onEnablePush!(),
+          onMyPersonId: (id) => setState(() {
+                _myPersonSession =
+                    widget.apiService.pushSessionGeneration;
+                _myPersonId = id;
+              }),
+          onNotices: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => OfficialNoticesScreen(
+                      apiService: widget.apiService))),
+          onCulture: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => CulturalContentScreen(
+                      apiService: widget.apiService))));
+    }
     return ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         children: [
@@ -597,153 +748,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                     ne: 'वंशवृक्ष हेर्न व्यक्ति छान्नुहोस्।',
                     en: 'Choose a person to start.'),
                 icon: Icons.account_tree_outlined),
-          if (home)
-            HomeDashboard(
-                key: const ValueKey('home-dashboard'),
-                api: widget.apiService,
-                directory: _directory,
-                onPerson: _openPerson,
-                onTree: _openTree,
-                onCalendar: _openCalendar,
-                onEvents: () => _selectTab(AppTab.events),
-                onProfile: () => _selectTab(AppTab.profile),
-                searchField: searchField,
-                searching: searching,
-                headerLeading: const DrawerButton(),
-                headerActions: _topActions(),
-                onSignIn: widget.onSignIn,
-                onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
-                onViewVerification: _openVerification,
-                onMyPersonId: (id) => setState(() {
-                      _myPersonSession =
-                          widget.apiService.pushSessionGeneration;
-                      _myPersonId = id;
-                    }),
-                onNotices: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => OfficialNoticesScreen(
-                            apiService: widget.apiService))),
-                onCulture: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => CulturalContentScreen(
-                            apiService: widget.apiService))))
-          else ...[
-            searchField,
-            const SizedBox(height: 16),
-          ],
-          if (discovery && !hasQuery)
-            HeritageEmpty(
-                icon: Icons.person_search_outlined,
-                message: context.launchText(
-                    ne: 'नेपाली वा अङ्ग्रेजीमा नाम लेख्नुहोस्।',
-                    en: 'Enter a name in Nepali or English.')),
-          if (searching && _isLoading)
-            Semantics(
-                liveRegion: true,
-                label: context.launchText(
-                    ne: 'खोज हुँदैछ', en: 'Searching family records'),
-                child: const LinearProgressIndicator()),
-          // Home has its own line for a lost signal.
-          if (_error != null && (!home || searching))
-            HeritageEmpty(
-                icon: Icons.cloud_off_outlined,
-                message: context.launchText(
-                    ne: 'खोज अहिले उपलब्ध छैन।',
-                    en: 'Search is temporarily unavailable.'),
-                action: TextButton(
-                    onPressed: () => _performSearch(_searchController.text),
-                    child: Text(context.launchText(
-                        ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry search')))),
-          if (searching && !_isLoading && _error == null) ...[
-            if (_results.isEmpty)
-              HeritageEmpty(
-                  icon: Icons.person_search_outlined,
-                  message: context.launchText(
-                      ne: 'मिल्दो नाम भेटिएन। अर्को हिज्जे वा आफन्तको नाम प्रयोग गर्नुहोस्।',
-                      en: 'No matching records. Try another spelling or a relative’s name.'),
-                  action: discovery
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                              context.launchText(
-                                ne: 'अझै भेटिएन भने परिवारका समीक्षकसँग पुरानो अभिलेख जाँच्न अनुरोध गर्नुहोस्। यसले दोहोरो अभिलेख बन्नबाट जोगाउँछ।',
-                                en: 'Still unsure? Ask a family reviewer to check the existing records. This helps avoid duplicates.',
-                              ),
-                              textAlign: TextAlign.center),
-                        )
-                      : null),
-            ..._results.map((person) => Card(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ListTile(
-                          selected: _selectedPerson?.id == person.id,
-                          onTap: () {
-                            if (_tab == AppTab.tree && !discovery) {
-                              setState(() {
-                                _selectedPerson = person;
-                                _treeId = person.id;
-                              });
-                            } else {
-                              _openPerson(person);
-                            }
-                          },
-                          leading: PersonAvatar(
-                              api: widget.apiService,
-                              personId: person.id,
-                              photoVersion: person.photoVersion,
-                              name: person.displayName(usesNepali),
-                              deceased:
-                                  person.livingStatus == LivingStatus.deceased),
-                          title: Text(person.displayName(usesNepali),
-                              style: Theme.of(context).textTheme.titleMedium),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (person.secondaryName(usesNepali)
-                                  case final other?)
-                                Text(other,
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall),
-                              if ([
-                                    if (person.branchName?.isNotEmpty == true)
-                                      person.branchName!,
-                                    if (person.generation case final generation?)
-                                      copy(
-                                          ne: 'पुस्ता ${context.bsNumber(generation)}',
-                                          en: 'Generation $generation'),
-                                    if (person.livingStatus ==
-                                        LivingStatus.deceased)
-                                      copy(ne: 'दिवंगत', en: 'Deceased'),
-                                  ]
-                                  case final meta when meta.isNotEmpty)
-                                Text(meta.join(' · '),
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall),
-                            ],
-                          ),
-                          trailing: const Icon(Icons.chevron_right, size: 18),
-                        ),
-                        if (discovery &&
-                            person.livingStatus == LivingStatus.living &&
-                            !person.isClaimed &&
-                            !person.isArchived &&
-                            !person.isMinorProtected)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                            child: OutlinedButton.icon(
-                              onPressed: () => _claimExistingRecord(person),
-                              icon: const Icon(Icons.assignment_ind_outlined),
-                              label: Text(context.launchText(
-                                  ne: 'यो मेरो अभिलेख हो',
-                                  en: 'This is my record')),
-                            ),
-                          ),
-                      ]),
-                )),
-          ],
+          searchField,
+          const SizedBox(height: 16),
+          ...searchResultWidgets,
         ]);
   }
 }
