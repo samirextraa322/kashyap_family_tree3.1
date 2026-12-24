@@ -4,6 +4,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
 import '../widgets/notification_invite.dart';
 import 'notification_inbox_screen.dart';
+import 'push_destination.dart';
 
 /// Lives below authentication/MFA and uses the authenticated route's navigator.
 class NativePushInboxEntry extends StatefulWidget {
@@ -23,6 +24,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
   late final int _generation;
   late final void Function() _detach;
   bool _inboxOpen = false;
+  PushKind? _openKind;
 
   bool get _current => mounted && widget.apiService.authToken != null &&
       _generation == widget.apiService.pushSessionGeneration;
@@ -41,21 +43,27 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
     }
   }
 
-  void _open() {
-    if (!_current || _inboxOpen) { return; }
-    _inboxOpen = true; // Coalesce both queued frames and an already open route.
+  void _open([PushKind? arrived]) {
+    final kind = arrived ?? widget.router.openedKind;
+    // Coalesce both queued frames and an already open route of the same kind.
+    if (!_current || (_inboxOpen && kind == _openKind)) { return; }
+    _inboxOpen = true;
+    _openKind = kind;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!_current) { _inboxOpen = false; return; }
+      if (!mounted || !_current) { _inboxOpen = false; return; }
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+      final target = await pushDestination(widget.apiService, kind);
+      if (!mounted || !_current) { _inboxOpen = false; return; }
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: target ?? (_) =>
         NotificationInboxScreen(apiService: widget.apiService,
           onEnablePush: widget.onEnablePush, onDisablePush: widget.onDisablePush)));
-      _inboxOpen = false;
+      if (_openKind == kind) { _inboxOpen = false; }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _prompt() {
+    final kind = widget.router.arrivedKind;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_current || _inboxOpen) { return; }
       final messenger = ScaffoldMessenger.of(context);
@@ -65,7 +73,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
             ne: 'नयाँ सूचना उपलब्ध छ', en: 'New notification available')),
         action: SnackBarAction(
             label: context.launchText(ne: 'खोल्नुहोस्', en: 'Open'),
-            onPressed: _open),
+            onPressed: () => _open(kind)),
       ));
     });
     WidgetsBinding.instance.ensureVisualUpdate();

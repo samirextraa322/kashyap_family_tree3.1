@@ -1,6 +1,36 @@
 import 'dart:async';
 import 'genealogy_api_service.dart';
 
+/// The only thing navigation learns from a notification: what kind it is.
+enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, notice }
+
+/// The server sends one fixed line per kind (`push-text.ts`), never a name or
+/// a title. Anything unrecognised opens the inbox.
+PushKind pushKindOf(String? body) {
+  const endings = {
+    '/ New voice message': PushKind.chat,
+    '/ New message': PushKind.chat,
+    '/ A family birthday today': PushKind.birthday,
+    '/ New family event': PushKind.newEvent,
+    '/ An event was cancelled': PushKind.eventCancelled,
+    '/ An event changed': PushKind.eventChanged,
+    '/ New reply to an event': PushKind.eventReply,
+    '/ Family event reminder': PushKind.eventReminder,
+    '/ Family connection update': PushKind.linkRequest,
+    '/ New notice': PushKind.notice,
+  };
+  for (final entry in endings.entries) {
+    if (body != null && body.endsWith(entry.key)) return entry.value;
+  }
+  return PushKind.other;
+}
+
+/// A source which can also say what kind the last tap and arrival were.
+abstract class PushKindSource {
+  PushKind get openedKind;
+  PushKind get arrivedKind;
+}
+
 /// Provider messages are reduced to signals before reaching navigation.
 abstract class PushInboxEventSource {
   Future<bool> initialOpen();
@@ -19,6 +49,7 @@ class NativePushInboxRouter {
   void Function()? _prompt;
   int? _bindingGeneration;
   int? _pendingGeneration;
+  PushKind _kind = PushKind.other;
   bool _started = false;
   bool _closed = false;
 
@@ -29,6 +60,22 @@ class NativePushInboxRouter {
 
   /// Call once after the launch session restoration settles, even signed out.
   /// This consumes a cold-launch tap without carrying it into a later sign-in.
+  /// The kind of the tap being opened now; read it inside `openInbox`.
+  PushKind get openedKind => _kind;
+
+  /// The kind of the message which just arrived; read it inside `prompt`.
+  PushKind get arrivedKind {
+    final from = source;
+    return from is PushKindSource ? (from as PushKindSource).arrivedKind : PushKind.other;
+  }
+
+  void showing(PushKind kind) => _kind = kind;
+
+  PushKind get _sourceKind {
+    final from = source;
+    return from is PushKindSource ? (from as PushKindSource).openedKind : PushKind.other;
+  }
+
   Future<void> start() async {
     if (_started || _closed) { return; }
     _started = true;
@@ -46,6 +93,7 @@ class NativePushInboxRouter {
 
   void _tap(int? generation) {
     if (!_current(generation)) { return; }
+    _kind = _sourceKind;
     if (_bindingGeneration == generation && _openInbox != null) {
       _openInbox!();
     } else {
