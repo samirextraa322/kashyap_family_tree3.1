@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -15,6 +16,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
 import 'change_request_screen.dart';
+import 'family_book_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
@@ -399,16 +401,36 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               : _graph(context),
         ),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 64),
+          // A short screen keeps the tree; this strip then scrolls.
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height < 500 ? 48 : 116),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Text(
-              copy(
-                ne: 'विकल्पका लागि कुनै पनि व्यक्तिमा ट्याप गर्नुहोस्।',
-                en: 'Tap anyone for profile and tree options.',
-              ),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // The phone side that writes the file is Android only.
+                if (defaultTargetPlatform == TargetPlatform.android)
+                  TextButton.icon(
+                    key: const ValueKey('tree-book'),
+                    onPressed: () => _open(FamilyBookScreen(
+                        apiService: widget.apiService, focusId: _focusId)),
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: Text(
+                        copy(
+                            ne: 'वंशावली पुस्तक बनाउनुहोस्',
+                            en: 'Make a family book'),
+                        textAlign: TextAlign.center),
+                  ),
+                Text(
+                  copy(
+                    ne: 'विकल्पका लागि कुनै पनि व्यक्तिमा ट्याप गर्नुहोस्।',
+                    en: 'Tap anyone for profile and tree options.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
         ),

@@ -956,7 +956,7 @@ class GenealogyApiService {
       final data = json.decode(response.body);
       return TreeNode.fromJson(data);
     } else {
-      throw Exception('Could not load tree');
+      throw TreeLoadFailed(response.statusCode);
     }
   }
   // Milestone 4: Profile Claims
@@ -1239,4 +1239,14 @@ class _ReelUploadRequest extends http.MultipartRequest {
       return chunk;
     }));
   }
+}
+
+/// A tree request the server refused, with its status.
+class TreeLoadFailed implements Exception {
+  const TreeLoadFailed(this.status);
+
+  final int status;
+
+  @override
+  String toString() => 'Could not load tree';
 }

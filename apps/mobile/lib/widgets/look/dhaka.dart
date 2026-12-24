@@ -15,14 +15,15 @@ class DhakaRibbon extends StatelessWidget {
           child: SizedBox(
             height: height,
             width: double.infinity,
-            child: const CustomPaint(painter: _DhakaPainter()),
+            child: const CustomPaint(painter: DhakaPainter()),
           ),
         ),
       );
 }
 
-class _DhakaPainter extends CustomPainter {
-  const _DhakaPainter();
+/// The ribbon itself, for pages drawn outside the widget tree.
+class DhakaPainter extends CustomPainter {
+  const DhakaPainter();
 
   /// One whole diamond from top to bottom.
   static const _repeat = 16;
@@ -73,5 +74,5 @@ class _DhakaPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DhakaPainter oldDelegate) => false;
+  bool shouldRepaint(DhakaPainter oldDelegate) => false;
 }
