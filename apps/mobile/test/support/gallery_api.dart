@@ -133,6 +133,37 @@ class GalleryFixture {
   static const String hariPersonId = 'p-hari';
   static const String bishnuPersonId = 'p-bishnu';
   static const String gatheringEventId = 'evt-gathering';
+
+  /// Fictional answers: 12 going, 3 maybe, 1 can't, 2 not replied.
+  Map<String, dynamic> eventRoster(String eventId) {
+    Map<String, dynamic> row(String en, String ne, String response,
+            {bool hasApp = true, String? by}) =>
+        {
+          'displayName': en == 'Member' ? 'Member' : _pick(en, ne),
+          'response': response,
+          'hasApp': hasApp,
+          'proxyByName': by,
+        };
+    return {
+      'eventId': eventId,
+      'people': [
+        row('Anil Adhikari', 'अनिल अधिकारी', 'GOING'),
+        row('Bimala Adhikari', 'बिमला अधिकारी', 'GOING',
+            hasApp: false, by: _pick('Hari Adhikari', 'हरि अधिकारी')),
+        row('Hari Adhikari', 'हरि अधिकारी', 'GOING'),
+        for (var i = 1; i <= 8; i++)
+          row('Sample Relative $i', 'नमुना आफन्त $i', 'GOING'),
+        row('Member', 'Member', 'GOING'),
+        row('Gita Adhikari', 'गीता अधिकारी', 'MAYBE'),
+        row('Kamala Adhikari', 'कमला अधिकारी', 'MAYBE', by: 'Member'),
+        row('Maya Adhikari', 'माया अधिकारी', 'MAYBE'),
+        row('Ram Adhikari', 'राम अधिकारी', 'DECLINED'),
+        row('Sita Adhikari', 'सीता अधिकारी', 'INVITED', hasApp: false),
+        row('Member', 'Member', 'INVITED'),
+      ],
+    };
+  }
+
   static const String groupConversationId =
       '22222222-2222-4222-8222-222222222222';
   static const String hariConversationId =
@@ -1274,6 +1305,9 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path.startsWith('/calendar/events/')) {
       final eventId = request.url.pathSegments[2];
+      if (request.url.pathSegments.last == 'roster') {
+        return _json(fixture.eventRoster(eventId));
+      }
       if (request.url.pathSegments.contains('photos') &&
           fixture.eventPhotos.isNotEmpty) {
         final last = request.url.pathSegments.last;

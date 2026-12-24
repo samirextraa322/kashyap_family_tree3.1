@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
@@ -12,6 +14,8 @@ import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
 import 'event_card_preview_sheet.dart';
 import 'events/calendar_event_history_screen.dart';
+import 'events/event_roster.dart';
+import 'events/event_roster_screen.dart';
 import 'events/event_summary.dart';
 
 class CalendarEventDetailScreen extends StatefulWidget {
@@ -38,6 +42,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   String? _errorKey;
   int? _eventGroupErrorStatus;
   int _epoch = 0;
+
+  /// Only for people who manage the event; null until (or unless) it loads.
+  EventRoster? _roster;
+  bool _rosterAsked = false, _rosterFailed = false;
 
   /// True once the photo has scrolled under the app bar.
   bool _pastPhoto = false;
@@ -80,6 +88,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   void clearCalendarSession() {
     _epoch++;
     _event = null;
+    _clearRoster();
     _errorKey = 'sessionChanged';
     _eventGroupErrorStatus = null;
     _busy = false;
@@ -91,6 +100,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     setState(() {
       _busy = true;
       _event = null;
+      _clearRoster();
       _errorKey = null;
       _eventGroupErrorStatus = null;
       _pastPhoto = false;
@@ -99,6 +109,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       final event = await widget.api.getCalendarEvent(widget.eventId);
       if (!checkCalendarSession() || epoch != _epoch) return;
       setState(() => _event = event);
+      // The server says who manages the event; yearly events have no list.
+      if (event['canManage'] == true && event['recurrenceRuleId'] == null) {
+        unawaited(_loadRoster());
+      }
     } catch (_) {
       if (checkCalendarSession() && epoch == _epoch) {
         setState(() => _errorKey = 'eventUnavailable');
@@ -108,6 +122,45 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         setState(() => _busy = false);
       }
     }
+  }
+
+  void _clearRoster() {
+    _roster = null;
+    _rosterAsked = false;
+    _rosterFailed = false;
+  }
+
+  Future<void> _loadRoster() async {
+    if (!checkCalendarSession()) return;
+    final epoch = _epoch;
+    setState(() {
+      _rosterAsked = true;
+      _rosterFailed = false;
+    });
+    try {
+      final json = await widget.api.getCalendarEventRoster(widget.eventId);
+      if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
+      setState(() => _roster = EventRoster.fromJson(json));
+    } catch (error) {
+      if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
+      final refused = error is ApiRequestException &&
+          (error.statusCode == 403 || error.statusCode == 404);
+      setState(() {
+        if (refused) {
+          _clearRoster();
+        } else {
+          _rosterFailed = _roster == null;
+        }
+      });
+    }
+  }
+
+  Future<void> _openRoster() async {
+    final event = _event;
+    if (_busy || event == null || !checkCalendarSession()) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => EventRosterScreen(api: widget.api, event: event)));
+    if (mounted && checkCalendarSession()) await _loadRoster();
   }
 
   Future<void> _rsvp(String response) async {
@@ -418,6 +471,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final cancelled = event['lifecycleState'] == 'CANCELLED';
     final scope = event['audienceScope'];
     final counts = event['rsvpCounts'];
+    // A private event with nobody invited has nothing to list.
+    final showRoster = _rosterAsked &&
+        !(scope == 'PRIVATE' && (_roster == null || _roster!.total == 0));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_busy) const LinearProgressIndicator(),
       EventSummary(event: event),
@@ -426,7 +482,16 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         EventReplyButtons(
             selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),
       ],
-      if (scope != 'PRIVATE' && counts is Map) ...[
+      if (showRoster) ...[
+        const SizedBox(height: 14),
+        EventRosterCard(
+          roster: _roster,
+          failed: _rosterFailed,
+          over: cancelled || calendarEventIsOver(event),
+          onOpen: _openRoster,
+          onRetry: _loadRoster,
+        ),
+      ] else if (scope != 'PRIVATE' && counts is Map) ...[
         const SizedBox(height: 12),
         Text(_attendance(context, counts)),
       ],

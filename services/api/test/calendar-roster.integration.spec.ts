@@ -389,4 +389,24 @@ describe('Organizer individual RSVP roster (EVT-07, AC-EVT-07-3, AC-EVT-12-1)', 
       ]);
     }
   });
+
+  it('includes people who answered a whole-community event without being on the invitation list', async () => {
+    const open = await calendar.createEvent(host.id, {
+      title: 'Fictional Open Gathering',
+      eventType: 'GENERAL_EVENT',
+      audienceScope: EventAudienceScope.COMMUNITY,
+      startsAt: new Date(Date.now() + 86400000 * 5).toISOString(),
+      reminderOffsets: [],
+      invitedUserIds: [],
+    });
+    await request(app.getHttpServer())
+      .post(`/calendar/events/${open.id}/rsvp`)
+      .set(auth(outsider))
+      .send({ response: 'GOING' })
+      .expect(201);
+
+    const body = (await getRoster(host, open.id).expect(200)).body as CalendarEventRosterDto;
+    expect(body.counts).toMatchObject({ going: 1, total: 1 });
+    expect(body.people).toEqual([expect.objectContaining({ personId: outsider.personId, response: 'GOING' })]);
+  });
 });

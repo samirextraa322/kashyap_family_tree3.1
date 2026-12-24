@@ -1,0 +1,286 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../localization/launch_copy.dart';
+import '../../services/genealogy_api_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/heritage.dart';
+import '../calendar_event_card.dart';
+import '../calendar_session_guard.dart';
+import 'event_roster.dart';
+
+/// A search box appears only for lists longer than this.
+const rosterSearchAfter = 15;
+
+/// Everyone's answer to one event, for its organizer or a manager.
+class EventRosterScreen extends StatefulWidget {
+  const EventRosterScreen(
+      {super.key, required this.api, required this.event});
+
+  final GenealogyApiService api;
+
+  /// The event as the detail page loaded it.
+  final Map<String, dynamic> event;
+
+  @override
+  State<EventRosterScreen> createState() => _EventRosterScreenState();
+}
+
+class _EventRosterScreenState extends State<EventRosterScreen>
+    with CalendarSessionGuard<EventRosterScreen> {
+  @override
+  GenealogyApiService get calendarApi => widget.api;
+  EventRoster? _roster;
+  bool _busy = false, _failed = false;
+  RosterGroup? _only;
+  final _search = TextEditingController();
+  int _epoch = 0;
+
+  bool get _over =>
+      widget.event['lifecycleState'] == 'CANCELLED' ||
+      calendarEventIsOver(widget.event);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  void clearCalendarSession() {
+    _epoch++;
+    _roster = null;
+    _busy = false;
+    _search.clear();
+  }
+
+  Future<void> _load() async {
+    if (!checkCalendarSession()) return;
+    final epoch = ++_epoch;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final json = await widget.api
+          .getCalendarEventRoster(widget.event['id'] as String);
+      if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
+      setState(() {
+        _roster = EventRoster.fromJson(json);
+        _busy = false;
+      });
+    } catch (error) {
+      if (!mounted || !checkCalendarSession() || epoch != _epoch) return;
+      // Access that was taken away removes the names; a weak connection
+      // keeps the list already on screen.
+      final refused = error is ApiRequestException &&
+          (error.statusCode == 403 || error.statusCode == 404);
+      setState(() {
+        if (refused) _roster = null;
+        _failed = _roster == null;
+        _busy = false;
+      });
+      if (_roster != null) {
+        _say(context.launchText(
+            ne: 'नयाँ सूची आउन सकेन। पुरानो सूची देखाइएको छ।',
+            en: 'Could not refresh. Showing the earlier list.'));
+      }
+    }
+  }
+
+  void _say(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _copy(EventRoster roster) async {
+    if (!checkCalendarSession()) return;
+    final done = context.launchText(
+        ne: 'सूची कपी भयो। अब च्याटमा टाँस्न सक्नुहुन्छ।',
+        en: 'List copied. You can now paste it in a chat.');
+    await Clipboard.setData(ClipboardData(
+        text: rosterShareText(context, roster,
+            title: widget.event['title'] as String,
+            dateLine: calendarEventDateLine(context, widget.event),
+            over: _over)));
+    if (mounted && checkCalendarSession()) _say(done);
+  }
+
+  Widget _person(BuildContext context, RosterPerson person) {
+    final copy = context.launchText;
+    final unnamed = copy(ne: 'सदस्य', en: 'Member');
+    final by = person.answeredBy;
+    final hints = [
+      if (by != null)
+        by.isEmpty
+            ? copy(
+                ne: 'अर्कै सदस्यले जवाफ दिनुभएको',
+                en: 'Answered by another member')
+            : copy(ne: '$byले जवाफ दिनुभएको', en: 'Answered by $by'),
+      if (!person.hasApp && !_over)
+        copy(ne: 'अझै एपमा हुनुहुन्न', en: 'Not on the app yet'),
+    ];
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            ExcludeSemantics(
+                child: HeritageAvatar(name: person.name ?? '', size: 46)),
+            const SizedBox(width: 14),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(person.name ?? unnamed,
+                      style: theme.textTheme.titleMedium),
+                  for (final hint in hints)
+                    Text(hint, style: theme.textTheme.bodySmall),
+                ])),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content(BuildContext context, EventRoster roster) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final over = _over;
+    final searchable = roster.total > rosterSearchAfter;
+    final query = searchable ? _search.text.trim().toLowerCase() : '';
+    final groups = [
+      for (final group in RosterGroup.values)
+        if (_only == null || _only == group)
+          (
+            group,
+            [
+              for (final person in roster.of(group))
+                if (query.isEmpty ||
+                    (person.name?.toLowerCase().contains(query) ?? false))
+                  person
+            ]
+          ),
+    ].where((entry) => entry.$2.isNotEmpty).toList();
+    Widget chip(RosterGroup? group, String label, int count) => ChoiceChip(
+          key: ValueKey('roster-filter-${group?.name ?? 'all'}'),
+          label: Text('$label ${rosterNumber(context, count)}'),
+          selected: _only == group,
+          materialTapTargetSize: MaterialTapTargetSize.padded,
+          onSelected: (_) => setState(() => _only = group),
+        );
+    return [
+      Text(widget.event['title'] as String, style: theme.textTheme.titleLarge),
+      Text(calendarEventDateLine(context, widget.event),
+          style: theme.textTheme.bodySmall),
+      const SizedBox(height: 8),
+      RosterHeadCount(
+          going: roster.of(RosterGroup.going).length, over: over),
+      if (roster.total == 0) ...[
+        const SizedBox(height: 24),
+        Text(
+            over
+                ? copy(
+                    ne: 'कसैको जवाफ आएन।', en: 'Nobody replied.')
+                : copy(
+                    ne: 'अहिलेसम्म कसैले जवाफ दिनुभएको छैन।',
+                    en: 'Nobody has replied yet.'),
+            textAlign: TextAlign.center),
+      ] else ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+            key: const ValueKey('roster-copy'),
+            onPressed: () => _copy(roster),
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(copy(ne: 'सूची कपी गर्नुहोस्', en: 'Copy list'))),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          chip(null, copy(ne: 'सबै', en: 'All'), roster.total),
+          for (final group in RosterGroup.values)
+            chip(group, group.label(context, over: over),
+                roster.of(group).length),
+        ]),
+        if (searchable) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('roster-search'),
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                labelText: copy(ne: 'नाम खोज्नुहोस्', en: 'Search a name')),
+          ),
+        ],
+        if (groups.isEmpty) ...[
+          const SizedBox(height: 24),
+          Text(
+              query.isEmpty
+                  ? copy(
+                      ne: 'यो समूहमा कोही हुनुहुन्न।',
+                      en: 'Nobody in this group.')
+                  : copy(
+                      ne: 'यस्तो नाम भेटिएन।', en: 'No name matches.'),
+              textAlign: TextAlign.center),
+        ],
+        for (final (group, people) in groups) ...[
+          const SizedBox(height: 18),
+          Semantics(
+            header: true,
+            child: Text(
+                '${group.label(context, over: over)} · ${rosterNumber(context, people.length)}',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: AppTheme.sindoor)),
+          ),
+          for (final person in people) _person(context, person),
+        ],
+      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final roster = _roster;
+    return Scaffold(
+      appBar: AppBar(title: Text(rosterTitle(context, over: _over))),
+      body: !calendarSessionCurrent
+          ? Center(
+              child: Text(calendarSessionChangedMessage(
+                  nepali: context.usesNepali)))
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: EdgeInsets.fromLTRB(
+                    16, 16, 16, 24 + MediaQuery.paddingOf(context).bottom),
+                children: [
+                  if (_busy) const LinearProgressIndicator(),
+                  if (_failed) ...[
+                    const SizedBox(height: 24),
+                    Text(
+                        copy(
+                            ne: 'सूची लोड हुन सकेन।',
+                            en: 'Could not load the list.'),
+                        textAlign: TextAlign.center),
+                    TextButton.icon(
+                        onPressed: _busy ? null : _load,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(
+                            copy(ne: 'पुनः प्रयास', en: 'Try again'))),
+                  ],
+                  if (roster != null) ..._content(context, roster),
+                ],
+              ),
+            ),
+    );
+  }
+}
