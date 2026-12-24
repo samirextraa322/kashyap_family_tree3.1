@@ -5,6 +5,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/my_birth_date.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 
@@ -116,6 +117,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   bool _loaded = false;
   bool _linked = false;
   String? _avatarAsset, _nameNepali, _nameEnglish;
+  Map<String, dynamic>? _profile;
   _Notice? _notice;
 
   bool get _current =>
@@ -153,6 +155,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
     _unknownScopes.clear();
     _scopes.clear();
     _avatarAsset = _nameNepali = _nameEnglish = null;
+    _profile = null;
     _notice = null;
     _linked = _loaded = false;
   }
@@ -185,6 +188,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       final profile = await _api.getMyProfile();
       if (!_current) return;
 
+      _profile = profile;
       _avatarAsset = profile['avatarAssetId'] as String?;
       _linked = profile['personId'] is String &&
           (profile['personId'] as String).isNotEmpty;
@@ -519,6 +523,11 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                     en: 'Save changes',
                   )),
           ),
+          // Saved on its own button, apart from the details above.
+          if (_linked && _profile != null) ...[
+            const SizedBox(height: 28),
+            MyBirthDateCard(api: _api, profile: _profile!, enabled: _editable),
+          ],
         ],
       ),
     );

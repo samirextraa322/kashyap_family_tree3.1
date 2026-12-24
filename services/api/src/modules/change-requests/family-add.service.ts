@@ -1,13 +1,13 @@
-import { ConflictException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
-import { isUuid } from '../../common/validation/request-fields';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
+import { allowedFields, isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
 import { Gender } from '@kashyap/contracts';
-import { getCurrentBsDate } from '@kashyap/localization';
+import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { accountBirthRange, DuplicateService, LinkService } from '../genealogy';
-import { isMinor, todayInNepal } from '../profile';
+import { isMinor, selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -35,6 +35,23 @@ interface Member {
   userId: string;
   personId: string;
 }
+
+/** A verified member in the tree, with whatever is known about when they were born. */
+interface MemberRow {
+  id: string;
+  person_id: string;
+  unlinked_profile: unknown;
+  birth_date_ad_text: string | null;
+  birth_year_bs: number | null;
+  birth_date_bs: string | null;
+}
+
+/** A fixed code: an admin has this one only because the requester's own birth date is not recorded. */
+export const BIRTH_DATE_MISSING = 'REQUESTER_BIRTH_DATE_MISSING';
+
+/** A full BS day is read with the approved calendar table; nothing is stored converted. */
+const recordedDay = (row: MemberRow): string | null =>
+  row.birth_date_ad_text ?? selfReportedAdBirthDate({ calendar: 'BS', value: row.birth_date_bs });
 
 interface Proposal {
   id: string;
@@ -114,11 +131,14 @@ export class FamilyAddService {
    * Decides who can finish a new request, and tells the relatives who can.
    * A similar person the requester cannot see is never mentioned here; it is checked at confirmation.
    */
-  async route(client: PoolClient, proposal: Proposal): Promise<{ confirmation: 'RELATIVE' | 'ADMIN'; similarPersonExists: boolean }> {
+  async route(client: PoolClient, proposal: Proposal): Promise<{ confirmation: 'RELATIVE' | 'ADMIN'; similarPersonExists: boolean; reason?: typeof BIRTH_DATE_MISSING }> {
     const admin = { confirmation: 'ADMIN' as const, similarPersonExists: false };
     if (!this.confirmableShape(proposal)) return admin;
     const requester = await this.adultMember(client, proposal.requesterUserId);
-    if (!requester || !(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return admin;
+    if (!requester) {
+      return (await this.onlyBirthDateMissing(client, proposal)) ? { ...admin, reason: BIRTH_DATE_MISSING } : admin;
+    }
+    if (!(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return admin;
     const similar = await this.similarPeople(client, proposal);
     let visibleSimilar = false;
     for (const id of similar) {
@@ -154,6 +174,105 @@ export class FamilyAddService {
       client,
     );
     return { confirmation: 'RELATIVE', similarPersonExists: false };
+  }
+
+  /**
+   * Would relatives be able to confirm this, were the requester's birth date recorded as an adult's?
+   * Only the requester's own missing date is reported, never anything about another person.
+   */
+  private async onlyBirthDateMissing(client: PoolClient, proposal: Proposal): Promise<boolean> {
+    const row = await this.memberRow(client, proposal.requesterUserId);
+    if (!row || row.birth_date_ad_text || row.birth_date_bs || row.birth_year_bs ||
+        accountBirthRange(row.unlinked_profile, null)) return false;
+    const requester = { userId: row.id, personId: row.person_id };
+    if (!(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return false;
+    for (const id of await this.similarPeople(client, proposal)) {
+      if (await this.links.canSeePerson(client, proposal.requesterUserId, id)) return false;
+    }
+    return (await this.allowedInTree(client, proposal)) &&
+      (await this.confirmers(client, proposal, 1, requester)).length > 0;
+  }
+
+  /**
+   * A member's first birth date on their own record, saved at once as self-reported. Changing a
+   * recorded date stays with the normal request. Under 18, or not certainly 18, protects the record;
+   * nothing here ever lifts protection. Additions waiting only for this go to relatives.
+   */
+  async addMyBirthDate(userId: string, body: unknown): Promise<{ status: 'SAVED'; sentToRelatives: number }> {
+    const date = ownBirthDate(body);
+    return this.db.transaction(async (client) => {
+      // The same order of locks as a confirmation, so the two cannot deadlock.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      const user = (await client.query(
+        `SELECT person_id, unlinked_profile FROM user_accounts
+          WHERE id = $1 AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL FOR UPDATE`,
+        [userId],
+      )).rows[0];
+      const person = user?.person_id ? (await client.query(
+        `SELECT id, version, birth_date_ad::text AS birth_date_ad, birth_date_bs, birth_year_bs, is_minor_protected
+           FROM persons WHERE id = $1 AND claimed_user_id = $2 AND is_archived = FALSE AND living_status <> 'DECEASED'
+           FOR UPDATE`,
+        [user.person_id, userId],
+      )).rows[0] : undefined;
+      if (!person) {
+        throw new ConflictException({ errorCode: 'NOT_IN_TREE', message: 'Join your family record first.' });
+      }
+      if (person.birth_date_ad || person.birth_date_bs || person.birth_year_bs) {
+        const same = (person.birth_date_ad ?? null) === date.ad && (person.birth_date_bs ?? null) === date.bs &&
+          (date.ad !== null || Number(person.birth_year_bs) === date.yearBs);
+        if (same) return { status: 'SAVED' as const, sentToRelatives: 0 };
+        throw new ConflictException({
+          errorCode: 'BIRTH_DATE_ALREADY_SET',
+          message: 'A birth date is already recorded. Ask for a change instead.',
+        });
+      }
+      const adultNow = minorFromFacts(
+        {}, date.ad ?? selfReportedAdBirthDate({ calendar: 'BS', value: date.bs }), date.yearBs) === false;
+      const saidMinorBefore = minorFromFacts(user.unlinked_profile, null, null) === true;
+      if (adultNow && (person.is_minor_protected || saidMinorBefore)) {
+        throw new ConflictException({
+          errorCode: 'BIRTH_DATE_NEEDS_REVIEW',
+          message: 'This record is protected. A family admin must check the birth date.',
+        });
+      }
+      await client.query(
+        `UPDATE persons SET birth_date_ad = $2, birth_date_bs = $3, birth_year_bs = $4, birth_source = 'self_reported',
+                is_minor_protected = is_minor_protected OR $5, version = version + 1, updated_at = NOW()
+          WHERE id = $1`,
+        [person.id, date.ad, date.bs, date.yearBs, !adultNow],
+      );
+      // Only the birth date changed, so additions waiting on this record are not stale.
+      await client.query(
+        `UPDATE genealogy_change_requests SET base_version = base_version + 1
+          WHERE target_person_id = $1 AND base_version = $2 AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
+            AND status = 'PENDING'`,
+        [person.id, person.version],
+      );
+      await this.audit.recordAuditIntent(
+        {
+          action: 'SELF_BIRTH_DATE_ADDED',
+          entityType: 'PERSON_PROFILE',
+          entityId: person.id,
+          actorId: userId,
+          actorRole: 'MEMBER',
+          oldValue: null,
+          newValue: { calendar: date.ad ? 'AD' : 'BS', yearOnly: !date.ad && !date.bs, protected: !adultNow },
+        },
+        client,
+      );
+      let sentToRelatives = 0;
+      const waiting = (await client.query<ChangeRequestRecord>(
+        `SELECT * FROM genealogy_change_requests
+          WHERE requester_user_id = $1 AND status = 'PENDING' AND relative_state IS NULL
+            AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
+          ORDER BY created_at LIMIT ${OPEN_ADDITION_LIMIT} FOR UPDATE`,
+        [userId],
+      )).rows;
+      for (const row of adultNow ? waiting : []) {
+        if ((await this.route(client, toProposal(row))).confirmation === 'RELATIVE') sentToRelatives++;
+      }
+      return { status: 'SAVED' as const, sentToRelatives };
+    });
   }
 
   /** Only what the viewer may confirm now, and only what they need to recognise it. */
@@ -298,6 +417,18 @@ export class FamilyAddService {
 
   /** An active, verified member in the tree who is certainly an adult. */
   private async adultMember(client: Query, userId: string, lock = false): Promise<Member | null> {
+    const row = await this.memberRow(client, userId, lock);
+    if (!row) return null;
+    const year = bsYear(row.birth_date_bs, row.birth_year_bs);
+    const day = recordedDay(row);
+    // The record's own date must say adult too: an older account date cannot overrule it.
+    if ((day || year) && minorFromFacts({}, day, year) !== false) return null;
+    return minorFromFacts(row.unlinked_profile, day, year) === false
+      ? { userId: row.id, personId: row.person_id }
+      : null;
+  }
+
+  private async memberRow(client: Query, userId: string, lock = false): Promise<MemberRow | null> {
     const row = (await client.query(
       `SELECT u.id, u.unlinked_profile, p.id AS person_id, p.birth_date_ad::text AS birth_date_ad_text, p.birth_year_bs, p.birth_date_bs
          FROM user_accounts u
@@ -309,11 +440,7 @@ export class FamilyAddService {
         ${lock ? 'FOR SHARE OF u, p' : ''}`,
       [userId],
     )).rows[0];
-    if (!row) return null;
-    const year = bsYear(row.birth_date_bs, row.birth_year_bs);
-    return minorFromFacts(row.unlinked_profile, row.birth_date_ad_text, year) === false
-      ? { userId: row.id, personId: row.person_id }
-      : null;
+    return (row as MemberRow | undefined) ?? null;
   }
 
   /** The requester is the person added to, or their parent, child, spouse or sibling. */
@@ -330,9 +457,9 @@ export class FamilyAddService {
     return (found.rowCount ?? 0) > 0;
   }
 
-  private async mayConfirm(client: Query, viewer: Member, p: Proposal): Promise<boolean> {
+  private async mayConfirm(client: Query, viewer: Member, p: Proposal, known?: Member): Promise<boolean> {
     if (viewer.userId === p.requesterUserId || !this.confirmableShape(p)) return false;
-    const requester = await this.adultMember(client, p.requesterUserId);
+    const requester = known ?? await this.adultMember(client, p.requesterUserId);
     if (!requester || !(await this.requesterMayPropose(client, requester, p.targetPersonId!))) return false;
     const found = await client.query(
       `WITH edges AS (${EDGES}), near AS (SELECT b AS id FROM edges WHERE a = $1)
@@ -370,7 +497,7 @@ export class FamilyAddService {
   }
 
   /** The closest eligible relatives first. */
-  private async confirmers(client: PoolClient, p: Proposal, limit: number): Promise<string[]> {
+  private async confirmers(client: PoolClient, p: Proposal, limit: number, requester?: Member): Promise<string[]> {
     const rows = (await client.query(
       `WITH edges AS (${EDGES}),
             near AS (SELECT b AS id FROM edges WHERE a = $1),
@@ -389,7 +516,7 @@ export class FamilyAddService {
     for (const row of rows) {
       if (out.length >= limit) break;
       const member = await this.adultMember(client, row.id);
-      if (member && (await this.mayConfirm(client, member, p))) out.push(row.id);
+      if (member && (await this.mayConfirm(client, member, p, requester))) out.push(row.id);
     }
     return out;
   }
@@ -498,6 +625,34 @@ export class FamilyAddService {
     )).rows;
     return Object.fromEntries(rows.map((row) => [row.language, row.full_name]));
   }
+}
+
+/** BS: a whole date or the year alone. AD: a whole date (an AD year cannot be kept without guessing). */
+function ownBirthDate(body: unknown): { ad: string | null; bs: string | null; yearBs: number | null } {
+  allowedFields(body, ['calendar', 'value']);
+  const { calendar, value } = body as { calendar?: unknown; value?: unknown };
+  const invalid = () => new BadRequestException({ errorCode: 'INVALID_BIRTH_DATE', message: 'Enter a real birth date.' });
+  if (typeof value !== 'string') throw invalid();
+  const today = todayInNepal();
+  const thisBsYear = getCurrentBsDate()?.year ?? Number(today.slice(0, 4)) + 57;
+  if (calendar === 'AD') {
+    const day = new Date(`${value}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== value ||
+        value > today || Number(today.slice(0, 4)) - Number(value.slice(0, 4)) > 120) throw invalid();
+    return { ad: value, bs: null, yearBs: null };
+  }
+  const parts = /^(\d{4})(?:-(\d{2})-(\d{2}))?$/.exec(value);
+  if (calendar !== 'BS' || !parts) throw invalid();
+  const year = Number(parts[1]);
+  if (year > thisBsYear || thisBsYear - year > 120) throw invalid();
+  if (parts[2] === undefined) return { ad: null, bs: null, yearBs: year };
+  const month = Number(parts[2]);
+  const day = Number(parts[3]);
+  const longest = BS_CALENDAR_YEARS[year]?.months[month - 1] ?? 32;
+  if (month < 1 || month > 12 || day < 1 || day > longest) throw invalid();
+  const converted = selfReportedAdBirthDate({ calendar: 'BS', value });
+  if (converted && converted > today) throw invalid();
+  return { ad: null, bs: value, yearBs: year };
 }
 
 function toProposal(row: ChangeRequestRecord): Proposal {

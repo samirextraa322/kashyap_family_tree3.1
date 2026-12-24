@@ -43,6 +43,8 @@ export interface VisualDiffDto {
 export interface ChangeRequestDetailDto {
   /** The requester's waiting addition: who can finish it. */
   confirmation?: 'RELATIVE' | 'ADMIN';
+  /** Why an admin has it, when only the requester can fix that. */
+  confirmationReason?: 'REQUESTER_BIRTH_DATE_MISSING';
   /** Set when a person they can already see looks like the one being added. */
   similarPersonExists?: boolean;
   id: string;

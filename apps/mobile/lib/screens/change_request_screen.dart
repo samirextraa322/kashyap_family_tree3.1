@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/my_birth_date.dart';
 import '../widgets/date_typing.dart';
 import 'package:flutter/services.dart';
 
@@ -166,6 +167,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   String _editCalendar = 'BS';
   String? _sentRoute;
   bool _sentSimilar = false;
+  bool _sentNeedsBirthDate = false;
 
   @override
   void didUpdateWidget(covariant ChangeRequestScreen oldWidget) {
@@ -435,6 +437,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _isSuccess = true;
         _sentRoute = sent['confirmation'] as String?;
         _sentSimilar = sent['similarPersonExists'] == true;
+        _sentNeedsBirthDate =
+            sent['confirmationReason'] == 'REQUESTER_BIRTH_DATE_MISSING';
         _message = null;
       });
     } catch (e) {
@@ -787,7 +791,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          _sentSimilar
+          _sentNeedsBirthDate
+              ? copy(
+                  ne: 'आफ्नो जन्म मिति थप्नुहोस्, अनि तपाईंका नातेदारले नै यो पुष्टि गर्न सक्छन्।',
+                  en: 'Add your birth date, and your relatives can confirm it themselves.')
+              : _sentSimilar
               ? copy(
                   ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। त्यसैले यो व्यवस्थापकले जाँच्नेछन्।',
                   en: 'A similar person is already in the tree, so an admin will check this first.')
@@ -802,6 +810,18 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           style: theme.bodyLarge,
         ),
         const SizedBox(height: 28),
+        if (_sentNeedsBirthDate) ...[
+          FilledButton(
+            key: const ValueKey('proposal-add-birth-date'),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => MyBirthDateScreen(api: widget.apiService))),
+            child: Text(copy(ne: 'जन्म मिति थप्नुहोस्', en: 'Add my birth date'),
+                textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 10),
+        ],
         FilledButton(
           key: const ValueKey('proposal-add-another'),
           onPressed: _addAnother,

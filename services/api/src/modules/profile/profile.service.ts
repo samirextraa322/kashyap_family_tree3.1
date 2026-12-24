@@ -68,6 +68,12 @@ export interface UserSessionDto {
 /** Doc 19 section 2: a deletion request waits this long before the worker completes it. */
 export const ACCOUNT_DELETION_GRACE_DAYS = 30;
 
+/** node-pg reads a DATE as local midnight; give back the same day. */
+function civilDay(value: unknown): string | undefined {
+  if (!(value instanceof Date)) return typeof value === 'string' ? value.slice(0, 10) : undefined;
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
 @Injectable()
 export class ProfileService implements OnModuleInit, OnModuleDestroy {
   private deletionTimer?: NodeJS.Timeout;
@@ -143,6 +149,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
           branchId: person.branch_id,
           birthYearBs: person.birth_year_bs,
           birthDateBs: person.birth_date_bs,
+          birthDateAd: civilDay(person.birth_date_ad),
           currentAddress: person.current_address,
           current_address: person.current_address,
           occupation: person.occupation,

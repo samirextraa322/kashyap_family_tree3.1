@@ -239,6 +239,7 @@ export class ChangeRequestsService {
       return {
         ...detail,
         confirmation: route.confirmation,
+        ...(route.reason ? { confirmationReason: route.reason } : {}),
         ...(route.similarPersonExists ? { similarPersonExists: true } : {}),
       };
     });

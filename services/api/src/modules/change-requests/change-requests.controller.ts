@@ -58,6 +58,12 @@ export class ChangeRequestsController {
     return this.familyAdd.toConfirm(user.id);
   }
 
+  @Post('my-birth-date')
+  @Header('Cache-Control', 'private, no-store')
+  async addMyBirthDate(@CurrentUser() user: AuthenticatedUser, @Body() body: Record<string, unknown>) {
+    return this.familyAdd.addMyBirthDate(user.id, body);
+  }
+
   @Post(':id/confirm')
   async confirm(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.familyAdd.confirm(id, user.id);
