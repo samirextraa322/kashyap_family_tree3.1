@@ -402,6 +402,49 @@ class GenealogyApiService {
     }
   }
 
+  Future<String> signInWithPassword(String email, String password, {String? platform}) async {
+    final generation = _advanceSessionGeneration();
+    final uri = Uri.parse('$baseUrl/auth/email/password/login');
+    final body = json.encode({
+      'email': email,
+      'password': password,
+      'deviceInfo': {
+        'deviceId': 'mobile-${DateTime.now().microsecondsSinceEpoch}',
+        'platform': platform ?? (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android'),
+        'appVersion': '1.0.0',
+      },
+    });
+    final response = await _send('POST', uri, body: body, authenticated: false);
+    if (generation != _sessionGeneration) { throw StateError('Session changed during sign-in'); }
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final data = json.decode(response.body);
+      await _acceptSession(data as Map<String, dynamic>, replacement: true);
+      return _authToken!;
+    } else {
+      throw ApiRequestException(
+        response.statusCode,
+        'Password sign-in failed (${response.statusCode})',
+      );
+    }
+  }
+
+  Future<({bool available, bool set})> emailPasswordStatus() async {
+    final data = await requestJson('/auth/email/password') as Map<String, dynamic>;
+    return (available: data['available'] == true, set: data['set'] == true);
+  }
+
+  Future<void> setEmailPassword(String password, {String? currentPassword}) async {
+    await requestJson(
+      '/auth/email/password',
+      method: 'POST',
+      data: {
+        'password': password,
+        if (currentPassword != null) 'currentPassword': currentPassword,
+      },
+      boundAccountId: chatAccountId,
+    );
+  }
+
   Future<Capabilities>? _capabilities;
   int _capabilitiesGeneration = -1;
 

@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
+import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
 import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
@@ -112,7 +113,7 @@ class SettingsScreen extends StatelessWidget {
             () => open(PolicyAcknowledgementsScreen(api: api)),
             divider: api.chatAccountId != null,
           ),
-          if (api.chatAccountId != null)
+          if (api.chatAccountId != null) ...[
             link(
               Icons.mail_outline,
               copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
@@ -127,8 +128,15 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              divider: true,
+            ),
+            link(
+              Icons.password_outlined,
+              copy(ne: 'पासवर्ड', en: 'Password'),
+              () => open(ChangePasswordScreen(api: api)),
               divider: false,
             ),
+          ],
         ],
       ),
     );
