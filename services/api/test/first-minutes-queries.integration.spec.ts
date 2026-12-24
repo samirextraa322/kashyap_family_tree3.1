@@ -136,7 +136,7 @@ describe('Everyday requests: database round trips (PostgreSQL)', () => {
   it('upcoming birthdays', async () => {
     const body = await get('birthdays', '/life/birthdays/upcoming');
     expect(body.items.length).toBeGreaterThan(0);
-    expect(results.birthdays.rounds).toBeLessThanOrEqual(5);
+    expect(results.birthdays.rounds).toBeLessThanOrEqual(6); // one more to place the viewer in the family
   });
 
   it('notifications', async () => {
@@ -148,7 +148,7 @@ describe('Everyday requests: database round trips (PostgreSQL)', () => {
   it('community posts', async () => {
     const body = await get('posts', '/community/posts');
     expect(body).toHaveLength(12);
-    expect(results.posts.rounds).toBeLessThanOrEqual(5);
+    expect(results.posts.rounds).toBeLessThanOrEqual(8); // three more to decide whose name may be shown
   });
 
   it('the newest audit entry is found by index, not by sorting the log', async () => {

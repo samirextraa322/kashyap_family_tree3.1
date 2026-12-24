@@ -69,7 +69,8 @@ describe('My birth date (PostgreSQL)', () => {
   it('gives no reason when something else would still keep it with an admin', async () => {
     const { father, son } = await family();
     const stranger = await f.member('Undated Stranger', { birth: null });
-    expect(await grandmother(stranger, father, 'Laxmi Elder')).not.toHaveProperty('confirmationReason');
+    // Someone outside the family is told nothing at all, as for a person who does not exist.
+    await expect(grandmother(stranger, father, 'Laxmi Elder')).rejects.toMatchObject({ status: 404 });
     const second = await cr.submitRequest(son.userId, {
       type: ChangeRequestType.ADD_PARENT, targetPersonId: son.personId, reason: 'Fictional family record',
       proposedChanges: { primaryNameEnglish: 'Rival Father', gender: 'MALE' },
