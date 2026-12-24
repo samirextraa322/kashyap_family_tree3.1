@@ -136,9 +136,34 @@ export interface CalendarEventDetailDto {
   noticeCount?: number;
   /** The event's group chat, only for someone who is in it. */
   eventChat?: { id: string; title: string; type: string };
+  /** ANSWER-FOR: set when someone else answered the caller's own invitation (e.g. before the caller joined). */
+  myRsvpProxyBy?: string | null;
+  myRsvpProxyByName?: string | null;
+  myRsvpProxyByNameNepali?: string | null;
+  myRsvpProxyByNameEnglish?: string | null;
+  /** ANSWER-FOR: invited relatives without an active account whom the caller may answer for (at most 50). */
+  answerFor?: CalendarRsvpProxyTargetDto[];
+  answerForTotal?: number;
   rsvpProxies?: CalendarRsvpProxyDto[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** ANSWER-FOR: one invited Person without an active account whom this member may answer for. */
+export interface CalendarRsvpProxyTargetDto {
+  personId: string;
+  displayName: string;
+  displayNameNepali: string | null;
+  displayNameEnglish: string | null;
+  photoVersion: string | null;
+  response: CalendarRosterResponseStatus;
+  proxyBy: string | null;
+  proxyByName: string | null;
+  proxyByNameNepali: string | null;
+  proxyByNameEnglish: string | null;
+  answeredByMe: boolean;
+  /** True when the caller is a verified parent, child, or current spouse of this person. */
+  isCloseRelative: boolean;
 }
 
 /** EVT-12: an answer recorded for an invited Person by someone else. */
@@ -166,17 +191,20 @@ export interface CalendarEventRosterPersonDto {
   personId: string | null;
   userId: string | null;
   displayName: string;
+  displayNameNepali?: string | null;
+  displayNameEnglish?: string | null;
+  photoVersion?: string | null;
   response: CalendarRosterResponseStatus;
   hasApp: boolean;
   marker: 'no app' | null;
   proxyBy: string | null;
   proxyByName: string | null;
+  proxyByNameNepali?: string | null;
+  proxyByNameEnglish?: string | null;
+  answeredByMe?: boolean;
+  canAnswerFor?: boolean;
   answeredByLabel: string | null;
   respondedAt: string | null;
-  nameNepali?: string;
-  nameEnglish?: string;
-  proxyByNameNepali?: string;
-  proxyByNameEnglish?: string;
 }
 
 export interface CalendarEventRosterGroupDto {

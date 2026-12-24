@@ -141,7 +141,7 @@ describe('Event page: names, changes, reasons and refused replies', () => {
     expect(preview.recipients[0]).toMatchObject({ nameNepali: 'काल्पनिक हरि', nameEnglish: 'Fictional Hari' });
     const event = await create([hari.id]);
     const roster = (await request(app.getHttpServer()).get(`/calendar/events/${event.id}/roster`).set(auth(host)).expect(200)).body as CalendarEventRosterDto;
-    expect(roster.people[0]).toMatchObject({ nameNepali: 'काल्पनिक हरि', nameEnglish: 'Fictional Hari' });
+    expect(roster.people[0]).toMatchObject({ displayNameNepali: 'काल्पनिक हरि', displayNameEnglish: 'Fictional Hari' });
     const invitedBy = { nameNepali: 'काल्पनिक आयोजक', nameEnglish: 'Fictional Host' };
     expect((await page(hari, event.id)).invitedBy).toEqual(invitedBy);
     const listed = (await request(app.getHttpServer()).get('/calendar/events').set(auth(hari)).expect(200)).body;

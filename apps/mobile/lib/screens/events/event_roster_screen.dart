@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
+import '../../widgets/person_avatar.dart';
 import '../calendar_event_card.dart';
 import '../calendar_session_guard.dart';
+import 'answer_for_sheet.dart';
 import 'event_roster.dart';
+import 'event_summary.dart';
 
 /// A search box appears only for lists longer than this.
 const rosterSearchAfter = 15;
@@ -31,12 +35,14 @@ class _EventRosterScreenState extends State<EventRosterScreen>
   @override
   GenealogyApiService get calendarApi => widget.api;
   EventRoster? _roster;
-  bool _busy = false, _failed = false;
+  bool _busy = false, _failed = false, _cancelled = false;
   RosterGroup? _only;
   final _search = TextEditingController();
+  final Set<String> _savingPersonIds = <String>{};
   int _epoch = 0;
 
   bool get _over =>
+      _cancelled ||
       widget.event['lifecycleState'] == 'CANCELLED' ||
       calendarEventIsOver(widget.event);
 
@@ -98,6 +104,38 @@ class _EventRosterScreenState extends State<EventRosterScreen>
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
 
+  Future<void> _answerFor(String personId, String response) async {
+    if (_savingPersonIds.contains(personId) || _over || !checkCalendarSession()) {
+      return;
+    }
+    setState(() => _savingPersonIds.add(personId));
+    try {
+      await widget.api.rsvpEvent(
+        widget.event['id'] as String,
+        response,
+        onBehalfOfPersonId: personId,
+      );
+      if (!mounted || !checkCalendarSession()) return;
+      _say(context.launchText(ne: 'सुरक्षित भयो', en: 'Saved'));
+      await _load();
+    } catch (error) {
+      if (!mounted || !checkCalendarSession()) return;
+      if (error is ApiRequestException &&
+          error.statusCode == 409 &&
+          error.message.toLowerCase().contains('cancelled')) {
+        setState(() => _cancelled = true);
+      }
+      _say(proxyRsvpErrorMessage(context, error));
+      if (!isConnectionProblem(error)) {
+        await _load();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _savingPersonIds.remove(personId));
+      }
+    }
+  }
+
   Future<void> _copy(EventRoster roster) async {
     if (!checkCalendarSession()) return;
     final done = context.launchText(
@@ -114,10 +152,18 @@ class _EventRosterScreenState extends State<EventRosterScreen>
   Widget _person(BuildContext context, RosterPerson person) {
     final copy = context.launchText;
     final unnamed = copy(ne: 'सदस्य', en: 'Member');
-    final by = person.answeredByIn(context.usesNepali);
-    final name = person.nameIn(context.usesNepali);
+    final shownName = person.displayNameFor(context) ?? unnamed;
+    final by = person.answeredByFor(context);
+    final saving =
+        person.personId != null && _savingPersonIds.contains(person.personId);
+    final canAnswer =
+        person.canAnswerFor && person.personId != null && !_over;
     final hints = [
-      if (by != null)
+      if (saving)
+        copy(ne: 'सुरक्षित हुँदैछ…', en: 'Saving…')
+      else if (person.answeredByMe && person.group != RosterGroup.awaiting)
+        copy(ne: 'तपाईंले जवाफ दिनुभएको', en: 'Answered by you')
+      else if (by != null)
         by.isEmpty
             ? copy(
                 ne: 'अर्कै सदस्यले जवाफ दिनुभएको',
@@ -127,26 +173,59 @@ class _EventRosterScreenState extends State<EventRosterScreen>
         copy(ne: 'अझै एपमा हुनुहुन्न', en: 'Not on the app yet'),
     ];
     final theme = Theme.of(context);
-    return MergeSemantics(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 60),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(children: [
-            ExcludeSemantics(
-                child: HeritageAvatar(name: name ?? '', size: 46)),
-            const SizedBox(width: 14),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(name ?? unnamed,
-                      style: theme.textTheme.titleMedium),
-                  for (final hint in hints)
-                    Text(hint, style: theme.textTheme.bodySmall),
-                ])),
-          ]),
+    final rowBody = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ExcludeSemantics(
+        child: person.photoVersion != null && person.personId != null
+            ? PersonAvatar(
+                api: widget.api,
+                personId: person.personId!,
+                name: shownName,
+                photoVersion: person.photoVersion,
+                size: 46,
+              )
+            : HeritageAvatar(name: person.name ?? '', size: 46),
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(shownName, style: theme.textTheme.titleMedium),
+            for (final hint in hints)
+              Text(hint, style: theme.textTheme.bodySmall),
+          ],
         ),
+      ),
+    ]);
+    if (!canAnswer) {
+      return MergeSemantics(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: rowBody,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      key: ValueKey('roster-answer-row-${person.personId}'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          rowBody,
+          const SizedBox(height: 8),
+          EventReplyButtons(
+            keyPrefix: 'roster-rsvp-${person.personId}',
+            compact: true,
+            selected:
+                person.group == RosterGroup.awaiting ? null : person.group.code,
+            onSelected: saving
+                ? null
+                : (choice) => _answerFor(person.personId!, choice),
+          ),
+        ],
       ),
     );
   }
@@ -165,7 +244,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             [
               for (final person in roster.of(group))
                 if (query.isEmpty ||
-                    [person.name, ...?person.names?.values].any((n) =>
+                    [person.name, person.nameNepali, person.nameEnglish].any((n) =>
                         n is String && n.toLowerCase().contains(query)))
                   person
             ]

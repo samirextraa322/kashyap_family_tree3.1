@@ -325,7 +325,7 @@ void main() {
       await tester.tap(find.byTooltip('Messages'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       backend.unread = 5;
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -690,7 +690,7 @@ void main() {
       return const SizedBox.shrink();
     })));
     expect(row, 'Fri, 25 Dec');
-    expect(card, 'Fri, 25 Dec 2026');
+    expect(card, '10 Poush 2083 BS · Fri, 25 Dec 2026');
   });
 
   for (final language in ['en', 'ne']) {

@@ -1000,8 +1000,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           KeyedSubtree(key: titleField, child: TextField(key: const ValueKey('calendar-title'), controller: title, enabled: !busy,
             onChanged: (_) { if (titleError != null) update(() => titleError = null); },
             decoration: InputDecoration(labelText: cancel
-                ? copy(ne: 'कारण (खाली छोड्न सकिन्छ)', en: 'Reason (you can leave it empty)')
-                : labels['title'], errorText: titleError, errorMaxLines: 3, border: const OutlineInputBorder()))),
+                ? copy(ne: 'कारण', en: 'Reason')
+                : labels['title'],
+              // Below the box, where a small phone does not cut it off.
+              helperText: cancel ? copy(ne: 'खाली छोड्न सकिन्छ', en: 'You can leave it empty') : null,
+              helperMaxLines: 3, errorText: titleError, errorMaxLines: 3, border: const OutlineInputBorder()))),
           if(canReschedule) ...[
             const SizedBox(height: 12),
             KeyedSubtree(key: startField, child: KeyedSubtree(key: const ValueKey('calendar-edit-pick'), child: CalendarDateTimeField(

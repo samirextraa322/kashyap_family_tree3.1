@@ -311,19 +311,27 @@ void main() {
     expect(body, {'version': 1, 'reason': 'x'});
   });
 
-  test('E6: the roster shows the app language', () {
+  testWidgets('E6: the roster shows the app language', (tester) async {
     final person = EventRoster.fromJson({
       'people': [
         {
           'displayName': 'काल्पनिक हरि',
-          'nameNepali': 'काल्पनिक हरि',
-          'nameEnglish': 'Fictional Hari',
+          'displayNameNepali': 'काल्पनिक हरि',
+          'displayNameEnglish': 'Fictional Hari',
           'response': 'GOING',
           'hasApp': true,
         }
       ]
     }).people.single;
-    expect(person.nameIn(false), 'Fictional Hari');
-    expect(person.nameIn(true), 'काल्पनिक हरि');
+    for (final (locale, name) in [
+      ('en', 'Fictional Hari'),
+      ('ne', 'काल्पनिक हरि')
+    ]) {
+      await tester.pumpWidget(_app(
+          Builder(builder: (context) => Text(person.displayNameFor(context)!)),
+          locale: locale));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+    }
   });
 }

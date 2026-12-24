@@ -379,7 +379,7 @@ void main() {
     await tester.tap(destination.hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(MyClaimsScreen),findsOneWidget);
-    expect(paths,['/genealogy/search','/chat/conversations','/profile/me','/life/birthdays/upcoming','/calendar/events','/genealogy/link-requests','/cultural/content/published','/claims/mine']);
+    expect(paths,['/genealogy/search','/chat/conversations','/notifications','/profile/me','/life/birthdays/upcoming','/calendar/events','/genealogy/link-requests','/cultural/content/published','/claims/mine']);
   });
 
   testWidgets('public drawer has no owned-claim discovery destination', (tester) async {

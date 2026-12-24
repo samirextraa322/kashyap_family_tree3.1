@@ -1340,9 +1340,41 @@ class GenealogyApiService {
 
   /// [seenVersion] is the event version on screen: the server refuses a reply to
   /// a time or venue that has since changed.
-  Future<void> rsvpEvent(String eventId, String response, {int? seenVersion}) async {
-    await requestJson('/calendar/events/$eventId/rsvp', method: 'POST',
-      data: {'response': response, if (seenVersion != null) 'seenVersion': seenVersion});
+  Future<void> rsvpEvent(
+    String eventId,
+    String response, {
+    String? onBehalfOfPersonId,
+    int? seenVersion,
+  }) async {
+    final payload = <String, dynamic>{
+      'response': response,
+      if (onBehalfOfPersonId != null) 'onBehalfOfPersonId': onBehalfOfPersonId,
+      if (seenVersion != null) 'seenVersion': seenVersion,
+    };
+    final result = await _send(
+      'POST',
+      Uri.parse('$baseUrl/calendar/events/${Uri.encodeComponent(eventId)}/rsvp'),
+      body: json.encode(payload),
+      boundAccountId: chatAccountId,
+    );
+    if (result.statusCode != 200 && result.statusCode != 201) {
+      String message = 'RSVP failed (${result.statusCode})';
+      String? errorCode;
+      try {
+        final decoded = json.decode(result.body);
+        if (decoded is Map) {
+          final rawMsg = decoded['message'];
+          if (rawMsg is String && rawMsg.trim().isNotEmpty) {
+            message = rawMsg.trim();
+          }
+          final rawCode = decoded['errorCode'];
+          if (rawCode is String && rawCode.trim().isNotEmpty) {
+            errorCode = rawCode.trim();
+          }
+        }
+      } catch (_) {}
+      throw ApiRequestException(result.statusCode, message, errorCode: errorCode);
+    }
   }
 
   /// Bumped when a notice about some event reaches the open app.
