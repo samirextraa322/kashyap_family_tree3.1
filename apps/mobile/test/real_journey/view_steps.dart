@@ -40,6 +40,9 @@ Future<void> viewSteps() async {
             page.primaryNameNepali == other.shownNe &&
                 page.primaryNameEnglish == other.shownEn,
             describe(page));
+        check('${viewer.key}: the branch of ${other.key} has both names',
+            page.branchName != null && page.branchNameEnglish != null,
+            '${page.branchName}/${page.branchNameEnglish}');
         for (final name in {other.shownNe, other.shownEn}) {
           final found = await viewer.api
               .searchPersons(query: name.split(' ').first, limit: 50);

@@ -266,6 +266,7 @@ export class PrivacyEngineService {
       generation: detail.generation,
       branchId: detail.branchId,
       branchName: detail.branchName,
+      branchNameEnglish: detail.branchNameEnglish,
       birthYearBs: detail.birthYearBs,
       birthYearAd: detail.birthYearAd,
       birthDateBs: detail.birthDateBs,
