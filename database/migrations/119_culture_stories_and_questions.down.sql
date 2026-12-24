@@ -16,7 +16,14 @@ ALTER TABLE cultural_revisions
  DROP COLUMN picture_description,
  DROP COLUMN picture_credit;
 DROP TABLE cultural_pictures;
--- 041's rule again for new writes. NOT VALID keeps stories already published by one checker.
+-- 041's rule again. NOT VALID keeps stories already published by one checker; when there are none,
+-- it is validated so the schema is exactly as 041 left it.
 ALTER TABLE cultural_revisions ADD CONSTRAINT cultural_revisions_check2
  CHECK(state NOT IN ('APPROVED','PUBLISHED','SUPERSEDED') OR
   (reviewer_id IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL)) NOT VALID;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM cultural_revisions
+   WHERE state IN ('APPROVED','PUBLISHED','SUPERSEDED') AND reviewer_id IS NULL) THEN
+  ALTER TABLE cultural_revisions VALIDATE CONSTRAINT cultural_revisions_check2;
+ END IF;
+END $$;
