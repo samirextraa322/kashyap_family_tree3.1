@@ -17,26 +17,27 @@ const MAX_BYTES=CHAT_ATTACHMENT_MAX_BYTES;
 // Re-exported so the MSG-03 upload service reaches the scanner through this already-baselined edge.
 export { MalwareScannerService, ScanResultStatus };
 export function decodeChatAttachment(body:any){
- allowedFields(body,['content','clientMessageId','mimeType','dataBase64']);
+ allowedFields(body,['content','clientMessageId','mimeType','dataBase64','replyToMessageId']);
  const content=textField(body.content,'Message',4000),clientMessageId=uuid(body.clientMessageId,'client message');
+ const replyToMessageId=body.replyToMessageId===undefined||body.replyToMessageId===null?null:uuid(body.replyToMessageId,'reply message');
  if(!['image/png','image/jpeg','image/webp','application/pdf'].includes(body.mimeType))throw new BadRequestException('Choose PNG, JPEG, WebP or PDF');
  if(typeof body.dataBase64!=='string'||body.dataBase64.length>Math.ceil(MAX_BYTES/3)*4||!body.dataBase64.length||body.dataBase64.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.dataBase64))throw new BadRequestException('Invalid or oversized attachment data');
  const buffer=Buffer.from(body.dataBase64,'base64');
  if(!buffer.length||buffer.length>MAX_BYTES||buffer.toString('base64')!==body.dataBase64)throw new BadRequestException('Invalid or oversized attachment data');
  if(!matchesMagicBytes(body.mimeType,buffer))throw new BadRequestException('Attachment header does not match its declared format');
- return {content,clientMessageId,buffer,mimeType:body.mimeType as string,checksum:createHash('sha256').update(buffer).digest('hex')};
+ return {content,clientMessageId,replyToMessageId,buffer,mimeType:body.mimeType as string,checksum:createHash('sha256').update(buffer).digest('hex')};
 }
 
 @Injectable()
 export class ChatAttachmentsService {
  constructor(private readonly db:DatabaseService,private readonly chat:ChatService,private readonly scanner:MalwareScannerService,@Optional() private readonly storage:MediaStorageService=new MediaStorageService(),@Optional() private readonly images?:ImageDerivativesService,@Optional() private readonly processor:ImageProcessorService=new ImageProcessorService()){}
  private async retry(id:string,user:AuthenticatedUser,input:ReturnType<typeof decodeChatAttachment>,client:PoolClient){
-  const row=(await client.query(`SELECT m.id,m.message_text,a.sha256_checksum,a.mime_type FROM chat_messages m
+  const row=(await client.query(`SELECT m.id,m.message_text,m.reply_to_message_id,a.sha256_checksum,a.mime_type FROM chat_messages m
    LEFT JOIN chat_message_attachments link ON link.message_id=m.id LEFT JOIN media_assets a ON a.id=link.asset_id
    WHERE m.conversation_id=$1 AND m.sender_id=$2 AND m.client_message_id=$3`,[id,user.id,input.clientMessageId])).rows[0];
   if(!row)return null;
-  if(row.message_text!==input.content||row.sha256_checksum!==input.checksum||row.mime_type!==input.mimeType)throw new ConflictException('An attachment retry must keep the original content and file');
-  await this.chat.send(id,user,{content:input.content,clientMessageId:input.clientMessageId},client);
+  if(row.message_text!==input.content||(row.reply_to_message_id??null)!==input.replyToMessageId||row.sha256_checksum!==input.checksum||row.mime_type!==input.mimeType)throw new ConflictException('An attachment retry must keep the original content and file');
+  await this.chat.send(id,user,{content:input.content,clientMessageId:input.clientMessageId,...(input.replyToMessageId?{replyToMessageId:input.replyToMessageId}:{})},client);
   return {id:row.id,alreadySent:true};
  }
  async send(id:string,user:AuthenticatedUser,body:any){
@@ -57,7 +58,7 @@ export class ChatAttachmentsService {
    const result=await this.db.transaction(async client=>{
     await this.chat.access(id,user,client);
     const replay=await this.retry(id,user,input,client);if(replay)return replay;
-    const message=await this.chat.send(id,user,{content:input.content,clientMessageId:input.clientMessageId},client);
+    const message=await this.chat.send(id,user,{content:input.content,clientMessageId:input.clientMessageId,...(input.replyToMessageId?{replyToMessageId:input.replyToMessageId}:{})},client);
     await client.query(`INSERT INTO media_assets(id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,quarantine_status,retention_status,storage_path,scan_evidence)
      VALUES($1,$2,$3,'private-chat',$3,$4,$5,$6,TRUE,'CLEAN','ACTIVE',$7,$8)`,[assetId,user.id,fileName,input.mimeType,input.buffer.length,input.checksum,filePath,JSON.stringify(scan.evidence)]);
     await client.query('INSERT INTO chat_message_attachments(message_id,asset_id) VALUES($1,$2)',[message.id,assetId]);

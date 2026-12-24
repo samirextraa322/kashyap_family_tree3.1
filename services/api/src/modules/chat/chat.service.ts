@@ -14,6 +14,19 @@ import { branchAccess, canModerate, globalAdmin, member } from '../auth/membersh
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
 import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
 import { ChatMessageRecord, renderEventCard, VisibleEventCardRow } from './chat-event-card';
+import {
+  CHAT_SEARCH_PAGE_SIZE,
+  ChatMuteState,
+  ChatSearchResponse,
+  ChatSearchResultItem,
+  escapeLikePattern,
+  formatMuteState,
+  parseChatSearchPage,
+  parseChatSearchQuery,
+  parseMuteDuration,
+  renderReplyQuote,
+  ReplyQuoteRow,
+} from './chat-everyday';
 import { DerivedEventMemberRow, EventGroupResponse, formatEventGroupTitle, selectEligibleEventMemberIds } from './chat-event-group';
 import { ChatEvents, ChatSignalKind } from './chat-events';
 import { AnalyticsEventName } from '@kashyap/contracts';
@@ -69,6 +82,10 @@ export class ChatService {
   member(user);
   const rows=(await this.db.query(`SELECT c.id,c.title,c.conversation_type AS type,c.branch_id AS "branchId",c.event_id AS "eventId",c.updated_at AS "updatedAt",c.version,p.group_role AS "myRole",c.description,
    p.left_at IS NULL AND p.id IS NOT NULL AS "isParticipant",
+   coalesce(p.last_read_sequence,0)::float8 AS "lastReadSequence",
+   coalesce(p.muted_forever,false) AS "mutedForever",
+   CASE WHEN coalesce(p.muted_forever,false)=false AND p.muted_until>clock_timestamp() THEN p.muted_until ELSE NULL END AS "mutedUntil",
+   (coalesce(p.muted_forever,false)=true OR (p.muted_until IS NOT NULL AND p.muted_until>clock_timestamp())) AS "isMuted",
    (SELECT count(*)::int FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sender_id<>$1 AND m.sequence>greatest(coalesce(p.last_read_sequence,0),coalesce(p.history_from_sequence,0))) AS "unreadCount",
    CASE WHEN p.left_at IS NULL AND p.id IS NOT NULL AND p.removed_at IS NULL THEN coalesce((SELECT EXISTS(SELECT 1 FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.mime_type='audio/mp4' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN')
      FROM chat_messages m WHERE m.conversation_id=c.id AND m.deleted_at IS NULL AND m.sequence>coalesce(p.history_from_sequence,0) ORDER BY m.sequence DESC LIMIT 1),false) ELSE false END AS "lastMessageIsVoice",
@@ -451,21 +468,59 @@ export class ChatService {
    return {success:true};
   });
  }
- async messages(id:string,user:AuthenticatedUser,after=0,before=0):Promise<ChatMessageRecord[]> {
+ async messages(id:string,user:AuthenticatedUser,after=0,before=0,around=0):Promise<ChatMessageRecord[]> {
   await this.access(id,user);
-  if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||(after>0&&before>0))throw new BadRequestException('Invalid message cursor');
-  type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'>&{_eventId?:string|null};
-  const rows=(await this.db.query<ChatMessageQueryRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
+  const cursors=[after>0,before>0,around>0].filter(Boolean).length;
+  if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||!Number.isSafeInteger(around)||around<0||cursors>1)throw new BadRequestException('Invalid message cursor');
+  type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null};
+  const selectCols=`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted",m.created_at AS "createdAt",
    CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name,'durationSeconds',(SELECT u.duration_seconds FROM chat_attachment_uploads u WHERE u.asset_id=a.id))) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
    CASE WHEN m.deleted_at IS NULL THEN m.event_id ELSE NULL END AS "_eventId",
+   CASE WHEN m.deleted_at IS NULL THEN m.reply_to_message_id ELSE NULL END AS "_replyToMessageId",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id AND p.left_at IS NULL AND p.removed_at IS NULL AND p.last_read_sequence>=m.sequence AND m.sequence>p.history_from_sequence) AS "readByUserIds",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id
     AND p.left_at IS NULL AND p.removed_at IS NULL AND m.sequence>p.history_from_sequence
     AND (p.last_read_sequence>=m.sequence OR EXISTS(SELECT 1 FROM chat_message_deliveries receipt WHERE receipt.message_id=m.id AND receipt.user_id=p.user_id))) AS "deliveredToUserIds"
-   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=$4
-   WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND ($2::bigint=0 OR m.sequence>$2) AND ($3::bigint=0 OR m.sequence<$3) ORDER BY m.sequence ${after>0?'ASC':'DESC'} LIMIT 100`,[id,after,before,user.id])).rows;
-  const ordered=after>0?rows:rows.reverse();
+   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=`;
+  let ordered:ChatMessageQueryRow[];
+  if(around>0){
+   const beforeRows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$3 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND m.sequence<=$2 ORDER BY m.sequence DESC LIMIT 50`,[id,around,user.id])).rows.reverse();
+   const afterRows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$3 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND m.sequence>$2 ORDER BY m.sequence ASC LIMIT 50`,[id,around,user.id])).rows;
+   ordered=[...beforeRows,...afterRows];
+  }else{
+   const rows=(await this.db.query<ChatMessageQueryRow>(selectCols+`$4 WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL AND m.sequence>viewer.history_from_sequence AND ($2::bigint=0 OR m.sequence>$2) AND ($3::bigint=0 OR m.sequence<$3) ORDER BY m.sequence ${after>0?'ASC':'DESC'} LIMIT 100`,[id,after,before,user.id])).rows;
+   ordered=after>0?rows:rows.reverse();
+  }
+  return this.hydrateMessages(id,user,ordered);
+ }
+ async searchMessages(id:string,user:AuthenticatedUser,rawQuery:unknown,rawPage:unknown):Promise<ChatSearchResponse>{
+  await this.access(id,user);
+  const query=parseChatSearchQuery(rawQuery);
+  const page=parseChatSearchPage(rawPage);
+  const pattern=`%${escapeLikePattern(query)}%`;
+  const offset=(page-1)*CHAT_SEARCH_PAGE_SIZE;
+  type SearchRow=Omit<ChatSearchResultItem,'senderName'|'senderNameNepali'|'senderNameEnglish'>;
+  const rows=(await this.db.query<SearchRow>(`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
+   left(m.message_text,240) AS content,m.created_at AS "createdAt",
+   CASE WHEN m.event_id IS NOT NULL THEN 'EVENT' ELSE coalesce((SELECT CASE WHEN a.mime_type='audio/mp4' THEN 'VOICE' WHEN a.mime_type LIKE 'image/%' THEN 'PHOTO' ELSE 'FILE' END
+     FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN' LIMIT 1),'TEXT') END AS kind
+   FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=$2
+   WHERE m.conversation_id=$1 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL
+     AND m.deleted_at IS NULL AND m.sequence>viewer.history_from_sequence
+     AND m.message_text ILIKE $3 ESCAPE '\\'
+   ORDER BY m.sequence DESC
+   LIMIT $4 OFFSET $5`,[id,user.id,pattern,CHAT_SEARCH_PAGE_SIZE+1,offset])).rows;
+  const hasMore=rows.length>CHAT_SEARCH_PAGE_SIZE;
+  const pageRows=hasMore?rows.slice(0,CHAT_SEARCH_PAGE_SIZE):rows;
+  const names=await memberNames(this.db,pageRows.map(r=>r.senderUserId),user.id);
+  return {
+   items:pageRows.map(row=>({...row,...senderFields(names,row.senderUserId)})),
+   page,
+   hasMore,
+  };
+ }
+ private async hydrateMessages(id:string,user:AuthenticatedUser,ordered:Array<Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null}>):Promise<ChatMessageRecord[]>{
   const eventIds=[...new Set(ordered.map(r=>r._eventId).filter((v):v is string=>typeof v==='string'))];
   const visibleEvents=new Map<string,VisibleEventCardRow>();
   if(eventIds.length>0){
@@ -479,13 +534,28 @@ export class ChatService {
     WHERE e.id=ANY($1::uuid[]) AND ${eventVisibility('e','u')}`,[eventIds,user.id])).rows;
    for(const ev of visibleRows)visibleEvents.set(ev.id,ev);
   }
-  // One lookup for every sender on the page.
-  const names=await memberNames(this.db,ordered.map(r=>r.senderUserId),user.id);
-  const photos=await this.photos?.memberPhotos(names.keys(),user);
-  return ordered.map(({_eventId,...row}):ChatMessageRecord=>{
+  const replyIds=[...new Set(ordered.map(r=>r._replyToMessageId).filter((v):v is string=>typeof v==='string'))];
+  const visibleReplies=new Map<string,ReplyQuoteRow>();
+  if(replyIds.length>0){
+   const replyRows=(await this.db.query<ReplyQuoteRow>(`SELECT r.id,r.sequence::float8 AS sequence,r.sender_id AS "senderUserId",
+    CASE WHEN r.event_id IS NOT NULL THEN 'EVENT' ELSE coalesce((SELECT CASE WHEN a.mime_type='audio/mp4' THEN 'VOICE' WHEN a.mime_type LIKE 'image/%' THEN 'PHOTO' ELSE 'FILE' END
+      FROM chat_message_attachments l JOIN media_assets a ON a.id=l.asset_id WHERE l.message_id=r.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN' LIMIT 1),'TEXT') END AS kind,
+    left(r.message_text,160) AS content
+    FROM chat_messages r JOIN chat_participants viewer ON viewer.conversation_id=r.conversation_id AND viewer.user_id=$3
+    WHERE r.conversation_id=$1 AND r.id=ANY($2::uuid[]) AND viewer.left_at IS NULL AND viewer.removed_at IS NULL
+      AND r.deleted_at IS NULL AND r.sequence>viewer.history_from_sequence`,[id,replyIds,user.id])).rows;
+   for(const reply of replyRows)visibleReplies.set(reply.id,reply);
+  }
+  // One lookup for every sender and visible reply author on the page.
+  const nameIds=[...new Set([...ordered.map(r=>r.senderUserId),...[...visibleReplies.values()].map(r=>r.senderUserId)])];
+  const names=await memberNames(this.db,nameIds,user.id);
+  const photos=await this.photos?.memberPhotos(ordered.map(r=>r.senderUserId),user);
+  return ordered.map(({_eventId,_replyToMessageId,...row}):ChatMessageRecord=>{
    const senderPhoto=photos?.get(row.senderUserId);
-   const message={...row,...senderFields(names,row.senderUserId),...(senderPhoto?{senderPhoto}:{})};
-   return typeof _eventId==='string'?{...message,eventCard:renderEventCard(_eventId,visibleEvents.get(_eventId)??null)}:message;
+   const message:ChatMessageRecord={...row,...senderFields(names,row.senderUserId),...(senderPhoto?{senderPhoto}:{})};
+   if(typeof _eventId==='string')message.eventCard=renderEventCard(_eventId,visibleEvents.get(_eventId)??null);
+   if(typeof _replyToMessageId==='string')message.replyTo=renderReplyQuote(_replyToMessageId,visibleReplies.get(_replyToMessageId)??null,names);
+   return message;
   });
  }
  /** True when either side of a direct conversation has blocked the other. */
@@ -502,19 +572,26 @@ export class ChatService {
   return conv;
  }
  async send(id:string,user:AuthenticatedUser,body:any,transactionClient?:PoolClient,voice=false) {
-  allowedFields(body,['content','clientMessageId','eventId']);
+  allowedFields(body,['content','clientMessageId','eventId','replyToMessageId']);
   const eventId=body.eventId===undefined?null:uuid(body.eventId,'event');
+  const replyToMessageId=body.replyToMessageId===undefined||body.replyToMessageId===null?null:uuid(body.replyToMessageId,'reply message');
   const content=eventId===null?textField(body.content,'Message',4000):body.content===undefined?'':textField(body.content,'Message',4000,0);
   const retry=uuid(body.clientMessageId,'client message');
   const work=async (client:PoolClient)=>{
    await this.assertCanPost(id,user,client);
-   const existing=(await client.query('SELECT id,message_text,event_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
-   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
+   const existing=(await client.query('SELECT id,message_text,event_id,reply_to_message_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
+   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId||(existing.reply_to_message_id??null)!==replyToMessageId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
    if(eventId!==null){
     const visible=(await client.query(`SELECT e.id FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventVisibility('e','u')}`,[eventId,user.id])).rows[0];
     if(!visible)throw new ForbiddenException({errorCode:'EVENT_NOT_AVAILABLE',message:'Event is not available'});
    }
-   const row=(await client.query(`INSERT INTO chat_messages(conversation_id,sender_id,message_text,client_message_id,event_id) VALUES($1,$2,$3,$4,$5) RETURNING id,sequence::float8 AS sequence`,[id,user.id,content,retry,eventId])).rows[0];
+   if(replyToMessageId!==null){
+    const replyTarget=(await client.query(`SELECT m.id FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=$3
+     WHERE m.id=$1 AND m.conversation_id=$2 AND viewer.left_at IS NULL AND viewer.removed_at IS NULL
+       AND m.deleted_at IS NULL AND m.sequence>viewer.history_from_sequence FOR SHARE OF m`,[replyToMessageId,id,user.id])).rows[0];
+    if(!replyTarget)throw new NotFoundException('Reply message is not available');
+   }
+   const row=(await client.query(`INSERT INTO chat_messages(conversation_id,sender_id,message_text,client_message_id,event_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,sequence::float8 AS sequence`,[id,user.id,content,retry,eventId,replyToMessageId])).rows[0];
    await client.query('UPDATE chat_conversations SET updated_at=now() WHERE id=$1',[id]);
    // New activity brings back a conversation a member deleted for themselves; they only see messages after their cut-off.
    await client.query('UPDATE chat_participants SET conversation_deleted_at=NULL WHERE conversation_id=$1 AND conversation_deleted_at IS NOT NULL',[id]);
@@ -684,7 +761,10 @@ export class ChatService {
  }
  async info(id:string,user:AuthenticatedUser){
   const row=await this.access(id,user);
-  const role=(await this.db.query('SELECT group_role FROM chat_participants WHERE conversation_id=$1 AND user_id=$2',[id,user.id])).rows[0].group_role;
+  const myState=(await this.db.query(`SELECT group_role,coalesce(last_read_sequence,0)::float8 AS last_read_sequence,
+   muted_forever,muted_until,(muted_forever=TRUE OR (muted_until IS NOT NULL AND muted_until>clock_timestamp())) AS is_muted
+   FROM chat_participants WHERE conversation_id=$1 AND user_id=$2`,[id,user.id])).rows[0];
+  const role=myState.group_role;
   const members=(await this.db.query(`SELECT p.user_id AS "userId",p.group_role AS role,
    CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND
     (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name
@@ -694,7 +774,25 @@ export class ChatService {
    ORDER BY CASE p.group_role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,p.user_id LIMIT 200`,[id,user.id])).rows;
   const count=(await this.db.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL',[id])).rows[0].count;
   return {id:row.id,type:row.conversation_type,eventId:row.event_id??null,title:row.title,description:row.description,version:row.version,
-   myRole:role,canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};
+   myRole:role,lastReadSequence:myState.last_read_sequence,...formatMuteState(myState),canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};
+ }
+ async mute(id:string,user:AuthenticatedUser,body:unknown):Promise<ChatMuteState>{
+  allowedFields(body,['duration']);
+  const duration=parseMuteDuration((body as {duration?:unknown}).duration);
+  // Private per-member preference: update inside a transaction with row lock, without notifying other members.
+  return this.db.transaction(async client=>{
+   await this.access(id,user,client);
+   await client.query('SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND user_id=$2 FOR UPDATE',[id,user.id]);
+   const updated=(await client.query(`UPDATE chat_participants SET
+    muted_forever=CASE WHEN $3='forever' THEN TRUE ELSE FALSE END,
+    muted_until=CASE WHEN $3='8h' THEN clock_timestamp()+INTERVAL '8 hours'
+      WHEN $3='1w' THEN clock_timestamp()+INTERVAL '7 days'
+      ELSE NULL END
+    WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL AND removed_at IS NULL
+    RETURNING muted_forever,muted_until,(muted_forever=TRUE OR (muted_until IS NOT NULL AND muted_until>clock_timestamp())) AS is_muted`,[id,user.id,duration])).rows[0];
+   if(!updated)throw new NotFoundException('Conversation not found');
+   return formatMuteState(updated);
+  });
  }
  async updateGroup(id:string,user:AuthenticatedUser,body:any){
   allowedFields(body,['version','title','description']);

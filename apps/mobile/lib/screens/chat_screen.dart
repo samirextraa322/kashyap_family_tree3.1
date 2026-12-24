@@ -14,6 +14,7 @@ import '../widgets/voice_message.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
+import 'chat_search_screen.dart';
 import 'new_message_screen.dart';
 import 'social_membership.dart';
 import '../localization/bs_calendar_labels.dart';
@@ -626,34 +627,54 @@ class _ChatScreenState extends State<ChatScreen> {
                           : locale.formatShortDate(date),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  if (unread > 0)
+                  if (unread > 0 || row['isMuted'] == true)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Semantics(
-                        label: context.launchText(
-                          ne: 'नपढिएका सन्देश',
-                          en: 'Unread messages',
-                        ),
-                        child: Container(
-                          constraints:
-                              const BoxConstraints(minWidth: 22, minHeight: 22),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.sindoor,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            locale.formatDecimal(unread),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (row['isMuted'] == true)
+                            Semantics(
+                              label: context.launchText(
+                                ne: 'म्युट गरिएको',
+                                en: 'Muted',
+                              ),
+                              child: Icon(
+                                Icons.notifications_off_outlined,
+                                size: 16,
+                                color: context.colors.muted,
+                              ),
                             ),
-                          ),
-                        ),
+                          if (row['isMuted'] == true && unread > 0)
+                            const SizedBox(width: 6),
+                          if (unread > 0)
+                            Semantics(
+                              label: context.launchText(
+                                ne: 'नपढिएका सन्देश',
+                                en: 'Unread messages',
+                              ),
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                    minWidth: 22, minHeight: 22),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.sindoor,
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  locale.formatDecimal(unread),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     )
                   else if (date == null)
@@ -673,9 +694,20 @@ class ChatConversationScreen extends StatefulWidget {
   final Map conversation;
   final String userId;
   final String? initialDraft;
+  final String? initialTargetMessageId;
+  final num? initialTargetSequence;
   /// The phone's recorder and player; tests pass a fake.
   final VoiceAudio? voiceAudio;
-  const ChatConversationScreen({super.key,required this.api,required this.conversation,required this.userId,this.initialDraft,this.voiceAudio});
+  const ChatConversationScreen({
+    super.key,
+    required this.api,
+    required this.conversation,
+    required this.userId,
+    this.initialDraft,
+    this.initialTargetMessageId,
+    this.initialTargetSequence,
+    this.voiceAudio,
+  });
   @override
   State<ChatConversationScreen> createState()=>_ChatConversationState();
 }
@@ -692,6 +724,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   VoiceHint? _hintShown;
   static const _files=MethodChannel('kashyap/chat_attachments');
   Map<String,String>? _attachment;
+  Map<dynamic,dynamic>? _replyTo;
+  late bool _isMuted=widget.conversation['isMuted']==true;
+  num? _initialLastReadSequence;
+  bool _initializedReadBoundary=false;
+  final _scrollController=ScrollController();
+  bool _isAtBottom=true;
+  int _newWhileScrolledUp=0;
+  num _maxSeenSequence=0;
+  bool _hasFirstSnapshot=false;
+  final _messageKeys=<String,GlobalKey>{};
+  String? _highlightedMessageId;
+  Timer? _highlightTimer;
+  bool _jumping=false;
+  bool _pendingInitialTarget=false;
+  bool _canLoadOlder=true;
   List<dynamic> _messages=[];
   String? _error;
   // Markers for our own errors. They are translated in build, because some are
@@ -706,9 +753,100 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   bool _live=false,_sending=false,_typing=false,_active=true;
   int _attempt=0,_epoch=0,_lastTyping=0;
   String get _path=>'/chat/conversations/${widget.conversation['id']}';
+  GlobalKey _keyFor(String id)=>_messageKeys.putIfAbsent(id,GlobalKey.new);
+  void _onScroll(){
+    if(!_scrollController.hasClients)return;
+    final pos=_scrollController.position;
+    final atBottom=(pos.maxScrollExtent-pos.pixels)<=120;
+    if(atBottom!=_isAtBottom||(atBottom&&_newWhileScrolledUp>0)){
+      setState((){_isAtBottom=atBottom;if(atBottom)_newWhileScrolledUp=0;});
+    }
+  }
+  void _scrollToBottom({bool animate=true}){
+    if(_newWhileScrolledUp>0||!_isAtBottom){
+      setState((){_isAtBottom=true;_newWhileScrolledUp=0;});
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!_scrollController.hasClients)return;
+      final target=_scrollController.position.maxScrollExtent;
+      if(animate){
+        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds:220),curve:Curves.easeOut));
+      }else{
+        _scrollController.jumpTo(target);
+      }
+    });
+  }
+  void _startReply(Map<dynamic,dynamic> m){
+    if(m['isDeleted']==true)return;
+    HapticFeedback.lightImpact();
+    setState(()=>_replyTo=m);
+  }
+  void _highlightMessage(String id){
+    _highlightTimer?.cancel();
+    setState(()=>_highlightedMessageId=id);
+    _highlightTimer=Timer(const Duration(milliseconds:1600),(){
+      if(mounted&&_highlightedMessageId==id){setState(()=>_highlightedMessageId=null);}
+    });
+  }
+  Future<void> _jumpToMessage(String messageId,[num? sequence]) async {
+    if(_jumping)return;
+    _jumping=true;
+    try{
+      final targetKey=_messageKeys[messageId];
+      if(targetKey?.currentContext!=null){
+        await Scrollable.ensureVisible(targetKey!.currentContext!,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
+        _highlightMessage(messageId);
+        return;
+      }
+      var found=_messages.any((m)=>m is Map&&m['id']==messageId);
+      if(!found&&sequence!=null&&sequence>0){
+        final rows=await widget.api.requestJson('$_path/messages?around=${sequence.toInt()}',boundAccountId:widget.userId) as List;
+        if(!mounted)return;
+        final merged={for(final m in _messages)if(m is Map)m['id']:m,for(final m in rows)if(m is Map)m['id']:m};
+        final sorted=merged.values.toList()..sort((a,b)=>(a['sequence'] as num).compareTo(b['sequence'] as num));
+        setState(()=>_messages=sorted);
+        found=sorted.any((m)=>m['id']==messageId);
+      }
+      var pages=0;
+      while(!found&&_canLoadOlder&&_messages.isNotEmpty&&pages<10){
+        pages++;
+        final oldest=(_messages.first as Map)['sequence'];
+        final rows=await widget.api.requestJson('$_path/messages?before=$oldest',boundAccountId:widget.userId) as List;
+        if(!mounted)return;
+        if(rows.isEmpty){setState(()=>_canLoadOlder=false);break;}
+        final merged={for(final m in rows)if(m is Map)m['id']:m,for(final m in _messages)if(m is Map)m['id']:m};
+        final sorted=merged.values.toList()..sort((a,b)=>(a['sequence'] as num).compareTo(b['sequence'] as num));
+        setState((){_messages=sorted;if(rows.length<100)_canLoadOlder=false;});
+        found=sorted.any((m)=>m['id']==messageId);
+      }
+      if(!mounted)return;
+      if(!found){
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(context.launchText(ne:'सन्देश उपलब्ध छैन',en:'Message not available'))));
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(!mounted)return;
+        final ctx=_messageKeys[messageId]?.currentContext;
+        if(ctx!=null){
+          unawaited(Scrollable.ensureVisible(ctx,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut));
+          _highlightMessage(messageId);
+        }
+      });
+    }catch(e){
+      if(mounted){setState(()=>_error=friendlyError(e,nepali:context.usesNepali));}
+    }finally{
+      _jumping=false;
+    }
+  }
   @override
   void initState(){
     super.initState();
+    if(widget.conversation['lastReadSequence'] is num){
+      _initialLastReadSequence=widget.conversation['lastReadSequence'] as num;
+      _initializedReadBoundary=true;
+    }
+    _pendingInitialTarget=widget.initialTargetMessageId!=null;
+    _scrollController.addListener(_onScroll);
     _voice.addListener(_voiceChanged);
     final draft=widget.initialDraft;
     if(draft!=null&&draft.isNotEmpty&&_text.text.isEmpty){
@@ -778,6 +916,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final content = context.launchText(ne: 'आवाज सन्देश', en: 'Voice message');
     final recording = await _voice.takeForSending();
     if (recording == null || !mounted) return;
+    final replyToId = _replyTo?['id'] as String?;
     setState(() => _sending = true);
     try {
       if (widget.api.chatAccountId != widget.userId) throw StateError('Message session changed');
@@ -785,9 +924,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         'mimeType': voiceMimeType,
         'dataBase64': base64Encode(recording.bytes),
         'durationSeconds': '${recording.seconds}',
-      });
+      }, replyToMessageId: replyToId);
       await _voice.discard();
-      if (mounted) setState(() => _error = null);
+      if (mounted) setState(() { _error = null; _replyTo = null; });
       unawaited(_pump());
     } catch (_) {
       // The recording stays on screen, so it can be sent again.
@@ -895,7 +1034,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_text.dispose();super.dispose();}
+  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
@@ -912,11 +1051,37 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         if(!mounted||epoch!=_epoch){return;}
         if(frame['type']=='authenticated'){connection.send({'type':'subscribe','conversationId':widget.conversation['id']});}
         if(frame['type']=='snapshot'&&frame['conversationId']==widget.conversation['id']){
-          final merged={for(final m in _messages)m['id']:m,for(final m in frame['messages'] as List)m['id']:m};
+          final incoming=(frame['messages'] as List).whereType<Map>().toList();
+          final merged={for(final m in _messages)m['id']:m,for(final m in incoming)m['id']:m};
           final rows=merged.values.toList()..sort((a,b)=>(a['sequence'] as num).compareTo(b['sequence'] as num));
-          setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;});
-          final received=frame['messages'] as List;
-          if(received.isNotEmpty){connection.send({'type':'delivered','messageIds':received.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':received.last['sequence']});}}
+          var newlyArrivedOthers=0;
+          var shouldAutoScroll=false;
+          if(!_hasFirstSnapshot){
+            if(!_initializedReadBoundary){
+              final firstUnreadIdx=rows.indexWhere((m)=>m['senderUserId']!=widget.userId&&!(m['readByUserIds'] is List&&(m['readByUserIds'] as List).contains(widget.userId)));
+              if(firstUnreadIdx>0){_initialLastReadSequence=rows[firstUnreadIdx-1]['sequence'] as num;}
+              else if(firstUnreadIdx==0){_initialLastReadSequence=0;}
+              _initializedReadBoundary=true;
+            }
+            if(rows.isNotEmpty){_maxSeenSequence=rows.last['sequence'] as num;shouldAutoScroll=!_pendingInitialTarget;}
+            _hasFirstSnapshot=true;
+          }else{
+            for(final m in incoming){
+              final seq=m['sequence'] as num;
+              if(seq>_maxSeenSequence){
+                _maxSeenSequence=seq;
+                if(m['senderUserId']!=widget.userId&&!_isAtBottom&&m['isDeleted']!=true){newlyArrivedOthers++;}
+                else if(_isAtBottom){shouldAutoScroll=true;}
+              }
+            }
+          }
+          setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
+          if(shouldAutoScroll){_scrollToBottom(animate:false);}
+          if(_pendingInitialTarget){
+            _pendingInitialTarget=false;
+            unawaited(_jumpToMessage(widget.initialTargetMessageId!,widget.initialTargetSequence));
+          }
+          if(incoming.isNotEmpty){connection.send({'type':'delivered','messageIds':incoming.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':incoming.last['sequence']});}}
         }
       },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error=_accessEnded);}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error=_interrupted;});_retry();}});
     }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));_retry();}}
@@ -935,11 +1100,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Future<void> _send() async {
     final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
+    final replyToId=_replyTo?['id'] as String?;
     setState(()=>_sending=true);
     try{
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
-      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment);
-      if(mounted){_text.clear();setState((){_error=null;_attachment=null;});}
+      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment,replyToMessageId:replyToId);
+      if(mounted){_text.clear();setState((){_error=null;_attachment=null;_replyTo=null;});_scrollToBottom();}
       unawaited(_pump());
     }catch(e){if(mounted){setState(()=>_error=_storageError);}}
     finally{if(mounted){setState(()=>_sending=false);}}
@@ -987,6 +1153,33 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Future<void> _action(String action)async{
     await _voice.stopAll();
     if(!mounted){return;}
+    if(action=='Search'){
+      final target=await Navigator.push<Map<String,dynamic>>(context,MaterialPageRoute(builder:(_)=>ChatSearchScreen(
+        api:widget.api,
+        conversationId:widget.conversation['id'] as String,
+        conversationTitle:_conversationTitle(widget.conversation,context.usesNepali),
+        userId:widget.userId,
+      )));
+      if(mounted&&target!=null&&target['id'] is String){
+        await _jumpToMessage(target['id'] as String,target['sequence'] is num?target['sequence'] as num:null);
+      }
+      return;
+    }
+    if(action=='Mute'){
+      final choice=await showChatMuteSheet(context,isMuted:_isMuted);
+      if(choice==null||!mounted)return;
+      try{
+        final result=await widget.api.requestJson('$_path/mute',method:'POST',data:{'duration':choice},boundAccountId:widget.userId);
+        if(mounted){
+          final muted=result is Map&&result['isMuted']==true;
+          setState(()=>_isMuted=muted);
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(muted
+            ?context.launchText(ne:'सूचना बन्द गरियो',en:'Notifications muted')
+            :context.launchText(ne:'सूचना फेरि खोलियो',en:'Notifications turned back on'))));
+        }
+      }catch(e){if(mounted){setState(()=>_error=friendlyError(e,nepali:context.usesNepali));}}
+      return;
+    }
     if(action=='Info'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatGroupManagementScreen(api:widget.api,conversationId:widget.conversation['id'] as String)));if(mounted&&_active&&_messages.isNotEmpty){_connection?.send({'type':'read','sequence':_messages.last['sequence']});}return;}
     final copy = context.launchText;
     final title = action == 'Leave'
@@ -1188,6 +1381,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final rows = _messages.whereType<Map>().toList();
     final days = [for (final m in rows) chatDay(m)];
     final children = <Widget>[];
+    final boundary = _initialLastReadSequence;
+    var showedNewLine = false;
     DateTime? shownDay;
     for (var i = 0; i < rows.length; i++) {
       final day = days[i];
@@ -1195,6 +1390,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if (newDay) {
         shownDay = day;
         children.add(ChatDaySeparator(day));
+      }
+      final seq = rows[i]['sequence'];
+      if (!showedNewLine &&
+          boundary != null &&
+          rows[i]['senderUserId'] != widget.userId &&
+          rows[i]['isDeleted'] != true &&
+          seq is num &&
+          seq > boundary) {
+        showedNewLine = true;
+        children.add(const ChatNewMessagesLine());
       }
       // A run is one person's messages in a row on one day.
       final sender = rows[i]['senderUserId'];
@@ -1260,8 +1465,15 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     }
     final copy = context.launchText;
     final content = m['content'] is String ? m['content'] as String : '';
+    final attachment = m['attachment'] is Map ? m['attachment'] as Map : null;
+    final isVoice = attachment?['mimeType'] == voiceMimeType;
     return [
-      if (content.isNotEmpty && !isVoicePlaceholder(content))
+      ChatMessageAction(
+        label: copy(ne: 'जवाफ दिनुहोस्', en: 'Reply'),
+        icon: Icons.reply_outlined,
+        run: () => _startReply(m),
+      ),
+      if (content.isNotEmpty && !isVoice && !isVoicePlaceholder(content))
         ChatMessageAction(
           label: copy(ne: 'कपी गर्नुहोस्', en: 'Copy'),
           icon: Icons.copy_outlined,
@@ -1318,10 +1530,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final attachment = m['attachment'] is Map ? m['attachment'] as Map : null;
     final isVoice = attachment?['mimeType'] == voiceMimeType && NativeVoiceAudio.supported;
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
+    final rawReply = m['replyTo'] is Map ? m['replyTo'] as Map : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (rawReply != null) _buildReplyQuote(context, rawReply),
         if ((content.isNotEmpty || rawCard == null) && !(isVoice && isVoicePlaceholder(content)))
           Text(
             content,
@@ -1353,6 +1567,34 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     );
   }
 
+  Widget _buildReplyQuote(BuildContext context, Map<dynamic, dynamic> reply) {
+    final copy = context.launchText;
+    final available = reply['available'] == true;
+    if (!available) {
+      return const ChatReplyQuoteCard(available: false);
+    }
+    final isOwn = reply['senderUserId'] == widget.userId;
+    final who = isOwn
+        ? copy(ne: 'तपाईं', en: 'You')
+        : memberName(reply, 'senderName', nepali: context.usesNepali) ??
+            copy(ne: 'सदस्य', en: 'Member');
+    final preview = chatQuotePreview(
+      context,
+      kind: reply['kind']?.toString() ?? 'TEXT',
+      content: reply['content']?.toString(),
+    );
+    final targetId = reply['id']?.toString();
+    final targetSeq = reply['sequence'] is num ? reply['sequence'] as num : null;
+    return ChatReplyQuoteCard(
+      available: true,
+      senderLabel: who,
+      previewText: preview,
+      onTap: targetId == null || targetId.isEmpty
+          ? null
+          : () => unawaited(_jumpToMessage(targetId, targetSeq)),
+    );
+  }
+
   /// The bubble and its small time line. A long press opens the actions, which
   /// screen readers also get as custom actions.
   Widget _buildBubble(BuildContext context, Map<dynamic, dynamic> m,
@@ -1367,6 +1609,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     const round = Radius.circular(20);
     const tail = Radius.circular(6);
     final meta = _metaLine(context, m);
+    final highlighted = _highlightedMessageId == m['id'];
+    final baseColor = own ? context.colors.softPeach : context.colors.stone;
+    final bubbleColor = highlighted
+        ? Color.alphaBlend(
+            context.colors.accent.withValues(alpha: 0.22),
+            baseColor,
+          )
+        : baseColor;
     return Semantics(
       container: true,
       label: spokenName,
@@ -1375,36 +1625,42 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         for (final action in actions)
           CustomSemanticsAction(label: action.label): action.run,
       },
-      child: Column(
-        crossAxisAlignment:
-            own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            key: ValueKey('chat-message-${m['id']}'),
-            excludeFromSemantics: true,
-            onLongPress: actions.isEmpty ? null : openActions,
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              decoration: BoxDecoration(
-                color: own ? context.colors.softPeach : context.colors.stone,
-                borderRadius: BorderRadius.only(
-                  topLeft: round,
-                  topRight: round,
-                  bottomLeft: !own && endsRun ? tail : round,
-                  bottomRight: own && endsRun ? tail : round,
+      child: ChatSwipeToReply(
+        enabled: m['isDeleted'] != true,
+        onReply: () => _startReply(m),
+        child: Column(
+          crossAxisAlignment:
+              own ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              key: ValueKey('chat-message-${m['id']}'),
+              excludeFromSemantics: true,
+              onLongPress: actions.isEmpty ? null : openActions,
+              child: AnimatedContainer(
+                key: _keyFor(m['id'] as String),
+                duration: const Duration(milliseconds: 220),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                decoration: BoxDecoration(
+                  color: bubbleColor,
+                  borderRadius: BorderRadius.only(
+                    topLeft: round,
+                    topRight: round,
+                    bottomLeft: !own && endsRun ? tail : round,
+                    bottomRight: own && endsRun ? tail : round,
+                  ),
                 ),
+                child: _buildBubbleContent(context, m),
               ),
-              child: _buildBubbleContent(context, m),
             ),
-          ),
-          if (meta.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
-              child: Text(meta, style: Theme.of(context).textTheme.bodySmall),
-            ),
-        ],
+            if (meta.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
+                child: Text(meta, style: Theme.of(context).textTheme.bodySmall),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1508,6 +1764,29 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (row.replyToMessageId != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.reply_outlined,
+                          size: 14, color: context.colors.muted),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          context.launchText(ne: 'जवाफ', en: 'Replying'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: context.colors.muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Text(
                 row.attachment?['mimeType'] == voiceMimeType
                     ? '${context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')} · ${voiceClock(context, int.parse(row.attachment!['durationSeconds']!))}'
@@ -1596,6 +1875,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     fillColor: context.colors.stone,
                     counterText: '',
                     hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
+                    hintMaxLines: 1,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 20,
                       vertical: 13,
@@ -1699,11 +1979,28 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleLarge,
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (_isMuted) ...[
+                const SizedBox(width: 6),
+                Semantics(
+                  label: copy(ne: 'म्युट गरिएको', en: 'Muted'),
+                  child: Icon(
+                    Icons.notifications_off_outlined,
+                    size: 18,
+                    color: context.colors.muted,
+                  ),
+                ),
+              ],
+            ],
           ),
           if (subtitleText != null) Text(
             subtitleText,
@@ -1745,6 +2042,25 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               child: const AppIcon(AppGlyph.more, size: 22),
             ),
             itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'Search',
+                child: Text(copy(
+                  ne: 'सन्देश खोज्नुहोस्',
+                  en: 'Search messages',
+                )),
+              ),
+              PopupMenuItem(
+                value: 'Mute',
+                child: Text(_isMuted
+                    ? copy(
+                        ne: 'सूचना फेरि खोल्नुहोस्',
+                        en: 'Turn notifications back on',
+                      )
+                    : copy(
+                        ne: 'म्युट गर्नुहोस्',
+                        en: 'Mute notifications',
+                      )),
+              ),
               if (widget.conversation['type'] != 'DIRECT')
                 PopupMenuItem(
                   value: 'Info',
@@ -1823,20 +2139,34 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
             ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Stack(
               children: [
-                if (_messages.length >= 100)
-                  Center(
-                    child: TextButton(
-                      onPressed: _older,
-                      child: Text(copy(
-                        ne: 'पुराना सन्देश लोड गर्नुहोस्',
-                        en: 'Load earlier messages',
-                      )),
+                ListView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  children: [
+                    if (_messages.length >= 100 && _canLoadOlder)
+                      Center(
+                        child: TextButton(
+                          onPressed: _older,
+                          child: Text(copy(
+                            ne: 'पुराना सन्देश लोड गर्नुहोस्',
+                            en: 'Load earlier messages',
+                          )),
+                        ),
+                      ),
+                    ..._buildMessages(context),
+                  ],
+                ),
+                if (!_isAtBottom)
+                  Positioned(
+                    right: 14,
+                    bottom: 12,
+                    child: ChatJumpToNewestButton(
+                      count: _newWhileScrolledUp,
+                      onPressed: _scrollToBottom,
                     ),
                   ),
-                ..._buildMessages(context),
               ],
             ),
           ),
@@ -1894,6 +2224,20 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+            ),
+          if (_replyTo != null)
+            ChatReplyComposerBar(
+              senderLabel: _replyTo!['senderUserId'] == widget.userId
+                  ? copy(ne: 'तपाईं', en: 'You')
+                  : memberName(_replyTo!, 'senderName',
+                          nepali: context.usesNepali) ??
+                      copy(ne: 'सदस्य', en: 'Member'),
+              previewText: chatQuotePreview(
+                context,
+                kind: chatMessageKind(_replyTo!),
+                content: _replyTo!['content']?.toString(),
+              ),
+              onCancel: () => setState(() => _replyTo = null),
             ),
           _buildComposer(context),
         ],

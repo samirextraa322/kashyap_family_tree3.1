@@ -24,6 +24,27 @@ export interface UnavailableChatEventCard {
 
 export type ChatEventCard = AvailableChatEventCard | UnavailableChatEventCard;
 
+export type ChatMessageKind = 'TEXT' | 'PHOTO' | 'VOICE' | 'FILE' | 'EVENT';
+
+export interface AvailableChatReplyQuote {
+  id: string;
+  available: true;
+  sequence: number;
+  senderUserId: string;
+  senderName: string | null;
+  senderNameNepali: string | null;
+  senderNameEnglish: string | null;
+  kind: ChatMessageKind;
+  content: string;
+}
+
+export interface UnavailableChatReplyQuote {
+  id: string;
+  available: false;
+}
+
+export type ChatReplyQuote = AvailableChatReplyQuote | UnavailableChatReplyQuote;
+
 export interface ChatMessageAttachment {
   id: string;
   mimeType: string;
@@ -51,6 +72,7 @@ export interface ChatMessageRecord {
   readByUserIds: string[];
   deliveredToUserIds: string[];
   eventCard?: ChatEventCard;
+  replyTo?: ChatReplyQuote;
 }
 
 export interface VisibleEventCardRow {
