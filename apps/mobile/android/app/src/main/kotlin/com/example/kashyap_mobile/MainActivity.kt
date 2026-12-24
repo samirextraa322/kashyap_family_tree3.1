@@ -23,6 +23,7 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -96,6 +97,19 @@ class MainActivity : FlutterActivity() {
             file.delete()
             result.error("VIDEO", "Cannot open reel", null)
         }
+    }
+
+    // Leaving the app while typing can leave Flutter with the old keyboard height:
+    // its keyboard animation never ends, and it then drops every later inset change.
+    // On the way back, hand it the insets the window really has now.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val view = findViewById<FlutterView>(FLUTTER_VIEW_ID) ?: return
+        val refresh = Runnable { view.rootWindowInsets?.let { view.onApplyWindowInsets(it) } }
+        view.post(refresh)
+        // Once more after a keyboard that was still closing has settled.
+        view.postDelayed(refresh, 500)
     }
 
     override fun onStop() {
