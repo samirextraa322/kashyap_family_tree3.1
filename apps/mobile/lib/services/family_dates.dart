@@ -134,6 +134,11 @@ class FamilyDateItem {
     );
   }
 
+  /// The same start on this phone's clock, when it is not on Nepal time.
+  String? yourTime(BuildContext context) => isBirthday
+      ? null
+      : yourTimeLine(startsAt, nepali: context.usesNepali, allDay: isAllDay);
+
   String formattedDate(BuildContext context, {Duration? deviceOffset}) {
     final usesNepali = context.usesNepali;
     if (isBirthday) {

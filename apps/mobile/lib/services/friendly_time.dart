@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'calendar_time.dart';
 
 const _enMonths = [
@@ -46,11 +48,45 @@ String _unavailable(bool nepali) =>
 const _enWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _neWeekdays = ['सोम', 'मंग', 'बुध', 'बिही', 'शुक्र', 'शनि', 'आइत'];
 
+/// How far this phone's clock is from UTC at [instant], summer time included.
+/// Tests replace it to stand somewhere else.
+@visibleForTesting
+Duration Function(DateTime instant) phoneOffsetAt = _phoneOffset;
+
+Duration _phoneOffset(DateTime instant) => instant.toLocal().timeZoneOffset;
+
+/// Puts the real phone clock back after a test.
+@visibleForTesting
+void resetPhoneOffset() => phoneOffsetAt = _phoneOffset;
+
 /// True when the device's local offset differs from Nepal Standard Time (UTC+05:45).
 bool isOutsideNepalTimeZone({DateTime? reference, Duration? deviceOffset}) {
   final offset =
-      deviceOffset ?? (reference ?? DateTime.now()).toLocal().timeZoneOffset;
+      deviceOffset ?? phoneOffsetAt((reference ?? DateTime.now()).toUtc());
   return offset != const Duration(minutes: 345);
+}
+
+/// A timed event's start on this phone's own clock, "Sun 3 Jan, 4:15 AM".
+/// Null on a phone set to Nepal time, and for anything without a clock time.
+String? phoneTimeText(Object? startsAt,
+    {required bool nepali, bool allDay = false}) {
+  final instant = startsAt is String ? DateTime.tryParse(startsAt) : null;
+  if (allDay || instant == null || !instant.isUtc) return null;
+  final offset = phoneOffsetAt(instant);
+  if (offset == const Duration(minutes: 345)) return null;
+  final wall = instant.add(offset);
+  final day = '${(nepali ? _neWeekdays : _enWeekdays)[wall.weekday - 1]} '
+      '${wall.day} ${(nepali ? _neMonths : _enMonths)[wall.month - 1]}';
+  return '${localDigits(day, nepali: nepali)}, '
+      '${friendlyClock(wall, nepali: nepali)}';
+}
+
+/// "Your time: Sun 3 Jan, 4:15 AM", the second line under an event's time.
+String? yourTimeLine(Object? startsAt,
+    {required bool nepali, bool allDay = false}) {
+  final time = phoneTimeText(startsAt, nepali: nepali, allDay: allDay);
+  if (time == null) return null;
+  return nepali ? 'तपाईंको समय: $time' : 'Your time: $time';
 }
 
 /// Strictly parses a Gregorian YYYY-MM-DD calendar date without rollover.

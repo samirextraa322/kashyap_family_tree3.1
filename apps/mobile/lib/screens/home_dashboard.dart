@@ -1188,7 +1188,11 @@ class _HomeDashboardState extends State<HomeDashboard>
           ? '${item.relativeDayLabel(context)} · ${copy(ne: 'जन्मदिन', en: 'Birthday')}'
           : item.relativeDayLabel(context),
       title: title,
-      lines: [item.formattedDate(context), if (venue != null) venue],
+      lines: [
+        item.formattedDate(context),
+        if (item.yourTime(context) case final mine?) mine,
+        if (venue != null) venue,
+      ],
       arch: item.isBirthday
           ? PersonAvatar(
               api: widget.api,

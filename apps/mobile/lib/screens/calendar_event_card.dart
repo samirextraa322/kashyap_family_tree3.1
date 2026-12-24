@@ -190,7 +190,18 @@ class CalendarEventCard extends StatelessWidget {
                   children: [
                     const SizedBox(height: 4),
                     _line(AppIcon(AppGlyph.clock, size: 18, color: context.colors.accent),
-                        Text(calendarEventDateLine(context, event))),
+                        Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(calendarEventDateLine(context, event)),
+                              if (yourTimeLine(event['startsAt'],
+                                      nepali: context.usesNepali,
+                                      allDay: event['isAllDay'] == true)
+                                  case final mine?)
+                                Text(mine,
+                                    key: ValueKey('your-time-${event['id']}'),
+                                    style: theme.textTheme.bodySmall),
+                            ])),
                     if (location is String && location.isNotEmpty)
                       _line(AppIcon(AppGlyph.pin, size: 18, color: context.colors.accent),
                           Text('${labels['location']}: $location')),

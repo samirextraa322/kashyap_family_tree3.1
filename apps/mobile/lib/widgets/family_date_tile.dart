@@ -51,6 +51,8 @@ class FamilyDateTile extends StatelessWidget {
                 ? '${copy(ne: 'जन्मदिन', en: 'Birthday')} · $date'
                 : date,
             style: theme.textTheme.bodySmall),
+        if (item.yourTime(context) case final mine?)
+          Text(mine, style: theme.textTheme.bodySmall),
         if (venue != null) Text(venue, style: theme.textTheme.bodySmall),
       ],
     );

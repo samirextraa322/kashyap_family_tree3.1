@@ -8,6 +8,7 @@ import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
 import 'package:kashyap_mobile/screens/events/event_text.dart';
 import 'package:kashyap_mobile/services/event_card_image.dart';
+import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 
@@ -473,4 +474,22 @@ void main() {
       findsOneWidget,
     );
   });
+  testWidgets('shared words carry the sender\'s time when away from Nepal',
+      (tester) async {
+    addTearDown(resetPhoneOffset);
+    late BuildContext context;
+    await tester.pumpWidget(_app(Builder(builder: (c) {
+      context = c;
+      return const SizedBox();
+    })));
+    phoneOffsetAt = (_) => const Duration(hours: -5);
+    final away = buildEventShareText(context, _fictionalEvent());
+    expect(away, contains('Nepal time'));
+    expect(away, contains('My time: Fri 1 Jan, 11:15 PM'));
+    expect(away, isNot(contains('Your time')));
+    phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
+    expect(buildEventShareText(context, _fictionalEvent()),
+        isNot(contains('time')));
+  });
+
 }

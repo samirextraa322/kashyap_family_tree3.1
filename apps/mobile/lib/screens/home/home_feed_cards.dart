@@ -110,7 +110,10 @@ class _NeedsReplyRow extends StatelessWidget {
       title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
       final dateText = event.formattedDate(context);
-      subtitle = venue != null ? '$dateText · $venue' : dateText;
+      subtitle = [
+        venue != null ? '$dateText · $venue' : dateText,
+        if (event.yourTime(context) case final mine?) mine,
+      ].join('\n');
       actionLabel = copy(ne: 'जवाफ दिनुहोस्', en: 'Reply');
     } else {
       final fallbackName =
@@ -449,6 +452,7 @@ class HomeNewEventCard extends StatelessWidget {
     final subtitle = venue != null
         ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
         : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
+    final mine = item.yourTime(context);
 
     return SoftCard(
       key: ValueKey('feed-event-${item.id}'),
@@ -477,6 +481,8 @@ class HomeNewEventCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(subtitle, style: theme.textTheme.bodySmall),
+                      if (mine != null)
+                        Text(mine, style: theme.textTheme.bodySmall),
                     ],
                   );
                   final narrow =
