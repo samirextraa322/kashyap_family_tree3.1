@@ -44,7 +44,7 @@ export default function GotraToCheckPage() {
   async function confirm(person: Person) {
     if (!accessToken) return;
     const answer = await ask({
-      title: `Is कश्यप right for ${nameOf(person)}?`,
+      title: `Is Kashyap right for ${nameOf(person)}?`,
       message: 'Say yes only if you know it, or the family told you. The record stays as it is and leaves this list.',
       confirmLabel: 'Yes, it is right',
     });
@@ -53,7 +53,7 @@ export default function GotraToCheckPage() {
     setMessage(null);
     try {
       await ApiClient.json(`/admin/gotra-check/${person.id}/confirm`, accessToken, 'POST');
-      setMessage({ type: 'success', text: `कश्यप is confirmed for ${nameOf(person)}.` });
+      setMessage({ type: 'success', text: `Kashyap is confirmed for ${nameOf(person)}.` });
     } catch (error) {
       setMessage({ type: 'error', text: plainError(error) });
     } finally {
@@ -77,7 +77,7 @@ export default function GotraToCheckPage() {
       <PageHeader
         eyebrow="Family records"
         title="Gotra to check"
-        description="Earlier, a person added without a gotra was saved as कश्यप. For these people nobody has said whether that is true, which is often doubtful for someone who married into the family. Nothing changes until you decide."
+        description="Earlier, a person added without a gotra was saved as Kashyap. For these people nobody has said whether that is true, which is often doubtful for someone who married into the family. Nothing changes until you decide."
       />
       {loadError && <ErrorState title="The list could not load" message={loadError} onRetry={() => void load()} />}
       {message && <Alert variant={message.type}>{message.text}</Alert>}
@@ -101,7 +101,7 @@ export default function GotraToCheckPage() {
                 <div className="flex flex-wrap gap-2">
                   <Button
                     disabled={busy !== null}
-                    aria-label={`कश्यप is right for ${nameOf(person)}`}
+                    aria-label={`Kashyap is right for ${nameOf(person)}`}
                     onClick={() => void confirm(person)}
                   >
                     {busy === person.id ? 'Saving…' : 'It is right'}

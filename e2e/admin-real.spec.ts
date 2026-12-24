@@ -169,7 +169,7 @@ test('the gotra list asks before saying a value is right', async ({ page }) => {
     return route.fulfill({ json: { success: true } });
   });
   await page.goto('/gotra');
-  await page.getByRole('button', { name: 'कश्यप is right for Fictional Spouse' }).click();
+  await page.getByRole('button', { name: 'Kashyap is right for Fictional Spouse' }).click();
   expect(confirmed).toBe(0);
   await page.getByRole('button', { name: 'Yes, it is right' }).click();
   await expect(page.getByText('Nothing to check')).toBeVisible();
