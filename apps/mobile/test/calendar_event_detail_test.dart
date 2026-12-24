@@ -55,7 +55,7 @@ void main() {
     expect(cancelled, isTrue);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
     await openHistory(tester);
-    expect(find.text('Version 3 · Cancelled'), findsOneWidget);
+    expect(find.text('Update 3 · Cancelled'), findsOneWidget);
   });
   testWidgets(
       'detail fetches manager history, uses RSVP endpoint and reloads authoritative state',
@@ -107,7 +107,7 @@ void main() {
     // History is read only when its page is opened.
     await openHistory(tester);
     expect(find.byType(CalendarEventHistoryScreen), findsOneWidget);
-    expect(find.text('Version 1 · Created'), findsOneWidget);
+    expect(find.text('Update 1 · Created'), findsOneWidget);
     expect(find.textContaining('must not render'), findsNothing);
     expect(paths, [
       'GET /calendar/events/event',

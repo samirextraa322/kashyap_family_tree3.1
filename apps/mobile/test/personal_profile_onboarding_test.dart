@@ -341,7 +341,7 @@ void main() {
         find.byKey(const Key('person-invitation-token')), 'a' * 43);
     await tester.tap(find.byKey(const Key('person-invitation-redeem')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('linked to its verified family record'),
+    expect(find.textContaining('connected to your name in the family tree'),
         findsOneWidget);
     expect(redeems, 1);
     await tester.pageBack();
