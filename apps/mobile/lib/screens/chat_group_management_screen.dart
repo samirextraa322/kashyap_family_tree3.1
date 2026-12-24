@@ -7,7 +7,6 @@ import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
 import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
-import '../widgets/chat_parts.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
@@ -84,7 +83,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
           ),
           title: Text(copy(ne: 'नयाँ समूह', en: 'New group')),
         ),
-        body: SoftFields(child: SafeArea(
+        body: SafeArea(
           child: Column(children: [
             Expanded(
               child: ListView(
@@ -163,7 +162,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
               ),
             ),
           ]),
-        )),
+        ),
       ),
     );
   }
@@ -227,7 +226,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             : null,
         title: Text(labels['info']!),
       ),
-      body: SoftFields(child: PullToRefresh(
+      body: PullToRefresh(
         onRefresh: () async { if (!_busy) await _reload(); },
         label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
@@ -436,7 +435,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ),
           ],
         ],
-      ))),
+      )),
     );
   }
 }

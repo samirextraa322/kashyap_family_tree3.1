@@ -28,6 +28,7 @@ import 'person_invitation_screen.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/app_menu.dart';
+import '../widgets/look/look_parts.dart';
 
 class PersonSearchScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -708,7 +709,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           api: widget.apiService,
                           onRedeemed: () => _askForLink(codeAccepted: true))
                       : null),
-        ..._results.map((person) => Card(
+        ..._results.map((person) => SoftCard(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

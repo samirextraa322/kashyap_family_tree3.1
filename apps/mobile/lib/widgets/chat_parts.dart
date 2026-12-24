@@ -535,11 +535,9 @@ class ChatJumpToNewestButton extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: context.colors.surface,
+          color: context.colors.raised,
           elevation: 2,
-          shape: CircleBorder(
-            side: BorderSide(color: context.colors.outline),
-          ),
+          shape: const CircleBorder(),
           child: IconButton(
             key: const Key('chat-jump-to-newest'),
             tooltip: tooltip,
@@ -571,7 +569,7 @@ class ChatJumpToNewestButton extends StatelessWidget {
                   localDigits('$count', nepali: context.usesNepali),
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                     height: 1.1,
                   ),
@@ -594,28 +592,3 @@ Widget? chatBackButton(BuildContext context) =>
             icon: const AppIcon(AppGlyph.back, size: 24),
           )
         : null;
-
-/// Text boxes filled like the search on Messages, without an outline until used.
-class SoftFields extends StatelessWidget {
-  final Widget child;
-  const SoftFields({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final none = OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none);
-    return Theme(
-      data: theme.copyWith(
-        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-          fillColor: context.colors.stone,
-          border: none,
-          enabledBorder: none,
-          focusedBorder: none.copyWith(
-              borderSide: BorderSide(color: context.colors.accent, width: 1.5)),
-        ),
-      ),
-      child: child,
-    );
-  }
-}

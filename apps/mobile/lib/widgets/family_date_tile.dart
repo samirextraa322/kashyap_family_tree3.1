@@ -133,7 +133,7 @@ class FamilyDateTile extends StatelessWidget {
     final reply = rsvpStatusLabel(context, item.myRsvp);
     final (text, background, foreground) = switch (item.myRsvp) {
       'GOING' => (reply, context.colors.softPeach, context.colors.accent),
-      'MAYBE' || 'DECLINED' => (reply, context.colors.stone, context.colors.muted),
+      'MAYBE' || 'DECLINED' => (reply, context.colors.field, context.colors.muted),
       _ => (
           copy(ne: 'जवाफ दिनुहोस्', en: 'Reply'),
           context.colors.marigoldSoft,

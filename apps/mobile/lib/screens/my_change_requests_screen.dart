@@ -551,7 +551,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               ),
             ),
           for (final item in _items)
-            Card(
+            SoftCard(
                 child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     title: Text(_title(context, item)),

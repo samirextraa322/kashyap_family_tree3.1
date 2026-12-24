@@ -124,7 +124,7 @@ Widget _galleryShell(
               textScaler: TextScaler.linear(_small ? 2 : textScale),
               disableAnimations: true,
             ),
-            child: child!,
+            child: ReadingScope(child: child!),
           );
           // Only the dark set shows the Appearance choice, so the light set
           // stays comparable with earlier pictures.

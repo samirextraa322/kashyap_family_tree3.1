@@ -96,9 +96,10 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: item['isCurrent'] == true ? context.colors.stone : context.colors.surface,
+        color: item['isCurrent'] == true
+            ? context.colors.softPeach
+            : context.colors.stone,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: context.colors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,7 +208,6 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
               key: const ValueKey('logout-all'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: destructive,
-                side: BorderSide(color: destructive),
                 minimumSize: const Size.fromHeight(50),
               ),
               onPressed: _busy ? null : _logoutAll,

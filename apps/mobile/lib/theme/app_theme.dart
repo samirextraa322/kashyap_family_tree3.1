@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../localization/launch_copy.dart';
+
 /// Every colour that differs between light and dark, in one place. Read it with
 /// `context.colors`. Colours that are the same in both stay on [AppTheme].
 class AppColors extends ThemeExtension<AppColors> {
@@ -9,6 +11,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.sheet,
     required this.raised,
     required this.stone,
+    required this.field,
     required this.text,
     required this.muted,
     required this.outline,
@@ -27,13 +30,14 @@ class AppColors extends ThemeExtension<AppColors> {
     surface: Colors.white,
     sheet: Colors.white,
     raised: Colors.white,
-    stone: Color(0xFFF6F4F3),
+    stone: Color(0xFFF1EDEA),
+    field: Color(0xFFECE6E3),
     text: Color(0xFF211B1D),
-    muted: Color(0xFF665C60), // 6.4:1 on white, 5.8:1 on stone
+    muted: Color(0xFF665C60), // 6.4:1 on white, 5.2:1 on a field
     outline: Color(0xFFEAE5E6),
     fieldOutline: Color(0xFFD5CDCF),
     accent: AppTheme.sindoor,
-    softPeach: Color(0xFFF8E9EB),
+    softPeach: Color(0xFFF6DDE0),
     marigoldSoft: Color(0xFFFBF0D9),
     marigoldInk: Color(0xFF6B4A00),
     green: AppTheme.dhakaGreen,
@@ -44,16 +48,17 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Warm near-black, never pure black or pure white.
   static const dark = AppColors(
     background: Color(0xFF151110),
-    surface: Color(0xFF1F1A19),
-    sheet: Color(0xFF262020),
+    surface: Color(0xFF251F1E),
+    sheet: Color(0xFF1B1615),
     raised: Color(0xFF504445),
-    stone: Color(0xFF302928),
+    stone: Color(0xFF251F1E),
+    field: Color(0xFF332B2A),
     text: Color(0xFFF1EBE9),
     muted: Color(0xFFBBAFB2),
     outline: Color(0xFF3B3334),
     fieldOutline: Color(0xFF8B7E81),
     accent: Color(0xFFFF929B),
-    softPeach: Color(0xFF422329),
+    softPeach: Color(0xFF54272F),
     marigoldSoft: Color(0xFF3A301A),
     marigoldInk: Color(0xFFEFCB78),
     green: Color(0xFF92CBB0),
@@ -67,11 +72,15 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Sheets, dialogs and menus.
   final Color sheet;
 
-  /// The chosen segment lying on a stone track.
+  /// Buttons lying on a card, and the chosen segment on a track.
   final Color raised;
 
-  /// Quiet surface for grouped content, received messages and icon buttons.
+  /// A card: grouped content and received messages. Never the only sign that
+  /// something can be pressed.
   final Color stone;
+
+  /// Something to type in, press or choose, lying on the page.
+  final Color field;
 
   final Color text, muted;
 
@@ -81,7 +90,7 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Red words, icons and links. Filled buttons use [AppTheme.sindoor].
   final Color accent;
 
-  /// Soft red behind a highlight.
+  /// Soft red: chosen, highlighted, or my own message.
   final Color softPeach;
 
   /// Soft marigold, and readable words on it.
@@ -108,6 +117,7 @@ class AppColors extends ThemeExtension<AppColors> {
       sheet: mix(sheet, other.sheet),
       raised: mix(raised, other.raised),
       stone: mix(stone, other.stone),
+      field: mix(field, other.field),
       text: mix(text, other.text),
       muted: mix(muted, other.muted),
       outline: mix(outline, other.outline),
@@ -131,7 +141,7 @@ extension AppColorsContext on BuildContext {
 /// The app's look, in one place: white space, family photos, one deep red for
 /// actions, a little marigold and gold, and a thin Dhaka border.
 class AppTheme {
-  /// The one action colour. White on it is 7.6:1.
+  /// The one action colour. White on it is 7.4:1.
   static const sindoor = Color(0xFFA8182D);
 
   /// Decoration only, never text: thin arch lines and tree branches.
@@ -148,30 +158,98 @@ class AppTheme {
         fontFamilyFallback: _fallback,
         fontWeight: FontWeight.w700,
         height: 1.3,
+        letterSpacing: 0,
       );
 
-  static ThemeData get light => _build(Brightness.light, AppColors.light);
-  static ThemeData get dark => _build(Brightness.dark, AppColors.dark);
+  static final ThemeData light = _build(Brightness.light, AppColors.light);
+  static final ThemeData dark = _build(Brightness.dark, AppColors.dark);
+
+  static final _nepaliLight =
+      _build(Brightness.light, AppColors.light, nepali: true);
+  static final _nepaliDark =
+      _build(Brightness.dark, AppColors.dark, nepali: true);
 
   /// The light theme, under its earlier name.
   static ThemeData get theme => light;
 
-  static ThemeData _build(Brightness brightness, AppColors colors) {
+  /// Nepali letters carry signs above and below the line, so its lines stand a
+  /// little further apart.
+  static ThemeData forLanguage(Brightness brightness, {required bool nepali}) =>
+      switch ((brightness, nepali)) {
+        (Brightness.light, false) => light,
+        (Brightness.dark, false) => dark,
+        (Brightness.light, true) => _nepaliLight,
+        (Brightness.dark, true) => _nepaliDark,
+      };
+
+  static final _onCard = Expando<ThemeData>();
+
+  /// The same look for buttons and fields lying on a card, which need a lighter
+  /// ground than the card itself.
+  static ThemeData onCard(ThemeData base) => _onCard[base] ??= (() {
+        final colors = base.extension<AppColors>() ?? AppColors.light;
+        final isDark = base.brightness == Brightness.dark;
+        final fill = isDark ? colors.field : colors.raised;
+        return base.copyWith(
+          outlinedButtonTheme: OutlinedButtonThemeData(
+              style: base.outlinedButtonTheme.style?.copyWith(
+                  backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                      states.contains(WidgetState.disabled)
+                          ? colors.field
+                          : colors.raised),
+                  foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                      states.contains(WidgetState.disabled)
+                          ? colors.muted
+                          : isDark
+                              ? colors.text
+                              : colors.accent))),
+          inputDecorationTheme:
+              base.inputDecorationTheme.copyWith(fillColor: fill),
+          chipTheme: base.chipTheme.copyWith(backgroundColor: fill),
+        );
+      })();
+
+  static ThemeData _build(Brightness brightness, AppColors colors,
+      {bool nepali = false}) {
     final isDark = brightness == Brightness.dark;
-    final editorial = AppTheme.editorial.copyWith(color: colors.text);
-    const buttonText = TextStyle(
+    // One scale for the whole app. Never letter gaps: the head line of a Nepali
+    // word must run unbroken.
+    TextStyle style(double size, FontWeight weight, double latin, double ne,
+            {Color? color}) =>
+        TextStyle(
+            fontFamily: _family,
+            fontFamilyFallback: _fallback,
+            fontSize: size,
+            fontWeight: weight,
+            height: nepali ? ne : latin,
+            letterSpacing: 0,
+            color: color ?? colors.text);
+    const bold = FontWeight.w700, strong = FontWeight.w600;
+    const plain = FontWeight.w400;
+    final pageTitle = style(21, bold, 1.3, 1.4);
+    final body = style(17, plain, 1.45, 1.55);
+    final small = style(15, plain, 1.4, 1.5, color: colors.muted);
+    // No colour: each kind of button brings its own.
+    final buttonText = TextStyle(
         fontFamily: _family,
         fontFamilyFallback: _fallback,
-        fontWeight: FontWeight.w600,
-        fontSize: 16);
+        fontWeight: strong,
+        fontSize: 17,
+        height: nepali ? 1.4 : 1.25,
+        letterSpacing: 0);
     const pill = StadiumBorder();
     final buttonShape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(26));
+    const mainSize = Size(48, 52);
     const buttonSize = Size(48, 48);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 10);
-    final disabledBg = isDark ? colors.stone : colors.outline;
-    final disabledFg = isDark ? colors.muted : colors.muted;
+    final disabledBg = colors.field;
+    final disabledFg = colors.muted;
     final field = BorderRadius.circular(16);
+    FieldBorder edge([Color? color]) => FieldBorder(
+        borderRadius: field,
+        borderSide:
+            color == null ? BorderSide.none : BorderSide(color: color, width: 2));
     final typography = Typography.material2021();
     final text = (isDark ? typography.white : typography.black).apply(
       fontFamily: _family,
@@ -205,7 +283,7 @@ class AppTheme {
           : null,
       popupMenuTheme: isDark
           ? PopupMenuThemeData(
-              color: colors.sheet, surfaceTintColor: Colors.transparent)
+              color: colors.field, surfaceTintColor: Colors.transparent)
           : null,
       datePickerTheme: isDark
           ? DatePickerThemeData(
@@ -216,16 +294,27 @@ class AppTheme {
           ? TimePickerThemeData(backgroundColor: colors.sheet)
           : null,
       textTheme: text.copyWith(
-        headlineLarge: editorial.copyWith(fontSize: 31, height: 1.2),
-        headlineMedium: editorial.copyWith(fontSize: 28, height: 1.22),
-        headlineSmall: editorial.copyWith(fontSize: 25, height: 1.25),
-        titleLarge: editorial.copyWith(fontSize: 21),
-        titleMedium:
-            editorial.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
-        bodyLarge: text.bodyLarge?.copyWith(fontSize: 17, height: 1.5),
-        bodyMedium: text.bodyMedium?.copyWith(fontSize: 16, height: 1.5),
-        bodySmall: text.bodySmall
-            ?.copyWith(fontSize: 14, color: colors.muted, height: 1.45),
+        displayLarge: style(30, bold, 1.2, 1.35),
+        displayMedium: style(30, bold, 1.2, 1.35),
+        displaySmall: style(30, bold, 1.2, 1.35),
+        // The welcome.
+        headlineLarge: style(30, bold, 1.2, 1.35),
+        // A person's name, or the one thing a card is about.
+        headlineMedium: style(26, bold, 1.25, 1.35),
+        // The title of a page.
+        headlineSmall: pageTitle,
+        // The title of a section.
+        titleLarge: style(19, bold, 1.3, 1.4),
+        // The first line of a row.
+        titleMedium: style(17, strong, 1.35, 1.45),
+        titleSmall: style(15, strong, 1.35, 1.45),
+        bodyLarge: body,
+        bodyMedium: body,
+        bodySmall: small,
+        labelLarge: buttonText.copyWith(color: colors.text),
+        labelMedium: style(15, strong, 1.4, 1.5),
+        // The smallest words allowed anywhere.
+        labelSmall: style(13, strong, 1.35, 1.45),
       ),
       appBarTheme: AppBarTheme(
           backgroundColor: colors.background,
@@ -234,9 +323,10 @@ class AppTheme {
           elevation: 0,
           scrolledUnderElevation: 0,
           centerTitle: false,
-          titleTextStyle: editorial.copyWith(fontSize: 21)),
+          titleSpacing: 20,
+          titleTextStyle: pageTitle),
       cardTheme: CardThemeData(
-          color: isDark ? colors.surface : colors.stone,
+          color: colors.stone,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           margin: const EdgeInsets.symmetric(vertical: 6),
@@ -252,7 +342,7 @@ class AppTheme {
               foregroundColor: Colors.white,
               disabledBackgroundColor: disabledBg,
               disabledForegroundColor: disabledFg,
-              minimumSize: buttonSize,
+              minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
               textStyle: buttonText)),
@@ -263,13 +353,13 @@ class AppTheme {
               disabledBackgroundColor: disabledBg,
               disabledForegroundColor: disabledFg,
               elevation: 0,
-              minimumSize: buttonSize,
+              minimumSize: mainSize,
               padding: buttonPadding,
               shape: buttonShape,
               textStyle: buttonText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-              backgroundColor: colors.stone,
+              backgroundColor: colors.field,
               foregroundColor: colors.text,
               disabledBackgroundColor: disabledBg,
               disabledForegroundColor: disabledFg,
@@ -283,7 +373,7 @@ class AppTheme {
               foregroundColor: colors.accent,
               minimumSize: buttonSize,
               textStyle: buttonText)),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: sindoor,
           foregroundColor: Colors.white,
           elevation: 2,
@@ -291,33 +381,48 @@ class AppTheme {
           shape: pill),
       inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: colors.stone,
+          fillColor: colors.field,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          labelStyle: TextStyle(color: colors.muted, fontSize: 16),
-          hintStyle: TextStyle(color: colors.muted, fontSize: 16),
-          border: OutlineInputBorder(
-              borderRadius: field, borderSide: BorderSide.none),
-          enabledBorder: OutlineInputBorder(
-              borderRadius: field, borderSide: BorderSide.none),
-          focusedBorder: OutlineInputBorder(
-              borderRadius: field,
-              borderSide: BorderSide(color: colors.accent, width: 1.8))),
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          labelStyle: body.copyWith(color: colors.muted),
+          // Drawn at three quarters of this: 15 above the typed words.
+          floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) =>
+              body.copyWith(
+                  fontSize: 20,
+                  color: states.contains(WidgetState.error)
+                      ? _error(isDark)
+                      : states.contains(WidgetState.focused)
+                          ? colors.accent
+                          : colors.muted)),
+          hintStyle: body.copyWith(color: colors.muted),
+          helperStyle: small,
+          errorStyle: small.copyWith(color: _error(isDark)),
+          errorMaxLines: 3,
+          helperMaxLines: 3,
+          border: edge(),
+          enabledBorder: edge(),
+          disabledBorder: edge(),
+          focusedBorder: edge(colors.accent),
+          errorBorder: edge(_error(isDark)),
+          focusedErrorBorder: edge(_error(isDark))),
       chipTheme: ChipThemeData(
-          backgroundColor: colors.stone,
+          backgroundColor: colors.field,
           selectedColor: colors.softPeach,
-          showCheckmark: false,
+          showCheckmark: true,
+          checkmarkColor: colors.accent,
           side: BorderSide.none,
           shape: pill,
-          labelStyle: TextStyle(
-              fontFamily: _family,
-              fontFamilyFallback: _fallback,
-              fontSize: 15,
-              color: colors.text),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6)),
+          labelStyle: small.copyWith(
+              color: WidgetStateColor.resolveWith((states) =>
+                  states.contains(WidgetState.selected)
+                      ? colors.accent
+                      : states.contains(WidgetState.disabled)
+                          ? colors.muted
+                          : colors.text)),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
       listTileTheme: ListTileThemeData(
           iconColor: colors.text,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4)),
       navigationBarTheme: NavigationBarThemeData(
           backgroundColor: colors.background,
           surfaceTintColor: Colors.transparent,
@@ -325,19 +430,15 @@ class AppTheme {
           height: 74,
           labelTextStyle: WidgetStateProperty.resolveWith((states) {
             final selected = states.contains(WidgetState.selected);
-            return TextStyle(
-                fontFamily: _family,
-                fontFamilyFallback: _fallback,
-                fontSize: 13,
-                color: selected ? colors.accent : colors.muted,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500);
+            return style(13, selected ? strong : FontWeight.w500, 1.2, 1.35,
+                color: selected ? colors.accent : colors.muted);
           })),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: colors.accent),
       dialogTheme: DialogThemeData(
           backgroundColor: colors.sheet,
           surfaceTintColor: Colors.transparent,
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
       bottomSheetTheme: BottomSheetThemeData(
           backgroundColor: colors.sheet,
           surfaceTintColor: Colors.transparent,
@@ -346,19 +447,17 @@ class AppTheme {
       snackBarTheme: SnackBarThemeData(
           // In dark a lifted surface, not a glaring light bar.
           backgroundColor: isDark ? const Color(0xFF453B3B) : colors.text,
-          contentTextStyle: isDark
-              ? TextStyle(
-                  fontFamily: _family,
-                  fontFamilyFallback: _fallback,
-                  fontSize: 15,
-                  color: colors.text)
-              : null,
+          contentTextStyle: small.copyWith(
+              color: isDark ? colors.text : colors.background),
           actionTextColor: isDark ? colors.marigoldInk : null,
           behavior: SnackBarBehavior.floating,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
     );
   }
+
+  static Color _error(bool isDark) =>
+      isDark ? const Color(0xFFFFB4A9) : const Color(0xFFB3261E);
 
   static ColorScheme _lightScheme(AppColors colors) => ColorScheme.light(
       primary: sindoor,
@@ -367,6 +466,7 @@ class AppTheme {
       onSurface: colors.text,
       primaryContainer: colors.softPeach,
       onPrimaryContainer: sindoor,
+      error: _error(false),
       outline: colors.outline);
 
   static ColorScheme _darkScheme(AppColors colors) => ColorScheme.dark(
@@ -376,9 +476,9 @@ class AppTheme {
       onPrimaryContainer: colors.accent,
       secondary: colors.text,
       onSecondary: colors.background,
-      secondaryContainer: colors.stone,
+      secondaryContainer: colors.field,
       onSecondaryContainer: colors.text,
-      error: const Color(0xFFFFB4A9),
+      error: _error(true),
       onError: const Color(0xFF561E16),
       surface: colors.surface,
       onSurface: colors.text,
@@ -387,7 +487,7 @@ class AppTheme {
       surfaceContainerLow: colors.surface,
       surfaceContainer: colors.sheet,
       surfaceContainerHigh: colors.sheet,
-      surfaceContainerHighest: colors.stone,
+      surfaceContainerHighest: colors.field,
       inverseSurface: colors.text,
       onInverseSurface: colors.background,
       inversePrimary: sindoor,
@@ -395,4 +495,99 @@ class AppTheme {
       outlineVariant: colors.outline,
       shadow: Colors.black,
       surfaceTint: Colors.transparent);
+}
+
+/// The edge of a filled field: nothing at rest, a red line while typing. The
+/// label stays inside the fill, above the typed words.
+class FieldBorder extends OutlineInputBorder {
+  const FieldBorder({super.borderSide, super.borderRadius});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  FieldBorder copyWith(
+          {BorderSide? borderSide,
+          BorderRadius? borderRadius,
+          double? gapPadding}) =>
+      FieldBorder(
+          borderSide: borderSide ?? this.borderSide,
+          borderRadius: borderRadius ?? this.borderRadius);
+
+  @override
+  FieldBorder scale(double t) => FieldBorder(
+      borderSide: borderSide.scale(t), borderRadius: borderRadius * t);
+
+  FieldBorder _mix(FieldBorder a, FieldBorder b, double t) => FieldBorder(
+      borderSide: BorderSide.lerp(a.borderSide, b.borderSide, t),
+      borderRadius: BorderRadius.lerp(a.borderRadius, b.borderRadius, t)!);
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
+      a is FieldBorder ? _mix(a, this, t) : super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
+      b is FieldBorder ? _mix(this, b, t) : super.lerpTo(b, t);
+
+  @override
+  void paint(Canvas canvas, Rect rect,
+          {double? gapStart,
+          double gapExtent = 0,
+          double gapPercentage = 0,
+          TextDirection? textDirection}) =>
+      super.paint(canvas, rect, textDirection: textDirection);
+}
+
+/// Words that are already large grow less than the rest: at the phone's largest
+/// setting reading text doubles and a name grows one and a half times.
+class ReadingScaler extends TextScaler {
+  const ReadingScaler(this.phone);
+
+  final TextScaler phone;
+
+  static double _limit(double size) =>
+      size <= 17 ? 2 : size >= 26 ? 1.5 : 2 - (size - 17) / 18;
+
+  @override
+  double scale(double fontSize) {
+    if (fontSize <= 17) return phone.scale(fontSize);
+    final growth = phone.scale(fontSize) / fontSize;
+    final body = phone.scale(17) / 17;
+    final most = _limit(fontSize) * (body > 2 ? body / 2 : 1);
+    return fontSize * (growth < most ? growth : most);
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => phone.textScaleFactor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReadingScaler && other.phone == phone;
+
+  @override
+  int get hashCode => phone.hashCode;
+}
+
+/// Sits above every page: line heights for the chosen language, and the
+/// reader's text size.
+class ReadingScope extends StatelessWidget {
+  const ReadingScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = MediaQuery.textScalerOf(context);
+    return Theme(
+      data: AppTheme.forLanguage(Theme.of(context).brightness,
+          nepali: context.usesNepali),
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+            textScaler: phone is ReadingScaler ? phone : ReadingScaler(phone)),
+        child: child,
+      ),
+    );
+  }
 }

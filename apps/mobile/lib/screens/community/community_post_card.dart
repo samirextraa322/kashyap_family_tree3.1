@@ -196,7 +196,7 @@ class CommunityPostCard extends StatelessWidget {
                         authorTime,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                               color: context.colors.muted,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                       ),
                       if (communityShowsTitle(post)) ...[
@@ -371,7 +371,7 @@ class CommunityPostCard extends StatelessWidget {
                             child: OutlinedButton.icon(
                               onPressed: busy ? null : onPlayReel,
                               style: OutlinedButton.styleFrom(
-                                backgroundColor: context.colors.stone,
+                                backgroundColor: context.colors.field,
                                 side: BorderSide.none,
                                 minimumSize: const Size(48, 48),
                                 shape: RoundedRectangleBorder(

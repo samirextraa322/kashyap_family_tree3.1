@@ -467,7 +467,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     key: const ValueKey('family-date-prev'),
                     tooltip: copy(ne: 'अघिल्लो महिना', en: 'Previous month'),
                     style: IconButton.styleFrom(
-                      backgroundColor: context.colors.stone,
+                      backgroundColor: context.colors.field,
                       minimumSize: const Size(48, 48),
                       shape: const CircleBorder(),
                     ),
@@ -511,7 +511,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     key: const ValueKey('family-date-next'),
                     tooltip: copy(ne: 'अर्को महिना', en: 'Next month'),
                     style: IconButton.styleFrom(
-                      backgroundColor: context.colors.stone,
+                      backgroundColor: context.colors.field,
                       minimumSize: const Size(48, 48),
                       shape: const CircleBorder(),
                     ),
@@ -574,7 +574,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: context.colors.stone,
+        color: context.colors.field,
         borderRadius: BorderRadius.circular(32),
       ),
       child: SegmentedButton<bool>(
@@ -587,7 +587,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? context.colors.raised
-                : context.colors.stone,
+                : context.colors.field,
           ),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
@@ -600,7 +600,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
           textStyle: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? style?.copyWith(fontWeight: FontWeight.w700)
-                : style?.copyWith(fontWeight: FontWeight.w500),
+                : style?.copyWith(fontWeight: FontWeight.w600),
           ),
         ),
         segments: [
@@ -785,7 +785,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                             height: 1.1,
                             fontWeight: selected || isToday
                                 ? FontWeight.w700
-                                : FontWeight.w500,
+                                : FontWeight.w600,
                             color: primaryColor,
                           ),
                         ),
@@ -864,7 +864,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? AppTheme.sindoor : context.colors.stone,
+        color: selected ? AppTheme.sindoor : context.colors.field,
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
           key: ValueKey('family-date-year-$year'),
@@ -881,7 +881,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                     label,
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: selected ? Colors.white : context.colors.text,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -945,7 +945,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
         color: selected
             ? AppTheme.sindoor
             : enabled
-                ? context.colors.stone
+                ? context.colors.field
                 : Colors.transparent,
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
@@ -967,7 +967,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
                           : enabled
                               ? context.colors.text
                               : context.colors.muted.withValues(alpha: 0.4),
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -991,7 +991,7 @@ class _FamilyDatePickerSheetState extends State<_FamilyDatePickerSheet> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: context.colors.stone,
+        color: context.colors.field,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(

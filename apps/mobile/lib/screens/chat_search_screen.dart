@@ -194,8 +194,6 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 }
               },
               decoration: InputDecoration(
-                filled: true,
-                fillColor: context.colors.stone,
                 hintText: copy(ne: 'सन्देश खोज्नुहोस्', en: 'Search messages'),
                 prefixIcon: Padding(
                   padding: const EdgeInsets.all(12),
@@ -215,21 +213,6 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                         },
                         icon: Icon(Icons.close, color: context.colors.muted),
                       ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(25),
-                  borderSide: BorderSide(
-                    color: context.colors.accent,
-                    width: 1.5,
-                  ),
-                ),
               ),
             ),
           ),

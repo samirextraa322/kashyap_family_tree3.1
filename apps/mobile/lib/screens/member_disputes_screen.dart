@@ -5,6 +5,7 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 
 const _disputeLabelsNe = <String, String>{
   'title': 'गलत व्यक्ति जोडिएको',
@@ -216,7 +217,7 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
         FilledButton(onPressed:_editable&&_confirm&&!_loading?_submit:null,child:Text(labels['submit']!)),
         gap,
       ],
-      for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      for(final item in _items)SoftCard(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(statuses[item['status']]!,style:Theme.of(context).textTheme.titleMedium),
         const SizedBox(height:4),
         Text(item['reason'] as String),

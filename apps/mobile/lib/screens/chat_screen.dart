@@ -471,8 +471,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           controller: _query,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
-                            filled: true,
-                            fillColor: context.colors.stone,
                             prefixIcon: Padding(
                               padding: const EdgeInsets.all(12),
                               child: AppIcon(
@@ -484,21 +482,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             hintText: context.launchText(
                               ne: 'कुराकानी खोज्नुहोस्',
                               en: 'Search conversations',
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(25),
-                              borderSide: BorderSide(
-                                color: context.colors.accent,
-                                width: 1.5,
-                              ),
                             ),
                           ),
                         ),
@@ -1297,12 +1280,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     if (card['available'] != true) {
       return Container(
         key: const ValueKey('chat-event-card-unavailable'),
-        margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: context.colors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: context.colors.outline),
+          color: context.colors.stone,
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
           children: [
@@ -1346,15 +1327,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             ? (card['myRsvp'] as String).trim()
             : null;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
+    return Material(
         key: eventId != null ? ValueKey('chat-event-card-$eventId') : null,
-        color: context.colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.colors.outline),
-        ),
+        color: context.colors.stone,
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: eventId == null || eventId.isEmpty
@@ -1453,8 +1429,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   List<Widget> _buildMessages(BuildContext context) {
@@ -1613,6 +1588,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final isVoice = attachment?['mimeType'] == voiceMimeType && NativeVoiceAudio.supported;
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
     final rawReply = m['replyTo'] is Map ? m['replyTo'] as Map : null;
+    // An event card is itself the bubble: no box around the box.
+    final cardOnly = rawCard != null &&
+        rawReply == null &&
+        content.isEmpty &&
+        attachment == null;
+    if (cardOnly) return _buildEventCard(context, rawCard);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1623,10 +1604,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: context.colors.text,
-                  height: 1.44,
                 ),
           ),
-        if (rawCard != null) _buildEventCard(context, rawCard),
+        if (rawCard != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _buildEventCard(context, rawCard)),
         if (isVoice)
           VoiceBubble(
             voice: _voice,
@@ -1696,7 +1679,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     const tail = Radius.circular(6);
     final meta = _metaLine(context, m);
     final highlighted = _highlightedMessageId == m['id'];
-    final baseColor = own ? context.colors.softPeach : context.colors.stone;
+    final cardOnly = m['isDeleted'] != true &&
+        m['eventCard'] is Map &&
+        m['replyTo'] is! Map &&
+        m['attachment'] is! Map &&
+        '${m['content'] ?? ''}'.isEmpty;
+    final baseColor =
+        own && !cardOnly ? context.colors.softPeach : context.colors.stone;
     final bubbleColor = highlighted
         ? Color.alphaBlend(
             context.colors.accent.withValues(alpha: 0.22),
@@ -1726,8 +1715,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               child: AnimatedContainer(
                 key: _keyFor(m['id'] as String),
                 duration: const Duration(milliseconds: 220),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                padding: cardOnly
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
                   color: bubbleColor,
                   borderRadius: BorderRadius.only(
@@ -1858,10 +1848,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               bottomLeft: Radius.circular(20),
               bottomRight: Radius.circular(6),
             ),
-            border: Border.all(
-              color: failed ? context.colors.accent : context.colors.outline,
-              width: failed ? 1.3 : 1,
-            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1969,7 +1955,6 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     return DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.background,
-        border: Border(top: BorderSide(color: context.colors.outline)),
       ),
       child: SafeArea(
         top: false,
@@ -1994,29 +1979,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   minLines: 1,
                   maxLines: 4,
                   decoration: InputDecoration(
-                    filled: true,
-                    fillColor: context.colors.stone,
                     counterText: '',
                     hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
                     hintMaxLines: 1,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 20,
                       vertical: 13,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(25),
-                      borderSide: BorderSide(
-                        color: context.colors.accent,
-                        width: 1.5,
-                      ),
                     ),
                   ),
                   onChanged: (_) {
@@ -2047,8 +2015,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
                 onPressed: canSend ? _send : null,
                 style: IconButton.styleFrom(
-                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.stone,
-                  disabledBackgroundColor: context.colors.stone,
+                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.field,
+                  disabledBackgroundColor: context.colors.field,
                   foregroundColor: Colors.white,
                   disabledForegroundColor: context.colors.muted,
                   minimumSize: const Size(50, 50),

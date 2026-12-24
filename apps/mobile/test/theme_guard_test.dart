@@ -22,8 +22,6 @@ const _allowed = <String, (int, String)>{
   'screens/start/family_step.dart': (2, 'red button'),
   'screens/event_card_preview_sheet.dart': (4, 'red share button'),
   'widgets/family_date_picker.dart': (7, 'chosen day, month and year'),
-  'widgets/language_choice.dart': (6, 'the chosen red chip and its words'),
-  'widgets/appearance.dart': (3, 'words on the chosen red chip'),
   'widgets/chat_parts.dart': (2, 'red badge with the number of new messages'),
   'widgets/messages_icon_button.dart': (1, 'red unread badge'),
   'widgets/voice_message.dart': (5, 'red play and record buttons'),
@@ -68,5 +66,42 @@ void main() {
             file.readAsStringSync().contains('DhakaRibbon('))
         .map((file) => file.path);
     expect(screens, ['lib/screens/tree_picture_sheet.dart']);
+  });
+
+  // Fills say what belongs together. A line is only for a picture with a white
+  // edge, the page list of the printed book, a tree line and the crop guides.
+  test('no screen draws an outline around something at rest', () {
+    final found = <String>{};
+    for (final folder in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(folder)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.dart'))) {
+        if (RegExp(r'Border\.all\(|side: BorderSide\(')
+            .hasMatch(file.readAsStringSync())) {
+          found.add(file.path.substring('lib/'.length));
+        }
+      }
+    }
+    expect(found, {
+      'screens/family_book_screen.dart',
+      'screens/tree_picture_sheet.dart',
+      'widgets/profile_photo_editor.dart',
+    });
+  });
+
+  test('no words under 13 on a screen', () {
+    for (final folder in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(folder)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.dart'))) {
+        for (final match in RegExp(r'fontSize: ([0-9.]+)')
+            .allMatches(file.readAsStringSync())) {
+          expect(double.parse(match[1]!), greaterThanOrEqualTo(13),
+              reason: file.path);
+        }
+      }
+    }
   });
 }

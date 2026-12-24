@@ -19,8 +19,7 @@ class DateTile extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         constraints: const BoxConstraints(minWidth: 62, minHeight: 56),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration:
-            BoxDecoration(
+        decoration: BoxDecoration(
             color: color ?? context.colors.marigoldSoft,
             borderRadius: BorderRadius.circular(16)),
         child: Column(
@@ -28,17 +27,18 @@ class DateTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(day,
-                  style: TextStyle(
-                      fontSize: 21,
-                      height: 1.15,
-                      fontWeight: FontWeight.w700,
-                      color: context.colors.text)),
+                  style: Theme.of(context)
+                      .textTheme
+                      .headlineSmall
+                      ?.copyWith(height: 1.15)),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(month,
                     maxLines: 1,
-                    style: TextStyle(
-                        fontSize: 14, height: 1.25, color: context.colors.text)),
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(height: 1.25, color: context.colors.text)),
               ),
             ]),
       );
@@ -92,10 +92,39 @@ class SoftPill extends StatelessWidget {
             color: background ?? context.colors.marigoldSoft,
             borderRadius: BorderRadius.circular(16)),
         child: Text(text,
-            style: TextStyle(
-                fontSize: 15,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: foreground ?? context.colors.text)),
+            style: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(color: foreground ?? context.colors.text)),
       );
+}
+
+/// Buttons, fields and chips inside [child] get the lighter ground they need
+/// when they lie on a card.
+class OnCard extends StatelessWidget {
+  const OnCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Theme(data: AppTheme.onCard(Theme.of(context)), child: child);
+}
+
+/// The app's card: a soft fill, no edge, and buttons that stand out on it.
+class SoftCard extends StatelessWidget {
+  const SoftCard(
+      {super.key, this.child, this.margin, this.color, this.clipBehavior});
+
+  final Widget? child;
+  final EdgeInsetsGeometry? margin;
+  final Color? color;
+  final Clip? clipBehavior;
+
+  @override
+  Widget build(BuildContext context) => Card(
+      margin: margin,
+      color: color,
+      clipBehavior: clipBehavior,
+      child: child == null ? null : OnCard(child: child!));
 }

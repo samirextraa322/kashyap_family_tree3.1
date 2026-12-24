@@ -668,7 +668,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           child: IconButton(
             key: const ValueKey('tree-share'),
             style: IconButton.styleFrom(
-              backgroundColor: context.colors.stone,
+              backgroundColor: context.colors.field,
               foregroundColor: context.colors.text,
               minimumSize: const Size(48, 48),
             ),
@@ -689,7 +689,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           padding: const EdgeInsetsDirectional.only(start: 8),
           child: IconButton(
             style: IconButton.styleFrom(
-              backgroundColor: context.colors.stone,
+              backgroundColor: context.colors.field,
               foregroundColor: context.colors.text,
               minimumSize: const Size(48, 48),
             ),
@@ -1037,7 +1037,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       child: TextButton.icon(
         key: ValueKey('tree-more-${up ? 'up' : 'down'}-${node.id}'),
         style: TextButton.styleFrom(
-          backgroundColor: context.colors.stone,
+          backgroundColor: context.colors.field,
           foregroundColor: context.colors.text,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -120,7 +120,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                       child: Text(
                         title,
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                       ),
                     ),
@@ -178,7 +178,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: context.colors.stone,
+        color: context.colors.field,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Wrap(
@@ -190,13 +190,13 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           Text(
             context.launchText(ne: 'भाषा', en: 'Language'),
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
           ),
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: context.colors.surface,
+              color: context.colors.raised,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Wrap(
@@ -274,7 +274,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final editButton = Expanded(
       child: FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: context.colors.stone,
+          backgroundColor: context.colors.field,
           foregroundColor: context.colors.text,
           minimumSize: const Size(48, 52),
         ),
@@ -315,7 +315,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             children: [
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: context.colors.stone,
+                  backgroundColor: context.colors.field,
                   foregroundColor: context.colors.text,
                   minimumSize: const Size.fromHeight(52),
                 ),

@@ -437,7 +437,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                     ),
                   ),
                 for (final claim in _claims)
-                  Card(
+                  SoftCard(
                     child: ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
                       contentPadding: const EdgeInsets.symmetric(

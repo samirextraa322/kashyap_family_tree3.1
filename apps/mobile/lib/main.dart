@@ -236,7 +236,8 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       builder: (context, child) => AppearanceScope(
           mode: _themeMode ?? ThemeMode.system,
           onSelected: _selectTheme,
-          child: SystemBars(child: KeyboardInsetGuard(child: child!))),
+          child: SystemBars(
+              child: KeyboardInsetGuard(child: ReadingScope(child: child!)))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

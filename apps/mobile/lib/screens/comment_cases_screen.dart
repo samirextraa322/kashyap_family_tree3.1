@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 
 class CommentCasesScreen extends StatefulWidget {
  final GenealogyApiService api; final String postId;
@@ -85,7 +86,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
           ),
         ),
       for (final c in items)
-        Card(
+        SoftCard(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

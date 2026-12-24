@@ -11,6 +11,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
+import '../../widgets/look/look_parts.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -324,7 +325,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     liveRegion: true,
-                    child: Card(
+                    child: SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Row(
@@ -558,7 +559,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
             const Center(child: CircularProgressIndicator())
           else
             ..._rows.map(
-              (r) => Card(
+              (r) => SoftCard(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
@@ -713,7 +714,7 @@ class _CommunityModerationHistoryScreenState
                       ),
                     ),
                   ..._items.map(
-                    (d) => Card(
+                    (d) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -1173,7 +1174,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ...(_page!['reports']['items'] as List).map(
-                    (r) => Card(
+                    (r) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -1220,7 +1221,7 @@ class _CommunityReportEvidenceScreenState
                       ),
                     ),
                   ...(_page!['escalations']['items'] as List).map(
-                    (r) => Card(
+                    (r) => SoftCard(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(

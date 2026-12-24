@@ -262,8 +262,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           ),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: context.colors.surface,
-              border: Border(top: BorderSide(color: context.colors.outline)),
+              color: context.colors.background,
             ),
             child: SafeArea(
               top: false,
@@ -308,8 +307,6 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             maxLines: 4,
                             onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
-                              filled: true,
-                              fillColor: context.colors.stone,
                               counterText: '',
                               hintText: copy(
                                 ne: 'टिप्पणी लेख्नुहोस्',
@@ -318,14 +315,6 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 20,
                                 vertical: 13,
-                              ),
-                              border: _composerBorder,
-                              enabledBorder: _composerBorder,
-                              focusedBorder: _composerBorder.copyWith(
-                                borderSide: BorderSide(
-                                  color: context.colors.accent,
-                                  width: 1.5,
-                                ),
                               ),
                             ),
                           ),
@@ -339,7 +328,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                                   : _send,
                           style: IconButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
-                            disabledBackgroundColor: context.colors.stone,
+                            disabledBackgroundColor: context.colors.field,
                             foregroundColor: Colors.white,
                             disabledForegroundColor: context.colors.muted,
                             minimumSize: const Size(50, 50),
@@ -357,11 +346,6 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       ),
     );
   }
-
-  static final _composerBorder = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(25),
-    borderSide: BorderSide.none,
-  );
 
   Widget _buildCommentRow(BuildContext context, Map comment) {
     final usesNepali = context.usesNepali;
@@ -395,7 +379,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   authorTime,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: context.colors.muted,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                       ),
                 ),
                 const SizedBox(height: 3),

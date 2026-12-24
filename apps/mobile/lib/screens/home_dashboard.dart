@@ -34,6 +34,7 @@ import 'memorial/shraddha_card.dart';
 import 'memorial/shraddha_data.dart';
 import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 class HomeDashboard extends StatefulWidget {
   final GenealogyApiService api;
@@ -1208,7 +1209,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                     child: Column(children: [
                       CircleAvatar(
                           radius: 33,
-                          backgroundColor: context.colors.stone,
+                          backgroundColor: context.colors.field,
                           child: AppIcon(AppGlyph.plus,
                               size: 28, color: context.colors.text)),
                       const SizedBox(height: 8),
@@ -1221,7 +1222,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Widget _culture(BuildContext context) {
     final copy = context.launchText;
-    return Card(
+    return SoftCard(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
           onTap: widget.onCulture,

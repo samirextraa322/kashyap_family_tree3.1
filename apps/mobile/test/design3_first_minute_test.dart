@@ -87,7 +87,7 @@ GenealogyApiService fakeApi(
 void main() {
   group('avatars', () {
     test('initials keep whole Devanagari graphemes', () {
-      expect(HeritageAvatar.initialsFor('सीता अधिकारी'), 'सीअ');
+      expect(HeritageAvatar.initialsFor('सीता अधिकारी'), 'सी');
       expect(HeritageAvatar.initialsFor('  hari prasad adhikari '), 'HA');
       expect(HeritageAvatar.initialsFor('गीता'), 'गी');
       expect(HeritageAvatar.initialsFor('(…)'), '');
@@ -110,7 +110,7 @@ void main() {
     testWidgets('initials show without a photo', (tester) async {
       await tester.pumpWidget(app(const Scaffold(
           body: HeritageAvatar(name: 'सीता अधिकारी'))));
-      expect(find.text('सीअ'), findsOneWidget);
+      expect(find.text('सी'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });
 

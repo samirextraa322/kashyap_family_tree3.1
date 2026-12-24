@@ -70,7 +70,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
       appBar: AppBar(
           leading: chatBackButton(context),
           title: Text(copy(ne: 'नयाँ सन्देश', en: 'New message'))),
-      body: SoftFields(child: ListView(
+      body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
           PersonFinder(
@@ -101,7 +101,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
               ),
           ],
         ],
-      )),
+      ),
     );
   }
 }

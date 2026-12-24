@@ -216,7 +216,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           key: const ValueKey('events-view-switch'),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-              color: context.colors.stone,
+              color: context.colors.field,
               borderRadius: BorderRadius.circular(32)),
           child: stacked
               ? Column(
