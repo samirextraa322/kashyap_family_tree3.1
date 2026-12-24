@@ -37,16 +37,41 @@ export interface GenealogyImportPrivateContact {
 }
 export interface GenealogyImportPayload { schemaVersion:1;datasetKey:string;branchId:string;sourceDescription:string;persons:GenealogyImportPerson[];parentLinks:GenealogyImportParent[];evidenceSources?:GenealogyImportEvidence[];unions?:GenealogyImportUnion[];claims?:GenealogyImportClaim[];branches?:GenealogyImportBranch[];residences?:GenealogyImportResidence[];privateContacts?:GenealogyImportPrivateContact[]; }
 export interface GenealogyImportIssue {entity:'BATCH'|'PERSON'|'PARENT_LINK'|'SOURCE'|'UNION'|'CLAIM'|'BRANCH'|'RESIDENCE'|'PRIVATE_CONTACT';sourceId:string;code:string;}
+export type GenealogyImportMatchDecisionValue='SAME'|'DIFFERENT';
+/** Stored in immutable reports with IDs and decisions only — never names. */
+export interface GenealogyImportReportDuplicateMatch {
+ sourceId:string;candidateIds:string[];decision:GenealogyImportMatchDecisionValue|null;targetPersonId:string|null;
+}
+/** Returned by the live duplicate-comparison endpoint for authorized admins only. */
+export interface GenealogyImportDuplicateCandidate {
+ personId:string;nameNepali:string|null;nameEnglish:string|null;birthYearBs:number|null;birthYearAd:number|null;
+ livingStatus:string;gender:string;parentNames:string[];isClaimed:boolean;
+}
+export interface GenealogyImportDuplicateSourceRow {
+ sourceId:string;nameNepali:string;nameEnglish:string|null;birthYearBs:number|null;birthDateBs:string|null;
+ birthDateAd:string|null;gender:string;livingStatus:string;parentNames:string[];notes:string|null;
+}
+export interface GenealogyImportDuplicateMatch {
+ sourceId:string;sourceRow:GenealogyImportDuplicateSourceRow;candidates:GenealogyImportDuplicateCandidate[];
+ decision:GenealogyImportMatchDecisionValue|null;selectedTargetPersonId:string|null;decidedBy:string|null;decidedAt:string|null;
+}
+export interface GenealogyImportMatchDecision {
+ sourceId:string;decision:GenealogyImportMatchDecisionValue;targetPersonId:string|null;decidedBy:string;decidedAt:string;
+}
+export interface GenealogyImportMatchDecisionRequest {
+ sourceHash:string;decisions:Array<{sourceId:string;decision:GenealogyImportMatchDecisionValue;targetPersonId?:string|null}>;
+}
 export interface GenealogyImportReport {
  peerBatches?:{id:string;sourceHash:string}[];
  validatorVersion:string;sourceHash:string;persons:number;parentLinks:number;mappedTargets:number;unmappedPersons:number;
  duplicateCandidatePersons:number;issues:GenealogyImportIssue[];validationPassed:boolean;promotionAllowed:boolean;gates:string[];
+ duplicateMatches?:GenealogyImportReportDuplicateMatch[];decisionsHash?:string;
 }
 export interface GenealogyImportRun {id:string;sequence:number;createdAt:string;actorId:string;reason:string;report:GenealogyImportReport;}
 export interface GenealogyImportBatch {id:string;datasetKey:string;branchId:string;sourceHash:string;sourceDescription:string;createdAt:string;createdBy:string;persons:number;parentLinks:number;}
 export interface GenealogyImportDetail extends GenealogyImportBatch {payload:GenealogyImportPayload;runs:GenealogyImportRun[];}
 
-/** R1-3 promotion workflow. Steward = BRANCH_ADMIN of the batch branch (no Data Steward role exists yet). */
+/** R1-3 promotion workflow. First step: Branch Admin of the branch, or a Super Admin; second step: a different Super Admin. */
 export type GenealogyImportPromotionState='NOT_STARTED'|'STEWARD_REVIEWED'|'APPROVED'|'PROMOTED'|'ROLLED_BACK';
 export interface GenealogyImportPromotionStatus {
  batchId:string;state:GenealogyImportPromotionState;
@@ -54,12 +79,13 @@ export interface GenealogyImportPromotionStatus {
  promotionAllowed:boolean;
  reviewedRunId:string|null;stewardId:string|null;stewardAt:string|null;approverId:string|null;approvedAt:string|null;
  promotedAt:string|null;rollbackDeadline:string|null;rolledBackAt:string|null;
+ decisionsCount?:number;sameDecisionsCount?:number;differentDecisionsCount?:number;unresolvedDuplicatesCount?:number;
 }
 export interface GenealogyImportReviewRequest {sourceHash:string;}
 export interface GenealogyImportApproveRequest {sourceHash:string;}
 export interface GenealogyImportPromoteRequest {sourceHash:string;}
 export interface GenealogyImportRollbackRequest {sourceHash:string;reason:string;}
-export interface GenealogyImportPromotionResult {batchId:string;state:'PROMOTED';createdPersons:number;mappedTargets:number;createdParentLinks:number;rollbackDeadline:string;}
+export interface GenealogyImportPromotionResult {batchId:string;state:'PROMOTED';createdPersons:number;mappedTargets:number;createdParentLinks:number;createdSpouseLinks:number;rollbackDeadline:string;}
 export interface GenealogyImportRollbackResult {batchId:string;state:'ROLLED_BACK';archivedPersons:number;removedParentLinks:number;removedSpouseLinks:number;}
 /** Counts only, never names or identifiers. */
 export interface GenealogyImportRollbackBlockers {claimedPersons:number;profileClaims:number;linkInvitations:number;linkRequests:number;laterEdges:number;eventReferences:number;follows:number;}

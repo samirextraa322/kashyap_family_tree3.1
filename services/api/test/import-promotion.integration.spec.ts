@@ -84,10 +84,14 @@ describe('Genealogy import promotion and rollback (real PostgreSQL/HTTP)', () =>
     expect(run.report).toMatchObject({ validationPassed: true, mappedTargets: 1, unmappedPersons: 2, promotionAllowed: false });
   });
 
-  it('enforces dual approval with separate people and the steward role', async () => {
+  it('enforces dual approval with separate people and allows a Super Admin to take either step (never both)', async () => {
     await post('promotion/review', member, hashBody()).expect(403);
-    await post('promotion/review', admin, hashBody()).expect(403); // Super Admin alone is not the steward
-    await post('promotion/approve', admin, hashBody()).expect(409); // nothing reviewed yet
+    // Super Admin can take step 1, then cannot approve their own step 1.
+    const adminReviewed = await post('promotion/review', admin, hashBody()).expect(201);
+    expect(adminReviewed.body).toMatchObject({ state: 'STEWARD_REVIEWED', stewardId: admin.id });
+    const adminSelf = await post('promotion/approve', admin, hashBody()).expect(403);
+    expect(adminSelf.body.message).toBe('A different person must approve this batch');
+    // Branch steward re-reviews step 1, then cannot approve their own review.
     const reviewed = await post('promotion/review', steward, hashBody()).expect(201);
     expect(reviewed.body).toMatchObject({ state: 'STEWARD_REVIEWED', promotionAllowed: false, stewardId: steward.id });
     await post('promote', admin, hashBody()).expect(409); // not approved

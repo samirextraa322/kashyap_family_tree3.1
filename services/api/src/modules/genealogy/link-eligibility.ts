@@ -1,5 +1,5 @@
 import { bsToAdApproved } from '@kashyap/localization';
-import { selfReportedAdBirthDate, todayInNepal } from '../profile';
+import { isMinor, selfReportedAdBirthDate, todayInNepal } from '../profile';
 
 export type ClearMatchFailureReason =
   | 'MATCH_SCORE_BELOW_THRESHOLD'
@@ -175,6 +175,47 @@ export function accountBirthRange(
   const first = bsToAdApproved(year, 1, 1);
   const last = [32, 31, 30, 29].map((d) => bsToAdApproved(year, 12, d)).find(Boolean);
   return first && last ? { earliest: todayInNepal(first), latest: todayInNepal(last) } : null;
+}
+
+/**
+ * Returns true/false when age (under 18 vs 18+) is certain from recorded birth facts,
+ * or null when age cannot be known. Never guesses; never stores a converted date.
+ */
+export function minorFromBirthFacts(
+  profile: unknown,
+  adDate: string | null,
+  birthYearBs: number | null,
+  birthDateBs?: string | null,
+  today: string = todayInNepal(),
+): boolean | null {
+  if (typeof birthDateBs === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDateBs) && !adDate) {
+    const [y, m, d] = birthDateBs.split('-').map(Number);
+    const converted = bsToAdApproved(y, m, d);
+    if (converted) return isMinor(todayInNepal(converted), today);
+  }
+  const range = accountBirthRange(profile, { birth_date_ad_text: adDate, birth_year_bs: birthYearBs });
+  if (range) {
+    if (isMinor(range.latest, today) === false) return false;
+    return isMinor(range.earliest, today) === true ? true : null;
+  }
+  if (!birthYearBs) return null;
+  // A BS year without an approved calendar table: only the clear cases are decided.
+  const age = Number(today.slice(0, 4)) - (birthYearBs - 56);
+  return age >= 19 ? false : age <= 17 ? true : null;
+}
+
+/** Minor protection default when creating a new Person record from supplied birth facts. */
+export function isMinorProtectedOnCreate(
+  facts: {
+    livingStatus?: string | null;
+    birthDateAd?: string | null;
+    birthDateBs?: string | null;
+    birthYearBs?: number | null;
+  },
+  today: string = todayInNepal(),
+): boolean {
+  if (facts.livingStatus === 'DECEASED') return false;
+  return minorFromBirthFacts({}, facts.birthDateAd ?? null, facts.birthYearBs ?? null, facts.birthDateBs ?? null, today) !== false;
 }
 
 /** Splits a full name into first/middle/last tokens for person_names insertion. */

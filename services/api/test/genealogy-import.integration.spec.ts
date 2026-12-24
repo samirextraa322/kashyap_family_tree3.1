@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { JwtService } from '@nestjs/jwt';
 import * as request from 'supertest';
 import { randomUUID } from 'crypto';
@@ -24,7 +25,7 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
  const run=(id=batch.id,hash=batch.sourceHash,key=randomUUID(),why=reason)=>request(app.getHttpServer()).post(`${base}/${id}/dry-runs`).set(auth()).send({sourceHash:hash,requestKey:key,reason:why});
  beforeAll(async()=>{
   iso=await createDisposableDatabase('genealogy_import');await assertDatabaseIsolation(iso.client,iso.dbName);
-  const module=await Test.createTestingModule({imports:[AppModule]}).compile();app=module.createNestApplication();await app.init();db=module.get(DatabaseService);users=module.get(UserRepository);audit=module.get(AuditOutboxRepository);service=module.get(GenealogyImportService);await assertDatabaseIsolation(db,iso.dbName);
+  const module=await Test.createTestingModule({imports:[AppModule]}).compile();const expressApp=module.createNestApplication<NestExpressApplication>();expressApp.useBodyParser('json',{limit:'16mb'});app=expressApp;await app.init();db=module.get(DatabaseService);users=module.get(UserRepository);audit=module.get(AuditOutboxRepository);service=module.get(GenealogyImportService);await assertDatabaseIsolation(db,iso.dbName);
   async function fixture(phone:string,role:Role){const u=await users.findOrCreateByPhone(phone);await users.setPhoneVerified(u.id,true);await users.assignRole(u.id,role);
    const session=await module.get(SessionRepository).createSession({userId:u.id,refreshTokenHash:randomUUID(),devicePlatform:'WEB',ipAddress:'127.0.0.1',userAgent:'import-fixture',expiresAt:new Date(Date.now()+3600000)});
    const token=module.get(JwtService).sign({sub:u.id,sid:session.id,tokenType:'access'},{secret:getJwtSecret(),issuer:JWT_ISSUER,audience:JWT_AUDIENCE,algorithm:JWT_ALGORITHM});return {id:u.id,token};}
@@ -34,7 +35,9 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
  it('requires current verified Super Admin authority on source reads and writes',async()=>{
   await request(app.getHttpServer()).get(base).expect(401);
-  for(const role of [Role.VERIFIED_MEMBER,Role.CENTRAL_ADMIN,Role.BRANCH_ADMIN]){await users.assignRole(member.id,role);await request(app.getHttpServer()).get(base).set(auth(member)).expect(403);await request(app.getHttpServer()).post(base).set(auth(member)).send(source()).expect(403);}
+  for(const role of [Role.VERIFIED_MEMBER,Role.CENTRAL_ADMIN]){await users.assignRole(member.id,role);await request(app.getHttpServer()).get(base).set(auth(member)).expect(403);await request(app.getHttpServer()).post(base).set(auth(member)).send(source()).expect(403);}
+  await users.assignRole(member.id,Role.BRANCH_ADMIN,branchId);
+  try{await request(app.getHttpServer()).post(base).set(auth(member)).send(source()).expect(403);}finally{await db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN'",[member.id]);}
   await users.setPhoneVerified(admin.id,false);try{await request(app.getHttpServer()).post(base).set(auth()).send(source()).expect(403);}finally{await users.setPhoneVerified(admin.id,true);}
  });
  it('stages an immutable source once under concurrent retries and retains original spelling',async()=>{
@@ -45,7 +48,7 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
   await db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='SUPER_ADMIN'",[admin.id]);try{await request(app.getHttpServer()).get(`${base}/${batch.id}`).set(auth()).expect(403);}finally{await users.assignRole(admin.id,Role.SUPER_ADMIN);}
  });
  it('rejects sensitive/unknown fields, invalid IDs and unknown branches before storing',async()=>{
-  for(const body of [source({contacts:[]}),source({persons:[{...person,phone:'fake'}]}),source({branchId:randomUUID()}),source({persons:Array(201).fill(person)})])await request(app.getHttpServer()).post(base).set(auth()).send(body).expect(400);
+  for(const body of [source({contacts:[]}),source({persons:[{...person,phone:'fake'}]}),source({branchId:randomUUID()}),source({persons:Array(2001).fill(person)})])await request(app.getHttpServer()).post(base).set(auth()).send(body).expect(400);
   await request(app.getHttpServer()).get(`${base}/bad-id`).set(auth()).expect(400);await request(app.getHttpServer()).get(`${base}?after=bad`).set(auth()).expect(400);
  });
  it('retains repeatable reports but never writes live genealogy or allows promotion',async()=>{
@@ -75,7 +78,7 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
   const staged=await service.stage(admin.id,source({datasetKey:'COMBINED_GRAPH',persons,parentLinks:[link('back-1','end','bridge'),link('back-2','bridge','start')]}));
   const before=(await db.query('SELECT parent_id,child_id FROM parent_links ORDER BY parent_id,child_id')).rows;
   const report=await service.dryRun(admin.id,staged.id,{sourceHash:staged.sourceHash,requestKey:randomUUID(),reason});
-  expect(report.report.validatorVersion).toBe('staging-15-peer-branches');expect(report.report.validationPassed).toBe(false);expect(report.report.promotionAllowed).toBe(false);expect(report.report.issues.map(i=>i.code)).toContain('COMBINED_TARGET_PARENT_CYCLE');
+  expect(report.report.validatorVersion).toBe('staging-16-family-import-v2');expect(report.report.validationPassed).toBe(false);expect(report.report.promotionAllowed).toBe(false);expect(report.report.issues.map(i=>i.code)).toContain('COMBINED_TARGET_PARENT_CYCLE');
   expect((await db.query('SELECT parent_id,child_id FROM parent_links ORDER BY parent_id,child_id')).rows).toEqual(before);
   const forward=await service.stage(admin.id,source({datasetKey:'FORWARD_GRAPH',persons,parentLinks:[link('forward','start','end')]}));
   const valid=await service.dryRun(admin.id,forward.id,{sourceHash:forward.sourceHash,requestKey:randomUUID(),reason});expect(valid.report.issues.map(i=>i.code)).not.toContain('COMBINED_TARGET_PARENT_CYCLE');
@@ -164,7 +167,7 @@ describe('Durable genealogy staging and dry runs (real PostgreSQL/HTTP)',()=>{
   await service.erase(admin.id,staged.id,{sourceHash:staged.sourceHash,reason});expect((await service.runs(admin.id,staged.id,{})).items[2].report).toEqual(checked.report);
  });
  it('preserves cycle, missing reference and calendar/consent exceptions',async()=>{
-  const broken=await service.stage(admin.id,source({datasetKey:'BROKEN_TEST',persons:[{...person,consent:'PENDING',birth:{value:'2080-01-01',calendar:'BS',precision:'EXACT'}}],parentLinks:[{sourceId:'PCR-1',parentSourceId:person.sourceId,childSourceId:person.sourceId,type:'GUARDIAN',sourceRef:'SRC-1',verification:'DRAFT'}]}));
+  const broken=await service.stage(admin.id,source({datasetKey:'BROKEN_TEST',persons:[{...person,consent:'PENDING',birth:{value:'Shrawan Krishna',calendar:'TITHI',precision:'APPROXIMATE'}}],parentLinks:[{sourceId:'PCR-1',parentSourceId:person.sourceId,childSourceId:person.sourceId,type:'GUARDIAN',sourceRef:'SRC-1',verification:'DRAFT'}]}));
   const r=await service.dryRun(admin.id,broken.id,{sourceHash:broken.sourceHash,requestKey:randomUUID(),reason});expect(r.report.validationPassed).toBe(false);expect(r.report.issues.map(i=>i.code)).toEqual(expect.arrayContaining(['PARENT_CYCLE','CONSENT_REVIEW_REQUIRED','DATE_AUTHORITY_REVIEW_REQUIRED','UNSUPPORTED_PARENT_TYPE']));
  });
  it('retains union history across reload, correction and audited erasure without changing live genealogy',async()=>{
