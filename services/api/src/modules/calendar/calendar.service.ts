@@ -110,7 +110,7 @@ export class CalendarService {
     }
     return u;
   }
-  async previewInvitations(userId:string,body:any,client?:any){
+  async previewInvitations(userId:string,body:any,client?:any,preAuthorizedActor?:any){
     if(body?.audienceSelection!==undefined)return this.audiences.preview(userId,body);
     if(!body||typeof body!=='object'||Array.isArray(body))throw new BadRequestException('Unexpected request fields');
     if(body.invitedUserIds===undefined&&(body.audienceScope===undefined||isFamilyAudienceScope(body.audienceScope))){
@@ -124,7 +124,7 @@ export class CalendarService {
     if(body.audienceScope!==undefined&&!Object.values(EventAudienceScope).includes(body.audienceScope))throw new BadRequestException('Invalid event audience');
     if(body.branchId)uuid(body.branchId,'branch');
     const run=async(tx:any)=>{
-      const actor=await this.authorizeScope(userId,body,tx);
+      const actor=preAuthorizedActor??await this.authorizeScope(userId,body,tx);
       const policy=await this.settings.calendarPolicy(tx);
       if(ids.length>policy.maxInvitees)throw new BadRequestException(`Select up to ${policy.maxInvitees} distinct invitees`);
       if(!ids.length)return {recipientCount:0,recipients:[]};
@@ -169,63 +169,83 @@ export class CalendarService {
     recipients:ReadonlyArray<{userId:string;personId?:string|null}>,
     client:SqlQueryExecutor,
     unclaimedPersonIds:ReadonlyArray<string>=[],
+    isNewEvent=false,
   ){
     const userIds=recipients.map(r=>r.userId);
-    const personIds=[...new Set([...recipients.map(r=>r.personId).filter((id):id is string=>Boolean(id)),...unclaimedPersonIds])];
-    await client.query(
-      `UPDATE event_invitations SET revoked_at=NOW(),updated_at=NOW()
-       WHERE event_id=$1 AND revoked_at IS NULL
-         AND NOT EXISTS(SELECT 1 FROM calendar_events e WHERE e.id=$1 AND e.host_user_id=event_invitations.invited_user_id)
-         AND NOT((invited_user_id IS NOT NULL AND invited_user_id=ANY($2::uuid[]))
-           OR (invited_person_id IS NOT NULL AND invited_person_id=ANY($3::uuid[])))`,
-      [eventId,userIds,personIds],
-    );
-    for(const r of recipients){
-      const personId=r.personId??null;
-      const existing=(await client.query<{id:string}>(
-        `SELECT id FROM event_invitations
+    const recipientPersonIds=recipients.map(r=>r.personId??null);
+    if(!isNewEvent){
+      const personIds=[...new Set([...recipientPersonIds.filter((id):id is string=>Boolean(id)),...unclaimedPersonIds])];
+      await client.query(
+        `UPDATE event_invitations SET revoked_at=NOW(),updated_at=NOW()
          WHERE event_id=$1 AND revoked_at IS NULL
-           AND (invited_user_id=$2 OR ($3::uuid IS NOT NULL AND invited_person_id=$3))
-         ORDER BY (invited_user_id=$2) DESC,updated_at DESC LIMIT 1`,
-        [eventId,r.userId,personId],
-      )).rows[0];
-      if(existing){
+           AND NOT EXISTS(SELECT 1 FROM calendar_events e WHERE e.id=$1 AND e.host_user_id=event_invitations.invited_user_id)
+           AND NOT((invited_user_id IS NOT NULL AND invited_user_id=ANY($2::uuid[]))
+             OR (invited_person_id IS NOT NULL AND invited_person_id=ANY($3::uuid[])))`,
+        [eventId,userIds,personIds],
+      );
+      if(recipients.length){
         await client.query(
-          `UPDATE event_invitations
-           SET invited_user_id=COALESCE(invited_user_id,$2),invited_person_id=COALESCE(invited_person_id,$3),updated_at=NOW()
-           WHERE id=$1`,
-          [existing.id,r.userId,personId],
-        );
-      }else{
-        await client.query(
-          `INSERT INTO event_invitations(event_id,invited_user_id,invited_person_id,rsvp_status) VALUES($1,$2,$3,'INVITED')
+          `WITH incoming AS (
+             SELECT r.user_id,r.person_id
+             FROM UNNEST($2::uuid[],$3::uuid[]) AS r(user_id,person_id)
+           ), matched AS (
+             SELECT DISTINCT ON (i.user_id) ei.id,i.user_id,i.person_id
+             FROM incoming i
+             JOIN event_invitations ei
+               ON ei.event_id=$1 AND ei.revoked_at IS NULL
+               AND (ei.invited_user_id=i.user_id OR (i.person_id IS NOT NULL AND ei.invited_person_id=i.person_id))
+             ORDER BY i.user_id,(ei.invited_user_id=i.user_id) DESC,ei.updated_at DESC
+           ), updated AS (
+             UPDATE event_invitations ei
+             SET invited_user_id=COALESCE(ei.invited_user_id,m.user_id),
+                 invited_person_id=COALESCE(ei.invited_person_id,m.person_id),
+                 updated_at=NOW()
+             FROM matched m WHERE ei.id=m.id
+             RETURNING m.user_id
+           )
+           INSERT INTO event_invitations(event_id,invited_user_id,invited_person_id,rsvp_status)
+           SELECT $1,i.user_id,i.person_id,'INVITED'
+           FROM incoming i
+           WHERE NOT EXISTS(SELECT 1 FROM matched m WHERE m.user_id=i.user_id)
            ON CONFLICT(event_id,invited_user_id) DO UPDATE SET
              rsvp_status=CASE WHEN event_invitations.revoked_at IS NOT NULL THEN 'INVITED' ELSE event_invitations.rsvp_status END,
-             invited_person_id=COALESCE(event_invitations.invited_person_id,$3),
+             invited_person_id=COALESCE(event_invitations.invited_person_id,EXCLUDED.invited_person_id),
              revoked_at=NULL,updated_at=NOW()`,
-          [eventId,r.userId,personId],
+          [eventId,userIds,recipientPersonIds],
         );
       }
+    }else if(recipients.length){
+      await client.query(
+        `INSERT INTO event_invitations(event_id,invited_user_id,invited_person_id,rsvp_status)
+         SELECT $1,r.user_id,r.person_id,'INVITED'
+         FROM UNNEST($2::uuid[],$3::uuid[]) AS r(user_id,person_id)
+         ON CONFLICT(event_id,invited_user_id) DO UPDATE SET
+           rsvp_status=CASE WHEN event_invitations.revoked_at IS NOT NULL THEN 'INVITED' ELSE event_invitations.rsvp_status END,
+           invited_person_id=COALESCE(event_invitations.invited_person_id,EXCLUDED.invited_person_id),
+           revoked_at=NULL,updated_at=NOW()`,
+        [eventId,userIds,recipientPersonIds],
+      );
     }
-    for(const personId of unclaimedPersonIds){
-      const existing=(await client.query<{id:string}>(
-        'SELECT id FROM event_invitations WHERE event_id=$1 AND invited_person_id=$2 AND revoked_at IS NULL LIMIT 1',
-        [eventId,personId],
-      )).rows[0];
-      if(!existing){
-        await client.query(
-          `INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status) VALUES($1,$2,'INVITED') ON CONFLICT DO NOTHING`,
-          [eventId,personId],
-        );
-      }
+    if(unclaimedPersonIds.length){
+      await client.query(
+        `INSERT INTO event_invitations(event_id,invited_person_id,rsvp_status)
+         SELECT $1,p_id,'INVITED'
+         FROM UNNEST($2::uuid[]) AS p_id
+         WHERE NOT EXISTS(
+           SELECT 1 FROM event_invitations ei
+           WHERE ei.event_id=$1 AND ei.invited_person_id=p_id AND ei.revoked_at IS NULL
+         )
+         ON CONFLICT DO NOTHING`,
+        [eventId,unclaimedPersonIds],
+      );
     }
   }
-  private async revision(event:any,action:string,actorId:string,client:any){
-    const ids=(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
+  private async revision(event:any,action:string,actorId:string,client:any,knownInvitedUserIds?:string[],isNewEvent=false){
+    const ids=knownInvitedUserIds??(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
     await client.query('INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot) VALUES($1,$2,$3,$4,$5)',
       [event.id,event.version,actorId,action,JSON.stringify({...event,invitedUserIds:ids})]);
     const notice=await this.delivery.recordNotice(event,action,actorId,client,undefined,undefined,true);
-    await this.delivery.reschedule(event,client,action==='CALENDAR_EVENT_CREATED'?notice:undefined);
+    await this.delivery.reschedule(event,client,action==='CALENDAR_EVENT_CREATED'?notice:undefined,undefined,isNewEvent);
   }
   private async selectionTransaction<T>(run:(client:any)=>Promise<T>):Promise<T>{
     try{return await this.db.transaction(async client=>{
@@ -246,7 +266,7 @@ export class CalendarService {
       try{
       let publishedMeta: { type: EventType; audience_preset: AnalyticsAudiencePreset; recipient_bucket: AnalyticsRecipientBucket } | null = null;
       const created = await this.selectionTransaction(async client=>{
-      await this.authorizeScope(userId,payload,client);
+      const authorizedActor=await this.authorizeScope(userId,payload,client);
       if(creationKey){
         const receipt=(await client.query(`INSERT INTO calendar_create_receipts(account_id,operation,creation_key,payload_hash)
           VALUES($1,'CREATE_EVENT',$2,$3) ON CONFLICT DO NOTHING RETURNING creation_key`,[userId,creationKey,fingerprint])).rows[0];
@@ -266,31 +286,42 @@ export class CalendarService {
       // (POST /calendar/events/preview without a selection). Publishing never invites an
       // unreviewed default audience on its own.
       const confirmed=dto.audienceSelection!==undefined?await this.audiences.confirm(userId,dto,client):null;
-      const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client);
+      const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client,authorizedActor);
       const e=(await client.query(`INSERT INTO calendar_events(host_user_id,title,description,event_type,audience_scope,branch_id,location,
-        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
         [userId,dto.title.trim(),dto.description??null,dto.eventType,dto.audienceScope,dto.branchId??null,dto.location??null,date.dateBs,
-          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets])).rows[0];
-      await this.saveInvitations(e.id,preview.recipients,client,confirmed?.unclaimedPersonIds??[]);
+          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null])).rows[0];
+      const unclaimedPersonIds=confirmed?.unclaimedPersonIds??[];
+      await this.saveInvitations(e.id,preview.recipients,client,unclaimedPersonIds,true);
       if(confirmed){
-        await client.query('UPDATE calendar_events SET audience_preview_id=$2 WHERE id=$1',[e.id,confirmed.id]);e.audience_preview_id=confirmed.id;
         await this.audiences.consume(confirmed,e,userId,client);
       }
-      await this.revision(e,'CALENDAR_EVENT_CREATED',userId,client);
+      const invitedUserIds=preview.recipients.map((r:{userId:string})=>r.userId).sort();
+      await this.revision(e,'CALENDAR_EVENT_CREATED',userId,client,invitedUserIds,true);
       if(creationKey)await client.query(`UPDATE calendar_create_receipts SET event_id=$3
         WHERE account_id=$1 AND operation='CREATE_EVENT' AND creation_key=$2`,[userId,creationKey,e.id]);
       const effectiveSelection = dto.audienceSelection;
       const audiencePreset: AnalyticsAudiencePreset = effectiveSelection
         ? (`GENEALOGY_${effectiveSelection.type}` as AnalyticsAudiencePreset)
         : dto.audienceScope;
-      const totalRecipients = preview.recipients.length + (confirmed?.unclaimedPersonIds?.length ?? 0);
+      const totalRecipients = preview.recipients.length + unclaimedPersonIds.length;
       publishedMeta = {
         type: dto.eventType as EventType,
         audience_preset: audiencePreset,
         recipient_bucket: recipientBucket(totalRecipients),
       };
-      return this.detail(e,userId,client);
+      return {
+        recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,
+        audienceSelection:confirmed?confirmed.selection:undefined,id:e.id,createdByUserId:e.host_user_id,title:e.title,
+        description:e.description??undefined,eventType:e.event_type,audienceScope:e.audience_scope,branchId:e.branch_id,
+        location:e.location,isAllDay:!e.starts_at||e.provenance?.source==='SOLAR_BS',solarDate:e.date_bs,
+        tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
+        startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,
+        lifecycleState:e.lifecycle_state,invitedUserIds,rsvpProxies:[],canManage:true,canMessageOrganizer:false,
+        rsvpCounts:{going:0,maybe:0,declined:0,awaiting:totalRecipients},
+        myRsvp:invitedUserIds.includes(userId)?'INVITED':undefined,createdAt:e.created_at,updatedAt:e.updated_at,
+      };
     });
       if (publishedMeta) {
         this.analytics?.record(AnalyticsEventName.EVENT_PUBLISHED, userId, publishedMeta);
@@ -561,14 +592,18 @@ export class CalendarService {
     if(dto.note!==undefined)textField(dto.note,'RSVP note',1000);
     const onBehalf=dto.onBehalfOfPersonId===undefined?null:uuid(dto.onBehalfOfPersonId,'person').toLowerCase();
     let rsvpMeta: { via: AnalyticsRsvpVia; first_or_change: AnalyticsRsvpFirstOrChange } | null = null;
+    let lateClaimerSyncNeeded = false;
     const result = await this.db.transaction(async client=>{
       const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[uuid(id)])).rows[0];
       if(!e)throw new NotFoundException('Event not found');
-      if(!await this.canViewEvent(e,{id:userId,roles:[]} as any,client))throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Cannot RSVP to an event you cannot view'});
+      // Combine visibility check and active actor lookup in one query under the event lock.
+      const actorRow=(await client.query(`SELECT u.id,u.person_id,(${eventVisibility()}) AS can_view
+        FROM calendar_events e JOIN user_accounts u ON u.id=$2
+        WHERE e.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[e.id,userId])).rows[0];
+      if(!actorRow)throw new ForbiddenException('Active account required');
+      if(!actorRow.can_view)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Cannot RSVP to an event you cannot view'});
       if(e.lifecycle_state==='CANCELLED')throw new ConflictException('Event is cancelled');
-      // The event lock serializes responses, audience revocation and host changes.
-      const actor=(await client.query('SELECT id,person_id FROM user_accounts WHERE id=$1 AND is_active=TRUE AND is_suspended=FALSE AND deleted_at IS NULL',[userId])).rows[0];
-      if(!actor)throw new ForbiddenException('Active account required');
+      const actor={id:actorRow.id,person_id:actorRow.person_id};
       if(onBehalf){
         await this.assertProxyAllowed(e,actor,onBehalf,client);
         const target=(await client.query(
@@ -600,10 +635,11 @@ export class CalendarService {
       let previous:any;
       if(actor.person_id){
         const target=(await client.query(
-          `SELECT id,rsvp_status,notes,proxy_by FROM event_invitations
+          `SELECT id,rsvp_status,notes,proxy_by,invited_user_id FROM event_invitations
            WHERE event_id=$1 AND revoked_at IS NULL AND (invited_person_id=$2 OR invited_user_id=$3)
            ORDER BY (invited_person_id=$2) DESC,updated_at DESC LIMIT 1`,[e.id,actor.person_id,userId])).rows[0];
         previous=target;
+        lateClaimerSyncNeeded=!target||target.invited_user_id===null;
         if(target){
           await client.query(`UPDATE event_invitations SET rsvp_status=$2,notes=$3,proxy_by=NULL,responded_at=NOW(),
             invited_person_id=COALESCE(invited_person_id,$4),invited_user_id=COALESCE(invited_user_id,$5),
@@ -622,8 +658,6 @@ export class CalendarService {
           ON CONFLICT(event_id,invited_user_id) DO UPDATE SET rsvp_status=$3,notes=$4,revoked_at=NULL,responded_at=NOW(),updated_at=NOW()`,[e.id,userId,dto.response,dto.note??null]);
       }
       await this.applyRsvpReminders(e,client,userId,dto.response);
-      await syncLateClaimerCalendarInbox(client,userId);
-      await syncLateClaimerReminders(client,userId);
       if(previous?.rsvp_status!==dto.response){
         await this.delivery.recordRsvpChange(e,userId,previous?.rsvp_status??null,dto.response,client);
       }
@@ -633,6 +667,11 @@ export class CalendarService {
       };
       return {success:true,myRsvp:dto.response};
     });
+    // Catch up late claimers outside the event lock so ordinary RSVPs don't hold locks or run extra scans.
+    if (lateClaimerSyncNeeded) {
+      await syncLateClaimerCalendarInbox(this.db, userId);
+      await syncLateClaimerReminders(this.db, userId);
+    }
     if (rsvpMeta) {
       this.analytics?.record(AnalyticsEventName.RSVP_SUBMITTED, userId, {
         response: dto.response,
@@ -665,11 +704,19 @@ export class CalendarService {
     }
     // Re-enabled attendance must not replay reminders already emitted.
     await this.delivery.scheduleEventDay(e,client,recipientUserId);
-    await client.query(`UPDATE calendar_event_reminders SET status='PENDING' WHERE event_id=$1 AND recipient_user_id=$2 AND event_version=$3
-      AND status='CANCELLED' AND due_at>NOW()`,[e.id,recipientUserId,e.version]);
-    await client.query(`INSERT INTO calendar_event_reminders(event_id,event_version,recipient_user_id,offset_minutes,due_at)
-      SELECT e.id,e.version,$2,minutes,e.starts_at-(minutes*INTERVAL '1 minute') FROM calendar_events e CROSS JOIN UNNEST(e.reminder_offsets) minutes
-      WHERE e.id=$1 AND e.starts_at-(minutes*INTERVAL '1 minute')>NOW() ON CONFLICT DO NOTHING`,[e.id,recipientUserId]);
+    if(!e.reminder_offsets?.length)return;
+    await client.query(`WITH revived AS (
+      UPDATE calendar_event_reminders SET status='PENDING'
+      WHERE event_id=$1 AND recipient_user_id=$2 AND event_version=$3
+        AND status='CANCELLED' AND due_at>NOW()
+      RETURNING offset_minutes
+    )
+    INSERT INTO calendar_event_reminders(event_id,event_version,recipient_user_id,offset_minutes,due_at)
+    SELECT e.id,e.version,$2,minutes,e.starts_at-(minutes*INTERVAL '1 minute')
+    FROM calendar_events e CROSS JOIN UNNEST(e.reminder_offsets) minutes
+    WHERE e.id=$1 AND e.starts_at-(minutes*INTERVAL '1 minute')>NOW()
+      AND NOT EXISTS(SELECT 1 FROM revived r WHERE r.offset_minutes=minutes)
+    ON CONFLICT DO NOTHING`,[e.id,recipientUserId,e.version]);
   }
 
   private async detail(e:any,userId:string,client?:any):Promise<CalendarEventDetailDto>{
