@@ -8,6 +8,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
+import 'package:kashyap_mobile/screens/authenticator_screen.dart';
+import 'package:kashyap_mobile/screens/change_password_screen.dart';
+import 'package:kashyap_mobile/screens/new_message_screen.dart';
+import 'package:kashyap_mobile/screens/oem_battery_checklist_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
@@ -46,6 +50,7 @@ import 'package:kashyap_mobile/screens/settings_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/appearance.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
@@ -53,6 +58,7 @@ import 'package:kashyap_mobile/widgets/person_finder.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/services/oem_battery_service.dart';
 import 'package:kashyap_mobile/services/review_features.dart';
 
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
@@ -63,6 +69,11 @@ const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
 const _captureKey = Key('gallery-capture');
 const _phoneSize = Size(390, 844);
 const _largePhoneSize = Size(360, 740);
+
+/// `--dart-define=GALLERY_DARK=true` draws every shot in the dark theme, and
+/// `GALLERY_SMALL=true` on a 320 px phone with text at twice the size.
+const _dark = bool.fromEnvironment('GALLERY_DARK');
+const _small = bool.fromEnvironment('GALLERY_SMALL');
 
 Future<void> _loadGalleryFonts() async {
   await (FontLoader('MaterialIcons')
@@ -89,16 +100,26 @@ Widget _galleryShell(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.theme,
+        darkTheme: AppTheme.dark,
+        themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
         locale: locale,
         supportedLocales: const [Locale('en'), Locale('ne')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(textScale),
-            disableAnimations: true,
-          ),
-          child: child!,
-        ),
+        builder: (context, child) {
+          final page = MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(_small ? 2 : textScale),
+              disableAnimations: true,
+            ),
+            child: child!,
+          );
+          // Only the dark set shows the Appearance choice, so the light set
+          // stays comparable with earlier pictures.
+          return _dark
+              ? AppearanceScope(
+                  mode: ThemeMode.dark, onSelected: (_) {}, child: page)
+              : page;
+        },
         home: screen,
       ),
     );
@@ -175,7 +196,7 @@ void _registerShot({
 }) {
   final fileName = '$name-$code$suffix';
   testWidgets('gallery $fileName', (tester) async {
-    _setSurface(tester, size);
+    _setSurface(tester, _small ? const Size(320, 700) : size);
     final fixture = GalleryFixture(
       nepali: code == 'ne',
       homeScenario: homeScenario,
@@ -872,10 +893,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('tree-share')));
-          await Future<void>.delayed(const Duration(milliseconds: 800));
-        });
+        await tester.tap(find.byKey(const ValueKey('tree-share')));
+        // In dark the tree is redrawn light before it is photographed.
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+          await tester.runAsync(() =>
+              Future<void>.delayed(const Duration(milliseconds: 200)));
+        }
         await tester.pumpAndSettle();
       },
     );
@@ -1036,6 +1060,76 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    // Surfaces that dark mode touches and the shots above do not show.
+    for (final (name, screen) in <(String, Widget Function(GalleryApi))>[
+      ('64-change-password', (api) => ChangePasswordScreen(api: api)),
+      ('65-battery-help', (_) => OemBatteryChecklistScreen(service: OemBatteryService())),
+      ('66-new-message', (api) => NewMessageScreen(api: api)),
+      (
+        '67-extra-check',
+        (api) => AuthenticatorScreen(
+            apiService: api,
+            manageCredentials: true,
+            child: () => const SizedBox())
+      ),
+      (
+        '68-empty-and-snack',
+        (_) => Scaffold(
+                body: Builder(
+                    builder: (context) => ListView(children: [
+                          const HeritageEmpty(
+                              icon: Icons.inbox_outlined, message: 'Nothing'),
+                          TextButton(
+                              key: const Key('show-snack'),
+                              onPressed: () =>
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                          content: const Text('Saved'),
+                                          action: SnackBarAction(
+                                              label: 'Undo',
+                                              onPressed: () {}))),
+                              child: const Text('Show')),
+                        ])))
+      ),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        draw: (tester, _, api) async {
+          const phone = MethodChannel('kashyap/oem_battery');
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone,
+              (call) async => call.method == 'getDeviceBrand'
+                  ? {'manufacturer': 'Xiaomi', 'brand': 'Redmi'}
+                  : true);
+          addTearDown(() => tester.binding.defaultBinaryMessenger
+              .setMockMethodCallHandler(phone, null));
+          await tester.pumpWidget(_galleryShell(screen(api), locale: locale));
+          await tester.pumpAndSettle();
+          final snack = find.byKey(const Key('show-snack'));
+          if (snack.evaluate().isNotEmpty) await tester.tap(snack);
+        },
+      );
+    }
+
+    _registerShot(
+      name: '69-menu',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+            PersonSearchScreen(
+                apiService: api,
+                onLanguageSelected: (_) {},
+                onSignOut: () async {}),
+            locale: locale));
+        await tester.pumpAndSettle();
+        tester
+            .state<ScaffoldState>(find.byWidgetPredicate(
+                (widget) => widget is Scaffold && widget.drawer != null))
+            .openDrawer();
+        await tester.pumpAndSettle();
       },
     );
   }
