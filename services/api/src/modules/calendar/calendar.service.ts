@@ -669,8 +669,13 @@ export class CalendarService {
     });
     // Catch up late claimers outside the event lock so ordinary RSVPs don't hold locks or run extra scans.
     if (lateClaimerSyncNeeded) {
-      await syncLateClaimerCalendarInbox(this.db, userId);
-      await syncLateClaimerReminders(this.db, userId);
+      // The reply is already saved; the same catch-up also runs when the inbox and calendar are opened.
+      try {
+        await syncLateClaimerCalendarInbox(this.db, userId);
+        await syncLateClaimerReminders(this.db, userId);
+      } catch {
+        // Nothing to undo.
+      }
     }
     if (rsvpMeta) {
       this.analytics?.record(AnalyticsEventName.RSVP_SUBMITTED, userId, {

@@ -25,7 +25,7 @@ describe('formatRsvpNoticeTexts', () => {
     ).toMatchObject({ messageNe: 'हरि अधिकारी: सम्भवतः', messageEn: 'Hari Adhikari: Maybe' });
     expect(
       formatRsvpNoticeTexts({ name: 'Sita Adhikari', nepali: null, english: 'Sita Adhikari' }, 'DECLINED'),
-    ).toMatchObject({ messageNe: 'Sita Adhikari: जान सक्दिन', messageEn: 'Sita Adhikari: Declined' });
+    ).toMatchObject({ messageNe: 'Sita Adhikari: जान सक्दिन', messageEn: 'Sita Adhikari: Can’t go' });
   });
 
   it('never renders Unknown when name or answer is missing', () => {

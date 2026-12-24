@@ -52,7 +52,7 @@ export function chatNoticeMessage(newValue?: Record<string, unknown> | null): st
 const RSVP_LABELS: Record<string, { ne: string; en: string }> = {
   GOING: { ne: 'जानेछु', en: 'Going' },
   MAYBE: { ne: 'सम्भवतः', en: 'Maybe' },
-  DECLINED: { ne: 'जान सक्दिन', en: 'Declined' },
+  DECLINED: { ne: 'जान सक्दिन', en: 'Can’t go' },
 };
 
 /**
