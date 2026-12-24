@@ -36,7 +36,9 @@ class _NotificationSettingsScreenState
   String? _pushStatusKey;
 
   /// Whether this sign-in is registered for notifications on the server.
-  bool _deviceOn = false;
+  /// Null until the server answers: showing "off" meanwhile would make people
+  /// turn off what is already on.
+  bool? _deviceOn;
 
   @override
   void initState() {
@@ -53,7 +55,10 @@ class _NotificationSettingsScreenState
             _deviceOn = result is Map && result['registration'] != null);
       }
     } catch (_) {
-      // Unknown stays off; turning it on registers again safely.
+      // Turning it on registers again safely, so offer that.
+      if (mounted && _pushStatusKey == null) {
+        setState(() => _deviceOn ??= false);
+      }
     }
   }
 
@@ -193,9 +198,15 @@ class _NotificationSettingsScreenState
               subtitle: Text(copy(
                   ne: 'एप बन्द हुँदा पनि सन्देश र कार्यक्रमको खबर आउँछ।',
                   en: 'Hear about messages and events even when the app is closed.')),
-              value: _deviceOn,
+              secondary: _deviceOn == null
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : null,
+              value: _deviceOn ?? false,
               onChanged: _busy ||
-                      (_deviceOn && widget.onDisablePush == null)
+                      _deviceOn == null ||
+                      (_deviceOn! && widget.onDisablePush == null)
                   ? null
                   : (on) => on ? _enable() : _disable(),
             ),

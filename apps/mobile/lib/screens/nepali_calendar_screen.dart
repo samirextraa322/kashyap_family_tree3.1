@@ -413,31 +413,31 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                     ),
                     // The English date, small and always in English digits so
                     // the two dates are never mixed up. The event dot sits
-                    // opposite it.
+                    // right under its own day.
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          SizedBox.square(
-                              dimension: 6,
-                              child: hasEvents
-                                  ? Icon(Icons.circle,
-                                      size: 6, color: colors.primary)
-                                  : null),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('${day.ad!.day}',
-                                  key: ValueKey('ad-day-${day.iso}'),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 11,
-                                    height: 1.2,
-                                    color: selected
-                                        ? colors.onPrimaryContainer
-                                        : AppTheme.textMuted,
-                                  )),
-                            ),
+                          if (hasEvents)
+                            Icon(Icons.circle, size: 6, color: colors.primary),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            heightFactor: 1,
+                            child: Text('${day.ad!.day}',
+                                key: ValueKey('ad-day-${day.iso}'),
+                                maxLines: 1,
+                                // The full date is in the label and below the
+                                // month; big text would not fit seven columns.
+                                textScaler: MediaQuery.textScalerOf(context)
+                                    .clamp(maxScaleFactor: 1.3),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 11,
+                                  height: 1.2,
+                                  color: selected
+                                      ? colors.onPrimaryContainer
+                                      : AppTheme.textMuted,
+                                )),
                           ),
                         ],
                       ),
