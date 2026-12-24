@@ -806,11 +806,24 @@ class _HomeDashboardState extends State<HomeDashboard>
     final first = status ? name.trim().split(RegExp(r'\s+')).first : name.trim();
     final bs = BsDay.today(now);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(
-          first.isEmpty
-              ? copy(ne: 'नमस्ते!', en: 'Welcome')
-              : copy(ne: 'नमस्ते, $first', en: 'Welcome, $first'),
-          style: theme.textTheme.headlineSmall),
+      // One line: it shrinks a little, then a long name is cut.
+      LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 1.5),
+            child: Text(
+                first.isEmpty
+                    ? copy(ne: 'नमस्ते!', en: 'Namaste!')
+                    : copy(ne: 'नमस्ते, $first', en: 'Namaste, $first'),
+                key: const Key('home-greeting'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineSmall),
+          ),
+        ),
+      ),
       if (bs != null) Text(context.bsDate(bs), style: theme.textTheme.bodySmall),
       Text(
           friendlyWeekdayDate(nepalTodayDate(now),

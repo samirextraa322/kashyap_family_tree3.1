@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
+import '../widgets/pull_to_refresh.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
   final preferred = nepali ? p.primaryNameNepali : p.primaryNameEnglish;
@@ -199,25 +200,11 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               )
             : null,
         title: Text(labels['info']!),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              tooltip: context.launchText(
-                ne: 'समूह पुनः लोड गर्नुहोस्',
-                en: 'Refresh group',
-              ),
-              style: IconButton.styleFrom(
-                backgroundColor: context.colors.stone,
-                minimumSize: const Size(48, 48),
-              ),
-              onPressed: _busy ? null : _reload,
-              icon: Icon(Icons.refresh, color: context.colors.text),
-            ),
-          ),
-        ],
       ),
-      body: ListView(
+      body: PullToRefresh(
+        onRefresh: () async { if (!_busy) await _reload(); },
+        label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           if (_error != null)
@@ -400,7 +387,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ),
           ],
         ],
-      ),
+      )),
     );
   }
 }

@@ -114,7 +114,10 @@ void main() {
       await tester.enterText(
           find.byKey(const Key('onboarding-birth')), '2000-02-29');
       await press(tester, 'onboarding-next');
-      expect(find.text(language == 'ne' ? 'नेपाली' : 'English'), findsOneWidget);
+      // Read from the letters, so there is nothing to check or show.
+      expect(find.text('Name language'), findsNothing);
+      // The date stays in the calendar that was typed (AD here).
+      expect(find.textContaining('29 Feb 2000'), findsOneWidget);
       await press(tester, 'onboarding-save');
       expect(submitted!['nameLanguage'], language);
     });

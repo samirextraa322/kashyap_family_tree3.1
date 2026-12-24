@@ -24,10 +24,17 @@ class MyRequestsScreen extends StatelessWidget {
     final person = selectedPerson;
     void open(Widget page) => Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => page));
-    Widget link(IconData icon, String title, VoidCallback onTap) => ListTile(
-        leading: Icon(icon),
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    Widget link(IconData icon, String title, VoidCallback onTap,
+            {String? subtitle}) =>
+        ListTile(
+        minTileHeight: 64,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        // Large text needs the whole width; the icons make way for it.
+        leading: large ? null : Icon(icon),
         title: Text(title),
-        trailing: const Icon(Icons.chevron_right),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: large ? null : const Icon(Icons.chevron_right),
         onTap: onTap);
     return Scaffold(
       appBar: AppBar(title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'))),
@@ -36,11 +43,17 @@ class MyRequestsScreen extends StatelessWidget {
           link(
               Icons.assignment_ind_outlined,
               myClaimLabels(nepali: nepali)['title']!,
-              () => open(MyClaimsScreen(api: api))),
+              () => open(MyClaimsScreen(api: api)),
+              subtitle: copy(
+                  ne: 'कुनै प्रोफाइल आफ्नो हो भनी पठाएका अनुरोध',
+                  en: 'Where you asked to be linked to a profile')),
           link(
               Icons.edit_note,
               copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
-              () => open(MyChangeRequestsScreen(api: api))),
+              () => open(MyChangeRequestsScreen(api: api)),
+              subtitle: copy(
+                  ne: 'परिवारको विवरण सच्याउन पठाएका अनुरोध',
+                  en: 'Changes you asked for in family details')),
           const Divider(),
         ],
         if (person == null)

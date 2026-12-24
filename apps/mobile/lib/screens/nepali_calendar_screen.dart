@@ -232,8 +232,13 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             : const SafeArea(
                 child: Align(
                     alignment: Alignment.topCenter, child: DhakaRibbon())),
-        title: Text(
-            context.launchText(ne: 'पारिवारिक पात्रो', en: 'Family calendar')),
+        // Smaller rather than cut, beside Today and messages on a narrow phone.
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(context.launchText(
+              ne: 'पारिवारिक पात्रो', en: 'Family calendar')),
+        ),
         actions: [
           TextButton(
             onPressed: today == null ? null : () => _select(today),
@@ -291,7 +296,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(context.launchText(ne: 'दैनिक कार्यसूची', en: 'Day agenda'),
+            Text(context.launchText(ne: 'यस दिनमा', en: 'On this day'),
                 style: theme.textTheme.titleMedium),
             Text(context.bsDate(_day), style: theme.textTheme.titleSmall),
             Text(MaterialLocalizations.of(context).formatFullDate(_day.ad!),

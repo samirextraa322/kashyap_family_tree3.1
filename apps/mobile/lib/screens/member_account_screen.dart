@@ -11,27 +11,26 @@ import '../widgets/own_profile_avatar.dart';
 import 'profile_privacy_screen.dart';
 import 'access_invite_screen.dart';
 import 'my_claims_screen.dart';
-import 'my_change_requests_screen.dart';
-import 'follow_manager_screen.dart';
-import 'device_sessions_screen.dart';
-import 'policy_acknowledgements_screen.dart';
-import 'sign_in_screen.dart';
-import 'authenticator_screen.dart';
-import 'read_only_tree_screen.dart';
 import 'person_invitation_screen.dart';
-import 'link_requests_screen.dart';
+import 'my_family_screen.dart';
+import 'my_requests_screen.dart';
+import 'settings_screen.dart';
 
 class MemberAccountScreen extends StatefulWidget {
   final GenealogyApiService api;
   final VoidCallback? onSignIn;
   final Future<void> Function()? onSignOut;
   final ValueChanged<Locale>? onLanguageSelected;
+  final Future<bool> Function()? onEnablePush;
+  final Future<void> Function()? onDisablePush;
   const MemberAccountScreen(
       {super.key,
       required this.api,
       this.onSignIn,
       this.onSignOut,
-      this.onLanguageSelected});
+      this.onLanguageSelected,
+      this.onEnablePush,
+      this.onDisablePush});
   @override
   State<MemberAccountScreen> createState() => _MemberAccountScreenState();
 }
@@ -563,105 +562,27 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ],
                             const SizedBox(height: 14),
                             _link(
-                              AppIcon(AppGlyph.user,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
-                              () => _open(
-                                  MyChangeRequestsScreen(api: widget.api)),
-                            ),
-                            _link(
                               AppIcon(AppGlyph.people,
                                   size: 23, color: context.colors.text),
-                              copy(
-                                ne: 'पारिवारिक सम्बन्ध',
-                                en: 'Family connections',
-                              ),
-                              () => _open(LinkRequestsScreen(api: widget.api)),
-                            ),
-                            if (personId != null)
-                              _link(
-                                AppIcon(AppGlyph.tree,
-                                    size: 23, color: context.colors.text),
-                                copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
-                                () => _open(ReadOnlyTreeScreen(
-                                  rootPersonId: personId,
-                                  apiService: widget.api,
-                                )),
-                              ),
-                            _link(
-                              Icon(Icons.people_outline,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'पछ्याउने सूची', en: 'Following'),
-                              () => _open(
-                                FollowManagerScreen(apiService: widget.api),
-                              ),
-                            ),
-                            if (personId != null)
-                              _link(
-                                Icon(Icons.assignment_ind_outlined,
-                                    size: 23, color: context.colors.text),
-                                copy(ne: 'प्रोफाइल अनुरोधहरू', en: 'Profile requests'),
-                                () => _open(MyClaimsScreen(api: widget.api)),
-                              ),
-                            _link(
-                              Icon(Icons.lock_outline,
-                                  size: 23, color: context.colors.text),
-                              copy(
-                                ne: 'प्रोफाइल र गोपनीयता',
-                                en: 'Profile privacy',
-                              ),
-                              () => _open(
-                                ProfilePrivacyScreen(apiService: widget.api),
-                              ),
+                              copy(ne: 'मेरो परिवार', en: 'My family'),
+                              () => _open(MyFamilyScreen(api: widget.api)),
                             ),
                             _link(
-                              Icon(Icons.devices_outlined,
+                              Icon(Icons.assignment_outlined,
                                   size: 23, color: context.colors.text),
-                              copy(ne: 'मेरा उपकरणहरू', en: 'My devices'),
-                              () => _open(
-                                DeviceSessionsScreen(apiService: widget.api),
-                              ),
+                              copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
+                              () => _open(MyRequestsScreen(api: widget.api)),
                             ),
                             _link(
-                              Icon(Icons.security_outlined,
+                              Icon(Icons.settings_outlined,
                                   size: 23, color: context.colors.text),
-                              copy(
-                                ne: 'सुरक्षा प्रमाणीकरण',
-                                en: 'Extra sign-in check',
-                              ),
-                              () => _open(AuthenticatorScreen(
-                                apiService: widget.api,
-                                enrollmentRequested: true,
-                                manageCredentials: true,
-                                child: () => Scaffold(
-                                  body: Center(
-                                    child: Text(copy(
-                                      ne: 'सुरक्षा प्रमाणीकरण पूरा भयो।',
-                                      en: 'Extra sign-in check complete.',
-                                    )),
-                                  ),
-                                ),
+                              copy(ne: 'सेटिङ', en: 'Settings'),
+                              () => _open(SettingsScreen(
+                                api: widget.api,
+                                onLanguageSelected: widget.onLanguageSelected,
+                                onEnablePush: widget.onEnablePush,
+                                onDisablePush: widget.onDisablePush,
                               )),
-                            ),
-                            if (_profile?['isPhoneVerified'] == true)
-                              _link(
-                                Icon(Icons.mail_outline,
-                                    size: 23, color: context.colors.text),
-                                copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
-                                () => _open(SignInScreen(
-                                  apiService: widget.api,
-                                  linkEmail: true,
-                                  onSignedIn: () => Navigator.pop(context),
-                                  onBrowsePublic: () {},
-                                )),
-                              ),
-                            _link(
-                              Icon(Icons.policy_outlined,
-                                  size: 23, color: context.colors.text),
-                              copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
-                              () => _open(
-                                PolicyAcknowledgementsScreen(api: widget.api),
-                              ),
                               divider: false,
                             ),
                             const SizedBox(height: 12),

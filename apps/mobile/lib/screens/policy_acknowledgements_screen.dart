@@ -3,6 +3,7 @@ import '../localization/launch_copy.dart';
 import '../localization/policy_labels.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class PolicyAcknowledgementsScreen extends StatefulWidget {
  final GenealogyApiService api;
@@ -46,7 +47,8 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
  Widget build(BuildContext context){
   final usesNepali = context.usesNepali;
   final labels = policyLabels(nepali: usesNepali);
-  return Scaffold(appBar:AppBar(title:Text(labels['title']!),actions:[IconButton(tooltip:labels['reload']!,onPressed:!_current||_busy?null:_load,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+  return Scaffold(appBar:AppBar(title:Text(labels['title']!)),body:PullToRefresh(onRefresh: () async { if (_current && !_busy) await _load(); }, label: labels['reload']!, child: ListView(
+ physics: const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
   if(_errorKey!=null)Semantics(liveRegion:true,child:Text(labels[_errorKey]!)),
   if(_busy)const Center(child:CircularProgressIndicator()),
   if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)Text(labels['noApprovedPolicy']!),
@@ -59,6 +61,6 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
     ElevatedButton(onPressed:!_current||_busy||!_checked.contains(d['id'])?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
    ],
   ]))),
- ]));
+ ]),));
  }
 }

@@ -3,6 +3,7 @@ import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/pull_to_refresh.dart';
 
 class HouseholdMapScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -48,8 +49,8 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
-    return Scaffold(appBar:AppBar(title:Text(copy(ne:'परिवारको स्थान',en:'Localities')),actions:[IconButton(tooltip:copy(ne:'नक्सा पुनः लोड गर्नुहोस्',en:'Refresh map'),onPressed:_load,icon:const Icon(Icons.refresh))]),
-    body:_loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(16),children:[
+    return Scaffold(appBar:AppBar(title:Text(copy(ne:'परिवारको स्थान',en:'Localities'))),
+    body:_loading?const Center(child:CircularProgressIndicator()):PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा पुनः लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
       Text(copy(ne:'स्थान अनुमानित छ; घरको ठेगाना होइन। उपकरण स्थान अनुमति आवश्यक छैन।',en:'Generalized localities only. Device location permission is not required.')),
       if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला छान्नुहोस्',en:'District filter')),onSubmitted:(_)=>_load()),

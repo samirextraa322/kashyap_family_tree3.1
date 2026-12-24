@@ -92,6 +92,15 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   int _epoch = 0;
   bool _resolvingCreate = false;
   DialogRoute<dynamic>? _activeDialog;
+
+  static const _quickEvents = [
+    ('puja', 'पूजा', 'Puja'),
+    ('wedding', 'विवाह', 'Wedding'),
+    ('bratabandha', 'व्रतबन्ध', 'Bratabandha'),
+    ('birthday', 'जन्मदिन', 'Birthday'),
+    ('gathering', 'भेटघाट', 'Gathering'),
+    ('other', 'अन्य', 'Other'),
+  ];
   VoidCallback? _clearDialogDraft;
 
   @override
@@ -240,6 +249,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final description = TextEditingController();
     final location = TextEditingController();
     var eventType = 'GENERAL_EVENT';
+    String? quick, filledTitle;
     var privateEvent = false;
     DateTime? selected;
     var reminder = false;
@@ -284,7 +294,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                   key: const ValueKey('calendar-create-form'),
                   appBar: AppBar(
                     automaticallyImplyLeading: false,
-                    title: Text(labels['create']!),
+                    // Smaller rather than cut, beside Close on a narrow phone.
+                    title: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(labels['create']!)),
                     actions: [
                           TextButton.icon(
                               onPressed: busy
@@ -313,6 +327,43 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // A shortcut for typing, never required. It fills the
+                          // title and one of the two everyday event types.
+                          Wrap(spacing: 8, runSpacing: 4, children: [
+                            for (final (id, ne, en) in _quickEvents)
+                              ChoiceChip(
+                                  key: ValueKey('calendar-quick-$id'),
+                                  label: Text(copy(ne: ne, en: en)),
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.padded,
+                                  selected: quick == id,
+                                  onSelected: busy || submitted
+                                      ? null
+                                      : (_) {
+                                          if (!dialogContext.mounted ||
+                                              !checkCalendarSession() ||
+                                              busy ||
+                                              submitted) {
+                                            return;
+                                          }
+                                          update(() {
+                                            // Words the member typed stay.
+                                            if (title.text.trim().isEmpty ||
+                                                title.text == filledTitle) {
+                                              title.text = id == 'other'
+                                                  ? ''
+                                                  : copy(ne: ne, en: en);
+                                              filledTitle = title.text;
+                                              titleError = null;
+                                            }
+                                            quick = id;
+                                            eventType = id == 'gathering'
+                                                ? 'COMMUNITY_MEETING'
+                                                : 'GENERAL_EVENT';
+                                          });
+                                        }),
+                          ]),
+                          const SizedBox(height: 16),
                           KeyedSubtree(
                               key: titleField,
                               child: TextField(
@@ -552,7 +603,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       ne: 'थप विकल्प', en: 'More options')))),
                           if (moreOpen) ...[
                           const SizedBox(height: 8),
-                          DropdownButtonFormField<String>(
+                          KeyedSubtree(
+                              key: ValueKey('type-$eventType'),
+                              child: DropdownButtonFormField<String>(
                               isExpanded: true,
                               key: const ValueKey('calendar-event-type'),
                               initialValue: eventType,
@@ -578,7 +631,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           !submitted) {
                                         update(() => eventType = value!);
                                       }
-                                    }),
+                                    })),
                           const SizedBox(height: 16),
                           KeyedSubtree(
                               key: descriptionField,
