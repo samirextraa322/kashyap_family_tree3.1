@@ -65,5 +65,9 @@ extension BsCalendarLabels on BuildContext {
   String bsYear(int year) =>
       usesNepali ? '${bsNumber(year)} वि.सं.' : '$year BS';
 
+  /// "10 Poush", where the year is clear.
+  String bsDayMonth(BsDay date) =>
+      '${bsNumber(date.day)} ${bsMonthName(date.month)}';
+
   String bsDate(BsDay date) => '${bsNumber(date.day)} ${bsMonthYear(date)}';
 }

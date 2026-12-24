@@ -214,9 +214,9 @@ void main() {
             personId: 'p-far', apiService: _DistantApi()..setAuthToken('a.b.c')),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Generation 7'), findsOneWidget);
+      expect(find.textContaining('Generation 7'), findsOneWidget);
       expect(find.byKey(const Key('person-action-tree')), findsOneWidget);
-      for (final gone in ['person-action-message', 'person-action-invite', 'person-add-parent', 'person-action-relationship']) {
+      for (final gone in ['person-action-message', 'person-action-invite', 'person-add-relative', 'person-action-relationship']) {
         expect(find.byKey(Key(gone)), findsNothing);
       }
       expect(find.text('Parents'), findsNothing);

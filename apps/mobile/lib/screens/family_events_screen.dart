@@ -12,6 +12,8 @@ import '../widgets/nepal_day.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
+import 'person_detail_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// The Events tab: a dated list first, with the month calendar one tap away.
 class FamilyEventsScreen extends StatefulWidget {
@@ -45,7 +47,6 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   DateTime? _staleAt;
   int _request = 0;
   bool _calendar = false;
-  bool _wishing = false;
 
   @override
   void initState() {
@@ -80,7 +81,6 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       _session = widget.api.pushSessionGeneration;
       _dates = null;
       _staleAt = null;
-      _wishing = false;
     });
     _load();
   }
@@ -124,22 +124,6 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     if (!mounted) return;
     if (id == null) return _load();
     await _open(CalendarEventDetailScreen(api: widget.api, eventId: id));
-  }
-
-  Future<void> _sendWishes(FamilyDateItem item) async {
-    if (_wishing) return;
-    _wishing = true;
-    final session = widget.api.pushSessionGeneration;
-    try {
-      await sendBirthdayWishes(
-        context: context,
-        api: widget.api,
-        personId: item.id,
-        isCurrent: () => mounted && widget.api.pushSessionGeneration == session,
-      );
-    } finally {
-      _wishing = false;
-    }
   }
 
   /// A white pill on a grey track; the chosen side is also bolder.
@@ -198,7 +182,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                       maxLines: 1,
                       style: style?.copyWith(
                         fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+                            selected ? FontWeight.w700 : FontWeight.w400,
                         color: selected
                             ? context.colors.text
                             : context.colors.muted,
@@ -251,7 +235,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             style: Theme.of(context).textTheme.headlineSmall),
         actions: [
           if (widget.messagesAction != null) widget.messagesAction!,
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
         ],
       ),
       // Outside the scroll area, so the button never covers a row.
@@ -298,7 +282,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                             Text(copy(ne: 'साइन इन गर्नुहोस्', en: 'Sign in'))),
               )
             else if (dates == null)
-              const LinearProgressIndicator()
+              const LoadingRows(count: 5)
             else
               ..._list(context, dates),
           ],
@@ -355,13 +339,14 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       }
       children.add(FamilyDateTile(
         key: ValueKey('family-date-${item.kind.name}-${item.id}'),
+        api: widget.api,
         item: item,
+        isCurrent: () =>
+            mounted && widget.api.pushSessionGeneration == _session,
         showReply: true,
-        onOpen: item.isBirthday
-            ? null
-            : () => _open(
-                CalendarEventDetailScreen(api: widget.api, eventId: item.id)),
-        onSendWishes: item.isBirthday ? () => _sendWishes(item) : null,
+        onOpen: () => _open(item.isBirthday
+            ? PersonDetailScreen(personId: item.id, apiService: widget.api)
+            : CalendarEventDetailScreen(api: widget.api, eventId: item.id)),
       ));
     }
     return children;

@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
-import '../screens/chat_screen.dart';
 import 'bs_calendar.dart';
 import 'calendar_time.dart';
 import 'friendly_time.dart';
@@ -58,6 +57,9 @@ class FamilyDateItem {
   final List<FamilyDateProxyInvite> pendingProxyInvites;
   final Map<String, dynamic>? rawEvent;
 
+  /// The birthday person's photo, only when the server lets this member see it.
+  final String? photoVersion;
+
   const FamilyDateItem({
     required this.kind,
     required this.id,
@@ -74,25 +76,37 @@ class FamilyDateItem {
     this.isPrivate = false,
     this.pendingProxyInvites = const [],
     this.rawEvent,
+    this.photoVersion,
   });
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
 
-  FamilyDateItem _in(int days) => FamilyDateItem(
+  FamilyDateItem _in(int days) => _copy(daysAway: days);
+
+  FamilyDateItem answered(String response) => _copy(
+        myRsvp: response,
+        rawEvent: rawEvent == null ? null : {...rawEvent!, 'myRsvp': response},
+      );
+
+  FamilyDateItem _copy(
+          {int? daysAway, String? myRsvp, Map<String, dynamic>? rawEvent}) =>
+      FamilyDateItem(
         kind: kind,
         id: id,
         title: title,
         titleNe: titleNe,
         titleEn: titleEn,
         nepalDateYmd: nepalDateYmd,
-        daysAway: days,
+        daysAway: daysAway ?? this.daysAway,
         startsAt: startsAt,
         solarDate: solarDate,
         isAllDay: isAllDay,
         venue: venue,
-        myRsvp: myRsvp,
+        myRsvp: myRsvp ?? this.myRsvp,
         isPrivate: isPrivate,
-        rawEvent: rawEvent,
+        pendingProxyInvites: pendingProxyInvites,
+        rawEvent: rawEvent ?? this.rawEvent,
+        photoVersion: photoVersion,
       );
 
   FamilyDateBucket get bucket {
@@ -250,6 +264,9 @@ String _ymd(DateTime date) =>
             : '',
         nepalDateYmd: _ymd(celebration),
         daysAway: daysAway,
+        photoVersion: entry['photoVersion'] is String
+            ? entry['photoVersion'] as String
+            : null,
       ),
     );
   }
@@ -457,23 +474,3 @@ String rsvpStatusLabel(BuildContext context, String? rsvp) {
   };
 }
 
-/// Shares the person page's direct chat opener and pre-fills a birthday draft
-/// without sending it.
-Future<void> sendBirthdayWishes({
-  required BuildContext context,
-  required GenealogyApiService api,
-  required String personId,
-  required bool Function() isCurrent,
-}) async {
-  final draft = context.launchText(
-    ne: 'जन्मदिनको शुभकामना! 🎂',
-    en: 'Happy birthday! 🎂',
-  );
-  await openDirectChatWithPerson(
-    context: context,
-    api: api,
-    personId: personId,
-    isCurrent: isCurrent,
-    initialDraft: draft,
-  );
-}

@@ -4,29 +4,31 @@ import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
-import 'heritage.dart';
+import '../services/genealogy_api_service.dart';
+import 'birthday_wishes.dart';
 import 'look/look_parts.dart';
+import 'person_avatar.dart';
 
 /// One birthday or event, shared by Home and the Events tab. Heights follow the
 /// text, so long names and large text wrap instead of overflowing.
 class FamilyDateTile extends StatelessWidget {
   const FamilyDateTile({
     super.key,
+    required this.api,
     required this.item,
+    required this.isCurrent,
     this.showRelativeDay = false,
     this.onOpen,
-    this.onSendWishes,
     this.showReply = false,
   });
 
+  final GenealogyApiService api;
   final FamilyDateItem item;
+  final bool Function() isCurrent;
 
   /// "Today · Fri, 25 Dec" for lists without day headings.
   final bool showRelativeDay;
   final VoidCallback? onOpen;
-
-  /// Adds a "Send wishes" button to a birthday.
-  final VoidCallback? onSendWishes;
 
   /// Shows the member's own reply on an event.
   final bool showReply;
@@ -44,10 +46,11 @@ class FamilyDateTile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(item.displayTitle(context), style: theme.textTheme.titleMedium),
-        if (item.isBirthday)
-          Text(copy(ne: 'जन्मदिन', en: 'Birthday'),
-              style: theme.textTheme.bodySmall),
-        Text(date, style: theme.textTheme.bodySmall),
+        Text(
+            item.isBirthday
+                ? '${copy(ne: 'जन्मदिन', en: 'Birthday')} · $date'
+                : date,
+            style: theme.textTheme.bodySmall),
         if (venue != null) Text(venue, style: theme.textTheme.bodySmall),
       ],
     );
@@ -68,7 +71,7 @@ class FamilyDateTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        _dateTile(context),
+                        _lead(context),
                         const SizedBox(width: 14),
                         Expanded(child: words),
                       ]),
@@ -77,7 +80,7 @@ class FamilyDateTile extends StatelessWidget {
                     ],
                   )
                 : Row(children: [
-                    _dateTile(context),
+                    _lead(context),
                     const SizedBox(width: 14),
                     Expanded(
                       // The pill or button moves under the words when it cannot fit.
@@ -99,7 +102,21 @@ class FamilyDateTile extends StatelessWidget {
     );
   }
 
-  Widget _dateTile(BuildContext context) {
+  /// A face for a birthday, the date for an event; both as wide.
+  Widget _lead(BuildContext context) {
+    if (item.isBirthday) {
+      return SizedBox(
+        width: 62,
+        child: Center(
+          child: PersonAvatar(
+              api: api,
+              personId: item.id,
+              photoVersion: item.photoVersion,
+              name: item.displayTitle(context),
+              size: 48),
+        ),
+      );
+    }
     final date = parseIsoDateOnly(item.nepalDateYmd)!;
     // "24 Dec 2026" in the chosen language; only the day and month are shown.
     final parts =
@@ -113,21 +130,12 @@ class FamilyDateTile extends StatelessWidget {
   Widget? _trailing(BuildContext context) {
     final copy = context.launchText;
     if (item.isBirthday) {
-      if (onSendWishes == null) {
-        return ExcludeSemantics(
-            child: HeritageAvatar(name: item.displayTitle(context), size: 44));
-      }
-      return OutlinedButton(
-        key: ValueKey('send-wishes-${item.id}'),
-        style: OutlinedButton.styleFrom(
-            backgroundColor: context.colors.softPeach,
-            foregroundColor: context.colors.accent,
-            side: BorderSide.none,
-            minimumSize: const Size(48, 48)),
-        onPressed: onSendWishes,
-        child:
-            Text(copy(ne: 'शुभकामना दिनुहोस्', en: 'Send wishes')),
-      );
+      if (item.daysAway > 0) return null;
+      return BirthdayAction(
+          api: api,
+          item: item,
+          isCurrent: isCurrent,
+          buttonKey: ValueKey('send-wishes-${item.id}'));
     }
     if (!showReply || item.isPrivate) return null;
     final reply = rsvpStatusLabel(context, item.myRsvp);

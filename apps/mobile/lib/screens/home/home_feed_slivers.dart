@@ -9,6 +9,7 @@ import '../home_cards.dart';
 import 'home_feed_cards.dart';
 import 'home_feed_controller.dart';
 import 'home_feed_models.dart';
+import '../../widgets/look/quiet_loading.dart';
 
 /// Flattened row used so [SliverList.builder] builds every heading and card lazily.
 sealed class HomeFeedRow {
@@ -285,7 +286,7 @@ class HomeFeedTopBlock extends StatelessWidget {
         if (controller.feedLoading)
           const Padding(
             padding: EdgeInsets.only(top: 12),
-            child: LinearProgressIndicator(),
+            child: LoadingCard(),
           ),
         if (!controller.feedLoading && controller.postsFailed)
           Padding(

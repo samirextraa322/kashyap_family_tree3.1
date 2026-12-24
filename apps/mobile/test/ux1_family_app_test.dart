@@ -364,7 +364,7 @@ void main() {
       expect(find.byKey(const Key('person-action-message')), findsNothing);
       expect(find.byKey(const Key('person-action-relationship')), findsNothing);
       expect(find.byKey(const Key('person-action-invite')), findsNothing);
-      expect(find.text('Generation 4'), findsOneWidget);
+      expect(find.textContaining('Generation 4'), findsOneWidget);
       expect(find.text('—'), findsNothing);
 
       // Living unclaimed

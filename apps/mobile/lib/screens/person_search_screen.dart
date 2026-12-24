@@ -423,9 +423,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   List<Widget> _topActions() {
     final account = _accountButton();
     return [
-      if (account != null) ...[account, const SizedBox(width: 8)],
+      if (account != null) account,
       _messagesButton(),
-      const SizedBox(width: 12),
+      const SizedBox(width: 8),
     ];
   }
 
@@ -496,7 +496,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       rootPersonId: rootPersonId,
       apiService: widget.apiService,
       myPersonId: _currentMyPersonId,
-      actions: [_messagesButton(), const SizedBox(width: 12)]);
+      actions: [_messagesButton(), const SizedBox(width: 8)]);
 
   /// Someone found through a relative's family code: their page is closed until
   /// the trees are joined, but a link can be asked for.

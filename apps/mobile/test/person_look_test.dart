@@ -50,9 +50,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ArchFrame), findsOneWidget);
-      // The title and the heading under the photo, in the chosen language.
+      // Once, under the photo; the bar shows it only after scrolling past it.
       expect(find.text(language == 'ne' ? _ne : _en),
-          findsAtLeastNWidgets(2));
+          findsOneWidget);
       // One filled button only.
       expect(find.byType(FilledButton), findsOneWidget);
       // The branch too is named in the chosen language only.

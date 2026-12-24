@@ -45,16 +45,8 @@ Future<void> openDirectChatWithPerson({
   String? initialDraft,
 }) async {
   try {
-    final created = await api.requestJson(
-      '/chat/conversations',
-      method: 'POST',
-      data: {'type': 'DIRECT', 'personId': personId},
-      boundAccountId: api.chatAccountId,
-    );
-    if (!isCurrent()) return;
-    if (created is! Map) {
-      throw const FormatException('Malformed conversation');
-    }
+    final conversation = await _directConversation(api, personId, isCurrent);
+    if (conversation == null) return;
     final profile = await api.getMyProfile();
     if (!isCurrent()) return;
     final user = profile['user'];
@@ -63,16 +55,6 @@ Future<void> openDirectChatWithPerson({
         (user is Map ? user['id'] : null);
     if (userId is! String || userId.isEmpty) {
       throw const FormatException('Missing account ID');
-    }
-    final conversation = Map<String, dynamic>.from(created);
-    if (conversation['isParticipant'] != true &&
-        conversation['id'] is String) {
-      await api.requestJson(
-        '/chat/conversations/${conversation['id']}/join',
-        method: 'POST',
-        boundAccountId: api.chatAccountId,
-      );
-      if (!isCurrent()) return;
     }
     if (!context.mounted || !isCurrent()) return;
     await Navigator.push(
@@ -88,9 +70,7 @@ Future<void> openDirectChatWithPerson({
     );
   } catch (error) {
     if (!context.mounted || !isCurrent()) return;
-    // The chat API refuses an ineligible recipient with 400, 403 or 404.
-    if (error is ApiRequestException &&
-        const {400, 403, 404}.contains(error.statusCode)) {
+    if (isMessageRefusal(error)) {
       await showCannotMessageDialog(
         context: context,
         api: api,
@@ -106,6 +86,49 @@ Future<void> openDirectChatWithPerson({
     }
   }
 }
+
+/// The private conversation with [personId], joined and ready; null when the
+/// session changed on the way.
+Future<Map<String, dynamic>?> _directConversation(GenealogyApiService api,
+    String personId, bool Function() isCurrent) async {
+  final created = await api.requestJson(
+    '/chat/conversations',
+    method: 'POST',
+    data: {'type': 'DIRECT', 'personId': personId},
+    boundAccountId: api.chatAccountId,
+  );
+  if (!isCurrent()) return null;
+  if (created is! Map) {
+    throw const FormatException('Malformed conversation');
+  }
+  final conversation = Map<String, dynamic>.from(created);
+  if (conversation['isParticipant'] != true && conversation['id'] is String) {
+    await api.requestJson(
+      '/chat/conversations/${conversation['id']}/join',
+      method: 'POST',
+      boundAccountId: api.chatAccountId,
+    );
+    if (!isCurrent()) return null;
+  }
+  return conversation;
+}
+
+Future<String?> directConversationId({
+  required GenealogyApiService api,
+  required String personId,
+  required bool Function() isCurrent,
+}) async {
+  final conversation = await _directConversation(api, personId, isCurrent);
+  if (conversation == null) return null;
+  final id = conversation['id'];
+  if (id is! String) throw const FormatException('Malformed conversation');
+  return id;
+}
+
+/// The chat API refuses an ineligible recipient with 400, 403 or 404.
+bool isMessageRefusal(Object error) =>
+    error is ApiRequestException &&
+    const {400, 403, 404}.contains(error.statusCode);
 
 Future<void> showCannotMessageDialog({
   required BuildContext context,
