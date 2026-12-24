@@ -25,6 +25,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
   late final void Function() _detach;
   bool _inboxOpen = false;
   PushKind? _openKind;
+  String? _openDeliveryId;
 
   bool get _current => mounted && widget.apiService.authToken != null &&
       _generation == widget.apiService.pushSessionGeneration;
@@ -43,27 +44,30 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
     }
   }
 
-  void _open([PushKind? arrived]) {
+  void _open([PushKind? arrived, String? arrivedDeliveryId]) {
     final kind = arrived ?? widget.router.openedKind;
-    // Coalesce both queued frames and an already open route of the same kind.
-    if (!_current || (_inboxOpen && kind == _openKind)) { return; }
+    final deliveryId = arrived != null ? arrivedDeliveryId : widget.router.openedDeliveryId;
+    // Coalesce both queued frames and an already open route of the same notification.
+    if (!_current || (_inboxOpen && kind == _openKind && deliveryId == _openDeliveryId)) { return; }
     _inboxOpen = true;
     _openKind = kind;
+    _openDeliveryId = deliveryId;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !_current) { _inboxOpen = false; return; }
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      final target = await pushDestination(widget.apiService, kind);
+      final target = await pushDestination(widget.apiService, kind, deliveryId: deliveryId);
       if (!mounted || !_current) { _inboxOpen = false; return; }
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: target ?? (_) =>
         NotificationInboxScreen(apiService: widget.apiService,
           onEnablePush: widget.onEnablePush, onDisablePush: widget.onDisablePush)));
-      if (_openKind == kind) { _inboxOpen = false; }
+      if (_openKind == kind && _openDeliveryId == deliveryId) { _inboxOpen = false; }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _prompt() {
     final kind = widget.router.arrivedKind;
+    final deliveryId = widget.router.arrivedDeliveryId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_current || _inboxOpen) { return; }
       final messenger = ScaffoldMessenger.of(context);
@@ -73,7 +77,7 @@ class _NativePushInboxEntryState extends State<NativePushInboxEntry> {
             ne: 'नयाँ सूचना उपलब्ध छ', en: 'New notification available')),
         action: SnackBarAction(
             label: context.launchText(ne: 'खोल्नुहोस्', en: 'Open'),
-            onPressed: () => _open(kind)),
+            onPressed: () => _open(kind, deliveryId)),
       ));
     });
     WidgetsBinding.instance.ensureVisualUpdate();

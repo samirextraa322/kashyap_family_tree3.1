@@ -10,11 +10,69 @@ import 'official_notices_screen.dart';
 
 /// The page a tapped notification is about, or null for the inbox.
 ///
-/// A push carries no subject, only its kind. The subject is taken from what
-/// this account has unread, and only when exactly one thing fits; otherwise the
-/// list is shown rather than a guess.
+/// When [deliveryId] is available, ask the server for the exact target first
+/// (within 3 seconds). If the server refuses (401/403/404) or reports `inbox`,
+/// open the inbox rather than guessing. On timeout or network failure, fall
+/// back to matching what this account has unread.
 Future<WidgetBuilder?> pushDestination(
-    GenealogyApiService api, PushKind kind) async {
+    GenealogyApiService api, PushKind kind, {String? deliveryId}) async {
+  final generation = api.pushSessionGeneration;
+  final account = api.chatAccountId;
+  bool stillCurrent() =>
+      api.authToken != null && api.pushSessionGeneration == generation;
+
+  final validDeliveryId = pushDeliveryIdOf(deliveryId);
+  if (validDeliveryId != null && api.authToken != null) {
+    try {
+      final target = await api
+          .getNotificationDeliveryTarget(
+            validDeliveryId,
+            boundSessionGeneration: generation,
+            boundAccountId: account,
+          )
+          .timeout(const Duration(seconds: 3));
+      if (!stillCurrent()) return null;
+      if (target != null) {
+        final targetKind = target['kind'];
+        final targetId = pushDeliveryIdOf(target['id']);
+        if (targetKind == 'inbox') return null;
+        if (targetKind == 'familyConnections') {
+          return (_) => LinkRequestsScreen(api: api);
+        }
+        if (targetKind == 'event' && targetId != null) {
+          return (_) => CalendarEventDetailScreen(api: api, eventId: targetId);
+        }
+        if (targetKind == 'chat' && targetId != null) {
+          if (account == null) return null;
+          final rows = await api.requestJson('/chat/conversations',
+              boundAccountId: account);
+          if (!stillCurrent()) return null;
+          if (rows is List) {
+            for (final row in rows.whereType<Map>()) {
+              if (row['id'] == targetId && row['isParticipant'] == true) {
+                return (_) => ChatConversationScreen(
+                    api: api, conversation: row, userId: account);
+              }
+            }
+          }
+          return null;
+        }
+      }
+    } on ApiRequestException catch (error) {
+      if (error.statusCode == 401 ||
+          error.statusCode == 403 ||
+          error.statusCode == 404) {
+        return null;
+      }
+      // Transient server failure: fall back to the unread guess below.
+    } on StateError {
+      return null;
+    } catch (_) {
+      // Timeout or network failure: fall back to the unread guess below.
+    }
+    if (!stillCurrent()) return null;
+  }
+
   const eventActions = {
     PushKind.newEvent: ['CALENDAR_EVENT_CREATED'],
     PushKind.eventCancelled: ['CALENDAR_EVENT_CANCELLED'],
@@ -36,10 +94,10 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.birthday:
         return (_) => FamilyEventsScreen(api: api, showBackButton: true);
       case PushKind.chat:
-        final account = api.chatAccountId;
         if (account == null) return null;
         final rows = await api.requestJson('/chat/conversations',
             boundAccountId: account);
+        if (!stillCurrent()) return null;
         final unread = [
           if (rows is List)
             for (final row in rows.whereType<Map>())
@@ -57,7 +115,9 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.eventChanged:
       case PushKind.eventReply:
       case PushKind.eventReminder:
-        final page = await api.requestJson('/notifications');
+        final page =
+            await api.requestJson('/notifications', boundAccountId: account);
+        if (!stillCurrent()) return null;
         final ids = <String>{
           if (page is Map && page['items'] is List)
             for (final item in (page['items'] as List).whereType<Map>())
