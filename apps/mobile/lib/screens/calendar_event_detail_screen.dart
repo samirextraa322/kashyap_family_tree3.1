@@ -462,7 +462,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       TextButton.icon(
           onPressed: _busy ? null : _load,
           icon: const Icon(Icons.refresh),
-          label: Text(context.launchText(ne: 'पुनः प्रयास', en: 'Retry'))),
+          label: Text(context.launchText(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
     ];
   }
 

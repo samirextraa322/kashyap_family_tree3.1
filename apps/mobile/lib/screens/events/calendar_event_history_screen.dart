@@ -4,6 +4,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
 import '../calendar_session_guard.dart';
+import '../../widgets/heritage.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../theme/app_theme.dart';
 
@@ -74,33 +75,52 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     final rows = _rows;
     return Scaffold(
       appBar: AppBar(
+          leading: Navigator.maybeOf(context)?.canPop() == true
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybeOf(context)?.pop(),
+                  icon: const AppIcon(AppGlyph.back, size: 24),
+                )
+              : null,
           title: Text(copy(ne: 'कार्यक्रम इतिहास', en: 'Event history'))),
       body: !calendarSessionCurrent
           ? Center(
               child: Text(calendarSessionChangedMessage(nepali: nepali)))
-          : ListView(padding: const EdgeInsets.all(16), children: [
+          : ListView(padding: const EdgeInsets.all(20), children: [
               if (_busy) const LinearProgressIndicator(),
-              if (_failed) ...[
-                Text(copy(ne: 'इतिहास उपलब्ध छैन।', en: 'History unavailable.')),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
+              if (_failed)
+                HeritageEmpty(
+                  icon: Icons.history,
+                  message: copy(
+                    ne: 'इतिहास अहिले खोल्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                    en: 'We could not load the history right now. Please try again.',
+                  ),
+                  action: TextButton.icon(
                     onPressed: _busy ? null : _load,
                     icon: const Icon(Icons.refresh),
-                    label: Text(copy(ne: 'पुनः प्रयास', en: 'Retry'))),
-              ],
-              if (rows != null && rows.isEmpty)
-                Text(copy(ne: 'इतिहास खाली छ।', en: 'No history.')),
+                    label: Text(
+                        copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')),
+                  ),
+                ),
+              if (!_failed && rows != null && rows.isEmpty)
+                HeritageEmpty(
+                  icon: Icons.history,
+                  message: copy(
+                    ne: 'यस कार्यक्रममा अहिलेसम्म कुनै परिवर्तन भएको छैन।',
+                    en: 'No changes have been made to this event yet.',
+                  ),
+                ),
               for (final row in rows ?? <Map<String, dynamic>>[])
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
                   leading: AppIcon(AppGlyph.clock,
                       color: context.colors.accent),
                   title: Text(
-                      '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
+                      '${copy(ne: 'परिवर्तन', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
                   subtitle: row['createdAt'] is String
                       ? Text(
                           friendlyDateTime(row['createdAt'], nepali: nepali),
-                          style: const TextStyle(fontSize: 14))
+                          style: Theme.of(context).textTheme.bodySmall)
                       : null,
                 ),
             ]),
