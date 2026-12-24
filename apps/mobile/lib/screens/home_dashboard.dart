@@ -329,8 +329,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                   ne: 'पारिवारिक स्थिति हेर्दै…',
                   en: 'Checking your family-link status…'),
               _ => context.launchText(
-                  ne: 'परिवारको अभिलेख खोज्नुहोस् वा निमन्त्रणा प्रयोग गर्नुहोस्।',
-                  en: 'Find your family record or use an invitation from a reviewer.'),
+                  ne: 'वंशावलीमा आफूलाई खोज्नुहोस् र आफ्नो परिवारसँग जोडिनुहोस्।',
+                  en: 'Find yourself in the family tree and connect with your relatives.'),
             },
             style: theme.textTheme.bodyLarge),
         if (action != null)

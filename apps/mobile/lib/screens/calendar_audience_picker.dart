@@ -83,6 +83,9 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
           : copy(
               ne: 'यो समूह बोलाउन तपाईंको खाता परिवारको अभिलेखसँग जोडिएको हुनुपर्छ।',
               en: 'To invite this group, your account must be connected to that part of the family.'),
+      'notLinked' => copy(
+          ne: 'पहिले वंशावलीमा आफूलाई जोड्नुहोस्। गृहमा गएर "परिवार खोज्नुहोस्" थिच्नुहोस्। त्यसपछि आफन्त बोलाउन मिल्छ।',
+          en: 'First add yourself to the family tree: go to Home and tap “Find my family”. Then you can invite relatives.'),
       'previewExpired' => copy(
           ne: 'धेरै समय बित्यो। सूची फेरि हेर्नुहोस्।',
           en: 'That took a while. Please check the list again.'),
@@ -123,7 +126,10 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
     } catch (error) {
       if (!mounted || epoch != _epoch || !checkCalendarSession()) return;
       setState(() {
-        if (failureStatus(error) == 403) {
+        if (error is ApiRequestException &&
+            error.errorCode == 'ORGANIZER_NOT_LINKED') {
+          _errorKey = 'notLinked';
+        } else if (failureStatus(error) == 403) {
           _errorKey = 'notAllowed';
         } else {
           _errorText = friendlyError(error, nepali: context.usesNepali);

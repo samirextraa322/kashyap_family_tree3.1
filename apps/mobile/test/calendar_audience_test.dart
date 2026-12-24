@@ -9,6 +9,16 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 
 void main(){
+ testWidgets('someone not in the tree yet is told how to join it, never a code',(tester)async{
+  final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse(
+   {'code':'ORGANIZER_NOT_LINKED','errorCode':'ORGANIZER_NOT_LINKED','message':'Link to the family tree to invite relatives'},422)))
+   ..setAuthToken('mock-access');addTearDown(api.dispose);
+  await tester.pumpWidget(MaterialApp(home:CalendarAudiencePicker(api:api)));await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('audience-check')));await tester.pumpAndSettle();
+  expect(find.textContaining('First add yourself to the family tree'),findsOneWidget);
+  expect(find.textContaining('Something here'),findsNothing);
+ });
+
  testWidgets('generation criteria invalidate the old roster and return the exact confirmed preview to the event form',(tester)async{
   final sent=<Map<String,dynamic>>[];Map<String,dynamic>? selected;
   final api=GenealogyApiService(client:MockClient((request)async{
