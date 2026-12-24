@@ -6,8 +6,9 @@ import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
-import { calendarPushResumeAt } from '../calendar/calendar-notification-time';
-import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, CALENDAR_CLOCK, birthdayNoticeStillValid, birthdaySendWindow } from '../calendar';
+import { calendarPushResumeAt, nptDateString } from '../calendar/calendar-notification-time';
+import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, CALENDAR_CLOCK, birthdayNoticeStillValid, birthdaySendWindow,
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid } from '../calendar';
 import { communityNoticeEligibility } from '../community/community-notice-eligibility';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 import { notificationGatewayUrl } from './notification-gateway.policy';
@@ -330,6 +331,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
           AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=p.user_id AND b.blocked_id=m.sender_id)
             OR (b.blocker_id=m.sender_id AND b.blocked_id=p.user_id))`, [record.entity_id]);
       if(recipients.rows[0]?.conversation_type!=='DIRECT'||await directParticipantsEligible(this.db,recipients.rows[0].conversation_id))recipientUserIds.push(...recipients.rows.map(r => r.user_id));
+    } else if (isRemembranceAction(action)) {
+      const recipients = await this.db.query(`SELECT u.id FROM shraddha_notice_recipients sr JOIN user_accounts u ON u.id=sr.user_id
+        WHERE sr.outbox_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+          AND ${remembranceNoticeStillValid('sr.outbox_id', 'u.id', '$2::date')}`, [record.id, nptDateString(this.currentClock())]);
+      recipientUserIds.push(...recipients.rows.map(r => r.id));
     } else if (action === BIRTHDAY_ACTION) {
       // R1-8: the roster was fixed at emission; revalidate living status, redaction and blocks at dispatch.
       const recipients = await this.db.query(`SELECT u.id FROM birthday_notification_recipients bnr
@@ -623,6 +629,14 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         if(resume)throw new CalendarPushDeferred(resume);
       }
     }
+    if (isRemembranceAction(payload.action)) {
+      // Switched off, set back to living, moved or passed: nothing more is sent.
+      const valid = await this.db.query(`SELECT 1 WHERE ${remembranceNoticeStillValid('$1', '$2', '$3::date')}`,
+        [payload.outboxId, userId, nptDateString(this.currentClock(explicitNow))]);
+      if (!valid.rows.length) return { status: 'SKIPPED', reason: 'Remembrance changed' };
+      const resume = channel === 'PUSH' && !eligibilityOnly ? calendarPushResumeAt(this.currentClock(explicitNow)) : null;
+      if (resume) throw new CalendarPushDeferred(resume);
+    }
     if (payload.action === BIRTHDAY_ACTION) {
       // NTF-04 / LIFE-01: still on the roster, Person still living and unredacted, no block, same Nepal day, outside quiet hours.
       const valid = await this.db.query(`SELECT bo.celebrate_on::text AS celebrate_on FROM audit_outbox o
@@ -851,6 +865,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return 'वंशवृक्ष संशोधन अनुरोध अस्वीकृत भएको छ। (Change request rejected)';
       case 'CHAT_MESSAGE_CREATED':
         return chatNoticeMessage(record?.new_value);
+      case 'REMEMBRANCE_WEEK':
+      case 'REMEMBRANCE_DAY':
+      case 'REMEMBRANCE_CHANGED':
+      case 'REMEMBRANCE_ASK':
+        return REMEMBRANCE_MESSAGE;
       case BIRTHDAY_ACTION:
         return BIRTHDAY_MESSAGE;
       case 'CALENDAR_EVENT_UPDATED':

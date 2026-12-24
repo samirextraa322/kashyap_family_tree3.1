@@ -15,6 +15,7 @@ import 'community_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
+import 'person_detail_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
 import '../widgets/pull_to_refresh.dart';
@@ -53,7 +54,9 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       await widget.apiService.requestJson('/notifications/${notice['id']}/read',method:'POST');
       if(!mounted)return;
       final target=notice['destination'];
-      if(target=='/community'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>CommunityScreen(apiService:widget.apiService)));}
+      final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
+      if(remembered is String){await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonDetailScreen(apiService:widget.apiService,personId:remembered)));}
+      else if(target=='/community'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>CommunityScreen(apiService:widget.apiService)));}
       else if(target=='/chat'){
         final page=await _chatPage(notice['conversationId']);
         if(!mounted)return;

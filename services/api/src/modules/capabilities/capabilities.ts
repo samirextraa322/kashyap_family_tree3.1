@@ -24,6 +24,8 @@ export interface Capabilities {
   /** COM-03 / D-09: which reaction the like toggle stores, and whether every viewer may see counts. */
   communityReactionType: CommunityReactionType;
   communityReactionCountsPublic: boolean;
+  /** SHRADDHA: the yearly remembrance day and its reminders; the app hides all of it while off. */
+  shraddhaReminders: boolean;
   minAppVersion: string;
   calendarDatasetVersion: string;
   /** PLAY-READY: optional public help email; null while not set up. */
@@ -64,6 +66,7 @@ export function capabilities(
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,
     communityReactionCountsPublic: communityReactionConfig(env).countsPublic,
+    shraddhaReminders: env.SHRADDHA_REMINDERS_ENABLED === 'true',
     minAppVersion,
     calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
     publicHelpEmail: helpEmail,

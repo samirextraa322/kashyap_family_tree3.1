@@ -10,6 +10,8 @@ import { Module } from '@nestjs/common';
 import { GenealogyModule } from '../genealogy/genealogy.module';
 import { BirthdayService } from './birthday.service';
 import { LifeController } from './life.controller';
+import { ShraddhaController } from './shraddha.controller';
+import { ShraddhaService } from './shraddha.service';
 import { DatabaseModule } from '../../database/database.module';
 import { CalendarService } from './calendar.service';
 import { CalendarDeliveryService } from './calendar-delivery.service';
@@ -17,8 +19,8 @@ import { CalendarController } from './calendar.controller';
 
 @Module({
   imports: [DatabaseModule, ApplicationSettingsModule, GenealogyModule, ProfileModule],
-  controllers: [CalendarController, CalendarRecurrenceController, LifeController],
-  providers: [CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService, ContentReportsService],
+  controllers: [CalendarController, CalendarRecurrenceController, LifeController, ShraddhaController],
+  providers: [CalendarRecurrenceService, CalendarService, CalendarDeliveryService, CalendarAudienceService, CalendarAudienceReresolveService, BirthdayService, EventPhotosService, ContentReportsService, ShraddhaService],
   exports: [CalendarService],
 })
 export class CalendarModule {}

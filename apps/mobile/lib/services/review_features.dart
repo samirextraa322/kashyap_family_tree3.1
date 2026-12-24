@@ -23,6 +23,8 @@ class Capabilities {
 
   /// Optional public help email configured on the server; null while not set up.
   final String? publicHelpEmail;
+  /// The yearly remembrance day. While off the app shows none of it.
+  final bool shraddhaReminders;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
@@ -31,6 +33,7 @@ class Capabilities {
     this.familyCodes = false,
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
+    this.shraddhaReminders = false,
   });
   static const none = Capabilities();
 
@@ -46,6 +49,7 @@ class Capabilities {
       familyCodes: body['familyCodes'] == true,
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
+      shraddhaReminders: body['shraddhaReminders'] == true,
     );
   }
 }

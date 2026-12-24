@@ -285,7 +285,9 @@ void main() {
 
     testWidgets('shows offline state and retries successfully', (tester) async {
       var attempt = 0;
-      final api = _makeApi((_) async {
+      final api = _makeApi((request) async {
+        // The page also asks which features are on; that is not the memorial.
+        if (request.url.path == '/capabilities') return jsonResponse({});
         attempt++;
         if (attempt == 1) {
           throw Exception('Network down');

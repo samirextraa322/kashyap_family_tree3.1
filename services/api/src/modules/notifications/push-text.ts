@@ -5,6 +5,7 @@
 const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['CHAT_VOICE_MESSAGE', 'नयाँ आवाज सन्देश / New voice message'],
   ['CHAT_MESSAGE_CREATED', 'नयाँ सन्देश / New message'],
+  ['REMEMBRANCE_', 'परिवारमा सम्झनाको दिन आउँदै छ / A family remembrance is coming up'],
   ['BIRTHDAY_', 'आज परिवारमा जन्मदिन छ / A family birthday today'],
   ['CALENDAR_EVENT_CREATED', 'नयाँ पारिवारिक कार्यक्रम / New family event'],
   ['CALENDAR_EVENT_CANCELLED', 'कार्यक्रम रद्द भयो / An event was cancelled'],
