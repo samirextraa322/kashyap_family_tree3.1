@@ -6,9 +6,6 @@ import 'dart:typed_data';
 import 'family.dart';
 import 'support.dart';
 
-/// The six and the two outside them, for "who else can see it".
-List<Phone> get _everyone => [...family, kamal, nabin];
-
 Future<List<Map>> _events(Phone who) async =>
     (await who.api.getCalendarEvents()).cast<Map>();
 
