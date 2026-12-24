@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -13,6 +14,7 @@ import '../widgets/look/dhaka.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_format.dart';
+import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
 import 'social_membership.dart';
 
@@ -50,6 +52,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
   SocialAccess _access = SocialAccess.checking;
   int _loadRevision = 0;
   late final int _session;
+  final List<_Outgoing> _outgoing = [];
+  final Map<String, Uint8List> _photoCache = {};
 
   bool get _current =>
       mounted && widget.apiService.pushSessionGeneration == _session;
@@ -78,12 +82,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
     try {
       final roles = (await widget.apiService.getMyProfile())['roles'];
       final allowed = roles is List &&
-          roles.any(const {
-            'SUPER_ADMIN',
-            'CENTRAL_ADMIN',
-            'COMMUNITY_MODERATOR',
-            'BRANCH_ADMIN',
-          }.contains);
+          roles.any(
+            const {
+              'SUPER_ADMIN',
+              'CENTRAL_ADMIN',
+              'COMMUNITY_MODERATOR',
+              'BRANCH_ADMIN',
+            }.contains,
+          );
       if (_current && allowed) setState(() => _canModerate = true);
     } catch (_) {
       // Without the roles the everyday feed still works.
@@ -93,6 +99,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
   void _sessionChanged() {
     setState(() {
       _posts = [];
+      _outgoing.clear();
+      _photoCache.clear();
       _access = SocialAccess.signedOut;
       _canCompose = false;
       _loading = false;
@@ -195,7 +203,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         await _load();
       } else {
         setState(
-            () => _error = friendlyError(error, nepali: context.usesNepali));
+          () => _error = friendlyError(error, nepali: context.usesNepali),
+        );
       }
     } finally {
       if (_current) setState(() => _busy = false);
@@ -207,17 +216,215 @@ class _CommunityScreenState extends State<CommunityScreen> {
       context,
       MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
     );
-    if (result == null || !mounted) return;
-    await _action(() async {
-      final response = await widget.apiService.requestJson(
-        '/community/posts',
-        method: 'POST',
-        data: result,
-      );
-      if (mounted) {
-        setState(() => _noticeKey = communitySubmitNoticeKey(response));
-      }
+    if (result == null || !_current) return;
+    final photo = result.remove('photo') as CommunityPickedPhoto?;
+    final outgoing = _Outgoing(result, photo);
+    setState(() {
+      _noticeKey = null;
+      _outgoing.insert(0, outgoing);
     });
+    await _deliver(outgoing);
+  }
+
+  /// The post already on the server after a send whose answer never arrived.
+  Future<Map?> _findSent(_Outgoing outgoing) async {
+    final rows = await widget.apiService.requestJson(
+      '/community/posts?queue=false',
+      boundAccountId: widget.apiService.chatAccountId,
+    ) as List;
+    for (final row in rows.whereType<Map>()) {
+      if (outgoing.postId != null) {
+        if (row['id'] == outgoing.postId) return row;
+        continue;
+      }
+      final at = DateTime.tryParse('${row['createdAt']}');
+      if (row['canEdit'] == true &&
+          row['title'] == outgoing.data['title'] &&
+          row['content'] == outgoing.data['content'] &&
+          (at == null ||
+              DateTime.now().difference(at) < const Duration(minutes: 15))) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  /// Sends the words, then the photo. A failure keeps both on screen, so the
+  /// person can try again without writing or choosing anything twice.
+  Future<void> _deliver(_Outgoing outgoing) async {
+    final api = widget.apiService;
+    final owner = api.chatAccountId;
+    setState(() => outgoing.error = null);
+    try {
+      if (outgoing.tried) {
+        final sent = await _findSent(outgoing);
+        if (!_current) return;
+        if (sent != null) {
+          outgoing.postId = '${sent['id']}';
+          if (sent['media'] != null) outgoing.photo = null;
+          // The server refuses one upload id with two versions.
+          if (outgoing.upload != null &&
+              outgoing.upload!['version'] != sent['version']) {
+            outgoing.upload = null;
+          }
+          outgoing.version = sent['version'] as int?;
+          outgoing.noticeKey = communitySubmitNoticeKey(sent);
+        }
+      }
+      if (outgoing.postId == null) {
+        outgoing.tried = true;
+        final response = await api.requestJson(
+          '/community/posts',
+          method: 'POST',
+          data: outgoing.data,
+        );
+        if (!_current) return;
+        outgoing.noticeKey = communitySubmitNoticeKey(response);
+        if (response is Map) {
+          if (response['id'] != null) outgoing.postId = '${response['id']}';
+          outgoing.version = response['version'] as int?;
+        }
+      }
+      outgoing.tried = true;
+      final photo = outgoing.photo;
+      if (photo != null &&
+          owner != null &&
+          outgoing.postId != null &&
+          outgoing.version != null) {
+        setState(() {});
+        await _load();
+        outgoing.upload ??= {
+          'mimeType': photo.mimeType,
+          'dataBase64': photo.dataBase64,
+          'version': outgoing.version,
+          'reason': 'Photo added with the new post',
+          'clientUploadId': communityUploadId(),
+        };
+        final uploaded = await api.communityMedia(
+          '/posts/${outgoing.postId}/media',
+          owner,
+          method: 'POST',
+          data: outgoing.upload,
+        );
+        if (!_current) return;
+        if (uploaded is Map && uploaded['assetId'] is String) {
+          _photoCache[uploaded['assetId'] as String] = photo.bytes;
+        }
+      }
+      if (!_current) return;
+      setState(() {
+        _outgoing.remove(outgoing);
+        _noticeKey = outgoing.noticeKey;
+      });
+      await _load();
+    } catch (error) {
+      if (!_current) return;
+      final access = socialAccessFailure(error);
+      if (access == SocialAccess.signedOut) {
+        await _load();
+        return;
+      }
+      setState(
+        () => outgoing.error = friendlyError(error, nepali: context.usesNepali),
+      );
+    }
+  }
+
+  Widget _buildOutgoing(BuildContext context, _Outgoing outgoing) {
+    final copy = context.launchText;
+    final failed = outgoing.error != null;
+    final wordsSent = outgoing.postId != null;
+    final photo = outgoing.photo;
+    final status = !failed
+        ? (wordsSent && photo != null
+            ? copy(ne: 'तस्बिर पठाउँदै…', en: 'Sending photo…')
+            : copy(ne: 'पठाउँदै…', en: 'Sending…'))
+        : (wordsSent
+            ? copy(
+                ne: 'पोस्ट भयो, तर तस्बिर गएन।',
+                en: 'Your words are posted, but the photo was not sent.',
+              )
+            : copy(ne: 'पोस्ट पठाउन सकिएन।', en: 'Your post was not sent.'));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      decoration: BoxDecoration(
+        color: failed ? context.colors.softPeach : context.colors.stone,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (photo != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.memory(
+                    photo.bytes,
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: Icon(Icons.image_outlined),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Text(
+                  '${outgoing.data['content']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              failed ? '$status ${outgoing.error}' : status,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: failed ? context.colors.accent : null,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+          if (failed)
+            Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => setState(() => _outgoing.remove(outgoing)),
+                  child: Text(
+                    wordsSent
+                        ? copy(ne: 'तस्बिर छोड्नुहोस्', en: 'Leave out photo')
+                        : copy(ne: 'हटाउनुहोस्', en: 'Discard'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _deliver(outgoing),
+                  child: Text(
+                    copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
+                  ),
+                ),
+              ],
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.only(top: 8, bottom: 6),
+              child: LinearProgressIndicator(),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _edit(Map post) async {
@@ -412,10 +619,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         await Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => CommunityRevisionScreen(
-              api: widget.apiService,
-              post: post,
-            ),
+            builder: (_) =>
+                CommunityRevisionScreen(api: widget.apiService, post: post),
           ),
         );
       case CommunityPostMenuAction.moderationHistory:
@@ -658,15 +863,20 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             Semantics(
                               liveRegion: true,
                               child: Container(
-                                margin:
-                                    const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                                margin: const EdgeInsets.fromLTRB(
+                                  20,
+                                  0,
+                                  20,
+                                  12,
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: context.colors.green
-                                      .withValues(alpha: 0.1),
+                                  color: context.colors.green.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                                 child: Text(
@@ -681,6 +891,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                 ),
                               ),
                             ),
+                          if (admitted && !_queue && !_reels)
+                            for (final outgoing in _outgoing)
+                              _buildOutgoing(context, outgoing),
                           if (!widget.reelsOnly &&
                               // One choice alone is no choice.
                               (_reelsEnabled || _canModerate) &&
@@ -699,8 +912,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                   ),
                                   if (_reelsEnabled)
                                     ChoiceChip(
-                                      label:
-                                          Text(copy(ne: 'भिडियो', en: 'Reels')),
+                                      label: Text(
+                                        copy(ne: 'भिडियो', en: 'Reels'),
+                                      ),
                                       selected: _reels,
                                       onSelected: _busy
                                           ? null
@@ -708,8 +922,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                     ),
                                   if (_canModerate && _error == null)
                                     ChoiceChip(
-                                      label: Text(copy(
-                                          ne: 'समीक्षा', en: 'Moderation')),
+                                      label: Text(
+                                        copy(ne: 'समीक्षा', en: 'Moderation'),
+                                      ),
                                       selected: _queue,
                                       onSelected: _busy
                                           ? null
@@ -720,8 +935,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             ),
                           if (admitted && !_queue && _posts.isEmpty)
                             Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 20),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
                               child: HeritageHeading(
                                 _reels
                                     ? copy(
@@ -740,8 +956,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             ),
                           if (admitted && _posts.isEmpty && _error == null)
                             Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 20),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
                               child: HeritageEmpty(
                                 icon: _reels
                                     ? Icons.video_library_outlined
@@ -773,6 +990,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               ),
                             CommunityPostCard(
                               api: widget.apiService,
+                              photoCache: _photoCache,
                               post: _posts[i] as Map,
                               busy: _busy,
                               showReels: _reelsEnabled || widget.reelsOnly,
@@ -801,9 +1019,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               },
                               onMenuSelected: (action) =>
                                   _handleMenuAction(_posts[i] as Map, action),
-                              onPlayReel: () => _playReel(
-                                (_posts[i] as Map)['id'] as String,
-                              ),
+                              onPlayReel: () =>
+                                  _playReel((_posts[i] as Map)['id'] as String),
                             ),
                           ],
                         ],
@@ -815,4 +1032,18 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ),
     );
   }
+}
+
+/// A post on its way to the server.
+class _Outgoing {
+  _Outgoing(this.data, this.photo);
+
+  final Map<String, dynamic> data;
+  CommunityPickedPhoto? photo;
+  String? postId;
+  int? version;
+  Map<String, dynamic>? upload;
+  String? noticeKey;
+  String? error;
+  bool tried = false;
 }

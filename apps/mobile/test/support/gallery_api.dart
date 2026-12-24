@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -698,6 +699,7 @@ class GalleryFixture {
           'likesCount': 24,
           'commentsCount': 6,
           'commentsEnabled': true,
+          'media': {'assetId': 'post-photo-1'},
           'canModerate': false,
           'canEdit': false,
           'canDelete': false,
@@ -1393,6 +1395,10 @@ class GalleryApi extends GenealogyApiService {
         ],
         'nextBefore': null,
       });
+    }
+    if (path.startsWith('/community/posts/') && path.contains('/media/')) {
+      return http.Response.bytes(
+          File('assets/heritage/window.jpg').readAsBytesSync(), 200);
     }
     if (path == '/community/posts') {
       return _json(fixture.communityPosts);

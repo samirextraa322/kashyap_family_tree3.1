@@ -274,14 +274,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Posts in this category are checked before they appear.'), findsNothing);
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Property / room').last);
       await tester.pumpAndSettle();
       expect(find.text('Posts in this category are checked before they appear.'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextFormField).at(0), 'Room available');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Synthetic details');
+      await tester.enterText(
+          find.byKey(const ValueKey('new-post-content')), 'Synthetic details');
       await tester.ensureVisible(find.text('Post'));
       await tester.tap(find.text('Post'));
       await tester.pumpAndSettle();
@@ -290,8 +292,8 @@ void main() {
       submitStatus = 'SOME_OTHER';
       await tester.tap(find.byTooltip('Create post'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).at(0), 'Update');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Body');
+      await tester.enterText(
+          find.byKey(const ValueKey('new-post-content')), 'Body');
       await tester.ensureVisible(find.text('Post'));
       await tester.tap(find.text('Post'));
       await tester.pumpAndSettle();

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -21,6 +22,7 @@ import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
+import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_editors.dart';
 import 'package:kashyap_mobile/screens/member_disputes_screen.dart';
 import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
@@ -153,6 +155,21 @@ Future<void> _capture(WidgetTester tester, String fileName) async {
     return;
   }
   await tester.pumpAndSettle();
+  // Pictures that came from the server are decoded outside the test clock.
+  final memory = tester
+      .widgetList<Image>(find.byType(Image))
+      .where((image) =>
+          image.image is MemoryImage || image.image is ResizeImage)
+      .toList();
+  if (memory.isNotEmpty) {
+    final context = tester.element(find.byType(MaterialApp).first);
+    await tester.runAsync(() async {
+      for (final image in memory) {
+        await precacheImage(image.image, context);
+      }
+    });
+    await tester.pumpAndSettle();
+  }
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_captureKey),
   );
@@ -806,6 +823,8 @@ void main() {
       '53-person-invitation': (_, api) => PersonInvitationScreen(api: api),
       '54-culture': (_, api) => CulturalContentScreen(apiService: api),
       '55-new-post': (_, __) => const CommunityPostEditor(),
+      // Also drawn alone: at 2x text the navigation hides its labels.
+      '15b-community-feed': (_, api) => CommunityScreen(apiService: api),
       '56-family-step': (_, api) =>
           FamilyStep(api: api, canAddChild: true, onDone: () {}),
       '57-policies': (_, api) => PolicyAcknowledgementsScreen(api: api),
@@ -1118,6 +1137,32 @@ void main() {
         );
         await tester.pumpAndSettle();
         await _tapTab(tester, _tabLabel(code, 'Community', 'समुदाय'));
+      },
+    );
+
+    // A new post: empty, then with words, a photo and "More" open.
+    _registerShot(
+      name: '55b-new-post-photo',
+      code: code,
+      draw: (tester, _, api) async {
+        const channel = MethodChannel('kashyap/chat_attachments');
+        final picture = base64Encode(
+            File('assets/heritage/window.jpg').readAsBytesSync());
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+            (call) async => {'mimeType': 'image/jpeg', 'dataBase64': picture});
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        await tester.pumpWidget(
+            _galleryShell(const CommunityPostEditor(), locale: locale));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const ValueKey('new-post-content')),
+            _tabLabel(code, 'We are meeting at the old house on Saturday.',
+                'शनिबार पुरानो घरमा भेट्दैछौँ।'));
+        final add = find.byKey(const ValueKey('new-post-add-photo'));
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
       },
     );
 
