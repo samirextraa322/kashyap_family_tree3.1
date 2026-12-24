@@ -340,6 +340,28 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
 
   /// Taken back or replaced: nothing more happens with these.
   static const _closed = {'WITHDRAWN', 'SUPERSEDED', 'CANCELLED'};
+
+  /// One closed because of somebody else's answer is news, so it stays in sight.
+  static bool _putAway(Map item) =>
+      _closed.contains(item['status']) &&
+      !{'FIRST_REFUSED', 'NOT_POSSIBLE'}.contains(item['closedBecause']);
+
+  /// Why one that hung on another addition ended without an answer of its own.
+  String? _closedBecause(BuildContext context, Map item) {
+    final copy = context.launchText;
+    return switch (item['closedBecause']) {
+      'FIRST_REFUSED' => copy(
+          ne: 'जसमा जोडेर थप्नुभएको थियो, उहाँ थपिनुभएन। त्यसैले यो पनि बन्द भयो।',
+          en: 'Closed, because the person you added them to was not added.'),
+      'FIRST_TAKEN_BACK' => copy(
+          ne: 'जसमा जोडेर थप्नुभएको थियो, उहाँलाई तपाईंले फिर्ता लिनुभयो।',
+          en: 'Closed, because you took back the person you added them to.'),
+      'NOT_POSSIBLE' => copy(
+          ne: 'यो अगाडि बढाउन मिलेन। वंशवृक्षबाट फेरि थप्नुहोस्।',
+          en: 'This could not go on. Please add them again from the family tree.'),
+      _ => null,
+    };
+  }
   bool _showClosed = false;
 
   static const _withdrawable = {
@@ -349,6 +371,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     'RESUBMITTED',
     'ESCALATED',
     'CONFLICT_DETECTED',
+    'ON_HOLD',
   };
 
   String _status(BuildContext context, Map item) =>
@@ -463,9 +486,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       builder: (dialog) => AlertDialog(
         scrollable: true,
         title: Text(copy(ne: 'यो अनुरोध फिर्ता लिने?', en: 'Withdraw this request?')),
-        content: Text(copy(
-            ne: 'यसलाई कसैले जाँच्ने छैन।',
-            en: 'Nobody will check it after this.')),
+        content: Text([
+          copy(
+              ne: 'यसलाई कसैले जाँच्ने छैन।',
+              en: 'Nobody will check it after this.'),
+          if (_namedRelativeProposal(row['type']))
+            copy(
+                ne: 'यो व्यक्तिमा जोडेर अरू थप्नुभएको छ भने तिनी पनि फिर्ता हुन्छन्।',
+                en: 'Anyone you added to this person is taken back too.'),
+        ].join('\n\n')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -513,6 +542,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                         const SizedBox(height: 8),
                         SoftPill(_status(context, item),
                             background: context.colors.raised),
+                        if (_closedBecause(context, item) case final why?)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(why)),
                       ],
                     ),
                     trailing: const AppIcon(AppGlyph.next),
@@ -592,8 +625,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               ),
             ),
           for (final item in _items)
-            if (!_closed.contains(item['status'])) _card(context, item),
-          if (_items.any((item) => _closed.contains(item['status']))) ...[
+            if (!_putAway(item)) _card(context, item),
+          if (_items.any(_putAway)) ...[
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
@@ -606,12 +639,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             ),
             if (_showClosed)
               for (final item in _items)
-                if (_closed.contains(item['status'])) _card(context, item),
+                if (_putAway(item)) _card(context, item),
           ],
           if (row != null) ...[
             Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: SoftPill('${changeTypeLabel(context, row['type'])} · ${_status(context, row)}')),
+            if (_closedBecause(context, row) case final why?)
+              Padding(
+                  padding: const EdgeInsets.only(top: 14), child: Text(why)),
             if (!editable) ..._facts(context, row),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),

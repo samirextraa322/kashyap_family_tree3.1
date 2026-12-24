@@ -44,6 +44,9 @@ String changeStatusLabel(BuildContext context, Object? status) {
       copy(ne: 'अर्को विवरणसँग मिलेन', en: 'Does not match another record'),
     'SUPERSEDED' => copy(ne: 'नयाँ अनुरोधले बदलियो', en: 'Replaced by a newer request'),
     'WITHDRAWN' => copy(ne: 'फिर्ता लिइयो', en: 'Withdrawn'),
+    'ON_HOLD' => copy(
+        ne: 'अर्को व्यक्ति थपिन बाँकी',
+        en: 'Waiting for another person to be added first'),
     _ => copy(ne: 'स्थिति उपलब्ध छैन', en: 'Status unavailable'),
   };
 }

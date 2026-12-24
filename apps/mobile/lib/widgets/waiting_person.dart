@@ -1,0 +1,282 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../localization/bs_calendar_labels.dart';
+import '../localization/launch_copy.dart';
+import '../screens/chat_screen.dart' show openDirectChatWithPerson;
+import '../services/genealogy_api_service.dart';
+import '../services/waiting_additions.dart';
+import '../theme/app_theme.dart';
+import 'heritage.dart';
+
+/// The face of somebody who is not in the tree yet: initials in a dotted ring.
+class WaitingFace extends StatelessWidget {
+  const WaitingFace({super.key, required this.name, required this.size});
+
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        foregroundPainter: _DottedRing(context.colors.muted),
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle, color: context.colors.background),
+          child: Text(
+            HeritageAvatar.initialsFor(name),
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+                fontSize: size * .34,
+                fontWeight: FontWeight.w600,
+                color: context.colors.muted),
+          ),
+        ),
+      );
+}
+
+class _DottedRing extends CustomPainter {
+  const _DottedRing(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.5;
+    final ring = (Offset.zero & size).deflate(2);
+    final dots = math.max(12, (ring.width * math.pi / 9).round());
+    final step = 2 * math.pi / dots;
+    for (var i = 0; i < dots; i++) {
+      canvas.drawArc(ring, i * step, step * .35, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DottedRing old) => old.color != color;
+}
+
+/// What the member chose for a waiting person.
+enum WaitingChoice { addRelative, takenBack }
+
+/// Says who must confirm, and offers to remind them, add a relative or take
+/// the addition back. Null when the page was only looked at.
+Future<WaitingChoice?> showWaitingPerson(
+  BuildContext context, {
+  required GenealogyApiService api,
+  required WaitingAddition item,
+  required WaitingAdditions all,
+}) =>
+    showModalBottomSheet<WaitingChoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _WaitingSheet(api: api, item: item, all: all),
+    );
+
+class _WaitingSheet extends StatefulWidget {
+  const _WaitingSheet(
+      {required this.api, required this.item, required this.all});
+
+  final GenealogyApiService api;
+  final WaitingAddition item;
+  final WaitingAdditions all;
+
+  @override
+  State<_WaitingSheet> createState() => _WaitingSheetState();
+}
+
+class _WaitingSheetState extends State<_WaitingSheet> {
+  late final int _session = widget.api.pushSessionGeneration;
+  bool _busy = false;
+  bool _failed = false;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session;
+  }
+
+  /// The one the relatives are asked about now.
+  WaitingAddition get _asked => widget.all.rootOf(widget.item);
+
+  String _explain(BuildContext context) {
+    final copy = context.launchText;
+    final name = widget.item.name(context);
+    final asked = _asked;
+    final askedName = asked.name(context);
+    final names = [
+      for (final person in asked.canConfirm)
+        if (person.name(context.usesNepali) case final name?) name,
+    ];
+    final who = asked.waitingFor != 'RELATIVE'
+        ? copy(
+            ne: 'परिवारको व्यवस्थापकले $askedNameलाई जाँच्नेछन्।',
+            en: 'A family admin will check $askedName.')
+        : names.isEmpty
+            ? copy(
+                ne: 'नजिकका नातेदारले $askedNameलाई चिन्छु भनेर पुष्टि गर्नुपर्छ।',
+                en: 'A close relative must say yes to $askedName.')
+            : copy(
+                ne: '${namesOr(context, names)}ले $askedNameलाई पुष्टि गर्नुपर्छ।',
+                en: '${namesOr(context, names)} must say yes to $askedName.');
+    return [
+      who,
+      if (asked.id != widget.item.id)
+        copy(
+            ne: 'त्यसपछि मात्र $nameको बारेमा सोधिन्छ।',
+            en: 'Only then are they asked about $name.'),
+      copy(
+          ne: 'त्यतिन्जेल यो तपाईंलाई मात्र देखिन्छ।',
+          en: 'Until then, only you see this.'),
+    ].join(' ');
+  }
+
+  Future<void> _remind(CanConfirm person) async {
+    final copy = context.launchText;
+    final name = _asked.name(context);
+    await openDirectChatWithPerson(
+      context: context,
+      api: widget.api,
+      personId: person.personId,
+      isCurrent: () => _current,
+      initialDraft: copy(
+          ne: 'नमस्ते! मैले हाम्रो वंशवृक्षमा $name थपेको छु। एपमा “पारिवारिक सम्बन्ध” खोलेर सही भए पुष्टि गरिदिनुहोस् है।',
+          en: 'Namaste! I added $name to our family tree. Please open “Family connections” in the app and confirm if it is right.'),
+    );
+  }
+
+  Future<void> _takeBack() async {
+    final copy = context.launchText;
+    final name = widget.item.name(context);
+    final others = widget.all.hangingOn(widget.item);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(copy(ne: '$nameलाई फिर्ता लिने?', en: 'Take back $name?')),
+        content: Text([
+          copy(
+              ne: 'उहाँ वंशवृक्षमा थपिनुहुन्न। पछि फेरि थप्न सकिन्छ।',
+              en: 'They will not be added. You can add them again later.'),
+          if (others > 0)
+            copy(
+                ne: 'उहाँसँग जोडेर थपेका ${context.bsNumber(others)} जना पनि फिर्ता हुन्छन्।',
+                en: others == 1
+                    ? 'The person you added to them is taken back too.'
+                    : 'The $others people you added to them are taken back too.'),
+        ].join('\n\n')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+          FilledButton(
+              key: const Key('waiting-take-back-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
+        ],
+      ),
+    );
+    if (yes != true || !_current) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await widget.api.takeBackAddition(widget.item.id);
+      if (mounted) Navigator.pop(context, WaitingChoice.takenBack);
+    } catch (_) {
+      if (_current) {
+        setState(() {
+          _busy = false;
+          _failed = true;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final item = widget.item;
+    final name = item.name(context);
+    final asked = _asked;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              WaitingFace(name: name, size: 48),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: theme.titleMedium),
+                    Text(waitingLine(context, item, widget.all),
+                        style: theme.bodySmall),
+                  ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Text(_explain(context),
+                key: const Key('waiting-explain'), style: theme.bodyLarge),
+            if (_failed)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                      copy(
+                          ne: 'फिर्ता लिन सकिएन। फेरि प्रयास गर्नुहोस्।',
+                          en: 'Could not take it back. Try again.'),
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
+                ),
+              ),
+            const Divider(height: 24),
+            if (asked.waitingFor == 'RELATIVE')
+              for (final person in asked.canConfirm)
+                if (person.name(context.usesNepali) case final who?)
+                  ListTile(
+                    key: ValueKey('waiting-remind-${person.personId}'),
+                    leading: const Icon(Icons.chat_bubble_outline),
+                    title: Text(
+                        copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+                    onTap: _busy ? null : () => _remind(person),
+                  ),
+            ListTile(
+              key: const Key('waiting-add-relative'),
+              leading: const Icon(Icons.person_add_alt),
+              title: Text(copy(
+                  ne: '$nameको नातेदार थप्नुहोस्',
+                  en: 'Add a relative of $name')),
+              onTap: _busy
+                  ? null
+                  : () => Navigator.pop(context, WaitingChoice.addRelative),
+            ),
+            ListTile(
+              key: const Key('waiting-take-back'),
+              leading: const Icon(Icons.undo),
+              title: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back')),
+              onTap: _busy ? null : _takeBack,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

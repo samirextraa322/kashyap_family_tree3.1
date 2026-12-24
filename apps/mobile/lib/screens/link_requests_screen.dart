@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
 import '../widgets/invite_relative.dart';
@@ -221,6 +222,12 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   List<LinkRequest> _incoming = [];
   List<LinkRequest> _outgoing = [];
   List<Map<String, dynamic>> _toConfirm = [];
+
+  /// Additions the member took the tick away from. All start ticked.
+  final Set<String> _unticked = {};
+
+  /// What came of the last yes to several people, one line for each.
+  List<(String, String)> _outcomes = [];
   Map<String, Map<String, String>> _names = {};
   String? _personId;
   String? _myPhoto;
@@ -256,6 +263,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _incoming = [];
         _outgoing = [];
         _toConfirm = [];
+        _unticked.clear();
+        _outcomes = [];
         _names = {};
         _personId = null;
         _error = null;
@@ -595,6 +604,195 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     ].join(' · ');
   }
 
+  /// Additions by one person, in the order they came. An older server does not
+  /// say who belongs together, so each then stands alone.
+  List<List<Map<String, dynamic>>> get _groups {
+    final groups = <Object, List<Map<String, dynamic>>>{};
+    for (final item in _toConfirm) {
+      groups.putIfAbsent(item['group'] ?? item['id'] as Object, () => []).add(item);
+    }
+    return groups.values.toList();
+  }
+
+  /// "Parent of Hari".
+  String _place(Map<String, dynamic> item) {
+    final copy = context.launchText;
+    final target = _pick(item['targetName']) ??
+        copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
+    return switch (item['type']) {
+      'ADD_PARENT' => copy(ne: '$targetको अभिभावक', en: 'Parent of $target'),
+      'ADD_CHILD' => copy(ne: '$targetको सन्तान', en: 'Child of $target'),
+      _ => copy(ne: '$targetको जीवनसाथी', en: 'Spouse of $target'),
+    };
+  }
+
+  String _outcome(String? status) {
+    final copy = context.launchText;
+    return switch (status) {
+      'CONFIRMED' => copy(ne: 'वंशवृक्षमा थपियो।', en: 'Added to the family tree.'),
+      'ALREADY_DONE' => copy(
+          ne: 'पहिल्यै थपिइसकेको छ।', en: 'Was already added.'),
+      'NEEDS_ADMIN' => copy(
+          ne: 'थपिएन। पहिले परिवारको व्यवस्थापकले जाँच्नुपर्छ।',
+          en: 'Not added yet. A family admin has to check this one first.'),
+      'NOT_WAITING' => copy(
+          ne: 'थपिएन। यो अब पुष्टि गर्न बाँकी छैन।',
+          en: 'Not added. This is no longer waiting for you.'),
+      _ => copy(
+          ne: 'थपिएन। केही बिग्रियो, फेरि प्रयास गर्नुहोस्।',
+          en: 'Not added. Something went wrong, please try again.'),
+    };
+  }
+
+  Future<void> _confirmSeveral(List<Map<String, dynamic>> items) async {
+    if (!_current || _busy || items.isEmpty) return;
+    final copy = context.launchText;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _sent = null;
+      _outcomes = [];
+    });
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(copy(ne: 'यी सबै सही हुन्?', en: 'Are these all right?')),
+        content: Text([
+          for (final item in items)
+            '${_pick(item['personName']) ?? ''} · ${_place(item)}',
+          '',
+          copy(
+              ne: 'पुष्टि गरेपछि वंशवृक्षमा थपिन्छन्।',
+              en: 'Confirming adds them to the family tree.'),
+        ].join('\n')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+          FilledButton(
+              key: const Key('add-many-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'पुष्टि गर्नुहोस्', en: 'Confirm'))),
+        ],
+      ),
+    );
+    if (!_current) return;
+    if (yes != true) {
+      setState(() => _busy = false);
+      return;
+    }
+    try {
+      final answers = await widget.api
+          .confirmAdditions([for (final item in items) item['id'] as String]);
+      if (!_current) return;
+      setState(() => _outcomes = [
+            for (final item in items)
+              (_pick(item['personName']) ?? '', _outcome(answers[item['id']])),
+          ]);
+    } catch (error) {
+      if (mounted && _current) {
+        setState(() => _error = linkRequestFailure(context, error));
+      }
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
+  /// Everybody one relative added, with one yes for all or for some.
+  Widget _groupCard(List<Map<String, dynamic>> items) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final who = _pick(items.first['requesterName']) ??
+        copy(ne: 'एक नातेदार', en: 'A relative');
+    final number = localDigits('${items.length}', nepali: context.usesNepali);
+    final chosen = [
+      for (final item in items)
+        if (!_unticked.contains(item['id'])) item,
+    ];
+    final count = localDigits('${chosen.length}', nepali: context.usesNepali);
+    return Card(
+      key: Key('add-group-${items.first['id']}'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+                copy(
+                    ne: '$who $number जनालाई थप्न चाहनुहुन्छ',
+                    en: '$who wants to add $number people'),
+                style: theme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+                copy(
+                    ne: 'जसलाई चिन्नुहुन्छ, उहाँलाई मात्र छान्नुहोस्।',
+                    en: 'Keep the tick only for people you know are right.'),
+                style: theme.bodyMedium),
+            for (final item in items) ...[
+              const Divider(height: 20),
+              CheckboxListTile(
+                key: Key('add-tick-${item['id']}'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: !_unticked.contains(item['id']),
+                onChanged: _busy
+                    ? null
+                    : (on) => setState(() => on == true
+                        ? _unticked.remove(item['id'])
+                        : _unticked.add(item['id'] as String)),
+                title: Text(_pick(item['personName']) ?? '',
+                    style: theme.titleMedium),
+                subtitle: Text('${_place(item)}\n${_proposalFacts(item)}'),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                    key: Key('add-object-${item['id']}'),
+                    onPressed: _busy ? null : () => _answer(item, false),
+                    child: Text(copy(ne: 'सही होइन', en: 'Not right'))),
+              ),
+            ],
+            const SizedBox(height: 8),
+            FilledButton(
+              key: Key('add-many-${items.first['id']}'),
+              onPressed:
+                  _busy || chosen.isEmpty ? null : () => _confirmSeveral(chosen),
+              child: Text(
+                  chosen.length == items.length
+                      ? copy(
+                          ne: 'सबै $count जना सही छन्',
+                          en: 'All $count are right')
+                      : copy(ne: '$count जना सही छन्', en: '$count right'),
+                  textAlign: TextAlign.center),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _outcomeCard() => Card(
+        key: const Key('add-outcomes'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (index, (name, text)) in _outcomes.indexed) ...[
+                  if (index > 0) const SizedBox(height: 12),
+                  Text(name, style: Theme.of(context).textTheme.titleMedium),
+                  Text(text),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+
   Future<void> _answer(Map<String, dynamic> item, bool confirm) async {
     if (!_current || _busy) return;
     final copy = context.launchText;
@@ -602,6 +800,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       _busy = true;
       _error = null;
       _sent = null;
+      _outcomes = [];
     });
     final yes = await showDialog<bool>(
       context: context,
@@ -815,10 +1014,18 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                         child: Text(_error!,
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)))),
+              if (_outcomes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _outcomeCard(),
+              ],
               if (_toConfirm.isNotEmpty) ...[
                 HeritageHeading(copy(
                     ne: 'तपाईंको पुष्टि पर्खिरहेका', en: 'Waiting for you to confirm')),
-                for (final item in _toConfirm) _proposalCard(item),
+                for (final group in _groups)
+                  if (group.length > 1)
+                    _groupCard(group)
+                  else
+                    _proposalCard(group.single),
               ],
               if (incoming.isNotEmpty) ...[
                 HeritageHeading(

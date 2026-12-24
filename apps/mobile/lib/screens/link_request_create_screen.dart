@@ -9,7 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
-import 'change_request_screen.dart';
+import '../widgets/add_relative.dart';
 import 'link_requests_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -21,6 +21,7 @@ class LinkRequestCreateScreen extends StatefulWidget {
       required this.api,
       required this.ownPersonId,
       this.childFirst = false,
+      this.spouseFirst = false,
       this.codeAccepted = false,
       this.query = ''});
   final GenealogyApiService api;
@@ -31,6 +32,9 @@ class LinkRequestCreateScreen extends StatefulWidget {
 
   /// Open with "My child" already chosen. Ignored outside the tree.
   final bool childFirst;
+
+  /// Start on "my spouse", for somebody who is not in the tree yet.
+  final bool spouseFirst;
 
   /// A family code was just used: say so above the search.
   final bool codeAccepted;
@@ -71,6 +75,8 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     widget.api.sessionChanges.addListener(_changed);
     if (widget.childFirst && widget.ownPersonId != null) {
       _relation = 'CHILD_OF_ME';
+    } else if (widget.spouseFirst && widget.ownPersonId == null) {
+      _relation = 'SPOUSE_OF_ME';
     }
     _codeAccepted = widget.codeAccepted;
     widget.api.capabilities().then((capabilities) {
@@ -327,6 +333,10 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       () => _relation = 'SIBLING_OF_ME'),
                 ],
               ]),
+              if (_relation == 'SPOUSE_OF_ME') ...[
+                const SizedBox(height: 8),
+                const OwnFamilyStays(),
+              ],
               const SizedBox(height: 12),
               TextField(
                   key: const Key('link-search'),
@@ -451,16 +461,12 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     key: const Key('link-add-other'),
                     onPressed: _busy
                         ? null
-                        : () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                                builder: (_) => ChangeRequestScreen(
-                                    personId: own,
-                                    personName: '',
-                                    initialType: _relation == 'CHILD_OF_ME'
-                                        ? 'ADD_CHILD'
-                                        : 'ADD_PARENT',
-                                    apiService: widget.api))),
+                        // The words above promise a choice, so it is asked.
+                        : () => showAddRelative(context,
+                            api: widget.api,
+                            personId: own,
+                            personName: '',
+                            usesApp: false),
                     child: Text(copy(
                         ne: 'विवरण लेखेर थप्नुहोस्', en: 'Write their details'))),
               ],

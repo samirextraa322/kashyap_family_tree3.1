@@ -6,30 +6,39 @@ import '../screens/link_request_create_screen.dart';
 import '../services/genealogy_api_service.dart';
 
 /// "Add parent / child / spouse", then whether that relative uses the app.
-/// Starts from [personId]. With [type] the first question is already answered.
+/// Starts from [personId]. With [type] the first question is already answered,
+/// and with [usesApp] the second. [waitsForId] is one of the member's own
+/// additions still waiting; only somebody new can be added to them.
+/// [knownParents] is how many parents the tree already shows.
 Future<void> showAddRelative(
   BuildContext context, {
   required GenealogyApiService api,
   required String personId,
   required String personName,
   String? type,
+  String? waitsForId,
+  bool? usesApp,
+  int knownParents = 0,
 }) async {
   final picked = await showModalBottomSheet<(String, bool)>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => _AddRelativeSheet(type: type),
+    builder: (_) => _AddRelativeSheet(
+        type: type, usesApp: waitsForId == null ? usesApp : false),
   );
   if (picked == null || !context.mounted) return;
-  final (relative, usesApp) = picked;
-  if (!usesApp) {
+  final (relative, onApp) = picked;
+  if (!onApp) {
     await _open(
         context,
         ChangeRequestScreen(
             personId: personId,
             personName: personName,
             initialType: relative,
+            waitsForId: waitsForId,
+            knownParents: knownParents,
             apiService: api));
     return;
   }
@@ -77,18 +86,40 @@ Future<void> showAddRelative(
   }
 }
 
+/// The worry of somebody who married in, answered in one line.
+class OwnFamilyStays extends StatelessWidget {
+  const OwnFamilyStays({super.key, this.align});
+  final TextAlign? align;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        context.launchText(
+            ne: 'तपाईंको आफ्नो परिवार तपाईंकै रहन्छ।',
+            en: 'Your own family stays yours.'),
+        key: const Key('own-family-stays'),
+        textAlign: align,
+        style: Theme.of(context).textTheme.bodyMedium,
+      );
+}
+
 Future<void> _open(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
 class _AddRelativeSheet extends StatefulWidget {
-  const _AddRelativeSheet({this.type});
+  const _AddRelativeSheet({this.type, this.usesApp});
   final String? type;
+  final bool? usesApp;
   @override
   State<_AddRelativeSheet> createState() => _AddRelativeSheetState();
 }
 
 class _AddRelativeSheetState extends State<_AddRelativeSheet> {
   late String? _type = widget.type;
+
+  /// The second question is left out when its answer is known.
+  void _choose(String type) => widget.usesApp == null
+      ? setState(() => _type = type)
+      : Navigator.pop(context, (type, widget.usesApp!));
 
   @override
   Widget build(BuildContext context) {
@@ -112,18 +143,18 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
               padding: const EdgeInsets.all(8),
               child: Text(
                   _type == null
-                      ? copy(ne: 'कसलाई थप्ने?', en: 'Who do you want to add?')
+                      ? copy(ne: 'उहाँ को हुनुहुन्छ?', en: 'Who are they?')
                       : copy(ne: 'उहाँ एप चलाउनुहुन्छ?', en: 'Do they use the app?'),
                   style: title),
             ),
             if (_type == null) ...[
               row('add-parent', Icons.north, copy(ne: 'अभिभावक', en: 'Parent'),
-                  () => setState(() => _type = 'ADD_PARENT')),
+                  () => _choose('ADD_PARENT')),
               row('add-child', Icons.south, copy(ne: 'सन्तान', en: 'Child'),
-                  () => setState(() => _type = 'ADD_CHILD')),
+                  () => _choose('ADD_CHILD')),
               row('add-spouse', Icons.favorite_border,
                   copy(ne: 'जीवनसाथी', en: 'Spouse'),
-                  () => setState(() => _type = 'ADD_SPOUSE')),
+                  () => _choose('ADD_SPOUSE')),
             ] else ...[
               row(
                   'add-uses-app',

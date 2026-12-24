@@ -37,9 +37,13 @@ Future<void> loadFonts() async {
 
 /// A 320 px phone with text at twice the size.
 Future<void> pumpSmall(WidgetTester tester, Widget home,
-    {required String language, required bool dark, double height = 640}) async {
+    {required String language,
+    required bool dark,
+    double height = 640,
+    double width = 320,
+    double scale = 2}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(320, height);
+  tester.view.physicalSize = Size(width, height);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(RepaintBoundary(
@@ -54,7 +58,7 @@ Future<void> pumpSmall(WidgetTester tester, Widget home,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(2), disableAnimations: true),
+              textScaler: TextScaler.linear(scale), disableAnimations: true),
           child: child!),
       home: home,
     ),
