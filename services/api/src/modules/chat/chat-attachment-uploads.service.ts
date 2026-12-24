@@ -132,8 +132,9 @@ export class ChatAttachmentUploadsService {
 
   /** Step 3: attach a clean, own, same-conversation upload to a new message. */
   async attach(conversationId: string, user: AuthenticatedUser, body: Record<string, unknown>) {
-    allowedFields(body, ['content', 'clientMessageId', 'intentId']);
+    allowedFields(body, ['content', 'clientMessageId', 'intentId', 'replyToMessageId']);
     const content = textField(body.content, 'Message', 4000), clientMessageId = uuid(body.clientMessageId, 'client message'), intentId = uuid(body.intentId, 'upload');
+    const replyToMessageId = body.replyToMessageId === undefined || body.replyToMessageId === null ? null : uuid(body.replyToMessageId, 'reply message');
     let linked = false;
     const result = await this.db.transaction(async client => {
       await this.chat.assertCanPost(conversationId, user, client);
@@ -141,19 +142,19 @@ export class ChatAttachmentUploadsService {
         `SELECT u.*,a.quarantine_status,a.retention_status,a.bucket,a.sha256_checksum FROM chat_attachment_uploads u LEFT JOIN media_assets a ON a.id=u.asset_id
          WHERE u.id=$1 AND u.user_id=$2 AND u.conversation_id=$3 FOR UPDATE OF u`, [intentId, user.id, conversationId])).rows[0];
       if (!intent) throw new NotFoundException('Attachment not available');
-      const prior = (await client.query<{ id: string; message_text: string; asset_id: string | null; sha256_checksum: string | null }>(
-        `SELECT m.id,m.message_text,l.asset_id,a.sha256_checksum FROM chat_messages m LEFT JOIN chat_message_attachments l ON l.message_id=m.id
+      const prior = (await client.query<{ id: string; message_text: string; reply_to_message_id: string | null; asset_id: string | null; sha256_checksum: string | null }>(
+        `SELECT m.id,m.message_text,m.reply_to_message_id,l.asset_id,a.sha256_checksum FROM chat_messages m LEFT JOIN chat_message_attachments l ON l.message_id=m.id
          LEFT JOIN media_assets a ON a.id=l.asset_id
          WHERE m.conversation_id=$1 AND m.sender_id=$2 AND m.client_message_id=$3`, [conversationId, user.id, clientMessageId])).rows[0];
       if (prior) {
         // A client that lost the reply uploads the same file again under a new intent: that is the same message.
         const sameFile = prior.asset_id === intent.asset_id || (prior.sha256_checksum !== null && prior.sha256_checksum === intent.sha256_checksum);
-        if (prior.message_text !== content || !sameFile) throw new ConflictException('An attachment retry must keep the original content and file');
+        if (prior.message_text !== content || (prior.reply_to_message_id ?? null) !== replyToMessageId || !sameFile) throw new ConflictException('An attachment retry must keep the original content and file');
         return { id: prior.id, alreadySent: true };
       }
       if (intent.state !== 'UPLOADED' || !intent.asset_id || intent.bucket !== 'private-chat' || intent.quarantine_status !== 'CLEAN' || intent.retention_status !== 'ACTIVE'
         || intent.created_at.getTime() + ATTACH_WINDOW_HOURS * 3600_000 < Date.now()) throw new ConflictException('Attachment is not ready to send');
-      const message = await this.chat.send(conversationId, user, { content, clientMessageId }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
+      const message = await this.chat.send(conversationId, user, { content, clientMessageId, ...(replyToMessageId ? { replyToMessageId } : {}) }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
       await client.query('INSERT INTO chat_message_attachments(message_id,asset_id) VALUES($1,$2)', [message.id, intent.asset_id]);
       await client.query("UPDATE chat_attachment_uploads SET state='ATTACHED' WHERE id=$1", [intentId]);
       if (this.images && intent.mime_type.startsWith('image/')) await this.images.enqueue(client, intent.asset_id);
