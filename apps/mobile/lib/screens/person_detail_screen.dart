@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/add_relative.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/look/arch_frame.dart';
@@ -438,6 +439,30 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             icon: treeIcon,
             label: treeLabel,
           ),
+      ],
+      if (signedIn) ...[
+        gap,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (type, key, label) in [
+              ('ADD_PARENT', 'parent', copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add parent')),
+              ('ADD_CHILD', 'child', copy(ne: 'सन्तान थप्नुहोस्', en: 'Add child')),
+              ('ADD_SPOUSE', 'spouse', copy(ne: 'जीवनसाथी थप्नुहोस्', en: 'Add spouse')),
+            ])
+              OutlinedButton(
+                key: Key('person-add-$key'),
+                onPressed: () => showAddRelative(context,
+                    api: _api,
+                    personId: p.id,
+                    personName: displayName,
+                    type: type),
+                child: Text(label),
+              ),
+          ],
+        ),
       ],
       if (!isSelf && signedIn) ...[
         gap,

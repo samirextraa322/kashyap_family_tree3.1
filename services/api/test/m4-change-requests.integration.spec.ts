@@ -74,6 +74,17 @@ describe('Milestone 4: Genealogy Change Requests & Concurrency Isolation Integra
     );
     otherUserId = uOtherRes.rows[0].id;
 
+    // Proposals come from members who are in the tree and can see the people they name.
+    for (const id of [requesterId, otherUserId]) {
+      await db.query('INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, $2, $3)', [id, Role.VERIFIED_MEMBER, testBranchId]);
+      const own = await db.query(
+        "INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ('UNKNOWN', 'LIVING', $1, 3, 1) RETURNING id",
+        [testBranchId],
+      );
+      await db.query('UPDATE persons SET is_claimed = TRUE, claimed_user_id = $1 WHERE id = $2', [id, own.rows[0].id]);
+      await db.query('UPDATE user_accounts SET person_id = $1 WHERE id = $2', [own.rows[0].id, id]);
+    }
+
     const u2Res = await db.query(
       "INSERT INTO user_accounts (phone_number, is_phone_verified) VALUES ('" + randPhone() + "', TRUE) RETURNING id",
     );

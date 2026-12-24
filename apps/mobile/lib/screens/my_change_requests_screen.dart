@@ -95,6 +95,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           ne: 'पूरा वि.सं. मिति वा वर्ष मात्र लेख्नुहोस्',
           en: 'Enter the full BS date, or only the year',
         ),
+      'withdrawFailed' => copy(
+          ne: 'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर हेर्नुहोस्।',
+          en: 'That may not have been withdrawn. Refresh to check.',
+        ),
       'resubmitFailed' => copy(
           ne: 'पुनः पेश भएको पुष्टि भएन। स्थिति पुनः लोड गर्नुहोस्।',
           en: 'That may not have been sent. Refresh to check.',
@@ -329,6 +333,62 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     }
   }
 
+  static const _withdrawable = {
+    'SUBMITTED',
+    'PENDING',
+    'CORRECTION_REQUESTED',
+    'RESUBMITTED',
+    'ESCALATED',
+    'CONFLICT_DETECTED',
+  };
+
+  String _status(BuildContext context, Map item) =>
+      item['status'] == 'PENDING' && item['confirmation'] == 'RELATIVE'
+          ? context.launchText(
+              ne: 'नातेदार वा व्यवस्थापकको पुष्टि बाँकी',
+              en: 'Waiting for a relative or an admin')
+          : changeStatusLabel(context, item['status']);
+
+  Future<void> _withdraw() async {
+    final row = _selected;
+    if (!_current || _busy || row == null) return;
+    final copy = context.launchText;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(copy(ne: 'यो अनुरोध फिर्ता लिने?', en: 'Withdraw this request?')),
+        content: Text(copy(
+            ne: 'यसलाई कसैले जाँच्ने छैन।',
+            en: 'Nobody will check it after this.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+          FilledButton(
+              key: const ValueKey('proposal-withdraw-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Withdraw'))),
+        ],
+      ),
+    );
+    if (yes != true || !_current) return;
+    setState(() => _busy = true);
+    var failed = false;
+    try {
+      await widget.api.requestJson(
+          '/change-requests/${Uri.encodeComponent(_id!)}/withdraw',
+          method: 'POST',
+          boundAccountId: _owner);
+    } catch (_) {
+      failed = true;
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    await _load();
+    if (failed && _current) setState(() => _errorKey = 'withdrawFailed');
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -379,7 +439,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                         if ((item['reason']?.toString() ?? '').isNotEmpty)
                           Text(item['reason'].toString()),
                         const SizedBox(height: 8),
-                        SoftPill(changeStatusLabel(context, item['status']),
+                        SoftPill(_status(context, item),
                             background: context.colors.stone),
                       ],
                     ),
@@ -391,7 +451,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           if (row != null) ...[
             Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: SoftPill('${changeTypeLabel(context, row['type'])} · ${changeStatusLabel(context, row['status'])}')),
+                child: SoftPill('${changeTypeLabel(context, row['type'])} · ${_status(context, row)}')),
             if (row['correctionNotes'] is String)
               Text(row['correctionNotes'] as String),
             if (row['reviewNotes'] is String)
@@ -519,6 +579,11 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               Text(copy(
                   ne: 'यो प्रस्ताव प्रकारको संशोधन प्रशासनिक पोर्टलमा समन्वय गर्नुहोस्।',
                   en: 'This kind of request cannot be corrected here. Please ask your family admin.')),
+            if (_withdrawable.contains(row['status']))
+              TextButton(
+                  key: const ValueKey('proposal-withdraw'),
+                  onPressed: _busy ? null : _withdraw,
+                  child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Withdraw request'))),
           ],
         ]));
   }

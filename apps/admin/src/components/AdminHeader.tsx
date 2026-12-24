@@ -37,6 +37,8 @@ function getBreadcrumbs(pathname: string): Crumb[] {
     ];
   }
   if (pathname === '/tree') return [{ label: 'Family records' }, { label: 'Tree' }];
+  if (pathname === '/members') return [{ label: 'Family records' }, { label: 'Members' }];
+  if (pathname === '/removal-requests') return [{ label: 'Family records' }, { label: 'Removal requests' }];
   if (pathname === '/claims') return [{ label: 'Family records' }, { label: 'Claims' }];
   if (pathname === '/change-requests') {
     return [{ label: 'Family records' }, { label: 'Change requests' }];

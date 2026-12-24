@@ -41,6 +41,10 @@ export interface VisualDiffDto {
 }
 
 export interface ChangeRequestDetailDto {
+  /** The requester's waiting addition: who can finish it. */
+  confirmation?: 'RELATIVE' | 'ADMIN';
+  /** Set when a person they can already see looks like the one being added. */
+  similarPersonExists?: boolean;
   id: string;
   type: ChangeRequestType;
   status: ChangeRequestStatus;
