@@ -139,9 +139,13 @@ void main() {
             onEdit: (_) async {},
             onCancel: (_) async {})));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('detail-menu')), findsNothing);
+    // A guest's menu only offers to report the event.
+    await tester.tap(find.byKey(const ValueKey('detail-menu')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Report'), findsOneWidget);
     expect(find.text('Event history'), findsNothing);
     expect(find.text('Edit event'), findsNothing);
+    expect(find.text('Cancel event'), findsNothing);
     expect(find.byKey(const ValueKey('detail-rsvp-GOING')), findsNothing);
   });
   testWidgets(
