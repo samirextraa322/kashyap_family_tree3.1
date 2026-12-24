@@ -125,7 +125,9 @@ class _SignInScreenState extends State<SignInScreen> {
           final copy = context.launchText;
           _error = switch (status) {
             // Never blame the code or the address for a lost connection.
-            _ when isConnectionProblem(error) || (status ?? 0) >= 500 =>
+            _
+                when isConnectionProblem(error) ||
+                    (!resend && (status ?? 0) >= 500) =>
               friendlyError(error, nepali: context.usesNepali),
             429 => copy(
                 ne: 'फेरि प्रयास गर्न केही समय पर्खनुहोस्।',
