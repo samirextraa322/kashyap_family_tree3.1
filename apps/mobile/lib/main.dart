@@ -31,6 +31,7 @@ void main() {
     )))));
     return;
   }
+  unawaited(GenealogyApiService.wakeServer());
   runApp(const KashyapApp());
 }
 

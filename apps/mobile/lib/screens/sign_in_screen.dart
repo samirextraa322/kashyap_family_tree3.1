@@ -46,6 +46,10 @@ class _SignInScreenState extends State<SignInScreen> {
   String? _otpSessionId;
   String? _error;
   bool _busy = false;
+
+  /// The server is taking unusually long, most often because it was asleep.
+  bool _slow = false;
+  Timer? _slowTimer;
   bool _obscurePassword = true;
   bool _obscureNewPassword = true;
   bool _forgotFlow = false;
@@ -135,6 +139,10 @@ class _SignInScreenState extends State<SignInScreen> {
     setState(() {
       _busy = true;
       _error = null;
+    });
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted && _busy) setState(() => _slow = true);
     });
     try {
       if (_step == _SignInStep.password && !resend) {
@@ -261,8 +269,12 @@ class _SignInScreenState extends State<SignInScreen> {
         });
       }
     } finally {
+      _slowTimer?.cancel();
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _slow = false;
+        });
       }
     }
   }
@@ -270,6 +282,7 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _slowTimer?.cancel();
     _destination.dispose();
     _password.dispose();
     _newPassword.dispose();
@@ -841,6 +854,20 @@ class _SignInScreenState extends State<SignInScreen> {
                           _buildOtpFields(context)
                         else
                           _buildDestinationFields(context),
+                        if (_slow)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                copy(
+                                    ne: 'अलि समय लाग्दैछ, एक मिनेटसम्म लाग्न सक्छ। एप खुलै राख्नुहोस्।',
+                                    en: 'This can take up to a minute. Please keep the app open.'),
+                                key: const Key('sign-in-slow'),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
                         if (_error != null)
                           Container(
                             margin: const EdgeInsets.only(top: 14),

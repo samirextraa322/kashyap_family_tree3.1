@@ -60,6 +60,27 @@ class GenealogyApiService {
     }
   }
 
+  DateTime? _lastAnswer;
+
+  /// A server nobody has used for a while sleeps and needs about a minute to
+  /// start. Waiting that long is only right when it may be asleep.
+  Duration get _patience {
+    final last = _lastAnswer;
+    return last == null || DateTime.now().difference(last) > const Duration(minutes: 10)
+        ? const Duration(seconds: 80)
+        : const Duration(seconds: 20);
+  }
+
+  /// Starts a sleeping server while the first page opens. Sends nothing about
+  /// the person, and a failure changes nothing.
+  static Future<void> wakeServer() async {
+    try {
+      await http.get(Uri.parse('$mobileApiBaseUrl/health')).timeout(const Duration(seconds: 80));
+    } catch (_) {
+      // The next real request reports the problem.
+    }
+  }
+
   int _advanceSessionGeneration() {
     _pendingCalendarCreate = null;
     _pendingProfileClaim = null;
@@ -280,7 +301,8 @@ class GenealogyApiService {
     final response = await _client.post(Uri.parse('$baseUrl/auth/native/refresh'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'refreshToken': _refreshToken}),
-    ).timeout(const Duration(seconds: 20));
+    ).timeout(_patience);
+    _lastAnswer = DateTime.now();
     if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
     if (response.statusCode == 401 || response.statusCode == 403) {
       await _clearSession();
@@ -309,7 +331,8 @@ class GenealogyApiService {
       if (body != null) { request.body = body; }
       if (bytes != null) { request.bodyBytes = bytes; }
       // A five-minute recording needs longer than a text message on a slow link.
-      final result = await _client.send(request).timeout(Duration(seconds: bytes == null ? 20 : 90));
+      final result = await _client.send(request).timeout(bytes == null ? _patience : const Duration(seconds: 90));
+      _lastAnswer = DateTime.now();
       return http.Response.fromStream(result).timeout(const Duration(seconds: 20));
     }
     final tokenUsed = _authToken;

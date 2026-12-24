@@ -35,6 +35,38 @@ String _fakeJwt(String sub) {
 }
 
 void main() {
+  testWidgets('a sleeping server gets a minute, and the page says so', (tester) async {
+    final api = GenealogyApiService(
+      sessionStore: MemorySessionStore(),
+      chatOutboxStore: MemoryChatOutboxStore(),
+      client: MockClient((_) async {
+        await Future<void>.delayed(const Duration(seconds: 55));
+        return http.Response(
+            jsonEncode({'accessToken': _fakeJwt('u-1'), 'refreshToken': 'pw-refresh'}), 200);
+      }),
+    );
+    addTearDown(api.dispose);
+    var signedIn = false;
+    await tester.pumpWidget(_wrap(SignInScreen(
+        apiService: api,
+        passwordSignIn: true,
+        onSignedIn: () => signedIn = true,
+        onBrowsePublic: () {})));
+    await tester.enterText(find.byKey(const Key('sign-in-email')), 'maya@example.com');
+    await tester.enterText(find.byKey(const Key('sign-in-password')), 'correct horse');
+    await tester.ensureVisible(find.byKey(const Key('sign-in-submit')));
+    await tester.tap(find.byKey(const Key('sign-in-submit')));
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const Key('sign-in-slow')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byKey(const Key('sign-in-slow')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.textContaining('No connection'), findsNothing);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(signedIn, isTrue);
+  });
+
   testWidgets('password sign-in sends email and password, toggles visibility, and accepts session', (tester) async {
     final store = MemorySessionStore();
     Map<String, dynamic>? sentBody;
