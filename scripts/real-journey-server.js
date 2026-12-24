@@ -76,6 +76,8 @@ async function serve() {
     ALLOW_SIMULATED_NOTIFICATIONS: 'true',
     // Seven people share one address here, and the test should not wait five seconds per notice.
     THROTTLE_LIMIT: '100000',
+    // Off on the test server until it is decided; on here so that it is tried.
+    BIRTHDAY_NOTIFICATIONS_ENABLED: 'true',
     NOTIFICATION_IDLE_INTERVAL_MS: '1000',
     JWT_SECRET: secret(), EMAIL_OTP_HASH_KEY: secret(), ACCESS_INVITE_HASH_KEY: secret(),
     MEDIA_HMAC_SECRET: secret(), MFA_ENCRYPTION_KEY: secret(),
@@ -110,6 +112,15 @@ async function serve() {
     return current.run(request, () => emit.apply(this, arguments));
   };
 
+  // The hourly job that finishes account deletions, so the test can run it.
+  let deletions;
+  const { AccountDeletionService } = require(path.join(api, 'dist/modules/profile/account-deletion.service.js'));
+  const started = AccountDeletionService.prototype.onModuleInit;
+  AccountDeletionService.prototype.onModuleInit = function kept() {
+    deletions = this;
+    return started.call(this);
+  };
+
   const codes = new Map();
   const { CaptureEmailProvider } = require(path.join(api, 'dist/modules/auth/email/email-provider.js'));
   CaptureEmailProvider.prototype.sendCode = async function capture(email, code) {
@@ -140,6 +151,8 @@ async function serve() {
         // As if a minute had passed: the wait before another code.
         const keys = await redis.keys('email:cooldown:*');
         if (keys.length) await redis.del(...keys);
+        await db.query(`UPDATE auth_challenges SET created_at = created_at - INTERVAL '2 minutes'
+                         WHERE action = 'ACCOUNT_DELETION'`);
         return answer(200, {});
       }
       if (url.pathname === '/role') {
@@ -149,6 +162,13 @@ async function serve() {
             WHERE e.email = $1 AND b.code = 'KASKI'`,
           [email, url.searchParams.get('role')]);
         return answer(done.rowCount ? 200 : 404, {});
+      }
+      if (url.pathname === '/grace-over') {
+        await db.query(
+          `UPDATE user_accounts a SET deletion_effective_at = NOW() - INTERVAL '1 second'
+             FROM account_email_identities e
+            WHERE e.user_id = a.id AND e.email = $1 AND a.deletion_effective_at IS NOT NULL`, [email]);
+        return answer(200, await deletions.runDue());
       }
       if (url.pathname === '/branch') {
         return answer(200, (await db.query("SELECT id FROM branches WHERE code = 'KASKI'")).rows[0]);

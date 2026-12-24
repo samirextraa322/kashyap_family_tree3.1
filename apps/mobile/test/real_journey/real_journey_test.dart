@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'account_steps.dart';
+import 'social_steps.dart';
 import 'support.dart';
 import 'tree_steps.dart';
 import 'view_steps.dart';
@@ -18,6 +19,11 @@ void main() {
     await accountSteps();
     await treeSteps();
     await viewSteps();
+    await eventSteps();
+    await chatSteps();
+    await communitySteps();
+    await homeSteps();
+    await leavingSteps();
     expect(problems, isEmpty, reason: problems.join('\n'));
   }, skip: apiUrl.isEmpty ? 'run scripts/real-journey.sh' : false);
 }
