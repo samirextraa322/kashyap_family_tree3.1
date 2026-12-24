@@ -351,8 +351,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 icon: Container(
                   width: 44,
                   height: 44,
-                  decoration: const BoxDecoration(
-                    color: AppTheme.stone,
+                  decoration: BoxDecoration(
+                    color: context.colors.stone,
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
@@ -382,10 +382,10 @@ class _ChatScreenState extends State<ChatScreen> {
               tooltip: locale.refreshIndicatorSemanticLabel,
               onPressed: _busy || _access == SocialAccess.checking ? null : _load,
               style: IconButton.styleFrom(
-                backgroundColor: AppTheme.stone,
+                backgroundColor: context.colors.stone,
                 minimumSize: const Size(48, 48),
               ),
-              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+              icon: Icon(Icons.refresh, color: context.colors.text),
             ),
           ),
         ],
@@ -441,13 +441,13 @@ class _ChatScreenState extends State<ChatScreen> {
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             filled: true,
-                            fillColor: AppTheme.stone,
-                            prefixIcon: const Padding(
-                              padding: EdgeInsets.all(12),
+                            fillColor: context.colors.stone,
+                            prefixIcon: Padding(
+                              padding: const EdgeInsets.all(12),
                               child: AppIcon(
                                 AppGlyph.search,
                                 size: 20,
-                                color: AppTheme.textMuted,
+                                color: context.colors.muted,
                               ),
                             ),
                             hintText: context.launchText(
@@ -464,8 +464,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(25),
-                              borderSide: const BorderSide(
-                                color: AppTheme.sindoor,
+                              borderSide: BorderSide(
+                                color: context.colors.accent,
                                 width: 1.5,
                               ),
                             ),
@@ -487,7 +487,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     for (final conversation in matching) ...[
                       _conversationTile(conversation, locale),
-                      const Divider(height: 1, color: AppTheme.outline),
+                      Divider(height: 1, color: context.colors.outline),
                     ],
                   ],
                 ],
@@ -507,13 +507,13 @@ class _ChatScreenState extends State<ChatScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: AppTheme.softPeach,
+        color: context.colors.softPeach,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, size: 20, color: AppTheme.sindoor),
+          Icon(Icons.error_outline, size: 20, color: context.colors.accent),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -521,7 +521,7 @@ class _ChatScreenState extends State<ChatScreen> {
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
-                  ?.copyWith(color: AppTheme.textDark),
+                  ?.copyWith(color: context.colors.text),
             ),
           ),
         ],
@@ -566,15 +566,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   ? Container(
                       width: 46,
                       height: 46,
-                      decoration: const BoxDecoration(
-                        color: AppTheme.stone,
+                      decoration: BoxDecoration(
+                        color: context.colors.stone,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: const AppIcon(
+                      child: AppIcon(
                         AppGlyph.people,
                         size: 22,
-                        color: AppTheme.textDark,
+                        color: context.colors.text,
                       ),
                     )
                   : MemberAvatar(
@@ -647,7 +647,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     )
                   else if (date == null)
-                    const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+                    Icon(Icons.chevron_right, color: context.colors.muted),
                 ],
               ),
             ],
@@ -1013,14 +1013,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.colors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.outline),
+          border: Border.all(color: context.colors.outline),
         ),
         child: Row(
           children: [
-            const Icon(Icons.event_busy_outlined,
-                size: 20, color: AppTheme.textMuted),
+            Icon(Icons.event_busy_outlined,
+                size: 20, color: context.colors.muted),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1063,10 +1063,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       padding: const EdgeInsets.only(top: 8),
       child: Material(
         key: eventId != null ? ValueKey('chat-event-card-$eventId') : null,
-        color: Colors.white,
+        color: context.colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppTheme.outline),
+          side: BorderSide(color: context.colors.outline),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
@@ -1094,18 +1094,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     Container(
                       width: 40,
                       height: 44,
-                      decoration: const BoxDecoration(
-                        color: AppTheme.softPeach,
-                        borderRadius: BorderRadius.vertical(
+                      decoration: BoxDecoration(
+                        color: context.colors.softPeach,
+                        borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(20),
                           bottom: Radius.circular(10),
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: const AppIcon(
+                      child: AppIcon(
                         AppGlyph.event,
                         size: 20,
-                        color: AppTheme.sindoor,
+                        color: context.colors.accent,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -1116,8 +1116,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ),
                     ),
                     if (eventId != null && eventId.isNotEmpty)
-                      const Icon(Icons.chevron_right,
-                          size: 20, color: AppTheme.textMuted),
+                      Icon(Icons.chevron_right,
+                          size: 20, color: context.colors.muted),
                   ],
                 ),
                 if (solarDate != null) ...[
@@ -1158,8 +1158,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   const SizedBox(height: 8),
                   SoftPill(
                     _eventCardRsvpLabel(context, myRsvp),
-                    background: AppTheme.softPeach,
-                    foreground: AppTheme.sindoor,
+                    background: context.colors.softPeach,
+                    foreground: context.colors.accent,
                   ),
                 ],
               ],
@@ -1295,7 +1295,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       return Text(
         copy(ne: 'सन्देश हटाइयो', en: 'Message removed'),
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: AppTheme.textMuted,
+              color: context.colors.muted,
               fontStyle: FontStyle.italic,
             ),
       );
@@ -1312,7 +1312,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           Text(
             content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppTheme.textDark,
+                  color: context.colors.text,
                   height: 1.44,
                 ),
           ),
@@ -1327,7 +1327,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         else if (m['attachment'] != null)
           TextButton.icon(
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.sindoor,
+              foregroundColor: context.colors.accent,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               minimumSize: const Size(48, 48),
             ),
@@ -1374,7 +1374,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               padding:
                   const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
               decoration: BoxDecoration(
-                color: own ? AppTheme.softPeach : AppTheme.stone,
+                color: own ? context.colors.softPeach : context.colors.stone,
                 borderRadius: BorderRadius.only(
                   topLeft: round,
                   topRight: round,
@@ -1478,7 +1478,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           ),
           padding: const EdgeInsets.fromLTRB(14, 10, 6, 8),
           decoration: BoxDecoration(
-            color: failed ? AppTheme.softPeach : AppTheme.stone,
+            color: failed ? context.colors.softPeach : context.colors.stone,
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(20),
               topRight: Radius.circular(20),
@@ -1486,7 +1486,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               bottomRight: Radius.circular(6),
             ),
             border: Border.all(
-              color: failed ? AppTheme.sindoor : AppTheme.outline,
+              color: failed ? context.colors.accent : context.colors.outline,
               width: failed ? 1.3 : 1,
             ),
           ),
@@ -1499,7 +1499,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ? '${context.launchText(ne: 'आवाज सन्देश', en: 'Voice message')} · ${voiceClock(context, int.parse(row.attachment!['durationSeconds']!))}'
                     : row.content,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppTheme.textDark,
+                      color: context.colors.text,
                     ),
               ),
               const SizedBox(height: 6),
@@ -1508,14 +1508,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   Icon(
                     failed ? Icons.error_outline : Icons.schedule,
                     size: 18,
-                    color: failed ? AppTheme.sindoor : AppTheme.textMuted,
+                    color: failed ? context.colors.accent : context.colors.muted,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       statusText,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: failed ? AppTheme.sindoor : AppTheme.textMuted,
+                            color: failed ? context.colors.accent : context.colors.muted,
                             fontWeight:
                                 failed ? FontWeight.w600 : FontWeight.w400,
                           ),
@@ -1526,16 +1526,16 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => _queuedAction(row, false),
-                    icon: const Icon(Icons.refresh,
-                        size: 20, color: AppTheme.textDark),
+                    icon: Icon(Icons.refresh,
+                        size: 20, color: context.colors.text),
                   ),
                   IconButton(
                     tooltip: outboxLabels['discard'],
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => _queuedAction(row, true),
-                    icon: const Icon(Icons.close,
-                        size: 20, color: AppTheme.textMuted),
+                    icon: Icon(Icons.close,
+                        size: 20, color: context.colors.muted),
                   ),
                 ],
               ),
@@ -1551,9 +1551,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final canSend =
         !_sending && (_text.text.trim().isNotEmpty || _attachment != null);
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppTheme.outline)),
+      decoration: BoxDecoration(
+        color: context.colors.background,
+        border: Border(top: BorderSide(color: context.colors.outline)),
       ),
       child: SafeArea(
         top: false,
@@ -1568,7 +1568,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 tooltip: copy(ne: 'संलग्न फाइल', en: 'Attach file'),
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _sending ? null : _pickAttachment,
-                icon: const Icon(Icons.attach_file, color: AppTheme.textDark),
+                icon: Icon(Icons.attach_file, color: context.colors.text),
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -1579,7 +1579,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   maxLines: 4,
                   decoration: InputDecoration(
                     filled: true,
-                    fillColor: AppTheme.stone,
+                    fillColor: context.colors.stone,
                     counterText: '',
                     hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
                     contentPadding: const EdgeInsets.symmetric(
@@ -1596,8 +1596,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(25),
-                      borderSide: const BorderSide(
-                        color: AppTheme.sindoor,
+                      borderSide: BorderSide(
+                        color: context.colors.accent,
                         width: 1.5,
                       ),
                     ),
@@ -1630,10 +1630,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 tooltip: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send message'),
                 onPressed: canSend ? _send : null,
                 style: IconButton.styleFrom(
-                  backgroundColor: canSend ? AppTheme.sindoor : AppTheme.stone,
-                  disabledBackgroundColor: AppTheme.stone,
+                  backgroundColor: canSend ? AppTheme.sindoor : context.colors.stone,
+                  disabledBackgroundColor: context.colors.stone,
                   foregroundColor: Colors.white,
-                  disabledForegroundColor: AppTheme.textMuted,
+                  disabledForegroundColor: context.colors.muted,
                   minimumSize: const Size(50, 50),
                 ),
                 icon: const Icon(Icons.send_rounded, size: 22),
@@ -1706,13 +1706,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             tooltip:
                 copy(ne: 'भ्वाइस कल सुरु गर्नुहोस्', en: 'Start voice call'),
             onPressed: _callBusy ? null : () => _refreshCall('START', 'VOICE'),
-            icon: const Icon(Icons.call, color: AppTheme.textDark),
+            icon: Icon(Icons.call, color: context.colors.text),
           ),
           IconButton(
             tooltip:
                 copy(ne: 'भिडियो कल सुरु गर्नुहोस्', en: 'Start video call'),
             onPressed: _callBusy ? null : () => _refreshCall('START', 'VIDEO'),
-            icon: const Icon(Icons.videocam, color: AppTheme.textDark),
+            icon: Icon(Icons.videocam, color: context.colors.text),
           ),
         ],
         Padding(
@@ -1723,8 +1723,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             icon: Container(
               width: 44,
               height: 44,
-              decoration: const BoxDecoration(
-                color: AppTheme.stone,
+              decoration: BoxDecoration(
+                color: context.colors.stone,
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
@@ -1786,13 +1786,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppTheme.softPeach,
+                color: context.colors.softPeach,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline,
-                      size: 18, color: AppTheme.sindoor),
+                  Icon(Icons.error_outline,
+                      size: 18, color: context.colors.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1800,7 +1800,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
-                          ?.copyWith(color: AppTheme.textDark),
+                          ?.copyWith(color: context.colors.text),
                     ),
                   ),
                 ],
@@ -1841,13 +1841,13 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               decoration: BoxDecoration(
-                color: AppTheme.stone,
+                color: context.colors.stone,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.attach_file,
-                      size: 18, color: AppTheme.textMuted),
+                  Icon(Icons.attach_file,
+                      size: 18, color: context.colors.muted),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

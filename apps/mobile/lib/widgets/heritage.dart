@@ -18,7 +18,7 @@ class HeritageHeading extends StatelessWidget {
         if (icon != null)
           Padding(
               padding: const EdgeInsets.only(right: 8, top: 3),
-              child: Icon(icon, size: 19, color: AppTheme.saffron)),
+              child: Icon(icon, size: 19, color: context.colors.accent)),
         Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -64,6 +64,18 @@ class HeritageAvatar extends StatelessWidget {
   ];
   static const deceasedColors = (Color(0xFFE6E5E8), Color(0xFF45454D));
 
+  /// The same families of colour for dark: a deep circle with pale letters.
+  static const darkPalette = <(Color, Color)>[
+    (Color(0xFF4A3628), Color(0xFFF2DFCB)),
+    (Color(0xFF2E4228), Color(0xFFD5E8CC)),
+    (Color(0xFF233D52), Color(0xFFCFE3F2)),
+    (Color(0xFF52292E), Color(0xFFF6D5D8)),
+    (Color(0xFF3B2F55), Color(0xFFE2D8F4)),
+    (Color(0xFF1F423C), Color(0xFFCBEAE3)),
+    (Color(0xFF4A3D12), Color(0xFFF3E3A8)),
+  ];
+  static const darkDeceasedColors = (Color(0xFF3A393F), Color(0xFFDCDBE2));
+
   static final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
   static final _spaces = RegExp(r'\s+');
 
@@ -86,18 +98,21 @@ class HeritageAvatar extends StatelessWidget {
   }
 
   /// Not [String.hashCode], which may differ between runs.
-  static (Color, Color) colorsFor(String name, {bool deceased = false}) {
-    if (deceased) return deceasedColors;
+  static (Color, Color) colorsFor(String name,
+      {bool deceased = false, Brightness brightness = Brightness.light}) {
+    final isDark = brightness == Brightness.dark;
+    if (deceased) return isDark ? darkDeceasedColors : deceasedColors;
     var hash = 0;
     for (final rune in name.trim().runes) {
       hash = (hash * 31 + rune) & 0x3fffffff;
     }
-    return palette[hash % palette.length];
+    return (isDark ? darkPalette : palette)[hash % palette.length];
   }
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground) = colorsFor(name, deceased: deceased);
+    final (background, foreground) = colorsFor(name,
+        deceased: deceased, brightness: Theme.of(context).brightness);
     final initials = initialsFor(name);
     final fallback = Center(
         child: initials.isEmpty
@@ -154,7 +169,7 @@ class HeritageEmpty extends StatelessWidget {
       child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
-            Icon(icon, size: 32, color: AppTheme.textMuted),
+            Icon(icon, size: 32, color: context.colors.muted),
             const SizedBox(height: 12),
             Text(message,
                 textAlign: TextAlign.center,
@@ -203,8 +218,8 @@ class HeritageNavigation extends StatelessWidget {
     if (shown.length < 2) return const SizedBox.shrink();
     final position = shown.indexWhere((entry) => entry.tab == selected);
     return Container(
-        decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: AppTheme.outline))),
+        decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.colors.outline))),
         child: NavigationBar(
             selectedIndex: position < 0 ? 0 : position,
             onDestinationSelected: (index) => onSelect(shown[index].tab),
@@ -215,9 +230,9 @@ class HeritageNavigation extends StatelessWidget {
               for (final entry in shown)
                 NavigationDestination(
                     icon: AppIcon(entry.glyph,
-                        size: 25, color: AppTheme.textMuted),
+                        size: 25, color: context.colors.muted),
                     selectedIcon: AppIcon(entry.glyph,
-                        size: 25, color: AppTheme.sindoor),
+                        size: 25, color: context.colors.accent),
                     label: context.launchText(
                         ne: entry.labelNe, en: entry.labelEn)),
             ]));

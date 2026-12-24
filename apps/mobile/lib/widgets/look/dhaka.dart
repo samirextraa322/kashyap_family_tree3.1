@@ -15,14 +15,19 @@ class DhakaRibbon extends StatelessWidget {
           child: SizedBox(
             height: height,
             width: double.infinity,
-            child: const CustomPaint(painter: _DhakaPainter()),
+            child: CustomPaint(
+                painter: _DhakaPainter(
+                    dim: Theme.of(context).brightness == Brightness.dark)),
           ),
         ),
       );
 }
 
 class _DhakaPainter extends CustomPainter {
-  const _DhakaPainter();
+  const _DhakaPainter({this.dim = false});
+
+  /// A light veil so the cloth does not glare on a dark page.
+  final bool dim;
 
   /// One whole diamond from top to bottom.
   static const _repeat = 16;
@@ -70,8 +75,12 @@ class _DhakaPainter extends CustomPainter {
         start = x;
       }
     }
+    if (dim) {
+      canvas.drawRect(
+          Offset.zero & size, Paint()..color = const Color(0x40151110));
+    }
   }
 
   @override
-  bool shouldRepaint(_DhakaPainter oldDelegate) => false;
+  bool shouldRepaint(_DhakaPainter oldDelegate) => oldDelegate.dim != dim;
 }

@@ -41,7 +41,7 @@ class ChatDaySeparator extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
-              color: AppTheme.stone,
+              color: context.colors.stone,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(label, style: Theme.of(context).textTheme.bodySmall),
@@ -82,7 +82,7 @@ Future<void> showChatMessageActions(
             for (final action in actions)
               ListTile(
                 minTileHeight: 56,
-                leading: Icon(action.icon, color: AppTheme.textDark),
+                leading: Icon(action.icon, color: context.colors.text),
                 title: Text(action.label),
                 onTap: () => Navigator.pop(sheetContext, action),
               ),

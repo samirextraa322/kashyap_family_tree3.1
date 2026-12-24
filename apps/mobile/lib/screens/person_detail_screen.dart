@@ -354,7 +354,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         if (deceased) ...[
           const SizedBox(height: 8),
           SoftPill(copy(ne: 'स्मृतिमा', en: 'In loving memory'),
-              background: AppTheme.stone),
+              background: context.colors.stone),
         ],
       ],
     );
@@ -540,8 +540,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   }) {
     final shown = name != null && name.isNotEmpty ? name : unknown;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppTheme.outline)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.colors.outline)),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(vertical: 4),
@@ -554,7 +554,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             deceased: deceased),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-        trailing: const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+        trailing: Icon(Icons.chevron_right, color: context.colors.muted),
         onTap: () {
           Navigator.push(
             context,
@@ -588,22 +588,22 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   Widget _infoRow(String label, String value) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppTheme.outline)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.colors.outline)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(color: AppTheme.textMuted, fontSize: 14),
+            style: TextStyle(color: context.colors.muted, fontSize: 14),
           ),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w600,
               fontSize: 16,
-              color: AppTheme.textDark,
+              color: context.colors.text,
             ),
           ),
         ],

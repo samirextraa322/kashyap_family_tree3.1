@@ -509,7 +509,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
-                ?.copyWith(color: AppTheme.textMuted),
+                ?.copyWith(color: context.colors.muted),
           ),
         ),
       if (_calendar == 'BS' && !_bsApproved)
@@ -625,8 +625,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                             child: LinearProgressIndicator(
                               value: (_step + 1) / _steps,
                               minHeight: 6,
-                              backgroundColor: AppTheme.stone,
-                              color: AppTheme.sindoor,
+                              backgroundColor: context.colors.stone,
+                              color: context.colors.accent,
                               semanticsLabel: progress,
                             ),
                           ),
@@ -644,7 +644,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: AppTheme.softPeach,
+                                color: context.colors.softPeach,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Semantics(
@@ -654,7 +654,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodySmall
-                                      ?.copyWith(color: AppTheme.sindoor),
+                                      ?.copyWith(color: context.colors.accent),
                                 ),
                               ),
                             ),
@@ -691,13 +691,13 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                             TextButton.icon(
                                 key: const Key('onboarding-back'),
                                 style: TextButton.styleFrom(
-                                    foregroundColor: AppTheme.textMuted,
+                                    foregroundColor: context.colors.muted,
                                     minimumSize: const Size.fromHeight(48)),
                                 onPressed: _busy ? null : _back,
-                                icon: const AppIcon(
+                                icon: AppIcon(
                                   AppGlyph.back,
                                   size: 20,
-                                  color: AppTheme.textMuted,
+                                  color: context.colors.muted,
                                 ),
                                 label: Text(copy(ne: 'पछाडि', en: 'Back'))),
                           ],

@@ -703,8 +703,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
       children: [
-        const Icon(Icons.check_circle_outline,
-            size: 64, color: AppTheme.livingGreen),
+        Icon(Icons.check_circle_outline,
+            size: 64, color: context.colors.green),
         const SizedBox(height: 16),
         Semantics(
           liveRegion: true,
@@ -922,12 +922,12 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           child: Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: AppTheme.softPeach,
+                              color: context.colors.softPeach,
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Text(message,
                                 style: theme.bodyMedium
-                                    ?.copyWith(color: AppTheme.sindoor)),
+                                    ?.copyWith(color: context.colors.accent)),
                           ),
                         ),
                       ],

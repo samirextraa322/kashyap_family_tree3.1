@@ -27,7 +27,7 @@ Future<void> showTreePicture(
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: context.colors.sheet,
       builder: (_) => _TreePictureSheet(
           tree: tree,
           treeSize: treeSize,
@@ -103,7 +103,11 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
   String _title(BuildContext context) => context.launchText(
       ne: '${widget.name}को परिवार', en: 'Family of ${widget.name}');
 
-  Widget _picture(BuildContext context) {
+  /// The picture leaves the phone, so it is light whatever the app's mode.
+  Widget _picture() => Theme(
+      data: AppTheme.light, child: Builder(builder: _lightPicture));
+
+  Widget _lightPicture(BuildContext context) {
     // The card grows with the tree, so names stay as sharp as on the screen.
     final width = math.max(360.0, widget.treeSize.width + 32);
     final scale = (width / 360).clamp(1.0, 2.4);
@@ -138,7 +142,7 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
                     style: TextStyle(
                         fontSize: 13 * scale,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.sindoor)),
+                        color: context.colors.accent)),
               ),
             ]),
           ),
@@ -176,14 +180,14 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
                   constraints: BoxConstraints(
                       maxHeight: MediaQuery.sizeOf(context).height * .5),
                   foregroundDecoration: BoxDecoration(
-                    border: Border.all(color: AppTheme.outline),
+                    border: Border.all(color: context.colors.outline),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   clipBehavior: Clip.antiAlias,
                   decoration:
                       BoxDecoration(borderRadius: BorderRadius.circular(20)),
                   child: FittedBox(
-                      fit: BoxFit.scaleDown, child: _picture(context)),
+                      fit: BoxFit.scaleDown, child: _picture()),
                 ),
               ),
             ),
@@ -197,7 +201,7 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
               key: const ValueKey('tree-picture-failed'),
               textAlign: TextAlign.center,
               style:
-                  theme.textTheme.bodySmall?.copyWith(color: AppTheme.sindoor),
+                  theme.textTheme.bodySmall?.copyWith(color: context.colors.accent),
             ),
           ],
           const SizedBox(height: 16),

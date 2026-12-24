@@ -544,7 +544,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
                     alignment: AlignmentDirectional.centerStart,
                     child: SoftPill(
                       _statusLabel(invite),
-                      background: AppTheme.stone,
+                      background: context.colors.stone,
                     ),
                   ),
                   trailing: invite.status == 'issued'

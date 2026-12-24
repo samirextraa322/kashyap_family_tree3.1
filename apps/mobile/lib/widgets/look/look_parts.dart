@@ -10,30 +10,32 @@ class DateTile extends StatelessWidget {
       {super.key,
       required this.day,
       required this.month,
-      this.color = AppTheme.marigoldSoft});
+      this.color});
 
   final String day, month;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Container(
         constraints: const BoxConstraints(minWidth: 54, minHeight: 56),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration:
-            BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
+            BoxDecoration(
+            color: color ?? context.colors.marigoldSoft,
+            borderRadius: BorderRadius.circular(16)),
         child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(day,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 21,
                       height: 1.15,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.textDark)),
+                      color: context.colors.text)),
               Text(month,
-                  style: const TextStyle(
-                      fontSize: 14, height: 1.25, color: AppTheme.textDark)),
+                  style: TextStyle(
+                      fontSize: 14, height: 1.25, color: context.colors.text)),
             ]),
       );
 }
@@ -54,9 +56,9 @@ class InfoLine extends StatelessWidget {
           height: 46,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-              color: AppTheme.softPeach,
+              color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(15)),
-          child: AppIcon(glyph, size: 24, color: AppTheme.sindoor),
+          child: AppIcon(glyph, size: 24, color: context.colors.accent),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -73,22 +75,23 @@ class InfoLine extends StatelessWidget {
 class SoftPill extends StatelessWidget {
   const SoftPill(this.text,
       {super.key,
-      this.background = AppTheme.marigoldSoft,
-      this.foreground = AppTheme.textDark});
+      this.background,
+      this.foreground});
 
   final String text;
-  final Color background, foreground;
+  final Color? background, foreground;
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         decoration: BoxDecoration(
-            color: background, borderRadius: BorderRadius.circular(16)),
+            color: background ?? context.colors.marigoldSoft,
+            borderRadius: BorderRadius.circular(16)),
         child: Text(text,
             style: TextStyle(
                 fontSize: 15,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: foreground)),
+                color: foreground ?? context.colors.text)),
       );
 }

@@ -101,10 +101,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final unread = notice['readAt']==null;
     final subject = notice['subject'];
     final message = notificationMessage(notice, nepali: usesNepali);
-    return Card(color:unread?AppTheme.softPeach:Colors.white,child:ListTile(
+    return Card(color:unread?context.colors.softPeach:context.colors.surface,child:ListTile(
       contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
-      leading:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:unread?Colors.white:AppTheme.stone,borderRadius:BorderRadius.circular(15)),
-        child:AppIcon(AppGlyph.bell,color:unread?AppTheme.sindoor:AppTheme.textMuted,filled:unread)),
+      leading:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:unread?context.colors.surface:context.colors.stone,borderRadius:BorderRadius.circular(15)),
+        child:AppIcon(AppGlyph.bell,color:unread?context.colors.accent:context.colors.muted,filled:unread)),
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         if(subject is String && subject.trim().isNotEmpty) Text(subject.trim(),style:const TextStyle(fontWeight:FontWeight.bold)),
         Text(message,style:TextStyle(fontWeight:unread?FontWeight.w600:FontWeight.normal)),

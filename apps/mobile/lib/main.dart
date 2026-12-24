@@ -14,8 +14,9 @@ import 'screens/sign_in_screen.dart';
 import 'screens/authenticator_screen.dart';
 import 'screens/personal_profile_onboarding.dart';
 import 'localization/launch_copy.dart';
+import 'widgets/appearance.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!isUsableApiEndpoint(mobileApiBaseUrl)) {
     final usesNepali =
@@ -31,8 +32,24 @@ void main() {
     )))));
     return;
   }
-  runApp(const KashyapApp());
+  // Read before the first frame, so a chosen look never flashes the other one.
+  ThemeMode? themeMode;
+  try {
+    themeMode =
+        await _readThemeMode().timeout(const Duration(seconds: 2));
+  } catch (_) {
+    // The app follows the phone and tries again once it is running.
+  }
+  runApp(KashyapApp(initialThemeMode: themeMode));
 }
+
+const _themeKey = 'display_theme';
+
+Future<ThemeMode> _readThemeMode() async =>
+    _themeModeNamed(await SharedPreferencesAsync().getString(_themeKey));
+
+ThemeMode _themeModeNamed(String? name) => ThemeMode.values
+    .firstWhere((mode) => mode.name == name, orElse: () => ThemeMode.system);
 
 class KashyapApp extends StatefulWidget {
   final String? initialToken;
@@ -40,6 +57,9 @@ class KashyapApp extends StatefulWidget {
   final PushInboxEventSource? pushInboxSource;
   final Future<String?> Function()? loadSavedLanguage;
   final Future<void> Function(String languageCode)? saveLanguage;
+  final ThemeMode? initialThemeMode;
+  final Future<String?> Function()? loadSavedTheme;
+  final Future<void> Function(String themeMode)? saveTheme;
   const KashyapApp({
     super.key,
     this.initialToken,
@@ -47,6 +67,9 @@ class KashyapApp extends StatefulWidget {
     this.pushInboxSource,
     this.loadSavedLanguage,
     this.saveLanguage,
+    this.initialThemeMode,
+    this.loadSavedTheme,
+    this.saveTheme,
   });
 
   @override
@@ -63,12 +86,15 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   int _sessionEpoch = 0;
   static const _languageKey = 'display_language';
   Locale? _locale;
+  ThemeMode? _themeMode;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_restoreLanguage());
+    _themeMode = widget.initialThemeMode;
+    if (_themeMode == null) { unawaited(_restoreTheme()); }
     _apiService = widget.apiService ?? GenealogyApiService();
     final firebaseSource = firebasePushConfigured ? FirebasePushSource() : null;
     if (firebaseSource != null) { _push = NativePushLifecycle(_apiService, firebaseSource); }
@@ -130,6 +156,36 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _restoreTheme() async {
+    try {
+      final loader = widget.loadSavedTheme;
+      final mode = loader != null
+          ? _themeModeNamed(await loader())
+          : await _readThemeMode();
+      if (mounted && _themeMode == null) { setState(() => _themeMode = mode); }
+    } catch (_) {
+      // Following the phone remains usable when preferences are unavailable.
+    }
+  }
+
+  void _selectTheme(ThemeMode mode) {
+    setState(() => _themeMode = mode);
+    unawaited(_persistTheme(mode.name));
+  }
+
+  Future<void> _persistTheme(String name) async {
+    try {
+      final saver = widget.saveTheme;
+      if (saver != null) {
+        await saver(name);
+      } else {
+        await SharedPreferencesAsync().setString(_themeKey, name);
+      }
+    } catch (_) {
+      // The in-memory choice continues to work without platform preferences.
+    }
+  }
+
   void _startInboxEvents() {
     if (_pushInbox != null) { unawaited(_pushInbox!.start()); }
   }
@@ -164,7 +220,13 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       onGenerateTitle: (context) =>
           context.launchText(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.theme,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: _themeMode ?? ThemeMode.system,
+      builder: (context, child) => AppearanceScope(
+          mode: _themeMode ?? ThemeMode.system,
+          onSelected: _selectTheme,
+          child: SystemBars(child: child!)),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

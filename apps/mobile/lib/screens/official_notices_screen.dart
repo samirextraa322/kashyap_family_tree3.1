@@ -162,11 +162,11 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                 en: 'Refresh official notices',
               ),
               style: IconButton.styleFrom(
-                backgroundColor: AppTheme.stone,
+                backgroundColor: context.colors.stone,
                 minimumSize: const Size(48, 48),
               ),
               onPressed: _busy || !_sameSession ? null : _load,
-              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+              icon: Icon(Icons.refresh, color: context.colors.text),
             ),
           ),
         ],
@@ -191,7 +191,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.softPeach,
+                      color: context.colors.softPeach,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Semantics(
@@ -201,7 +201,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
-                            ?.copyWith(color: AppTheme.sindoor),
+                            ?.copyWith(color: context.colors.accent),
                       ),
                     ),
                   ),
@@ -240,7 +240,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     margin: const EdgeInsets.only(bottom: 16),
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: AppTheme.stone,
+                      color: context.colors.stone,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Column(
@@ -274,13 +274,13 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                           nepali: context.usesNepali),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    trailing: const Icon(
+                    trailing: Icon(
                       Icons.chevron_right,
-                      color: AppTheme.textMuted,
+                      color: context.colors.muted,
                     ),
                     onTap: _busy ? null : () => _openId(notice.id),
                   ),
-                  const Divider(height: 1, color: AppTheme.outline),
+                  Divider(height: 1, color: context.colors.outline),
                 ],
               ],
             ),

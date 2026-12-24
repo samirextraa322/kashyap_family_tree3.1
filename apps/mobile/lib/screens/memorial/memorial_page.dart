@@ -211,11 +211,11 @@ class _MemorialPageState extends State<MemorialPage> {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.colors.background,
       appBar: AppBar(
         leading: IconButton(
           tooltip: copy(ne: 'पछाडि', en: 'Back'),
-          icon: const AppIcon(AppGlyph.back, size: 24, color: AppTheme.textDark),
+          icon: AppIcon(AppGlyph.back, size: 24, color: context.colors.text),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(copy(ne: 'स्मृति पृष्ठ', en: 'Memorial')),
@@ -310,7 +310,7 @@ class _MemorialLoadingView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(color: AppTheme.sindoor),
+            CircularProgressIndicator(color: context.colors.accent),
             const SizedBox(height: 16),
             Text(
               context.launchText(
@@ -374,7 +374,7 @@ class _MemorialHeader extends StatelessWidget {
             key: const Key('memorial-dates'),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppTheme.textMuted,
+                  color: context.colors.muted,
                 ),
           ),
         ],
@@ -511,7 +511,7 @@ class _DeathTithiCard extends StatelessWidget {
       key: const Key('memorial-tithi-card'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -532,9 +532,9 @@ class _DeathTithiCard extends StatelessWidget {
                     ? copy(ne: 'प्रमाणित', en: 'Verified')
                     : copy(ne: 'अपुष्ट', en: 'Not yet verified'),
                 background:
-                    tithi.verified ? Colors.white : AppTheme.marigoldSoft,
+                    tithi.verified ? context.colors.surface : context.colors.marigoldSoft,
                 foreground:
-                    tithi.verified ? AppTheme.dhakaGreen : AppTheme.marigoldInk,
+                    tithi.verified ? context.colors.green : context.colors.marigoldInk,
               ),
             ],
           ),
@@ -595,7 +595,7 @@ class _MemorialEmptyView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppTheme.stone,
+                  color: context.colors.stone,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Column(
@@ -617,7 +617,7 @@ class _MemorialEmptyView extends StatelessWidget {
                       ),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppTheme.textMuted,
+                            color: context.colors.muted,
                           ),
                     ),
                     if (canPropose) ...[
@@ -674,7 +674,7 @@ class _MemorialStatusView extends StatelessWidget {
                 key: const Key('memorial-status-message'),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppTheme.textMuted,
+                      color: context.colors.muted,
                     ),
               ),
               if (actionLabel != null && onAction != null) ...[

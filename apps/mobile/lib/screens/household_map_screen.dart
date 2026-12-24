@@ -54,7 +54,7 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
       if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला छान्नुहोस्',en:'District filter')),onSubmitted:(_)=>_load()),
       TextButton(onPressed:_load,child:Text(copy(ne:'स्थान छान्नुहोस्',en:'Filter localities'))),
-      if(_points.isNotEmpty)SizedBox(height:260,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points),child:const SizedBox.expand()))),
+      if(_points.isNotEmpty)SizedBox(height:260,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points,context.colors),child:const SizedBox.expand()))),
       if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'कुनै साझा स्थान छैन',en:'No locations shared with you'))),
       ..._points.map((p)=>ListTile(leading:const Icon(Icons.location_on),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate locality')}'))),
       if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),
@@ -64,11 +64,12 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
 }
 class _LocalityPainter extends CustomPainter {
   final List points;
-  _LocalityPainter(this.points);
+  final AppColors colors;
+  _LocalityPainter(this.points,this.colors);
   @override
   void paint(Canvas canvas,Size size){
-    final grid=Paint()..color=AppTheme.outline..strokeWidth=1;
-    canvas.drawRect(Offset.zero&size,Paint()..color=AppTheme.stone);
+    final grid=Paint()..color=colors.outline..strokeWidth=1;
+    canvas.drawRect(Offset.zero&size,Paint()..color=colors.stone);
     for(double x=0;x<size.width;x+=40){canvas.drawLine(Offset(x,0),Offset(x,size.height),grid);}
     for(double y=0;y<size.height;y+=40){canvas.drawLine(Offset(0,y),Offset(size.width,y),grid);}
     final lats=points.map((p)=>(p['approxLatitude'] as num).toDouble()).toList()..sort();
@@ -77,7 +78,7 @@ class _LocalityPainter extends CustomPainter {
     for(final p in points){final at=Offset(20+((p['approxLongitude'] as num)-minLng)/(maxLng-minLng)*(size.width-40),size.height-20-((p['approxLatitude'] as num)-minLat)/(maxLat-minLat)*(size.height-40));canvas.drawCircle(at,9,Paint()..color=AppTheme.sindoor);canvas.drawCircle(at,3,Paint()..color=Colors.white);}
   }
   @override
-  bool shouldRepaint(covariant _LocalityPainter old)=>old.points!=points;
+  bool shouldRepaint(covariant _LocalityPainter old)=>old.points!=points||old.colors!=colors;
 }
 class _HouseholdEditor extends StatefulWidget {
   final GenealogyApiService api;final Map<String,dynamic>? record;

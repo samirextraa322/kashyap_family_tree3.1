@@ -168,7 +168,7 @@ class CommunityPostCard extends StatelessWidget {
     final commentsText = communityNumber(commentsCount, nepali: usesNepali);
 
     return ColoredBox(
-      color: Colors.white,
+      color: context.colors.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
         child: Column(
@@ -187,7 +187,7 @@ class CommunityPostCard extends StatelessWidget {
                       Text(
                         authorTime,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: AppTheme.textMuted,
+                              color: context.colors.muted,
                               fontWeight: FontWeight.w500,
                             ),
                       ),
@@ -218,12 +218,12 @@ class CommunityPostCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Chip(
-                  backgroundColor: AppTheme.marigoldSoft,
+                  backgroundColor: context.colors.marigoldSoft,
                   side: BorderSide.none,
                   label: Text(
                     communityStatusLabel(status, nepali: usesNepali),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppTheme.marigoldInk,
+                          color: context.colors.marigoldInk,
                           fontWeight: FontWeight.w600,
                         ),
                   ),
@@ -287,14 +287,14 @@ class CommunityPostCard extends StatelessWidget {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: AppTheme.stone,
+                          color: context.colors.stone,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.hourglass_top,
-                                size: 18, color: AppTheme.textMuted),
+                            Icon(Icons.hourglass_top,
+                                size: 18, color: context.colors.muted),
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
@@ -315,14 +315,14 @@ class CommunityPostCard extends StatelessWidget {
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.softPeach,
+                              color: context.colors.softPeach,
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.error_outline,
-                                    size: 18, color: AppTheme.sindoor),
+                                Icon(Icons.error_outline,
+                                    size: 18, color: context.colors.accent),
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
@@ -333,7 +333,7 @@ class CommunityPostCard extends StatelessWidget {
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
-                                        ?.copyWith(color: AppTheme.sindoor),
+                                        ?.copyWith(color: context.colors.accent),
                                   ),
                                 ),
                               ],
@@ -344,15 +344,15 @@ class CommunityPostCard extends StatelessWidget {
                             child: OutlinedButton.icon(
                               onPressed: busy ? null : onPlayReel,
                               style: OutlinedButton.styleFrom(
-                                backgroundColor: AppTheme.stone,
+                                backgroundColor: context.colors.stone,
                                 side: BorderSide.none,
                                 minimumSize: const Size(48, 48),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
-                              icon: const Icon(Icons.play_arrow,
-                                  color: AppTheme.sindoor),
+                              icon: Icon(Icons.play_arrow,
+                                  color: context.colors.accent),
                               label: Text(
                                 '${copy(ne: 'भिडियो चलाउनुहोस्', en: 'Play reel')} · ${((post['reel']['durationSeconds'] as num?) ?? 0).ceil()} s',
                               ),
@@ -376,7 +376,7 @@ class CommunityPostCard extends StatelessWidget {
                       key: ValueKey('post-like-${post['id']}'),
                       style: TextButton.styleFrom(
                         foregroundColor:
-                            liked ? AppTheme.sindoor : AppTheme.textMuted,
+                            liked ? context.colors.accent : context.colors.muted,
                         minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
@@ -384,7 +384,7 @@ class CommunityPostCard extends StatelessWidget {
                       icon: Icon(
                         liked ? Icons.favorite : Icons.favorite_border,
                         size: 21,
-                        color: liked ? AppTheme.sindoor : AppTheme.textMuted,
+                        color: liked ? context.colors.accent : context.colors.muted,
                       ),
                       label: Text(likesText),
                     ),
@@ -399,15 +399,15 @@ class CommunityPostCard extends StatelessWidget {
                       child: TextButton.icon(
                         key: ValueKey('post-comments-${post['id']}'),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppTheme.textMuted,
+                          foregroundColor: context.colors.muted,
                           minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         onPressed: onComments,
-                        icon: const AppIcon(
+                        icon: AppIcon(
                           AppGlyph.chat,
                           size: 21,
-                          color: AppTheme.textMuted,
+                          color: context.colors.muted,
                         ),
                         label: Text(commentsText),
                       ),

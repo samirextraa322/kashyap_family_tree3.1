@@ -12,7 +12,7 @@ class LanguageMenu extends StatelessWidget {
   Widget build(BuildContext context) => PopupMenuButton<Locale>(
         tooltip: context.launchText(ne: 'भाषा बदल्नुहोस्', en: 'Change language'),
         constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        icon: const Icon(Icons.language, color: AppTheme.textDark),
+        icon: Icon(Icons.language, color: context.colors.text),
         initialValue: Localizations.localeOf(context),
         onSelected: onSelected,
         itemBuilder: (_) => const [

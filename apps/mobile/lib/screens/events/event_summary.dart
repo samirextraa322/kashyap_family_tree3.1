@@ -36,10 +36,10 @@ class EventSummary extends StatelessWidget {
           key: const ValueKey('detail-cancelled'),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-              color: AppTheme.softPeach,
+              color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
-            const AppIcon(AppGlyph.event, color: AppTheme.sindoor),
+            AppIcon(AppGlyph.event, color: context.colors.accent),
             const SizedBox(width: 12),
             Expanded(
                 child: Text(
@@ -63,14 +63,14 @@ class EventSummary extends StatelessWidget {
           if (countdown != null)
             SoftPill(countdown,
                 key: const ValueKey('detail-countdown'),
-                foreground: AppTheme.marigoldInk),
+                foreground: context.colors.marigoldInk),
         ],
       ),
       if (description is String && description.isNotEmpty) ...[
         const SizedBox(height: 4),
         Text(description,
             style: theme.textTheme.bodyMedium
-                ?.copyWith(color: AppTheme.textMuted)),
+                ?.copyWith(color: context.colors.muted)),
       ],
       const SizedBox(height: 16),
       _whenLine(context, deviceTime),
@@ -92,9 +92,9 @@ class EventSummary extends StatelessWidget {
         height: 46,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-            color: AppTheme.softPeach, borderRadius: BorderRadius.circular(15)),
+            color: context.colors.softPeach, borderRadius: BorderRadius.circular(15)),
         child:
-            const AppIcon(AppGlyph.clock, size: 24, color: AppTheme.sindoor),
+            AppIcon(AppGlyph.clock, size: 24, color: context.colors.accent),
       ),
       const SizedBox(width: 14),
       Expanded(
@@ -134,16 +134,16 @@ class EventReplyButtons extends StatelessWidget {
           label: Text(option.value),
           labelStyle: style?.copyWith(
               color: selected == option.key
-                  ? AppTheme.sindoor
-                  : AppTheme.textDark),
+                  ? context.colors.accent
+                  : context.colors.text),
           side: BorderSide(
               color: selected == option.key
-                  ? AppTheme.sindoor
-                  : AppTheme.outline,
+                  ? context.colors.accent
+                  : context.colors.outline,
               width: 1.5),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           showCheckmark: true,
-          checkmarkColor: AppTheme.sindoor,
+          checkmarkColor: context.colors.accent,
           selected: selected == option.key,
           materialTapTargetSize: MaterialTapTargetSize.padded,
           onSelected: select == null ? null : (_) => select(option.key),

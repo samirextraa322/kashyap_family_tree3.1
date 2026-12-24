@@ -68,8 +68,8 @@ class _NotificationInvite extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.notifications_none,
-                size: 44, color: AppTheme.sindoor),
+            Icon(Icons.notifications_none,
+                size: 44, color: context.colors.accent),
             const SizedBox(height: 14),
             Text(
               copy(

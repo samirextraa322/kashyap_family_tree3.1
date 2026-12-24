@@ -70,7 +70,7 @@ class HomeHeroCard extends StatelessWidget {
         children: [
           Text(label,
               style: theme.textTheme.titleMedium
-                  ?.copyWith(color: AppTheme.sindoor)),
+                  ?.copyWith(color: context.colors.accent)),
           const SizedBox(height: 6),
           Text(title, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 4),
@@ -81,7 +81,7 @@ class HomeHeroCard extends StatelessWidget {
         ]);
     return Container(
       decoration: BoxDecoration(
-          color: AppTheme.stone, borderRadius: BorderRadius.circular(26)),
+          color: context.colors.stone, borderRadius: BorderRadius.circular(26)),
       clipBehavior: Clip.antiAlias,
       padding: EdgeInsets.fromLTRB(20, 18, 16, person == null ? 20 : 0),
       child: person == null

@@ -73,11 +73,11 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                 en: 'Refresh cultural content',
               ),
               style: IconButton.styleFrom(
-                backgroundColor: AppTheme.stone,
+                backgroundColor: context.colors.stone,
                 minimumSize: const Size(48, 48),
               ),
               onPressed: _loading ? null : _load,
-              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+              icon: Icon(Icons.refresh, color: context.colors.text),
             ),
           ),
         ],
@@ -119,7 +119,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppTheme.softPeach,
+                color: context.colors.softPeach,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Semantics(
@@ -129,7 +129,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
-                      ?.copyWith(color: AppTheme.sindoor),
+                      ?.copyWith(color: context.colors.accent),
                 ),
               ),
             ),
@@ -164,7 +164,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: AppTheme.stone,
+                color: context.colors.stone,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(

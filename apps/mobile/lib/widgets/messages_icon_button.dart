@@ -9,10 +9,10 @@ import 'look/app_icon.dart';
 const double ribbonBarHeight = 76;
 
 /// The round grey button behind the icons at the top of a main tab.
-ButtonStyle roundIconStyle([Color background = AppTheme.stone]) =>
+ButtonStyle roundIconStyle(BuildContext context, [Color? background]) =>
     IconButton.styleFrom(
-        backgroundColor: background,
-        foregroundColor: AppTheme.textDark,
+        backgroundColor: background ?? context.colors.stone,
+        foregroundColor: context.colors.text,
         minimumSize: const Size(48, 48));
 
 /// Top-right Messages icon button (48 dp target) with optional unread badge.
@@ -37,7 +37,8 @@ class MessagesIconButton extends StatelessWidget {
             en: 'Messages, $unreadCount unread',
           )
         : label;
-    const chat = AppIcon(AppGlyph.chat, size: 24, color: AppTheme.textDark);
+    final chat =
+        AppIcon(AppGlyph.chat, size: 24, color: context.colors.text);
     final iconWidget = unreadCount > 0
         ? Badge(
             key: const ValueKey('messages-unread-badge'),
@@ -54,7 +55,7 @@ class MessagesIconButton extends StatelessWidget {
         child: IconButton(
           key: const ValueKey('appbar-messages-button'),
           tooltip: label,
-          style: roundIconStyle(),
+          style: roundIconStyle(context),
           onPressed: onPressed,
           icon: iconWidget,
         ),

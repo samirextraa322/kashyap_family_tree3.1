@@ -93,8 +93,8 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
               for (final row in rows ?? <Map<String, dynamic>>[])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const AppIcon(AppGlyph.clock,
-                      color: AppTheme.sindoor),
+                  leading: AppIcon(AppGlyph.clock,
+                      color: context.colors.accent),
                   title: Text(
                       '${copy(ne: 'संस्करण', en: 'Version')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
                   subtitle: row['createdAt'] is String

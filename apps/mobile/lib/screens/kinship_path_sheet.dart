@@ -338,16 +338,16 @@ class _ChainNodeCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isEndpoint ? AppTheme.softPeach : AppTheme.stone,
+          color: isEndpoint ? context.colors.softPeach : context.colors.stone,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
           children: [
             if (hidden)
-              const SizedBox.square(
+              SizedBox.square(
                 dimension: 44,
                 child: Icon(Icons.lock_outline,
-                    color: AppTheme.textMuted, size: 20),
+                    color: context.colors.muted, size: 20),
               )
             else if (shown != null)
               PersonAvatar(
@@ -370,7 +370,7 @@ class _ChainNodeCard extends StatelessWidget {
                     style: theme.bodyLarge?.copyWith(
                       fontWeight:
                           isEndpoint ? FontWeight.w600 : FontWeight.w500,
-                      color: hidden ? AppTheme.textMuted : AppTheme.textDark,
+                      color: hidden ? context.colors.muted : context.colors.text,
                     ),
                   ),
                   if (link != null) Text(link!, style: theme.bodySmall),
@@ -395,7 +395,7 @@ class _Line extends StatelessWidget {
           margin: const EdgeInsets.only(left: 35),
           width: 2,
           height: 18,
-          color: AppTheme.branch,
+          color: context.colors.branch,
         ),
       );
 }

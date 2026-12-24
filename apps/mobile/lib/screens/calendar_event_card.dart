@@ -179,10 +179,10 @@ class CalendarEventCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 4),
-                    _line(const AppIcon(AppGlyph.clock, size: 18, color: AppTheme.sindoor),
+                    _line(AppIcon(AppGlyph.clock, size: 18, color: context.colors.accent),
                         Text(calendarEventDateLine(context, event))),
                     if (location is String && location.isNotEmpty)
-                      _line(const AppIcon(AppGlyph.pin, size: 18, color: AppTheme.sindoor),
+                      _line(AppIcon(AppGlyph.pin, size: 18, color: context.colors.accent),
                           Text('${labels['location']}: $location')),
                     _line(
                         Icon(
@@ -190,15 +190,15 @@ class CalendarEventCard extends StatelessWidget {
                                 ? Icons.lock_outline
                                 : Icons.visibility_outlined,
                             size: 18,
-                            color: AppTheme.textMuted),
+                            color: context.colors.muted),
                         Text(calendarAudienceText(
                             context, event['audienceScope']))),
                     if (cancelled)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(labels['cancelled']!,
-                            style: const TextStyle(
-                                color: AppTheme.sindoor,
+                            style: TextStyle(
+                                color: context.colors.accent,
                                 fontWeight: FontWeight.bold)),
                       ),
                     if (ordinary)

@@ -185,15 +185,15 @@ class EventRosterCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
-                      const AppIcon(AppGlyph.people,
-                          size: 24, color: AppTheme.sindoor),
+                      AppIcon(AppGlyph.people,
+                          size: 24, color: context.colors.accent),
                       const SizedBox(width: 10),
                       Expanded(
                           child: Text(rosterTitle(context, over: over),
                               style: theme.textTheme.titleMedium)),
                       if (data != null)
-                        const Icon(Icons.chevron_right,
-                            color: AppTheme.textMuted),
+                        Icon(Icons.chevron_right,
+                            color: context.colors.muted),
                     ]),
                     const SizedBox(height: 8),
                     if (data != null) ...[
@@ -240,11 +240,11 @@ class RosterHeadCount extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(rosterNumber(context, going),
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 44,
                     height: 1.15,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.sindoor)),
+                    color: context.colors.accent)),
             Text(rosterGoingWords(context, going, over: over),
                 style: Theme.of(context).textTheme.titleMedium),
           ]);

@@ -122,7 +122,7 @@ class SocialMembershipCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -134,13 +134,13 @@ class SocialMembershipCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppTheme.softPeach,
+                  color: context.colors.softPeach,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   pending ? Icons.schedule : Icons.lock_outline,
-                  color: AppTheme.sindoor,
+                  color: context.colors.accent,
                   size: 22,
                 ),
               ),
@@ -187,7 +187,7 @@ class SocialMembershipCard extends StatelessWidget {
               if (!signedOut)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
+                    backgroundColor: context.colors.surface,
                   ),
                   onPressed: () => open(MyClaimsScreen(api: api)),
                   child: Text(context.launchText(

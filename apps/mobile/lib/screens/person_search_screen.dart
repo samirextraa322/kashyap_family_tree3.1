@@ -326,9 +326,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     if (widget.apiService.authToken != null) {
       return IconButton(
           tooltip: copy(ne: 'सूचनाहरू', en: 'Notifications'),
-          style: roundIconStyle(),
-          icon: const AppIcon(AppGlyph.bell,
-              size: 24, color: AppTheme.textDark),
+          style: roundIconStyle(context),
+          icon: AppIcon(AppGlyph.bell,
+              size: 24, color: context.colors.text),
           onPressed: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
@@ -340,7 +340,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     if (widget.onSignIn == null) return null;
     return IconButton(
         tooltip: copy(ne: 'साइन इन', en: 'Sign in'),
-        style: roundIconStyle(),
+        style: roundIconStyle(context),
         onPressed: widget.onSignIn,
         icon: const Icon(Icons.login));
   }
@@ -357,7 +357,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   /// Home has no app bar: the border sits at the very top and the greeting
   /// carries the buttons.
   Widget _homeBody() => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark,
+        value: Theme.of(context).brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+                .copyWith(systemNavigationBarColor: context.colors.background)
+            : SystemUiOverlayStyle.dark,
         child: SafeArea(
           bottom: false,
           child: Column(children: [

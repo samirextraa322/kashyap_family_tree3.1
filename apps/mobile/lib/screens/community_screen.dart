@@ -515,10 +515,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 MaterialLocalizations.of(context).refreshIndicatorSemanticLabel,
             onPressed: _busy || _loading ? null : _load,
             style: IconButton.styleFrom(
-              backgroundColor: AppTheme.stone,
+              backgroundColor: context.colors.stone,
               minimumSize: const Size(48, 48),
             ),
-            icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+            icon: Icon(Icons.refresh, color: context.colors.text),
           ),
           if (widget.messagesAction != null) ...[
             const SizedBox(width: 6),
@@ -539,7 +539,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             child: Tooltip(
               message: compose,
               child: Material(
-                color: AppTheme.stone,
+                color: context.colors.stone,
                 borderRadius: BorderRadius.circular(24),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(24),
@@ -566,7 +566,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           style: Theme.of(context)
                               .textTheme
                               .bodyMedium
-                              ?.copyWith(color: AppTheme.textMuted),
+                              ?.copyWith(color: context.colors.muted),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -665,7 +665,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.dhakaGreen
+                                  color: context.colors.green
                                       .withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(14),
                                 ),
@@ -675,7 +675,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                       .textTheme
                                       .bodySmall
                                       ?.copyWith(
-                                        color: AppTheme.dhakaGreen,
+                                        color: context.colors.green,
                                         fontWeight: FontWeight.w600,
                                       ),
                                 ),
@@ -764,9 +764,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             ),
                           for (var i = 0; i < _posts.length; i++) ...[
                             if (i > 0)
-                              const ColoredBox(
-                                color: AppTheme.stone,
-                                child: SizedBox(
+                              ColoredBox(
+                                color: context.colors.stone,
+                                child: const SizedBox(
                                   height: 8,
                                   width: double.infinity,
                                 ),

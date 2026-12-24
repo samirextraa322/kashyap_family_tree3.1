@@ -464,12 +464,18 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               key: _graphKey,
               padding:
                   const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
-              child: RepaintBoundary(
-                key: _pictureKey,
-                child: CustomPaint(
-                  key: _linesKey,
-                  painter: TreeLinesPainter(links, _linesKey),
-                  child: RepaintBoundary(child: tree),
+              child: Theme(
+                data: _drawLight ? AppTheme.light : Theme.of(context),
+                child: RepaintBoundary(
+                  key: _pictureKey,
+                  child: CustomPaint(
+                    key: _linesKey,
+                    painter: TreeLinesPainter(links, _linesKey,
+                        branch: _drawLight
+                            ? AppColors.light.branch
+                            : context.colors.branch),
+                    child: RepaintBoundary(child: tree),
+                  ),
                 ),
               ),
             ),
@@ -482,8 +488,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           child: IconButton(
             key: const ValueKey('tree-share'),
             style: IconButton.styleFrom(
-              backgroundColor: AppTheme.stone,
-              foregroundColor: AppTheme.textDark,
+              backgroundColor: context.colors.stone,
+              foregroundColor: context.colors.text,
               minimumSize: const Size(48, 48),
             ),
             tooltip: context.launchText(
@@ -503,8 +509,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           padding: const EdgeInsetsDirectional.only(start: 8),
           child: IconButton(
             style: IconButton.styleFrom(
-              backgroundColor: AppTheme.stone,
-              foregroundColor: AppTheme.textDark,
+              backgroundColor: context.colors.stone,
+              foregroundColor: context.colors.text,
               minimumSize: const Size(48, 48),
             ),
             tooltip: tooltip,
@@ -611,6 +617,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   static const _readableScale = .78;
   bool _picturing = false;
 
+  /// The tree is drawn light for the moment its picture is taken.
+  bool _drawLight = false;
+
   Future<void> _sharePicture() async {
     final drawn = _pictureKey.currentContext?.findRenderObject();
     final root = _treeRoot;
@@ -622,9 +631,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     }
     _picturing = true;
     try {
+      // The picture leaves the phone, so it is light whatever the app's mode.
+      if (Theme.of(context).brightness == Brightness.dark) {
+        setState(() => _drawLight = true);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || _expired) return;
+      }
       final size = drawn.size;
       final image = await drawn.toImage(
           pixelRatio: math.min(2.0, 2400 / size.longestSide));
+      if (mounted && _drawLight) setState(() => _drawLight = false);
       if (!mounted || _expired) {
         image.dispose();
         return;
@@ -633,6 +649,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           tree: image, treeSize: size, name: _nodeName(context, root));
     } finally {
       _picturing = false;
+      if (mounted && _drawLight) setState(() => _drawLight = false);
     }
   }
 
@@ -878,7 +895,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       child: Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Material(
-          color: focus ? AppTheme.softPeach : AppTheme.stone,
+          color: focus ? context.colors.softPeach : context.colors.stone,
           borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
