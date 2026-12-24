@@ -20,6 +20,9 @@ class Capabilities {
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
+
+  /// Optional public help email configured on the server; null while not set up.
+  final String? publicHelpEmail;
   const Capabilities({
     this.communityReels = false,
     this.chatCalls = false,
@@ -27,16 +30,22 @@ class Capabilities {
     this.bsConversionApproved = false,
     this.familyCodes = false,
     this.accessInvitesEnforced = false,
+    this.publicHelpEmail,
   });
   static const none = Capabilities();
 
-  factory Capabilities.fromServer(Object? body) => body is Map
-      ? Capabilities(
-          communityReels: communityReelsPermitted && body['communityReels'] == true,
-          chatCalls: chatCallsPermitted && body['chatCalls'] == true,
-          chatVoiceMessages: body['chatVoiceMessages'] == true,
-          bsConversionApproved: body['bsConversionApproved'] == true,
-          familyCodes: body['familyCodes'] == true,
-          accessInvitesEnforced: body['accessInvitesEnforced'] == true)
-      : none;
+  factory Capabilities.fromServer(Object? body) {
+    if (body is! Map) return none;
+    final rawHelp = body['publicHelpEmail'];
+    final help = rawHelp is String && rawHelp.trim().isNotEmpty ? rawHelp.trim() : null;
+    return Capabilities(
+      communityReels: communityReelsPermitted && body['communityReels'] == true,
+      chatCalls: chatCallsPermitted && body['chatCalls'] == true,
+      chatVoiceMessages: body['chatVoiceMessages'] == true,
+      bsConversionApproved: body['bsConversionApproved'] == true,
+      familyCodes: body['familyCodes'] == true,
+      accessInvitesEnforced: body['accessInvitesEnforced'] == true,
+      publicHelpEmail: help,
+    );
+  }
 }

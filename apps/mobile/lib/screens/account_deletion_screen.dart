@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 
 class AccountDeletionScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -15,7 +17,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   final _code = TextEditingController();
   late final GenealogyApiService _api;
   late final int _generation;
-  String? _challenge, _errorKey;
+  String? _challenge, _errorKey, _helpEmail;
   bool _busy = false, _confirmed = false, _expired = false, _completed = false;
   bool get _current => mounted && !_expired && identical(widget.api, _api) &&
     _api.authToken != null && _api.pushSessionGeneration == _generation;
@@ -23,6 +25,15 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   void initState() {
     super.initState(); _api = widget.api; _generation = _api.pushSessionGeneration;
     _api.sessionChanges.addListener(_changed);
+    _loadHelpEmail();
+  }
+  Future<void> _loadHelpEmail() async {
+    try {
+      final caps = await _api.capabilities();
+      if (_current) setState(() => _helpEmail = caps.publicHelpEmail);
+    } catch (_) {
+      // Leave null: the screen says honestly that help email is not set up.
+    }
   }
   void _changed() {
     if (!_current && mounted) {
@@ -65,30 +76,89 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
   @override
   Widget build(BuildContext context) {
     final labels = accountDeletionLabels(nepali: context.usesNepali);
+    final theme = Theme.of(context);
+    final helpEmail = _helpEmail;
+    Widget infoSection(String heading, String body) => Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: context.colors.stone,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(heading, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Text(body, style: theme.textTheme.bodyMedium),
+            ],
+          ),
+        );
     return Scaffold(
-      appBar: AppBar(title: Text(labels['title']!)),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(labels['explanation']!),
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(labels['title']!),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(labels['explanation']!, style: theme.textTheme.bodyLarge),
+        const SizedBox(height: 16),
+        infoSection(labels['deletedHeading']!, labels['deletedBody']!),
+        const SizedBox(height: 12),
+        infoSection(labels['keptHeading']!, labels['keptBody']!),
+        const SizedBox(height: 12),
+        infoSection(
+          labels['helpHeading']!,
+          helpEmail == null
+              ? labels['helpMissing']!
+              : '${labels['helpPrefix']!} $helpEmail',
+        ),
         const SizedBox(height: 20),
-        if (_errorKey != null) Semantics(liveRegion: true, child: Text(labels[_errorKey]!)),
-        if (_busy) const Center(child: CircularProgressIndicator()),
+        if (_errorKey != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: context.colors.softPeach,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                labels[_errorKey]!,
+                style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.accent),
+              ),
+            ),
+          ),
+        if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: Center(child: CircularProgressIndicator())),
         if (_completed) ...[
-          Semantics(liveRegion: true, child: Text(labels['done']!)),
+          Semantics(liveRegion: true, child: Text(labels['done']!, style: theme.textTheme.bodyLarge)),
+          const SizedBox(height: 12),
           TextButton(onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst), child: Text(labels['return']!)),
         ] else if (_current) ...[
           ElevatedButton(key: const Key('deletion-request'), onPressed: _busy ? null : _request, child: Text(labels['request']!)),
           if (_challenge != null) ...[
+            const SizedBox(height: 12),
             TextField(key: const Key('deletion-code'), controller: _code, enabled: !_busy,
               keyboardType: TextInputType.number, obscureText: true, enableSuggestions: false, autocorrect: false,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
               decoration: InputDecoration(labelText: labels['code']), onChanged: (_) => setState(() {})),
-            CheckboxListTile(key: const Key('deletion-confirm'), value: _confirmed, title: Text(labels['confirm']!),
+            const SizedBox(height: 8),
+            CheckboxListTile(key: const Key('deletion-confirm'), contentPadding: EdgeInsets.zero, value: _confirmed, title: Text(labels['confirm']!),
               onChanged: _busy ? null : (value) { if (_current && !_busy) setState(() => _confirmed = value == true); }),
+            const SizedBox(height: 8),
             ElevatedButton(key: const Key('deletion-submit'), onPressed: _busy || !_confirmed || _code.text.length != 6 ? null : _delete,
               child: Text(labels['delete']!)),
           ],
         ],
-      ]),
+        ]),
+      ),
     );
   }
 }

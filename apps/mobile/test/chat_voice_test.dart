@@ -60,6 +60,12 @@ Future<void> _close(WidgetTester tester) async {
 
 Future<void> _tapRecord(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('voice-record')));
+  await tester.pumpAndSettle();
+  // First tap shows the plain microphone notice before Android asks.
+  final ok = find.byKey(const Key('mic-notice-continue'));
+  if (ok.evaluate().isNotEmpty) {
+    await tester.tap(ok);
+  }
   await tester.pump();
   await tester.pump();
 }
