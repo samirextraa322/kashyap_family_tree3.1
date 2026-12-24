@@ -305,6 +305,27 @@ class _FakeBackend {
 }
 
 void main() {
+  test('the weekly question comes from the server, Nepali when English is missing',
+      () async {
+    Object body = {
+      'question': {'id': 'q-1', 'textNepali': 'पहिलो घर कस्तो थियो?', 'textEnglish': null}
+    };
+    final asked = <String>[];
+    final api = _NoSocketApi(client: MockClient((request) async {
+      asked.add(request.url.path);
+      return jsonResponse(body);
+    }));
+
+    final source = ServerElderQuestionSource(api);
+    final question = await source.fetchWeeklyQuestion();
+    expect(asked.single, endsWith('/cultural/content/questions/this-week'));
+    expect(question!.questionNe, 'पहिलो घर कस्तो थियो?');
+    expect(question.questionEn, question.questionNe);
+    body = {'question': null};
+    expect(await source.fetchWeeklyQuestion(), isNull);
+    api.dispose();
+  });
+
   group('Pure builder rules', () {
     test('Needs your reply excludes answered, private, and past events', () {
       final items = buildNeedsReply(

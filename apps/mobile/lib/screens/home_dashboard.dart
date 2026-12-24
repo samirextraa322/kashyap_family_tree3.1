@@ -52,7 +52,7 @@ class HomeDashboard extends StatefulWidget {
   final DateTime Function()? now;
 
   /// Optional source for the weekly "Ask an elder" question.
-  /// Defaults to [UnavailableElderQuestionSource] until the server exists.
+  /// Defaults to this week's question from the server.
   final ElderQuestionSource? elderQuestionSource;
 
   /// Optional store for 30-day tree gap dismissals.
@@ -129,7 +129,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _feed = HomeFeedController(
       api: widget.api,
       elderQuestionSource:
-          widget.elderQuestionSource ?? const UnavailableElderQuestionSource(),
+          widget.elderQuestionSource ?? ServerElderQuestionSource(widget.api),
       treeGapStore: widget.treeGapStore ?? PrefsTreeGapDismissalStore(),
       now: widget.now,
       isScrolledDown: () =>

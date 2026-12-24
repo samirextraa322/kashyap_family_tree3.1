@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/genealogy_api_service.dart';
 
 /// One weekly prompt for "Ask an elder".
-/// No questions are invented in the app; these come from the server endpoint
-/// once it exists.
+/// No questions are invented in the app; these come from the server.
 class ElderQuestion {
   const ElderQuestion({
     required this.id,
@@ -25,16 +25,32 @@ class ElderQuestion {
 }
 
 /// Source contract for fetching this week's "Ask an elder" question.
-/// Connect the real API implementation here when the server endpoint lands.
 abstract class ElderQuestionSource {
   Future<ElderQuestion?> fetchWeeklyQuestion();
 }
 
-/// Default source while the server list of questions does not exist yet.
-/// Always returns null so nothing is shown or invented.
-class UnavailableElderQuestionSource implements ElderQuestionSource {
-  const UnavailableElderQuestionSource();
+/// This week's question from the family's list, which an admin keeps.
+class ServerElderQuestionSource implements ElderQuestionSource {
+  const ServerElderQuestionSource(this.api);
+  final GenealogyApiService api;
 
   @override
-  Future<ElderQuestion?> fetchWeeklyQuestion() async => null;
+  Future<ElderQuestion?> fetchWeeklyQuestion() async {
+    final body = await api.requestJson('/cultural/content/questions/this-week');
+    final question = body is Map ? body['question'] : null;
+    if (question is! Map) return null;
+    final id = question['id'];
+    final nepali = question['textNepali'];
+    final english = question['textEnglish'];
+    if (id is! String || nepali is! String || nepali.trim().isEmpty) {
+      return null;
+    }
+    return ElderQuestion(
+      id: id,
+      questionNe: nepali,
+      // English is optional: the Nepali question is better than none.
+      questionEn:
+          english is String && english.trim().isNotEmpty ? english : nepali,
+    );
+  }
 }
