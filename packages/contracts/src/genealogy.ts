@@ -53,7 +53,8 @@ export interface PersonDetailDto extends PersonSummaryDto {
   deathDateBsOnly?: boolean;
   deathDateLabel?: string;
   deathPlace?: string;
-  gotra: string;
+  /** Null or absent: nobody has recorded it. Never filled in from anyone else. */
+  gotra?: string | null;
   kuldevata?: string;
   moolGhar?: string;
   currentAddress?: string;
@@ -170,7 +171,8 @@ export interface AdminUpdatePersonDto {
   deathDateBs?: string | null;
   deathDateAd?: string | null;
   deathPlace?: string;
-  gotra?: string;
+  /** Null or blank clears it: unknown. */
+  gotra?: string | null;
   kuldevata?: string;
   moolGhar?: string;
   currentAddress?: string;

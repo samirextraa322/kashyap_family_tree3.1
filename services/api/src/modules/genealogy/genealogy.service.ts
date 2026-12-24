@@ -616,7 +616,7 @@ export class GenealogyService {
             death_date_bs: dto.deathDateBs,
             death_date_ad: dto.deathDateAd,
             death_place: dto.deathPlace,
-            gotra: dto.gotra || 'कश्यप',
+            gotra: dto.gotra,
             kuldevata: dto.kuldevata,
             mool_ghar: dto.moolGhar,
             current_address: dto.currentAddress,

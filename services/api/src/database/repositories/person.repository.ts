@@ -21,7 +21,7 @@ export interface PersonRecord {
   death_date_bs?: string;
   death_date_ad?: string;
   death_place?: string;
-  gotra: string;
+  gotra?: string | null;
   kuldevata?: string;
   mool_ghar?: string;
   current_address?: string;
@@ -155,7 +155,7 @@ export class PersonRepository {
           data.death_date_bs || null,
           data.death_date_ad || null,
           data.death_place || null,
-          data.gotra || 'कश्यप',
+          data.gotra?.trim() || null,
           data.kuldevata || null,
           data.mool_ghar || null,
           data.current_address || null,
@@ -241,7 +241,7 @@ export class PersonRepository {
         death_date_bs: data.death_date_bs,
         death_date_ad: data.death_date_ad,
         death_place: data.death_place,
-        gotra: data.gotra,
+        gotra: data.gotra === undefined ? undefined : data.gotra?.trim() || null,
         kuldevata: data.kuldevata,
         mool_ghar: data.mool_ghar,
         current_address: data.current_address,

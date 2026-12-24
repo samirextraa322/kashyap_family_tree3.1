@@ -306,7 +306,7 @@ export class CulturalRulesService {
   /**
    * Gotra Marriage Eligibility Advisory Validator (Open Gate HG-002)
    */
-  async checkMarriageEligibility(person1Gotra: string, person2Gotra: string) {
+  async checkMarriageEligibility(person1Gotra?: string | null, person2Gotra?: string | null) {
     const ruleset = await this.getActiveRuleset(RuleType.MARRIAGE_ELIGIBILITY);
     if (!ruleset) {
       return {
@@ -317,18 +317,27 @@ export class CulturalRulesService {
       };
     }
 
-    const isSameGotra = person1Gotra.trim().toLowerCase() === person2Gotra.trim().toLowerCase();
+    const [first, second] = [person1Gotra, person2Gotra].map((g) => (typeof g === 'string' ? g.trim() : ''));
+    // An unknown gotra is neither the same nor different.
+    if (!first || !second) {
+      return {
+        status: 'UNKNOWN',
+        message: 'The gotra of one or both people is not recorded, so nothing can be said.',
+        isEligible: null,
+      };
+    }
+    const isSameGotra = first.toLowerCase() === second.toLowerCase();
     return {
       status: 'AVAILABLE',
       isEligible: !isSameGotra,
       isSameGotra,
-      gotra1: person1Gotra,
-      gotra2: person2Gotra,
+      gotra1: first,
+      gotra2: second,
       warningMessageNepali: isSameGotra
-        ? 'सगोत्रीय (एउटै कश्यप गोत्र) विवाह परम्परागत धर्मशास्त्र अनुसार निषेधित छ।'
+        ? `सगोत्रीय (एउटै ${first} गोत्र) विवाह परम्परागत धर्मशास्त्र अनुसार निषेधित छ।`
         : undefined,
       warningMessageEnglish: isSameGotra
-        ? 'Same-Gotra (Kashyap) marriage is traditionally prohibited under Hindu Gotra exogamy rules.'
+        ? `Same-Gotra (${first}) marriage is traditionally prohibited under Hindu Gotra exogamy rules.`
         : undefined,
       overrideRequiresElderConsent: isSameGotra,
     };

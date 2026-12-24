@@ -124,6 +124,20 @@ describe('CulturalRulesService (Kinship Engine & Open Gate HG-002 Governance)', 
       expect(check.overrideRequiresElderConsent).toBe(true);
     });
 
+    it('says nothing when a gotra is not recorded', async () => {
+      for (const [one, two] of [[null, 'कश्यप'], ['कश्यप', undefined], [null, null], [' ', ' ']]) {
+        const check = await culturalRulesService.checkMarriageEligibility(one, two);
+        expect(check).toMatchObject({ status: 'UNKNOWN', isEligible: null });
+        expect(check).not.toHaveProperty('isSameGotra');
+      }
+    });
+
+    it('names the gotra it is about', async () => {
+      const check = await culturalRulesService.checkMarriageEligibility('Fictional', 'fictional ');
+      expect(check.warningMessageEnglish).toContain('(Fictional)');
+      expect(check.warningMessageEnglish).not.toContain('Kashyap');
+    });
+
     it('should permit different Gotra marriages without warnings', async () => {
       const check = await culturalRulesService.checkMarriageEligibility('कश्यप', 'वशिष्ठ');
       expect(check.status).toBe('AVAILABLE');

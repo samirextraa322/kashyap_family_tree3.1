@@ -61,8 +61,8 @@ export class CulturalRulesController {
   @Get('marriage/eligibility')
   @ApiOperation({ summary: 'Check same-Gotra marriage eligibility guidance (HG-002)' })
   async checkMarriageEligibility(
-    @Query('gotra1') gotra1: string,
-    @Query('gotra2') gotra2: string,
+    @Query('gotra1') gotra1: string | undefined,
+    @Query('gotra2') gotra2: string | undefined,
   ) {
     return this.culturalRulesService.checkMarriageEligibility(gotra1, gotra2);
   }
