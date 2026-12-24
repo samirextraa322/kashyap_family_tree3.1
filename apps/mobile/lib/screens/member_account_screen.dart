@@ -5,7 +5,6 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/look/dhaka.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/own_profile_avatar.dart';
 import 'profile_privacy_screen.dart';
@@ -368,7 +367,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           bottom: false,
           child: Column(
             children: [
-              const DhakaRibbon(),
+              const SizedBox(height: 4),
               _buildHeader(context, headerTitle),
               Expanded(
                 child: SingleChildScrollView(
@@ -427,7 +426,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         bottom: false,
         child: Column(
           children: [
-            const DhakaRibbon(),
+            const SizedBox(height: 4),
             _buildHeader(context, headerTitle),
             Expanded(
               child: _loadFailed

@@ -56,4 +56,16 @@ void main() {
       for (final entry in _allowed.entries) entry.key: entry.value.$1,
     });
   });
+
+  test('no woven strip across a screen; only pictures made to share have one',
+      () {
+    final screens = Directory('lib/screens')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) =>
+            file.path.endsWith('.dart') &&
+            file.readAsStringSync().contains('DhakaRibbon('))
+        .map((file) => file.path);
+    expect(screens, ['lib/screens/tree_picture_sheet.dart']);
+  });
 }

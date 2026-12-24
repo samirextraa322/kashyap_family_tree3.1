@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 
-/// A fine woven border in the spirit of Dhaka cloth. Decorative and calm: use
-/// it as a thin strip on the five main tabs, never behind text.
+/// A fine woven border in the spirit of Dhaka cloth. Only for pictures
+/// people share or print, never on a screen of the app.
 class DhakaRibbon extends StatelessWidget {
   const DhakaRibbon({super.key, this.height = 10});
 
