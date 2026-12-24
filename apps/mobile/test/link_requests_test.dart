@@ -287,6 +287,21 @@ void main() {
     expect(paths, ['/genealogy/link-requests/r1/accept']);
   });
 
+  testWidgets('a refused newcomer is shown without the advice to confirm',
+      (tester) async {
+    await show(
+        tester,
+        fakeApi(incoming: [
+          linkRequest('r1',
+              side: 'parent',
+              childPersonId: null,
+              childName: 'Ravi Test',
+              status: 'declined')
+        ]));
+    expect(find.text('Ravi Test is your child (biological)'), findsOneWidget);
+    expect(find.textContaining('Confirm only if you know them'), findsNothing);
+  });
+
   testWidgets('a newcomer sees whom they asked before the record opens to them',
       (tester) async {
     await show(
