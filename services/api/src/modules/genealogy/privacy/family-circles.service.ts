@@ -75,6 +75,9 @@ const AROUND_PERSON_SQL = `WITH RECURSIVE ${LINKS},
    WHERE parent_id IN (SELECT id FROM people) AND child_id IN (SELECT id FROM people)
   UNION SELECT 'S', a, b FROM couples WHERE a IN (SELECT id FROM people) AND b IN (SELECT id FROM people)`;
 
+const ALL_LINKS_SQL = `WITH ${LINKS}
+  SELECT 'P' AS kind, parent_id AS a, child_id AS b FROM links UNION SELECT 'S', a, b FROM couples`;
+
 interface LinkRow { kind: 'P' | 'S'; a: string; b: string }
 interface SubjectRow { id: string; profile_visibility: string; deceased: boolean; living_minor: boolean; show_in_family_line: boolean }
 
@@ -123,17 +126,20 @@ export class FamilyCirclesService {
    * The other way round, for notices about one Person: which of these members (by Person id) see them as close
    * family or relatives. One read of the family, however many members are asked about.
    */
-  async viewersOf(personId: string, viewerPersonIds: readonly string[], client?: PoolClient): Promise<Map<string, { circle: FamilyCircle; immediate: boolean }>> {
+  async viewersOf(personId: string, viewerPersonIds: readonly string[], client?: PoolClient,
+    options: { withLine?: boolean } = {}): Promise<Map<string, { circle: FamilyCircle; immediate: boolean }>> {
     const result = new Map<string, { circle: FamilyCircle; immediate: boolean }>();
     if (!viewerPersonIds.length) return result;
     const reach: CircleReach = await this.settings.familyReach(client);
     const subject = (await this.subjects([personId], client)).get(personId);
     if (!subject) return result;
-    const graph = graphOf((await this.db.query<LinkRow>(
-      AROUND_PERSON_SQL, [personId, 2 * reach.relativesGenerations + 2], client)).rows);
+    // The family line reaches any distance, so it needs every link.
+    const graph = graphOf((options.withLine
+      ? await this.db.query<LinkRow>(ALL_LINKS_SQL, [], client)
+      : await this.db.query<LinkRow>(AROUND_PERSON_SQL, [personId, 2 * reach.relativesGenerations + 2], client)).rows);
     const nearest = new Set([...graph.parentsOf(personId), ...graph.childrenOf(personId), ...graph.spousesOf(personId)]);
     for (const viewer of new Set(viewerPersonIds)) {
-      const circle = circleSeen(classifyCircles(viewer, graph, reach, { withLine: false }).get(personId), subject);
+      const circle = circleSeen(classifyCircles(viewer, graph, reach, { withLine: options.withLine === true }).get(personId), subject);
       if (circle) result.set(viewer, { circle, immediate: nearest.has(viewer) });
     }
     return result;

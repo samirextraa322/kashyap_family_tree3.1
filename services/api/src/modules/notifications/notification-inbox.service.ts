@@ -4,16 +4,18 @@ import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility, syncLateClaimerCalendarInbox } from '../calendar/calendar-eligibility';
-import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone } from '../calendar';
+import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoticeStillValid, eventManageability, validateViewerTimeZone,
+  REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid } from '../calendar';
+import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
 import { communityNoticeEligibility } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
 
-type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY';
+type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
 type Preference = 'inAppEnabled' | 'workflowEnabled' | 'chatEnabled' | 'familyEventsEnabled';
-const destinations: Record<Category, string> = { WORKFLOW: '/claims', CHAT: '/chat', EVENT: '/calendar', BROADCAST: '/broadcasts', BIRTHDAY: '/calendar' };
+const destinations: Record<Category, string> = { WORKFLOW: '/claims', CHAT: '/chat', EVENT: '/calendar', BROADCAST: '/broadcasts', BIRTHDAY: '/calendar', REMEMBRANCE: '/calendar' };
 
 function linkRequestInboxMessage(action: string): string {
   switch (action) {
@@ -90,6 +92,7 @@ export type ReceiptAppState='foreground'|'background'|'opened';
 export type DeliveryTarget =
   | { kind: 'chat'; id: string }
   | { kind: 'event'; id: string }
+  | { kind: 'remembrance'; id: string }
   | { kind: 'familyConnections' }
   | { kind: 'myRequests' }
   | { kind: 'inbox' };
@@ -109,6 +112,7 @@ export class NotificationInboxService {
   constructor(
     private readonly db: DatabaseService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   private classify(action: string, newValue?: Record<string, unknown> | null): { category: Category; destination: string; message: string } | null {
@@ -118,6 +122,13 @@ export class NotificationInboxService {
     };
     if (action === 'COMMUNITY_POST_MODERATED') return {category:'WORKFLOW',destination:'/community',message:'समुदाय पोस्टको समीक्षा अपडेट उपलब्ध छ। (A community post review update is available)'};
     if (action === BIRTHDAY_ACTION) return { category: 'BIRTHDAY', destination: destinations.BIRTHDAY, message: BIRTHDAY_MESSAGE };
+    if (isRemembranceAction(action)) return {
+      category: 'REMEMBRANCE', destination: destinations.REMEMBRANCE,
+      message: action === 'REMEMBRANCE_ASK'
+        ? 'यो वर्ष श्राद्ध कहिले हो? पण्डितलाई सोधेर दिन लेख्नुहोस्। (When is the shraddha this year? Ask your pandit, then enter the day.)'
+        : action === 'REMEMBRANCE_CHANGED' ? 'सम्झनाको दिनको विवरण बदलिएको छ। (The remembrance day has changed)'
+        : REMEMBRANCE_MESSAGE,
+    };
     if (action === 'CHAT_MESSAGE_CREATED') return {
       category: 'CHAT', destination: destinations.CHAT,
       message: chatNoticeMessage(newValue),
@@ -171,6 +182,7 @@ export class NotificationInboxService {
     (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
       JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
       WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()})) AND
+    (n.category <> 'REMEMBRANCE' OR ${remembranceNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
     (n.category <> 'BIRTHDAY' OR ${birthdayNoticeStillValid('n.outbox_id', 'n.recipient_user_id')}) AND
     (n.category <> 'EVENT' OR EXISTS(
       SELECT 1 FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
@@ -217,6 +229,8 @@ export class NotificationInboxService {
           AND ${broadcastEligibility()}
       ) END AS broadcast_id,
       CASE WHEN n.category='BIRTHDAY' THEN ${birthdayNoticePersonId('n.outbox_id', 'n.recipient_user_id')} END AS birthday_person_id,
+      CASE WHEN n.category='REMEMBRANCE' THEN (SELECT sr.person_id FROM shraddha_notice_recipients sr
+        WHERE sr.outbox_id=n.outbox_id AND sr.user_id=n.recipient_user_id) END AS remembrance_person_id,
       ev.calendar_event_id,
       ev.rsvp_actor_id,
       ev.rsvp_response,
@@ -250,6 +264,7 @@ export class NotificationInboxService {
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
       .map(r => r.rsvp_actor_id as string);
     const rsvpNames = rsvpActorIds.length ? await memberNames(this.db, rsvpActorIds, userId) : new Map<string, MemberName>();
+    const remembered = await this.remembranceNames(userId, pageRows.flatMap(r => r.remembrance_person_id ?? []));
     const items = pageRows.map(r=>{
       const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
         ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
@@ -261,11 +276,30 @@ export class NotificationInboxService {
         ...(r.category==='BROADCAST'&&r.broadcast_id ? {broadcastId:r.broadcast_id} : {}),
         ...(r.category==='EVENT'&&r.calendar_event_id ? {calendarEventId:r.calendar_event_id} : {}),
         // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
-        ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {})};
+        ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {}),
+        // Named only while this member still sees the person.
+        ...(remembered.get(r.remembrance_person_id) ?? {})};
     });
     const last = rows.rows[number-1];
     return {items,unreadCount:count.rows[0].count,
       nextCursor:rows.rows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
+  }
+
+  private async remembranceNames(userId: string, personIds: string[]) {
+    const found = new Map<string, { personId: string; subject?: string; subjectNe?: string; subjectEn?: string }>();
+    if (!personIds.length || !this.circles) return found;
+    const me = (await this.db.query<{ person_id: string | null }>('SELECT person_id FROM user_accounts WHERE id=$1', [userId])).rows[0]?.person_id;
+    if (!me) return found;
+    const seen = (await this.circles.forPerson(me, true)).seen;
+    const ids = [...new Set(personIds)].filter((id) => seen.has(id));
+    if (!ids.length) return found;
+    const names = (await this.db.query<{ person_id: string; language: string; full_name: string }>(
+      'SELECT person_id,language,full_name FROM person_names WHERE person_id=ANY($1::uuid[]) ORDER BY person_id,is_primary DESC,id', [ids])).rows;
+    for (const id of ids) {
+      const of = (language?: string) => names.find((n) => n.person_id === id && (!language || n.language === language))?.full_name;
+      found.set(id, { personId: id, subject: of(), subjectNe: of('ne') ?? of(), subjectEn: of('en') ?? of() });
+    }
+    return found;
   }
 
   async markRead(userId:string,id:string) {
@@ -353,6 +387,12 @@ export class NotificationInboxService {
       );
       const event = eventRes.rows[0];
       return event ? { kind: 'event', id: event.event_id } : { kind: 'inbox' };
+    }
+    if (isRemembranceAction(action)) {
+      const person = await this.db.query<{ person_id: string }>(
+        `SELECT person_id FROM shraddha_notice_recipients WHERE outbox_id=$1 AND user_id=$2 AND ${remembranceNoticeStillValid('$1', '$2')}`,
+        [row.outbox_id, userId]);
+      return person.rows[0] ? { kind: 'remembrance', id: person.rows[0].person_id } : { kind: 'inbox' };
     }
     if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM') {
       return { kind: 'familyConnections' };
