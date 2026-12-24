@@ -614,7 +614,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_relationship(request)),
-              if (selfReported)
+              // Advice for whoever is about to confirm, not for a finished one.
+              if (selfReported && canConfirm)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(_selfReportedNote(),

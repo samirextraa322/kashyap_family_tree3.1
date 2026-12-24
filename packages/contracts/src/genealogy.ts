@@ -38,6 +38,8 @@ export interface PersonSummaryDto {
 }
 
 export interface PersonDetailDto extends PersonSummaryDto {
+  /** `branchName` is the Nepali name; this is the English one. */
+  branchNameEnglish?: string;
   names: PersonNameDto[];
   birthDateBs?: string;
   birthDateAd?: string;

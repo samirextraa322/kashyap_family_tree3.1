@@ -664,9 +664,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       }
       const userRes = await this.db.query('SELECT phone_number FROM user_accounts WHERE id = $1', [userId]);
       const phone = userRes.rows[0]?.phone_number;
-      if (!phone) {
-        throw new Error(`User account ${userId} does not have a phone number for SMS delivery`);
-      }
+      // Someone who signed up with email has no number: nothing to send, and nothing to retry.
+      if (!phone) return { status: 'SKIPPED', reason: 'No phone number' };
       // Recipient lookup may have waited on the database after the prior check.
       await this.requireDeliveryLease(dispatchId, leaseOwner);
       const result = await this.smsProvider.sendNotification(phone, payload.message);

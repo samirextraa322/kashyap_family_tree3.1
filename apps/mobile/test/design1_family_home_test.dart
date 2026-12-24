@@ -207,6 +207,36 @@ Future<void> _finish(WidgetTester tester) async {
 double _y(WidgetTester tester, Finder finder) => tester.getTopLeft(finder).dy;
 
 void main() {
+  testWidgets('a birthday shows the name in the chosen language', (tester) async {
+    final date = nepalTodayDate().add(const Duration(days: 2));
+    final item = parseUpcomingBirthdays({
+      'enabled': true,
+      'items': [
+        {
+          'personId': 'p1',
+          'date': date.toIso8601String().substring(0, 10),
+          'displayName': 'जमुना नमुना',
+          'displayNameNepali': 'जमुना नमुना',
+          'displayNameEnglish': 'Jamuna Namuna',
+        }
+      ],
+    }).items.single;
+    for (final language in ['en', 'ne']) {
+      late String title;
+      await tester.pumpWidget(Localizations(
+        locale: Locale(language),
+        delegates: const [
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        child: Builder(builder: (context) {
+          title = item.displayTitle(context);
+          return const SizedBox();
+        }),
+      ));
+      expect(title, language == 'en' ? 'Jamuna Namuna' : 'जमुना नमुना');
+    }
+  });
+
   testWidgets('tabs are in order and each opens its own page', (tester) async {
     final api = _Backend().api();
     await tester.pumpWidget(_app(PersonSearchScreen(apiService: api)));
