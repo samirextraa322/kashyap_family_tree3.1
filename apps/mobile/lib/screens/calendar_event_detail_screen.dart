@@ -16,6 +16,7 @@ import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 import 'chat_screen.dart';
 import 'event_card_preview_sheet.dart';
+import 'events/answer_for_sheet.dart';
 import 'events/calendar_event_history_screen.dart';
 import 'events/event_roster.dart';
 import 'events/event_roster_screen.dart';
@@ -26,12 +27,16 @@ class CalendarEventDetailScreen extends StatefulWidget {
   final GenealogyApiService api;
   final String eventId;
   final Future<void> Function(Map<String, dynamic>)? onEdit, onCancel;
+  final bool openAnswerFor;
+  final String? focusPersonId;
   const CalendarEventDetailScreen(
       {super.key,
       required this.api,
       required this.eventId,
       this.onEdit,
-      this.onCancel});
+      this.onCancel,
+      this.openAnswerFor = false,
+      this.focusPersonId});
   @override
   State<CalendarEventDetailScreen> createState() =>
       _CalendarEventDetailScreenState();
@@ -54,6 +59,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
 
   /// True once the photo has scrolled under the app bar.
   bool _pastPhoto = false;
+  bool _autoOpenedAnswerFor = false;
 
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
@@ -132,6 +138,18 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       if (event['canManage'] == true && event['recurrenceRuleId'] == null) {
         unawaited(_loadRoster());
       }
+      if (widget.openAnswerFor &&
+          !_autoOpenedAnswerFor &&
+          event['lifecycleState'] != 'CANCELLED' &&
+          !calendarEventIsOver(event) &&
+          parseProxyTargets(event).isNotEmpty) {
+        _autoOpenedAnswerFor = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && checkCalendarSession()) {
+            unawaited(_openAnswerFor(focusPersonId: widget.focusPersonId));
+          }
+        });
+      }
     } catch (_) {
       final saved = await widget.api.lastSeen.get(key);
       if (checkCalendarSession() && epoch == _epoch) {
@@ -190,7 +208,146 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     if (_busy || event == null || !checkCalendarSession()) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => EventRosterScreen(api: widget.api, event: event)));
-    if (mounted && checkCalendarSession()) await _loadRoster();
+    if (mounted && checkCalendarSession()) {
+      await _load();
+    }
+  }
+
+  Future<({
+    List<ProxyTarget> targets,
+    int total,
+    bool over,
+    bool cancelled,
+    String? notice,
+    bool isError,
+  })> _answerFor(String personId, String response) async {
+    final beforeVersion = _event?['version'];
+    final current = _event;
+    if (current != null) {
+      final cancelled = current['lifecycleState'] == 'CANCELLED';
+      final over = calendarEventIsOver(current);
+      if (cancelled || over) {
+        final targets = parseProxyTargets(current);
+        return (
+          targets: targets,
+          total: parseProxyTargetsTotal(current, targets),
+          over: over,
+          cancelled: cancelled,
+          notice: null,
+          isError: cancelled,
+        );
+      }
+    }
+    try {
+      await widget.api.rsvpEvent(
+        widget.eventId,
+        response,
+        onBehalfOfPersonId: personId,
+      );
+      if (!mounted || !checkCalendarSession()) {
+        return (
+          targets: const <ProxyTarget>[],
+          total: 0,
+          over: false,
+          cancelled: false,
+          notice: null,
+          isError: false,
+        );
+      }
+      final updated = await widget.api.getCalendarEvent(widget.eventId);
+      if (!mounted || !checkCalendarSession()) {
+        return (
+          targets: const <ProxyTarget>[],
+          total: 0,
+          over: false,
+          cancelled: false,
+          notice: null,
+          isError: false,
+        );
+      }
+      setState(() {
+        _event = updated;
+        _staleAt = null;
+      });
+      if (updated['canManage'] == true && updated['recurrenceRuleId'] == null) {
+        unawaited(_loadRoster());
+      }
+      final targets = parseProxyTargets(updated);
+      final total = parseProxyTargetsTotal(updated, targets);
+      final changed = beforeVersion != null &&
+          updated['version'] != null &&
+          updated['version'] != beforeVersion;
+      final copy = context.launchText;
+      return (
+        targets: targets,
+        total: total,
+        over: calendarEventIsOver(updated),
+        cancelled: updated['lifecycleState'] == 'CANCELLED',
+        notice: changed
+            ? copy(
+                ne: 'जवाफ सुरक्षित भयो। यो कार्यक्रम बदलियो, नयाँ विवरण देखाइएको छ।',
+                en: 'Saved. This event changed; showing the latest details.',
+              )
+            : copy(ne: 'सुरक्षित भयो', en: 'Saved'),
+        isError: false,
+      );
+    } catch (error) {
+      String? notice;
+      if (mounted) {
+        notice = proxyRsvpErrorMessage(context, error);
+      }
+      if (!isConnectionProblem(error) && mounted && checkCalendarSession()) {
+        try {
+          final refreshed = await widget.api.getCalendarEvent(widget.eventId);
+          if (mounted && checkCalendarSession()) {
+            setState(() {
+              _event = refreshed;
+              _staleAt = null;
+            });
+            if (refreshed['canManage'] == true &&
+                refreshed['recurrenceRuleId'] == null) {
+              unawaited(_loadRoster());
+            }
+          }
+        } catch (_) {}
+      }
+      final latest = _event;
+      final targets =
+          latest != null ? parseProxyTargets(latest) : const <ProxyTarget>[];
+      return (
+        targets: targets,
+        total: latest != null ? parseProxyTargetsTotal(latest, targets) : 0,
+        over: latest != null && calendarEventIsOver(latest),
+        cancelled: latest?['lifecycleState'] == 'CANCELLED',
+        notice: notice,
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _openAnswerFor({String? focusPersonId}) async {
+    final event = _event;
+    if (event == null || !checkCalendarSession()) return;
+    final targets = parseProxyTargets(event);
+    final total = parseProxyTargetsTotal(event, targets);
+    if (targets.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AnswerForSheet(
+        api: widget.api,
+        targets: targets,
+        total: total,
+        focusPersonId: focusPersonId,
+        over: calendarEventIsOver(event),
+        cancelled: event['lifecycleState'] == 'CANCELLED',
+        onAnswer: _answerFor,
+        onOpenRoster: event['canManage'] == true &&
+                event['recurrenceRuleId'] == null
+            ? _openRoster
+            : null,
+      ),
+    );
   }
 
   Future<void> _rsvp(String response) async {
@@ -487,9 +644,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 key: shareKey,
                 tooltip: shareLabel,
                 style: IconButton.styleFrom(
+                    backgroundColor: context.colors.stone,
                     minimumSize: const Size(52, 52),
-                    side:
-                        BorderSide(color: context.colors.outline, width: 1.5)),
+                    side: BorderSide.none),
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],
@@ -521,7 +678,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       TextButton.icon(
           onPressed: _busy ? null : _load,
           icon: const Icon(Icons.refresh),
-          label: Text(context.launchText(ne: 'पुनः प्रयास', en: 'Retry'))),
+          label: Text(context.launchText(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
     ];
   }
 
@@ -549,6 +706,10 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final cancelled = event['lifecycleState'] == 'CANCELLED';
     final scope = event['audienceScope'];
     final counts = event['rsvpCounts'];
+    final proxyTargets = parseProxyTargets(event);
+    final proxyTotal = parseProxyTargetsTotal(event, proxyTargets);
+    final ownProxyNote = proxiedOwnReplyNote(context, event);
+    final over = calendarEventIsOver(event);
     // A private event with nobody invited has nothing to list.
     final showRoster = _rosterAsked &&
         !(scope == 'PRIVATE' && (_roster == null || _roster!.total == 0));
@@ -562,17 +723,35 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               if (!_busy) await _load();
             }),
       EventSummary(event: event),
-      if (!cancelled && scope != 'PRIVATE' && !calendarEventIsOver(event)) ...[
+      if (!cancelled && scope != 'PRIVATE' && !over) ...[
         const SizedBox(height: 18),
         EventReplyButtons(
             selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),
+        if (ownProxyNote != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            ownProxyNote,
+            key: const ValueKey('detail-own-proxy-note'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: context.colors.muted,
+            ),
+          ),
+        ],
+      ],
+      if (!cancelled && !over && proxyTargets.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        AnswerForRow(
+          targets: proxyTargets,
+          total: proxyTotal,
+          onTap: _busy ? null : _openAnswerFor,
+        ),
       ],
       if (showRoster) ...[
         const SizedBox(height: 14),
         EventRosterCard(
           roster: _roster,
           failed: _rosterFailed,
-          over: cancelled || calendarEventIsOver(event),
+          over: cancelled || over,
           onOpen: _openRoster,
           onRetry: _loadRoster,
         ),

@@ -45,6 +45,8 @@ class MessagesIconButton extends StatelessWidget {
           )
         : chat;
     return Semantics(
+      // Its own item for a screen reader, not part of the text around it.
+      container: true,
       label: semanticsLabel,
       button: true,
       onTap: onPressed,

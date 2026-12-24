@@ -1338,11 +1338,38 @@ class GenealogyApiService {
               '$baseUrl/genealogy/people/${Uri.encodeComponent(personId)}/photo'),
           boundAccountId: owner);
 
-  Future<void> rsvpEvent(String eventId, String response) async {
-    final result = await _send('POST', Uri.parse('$baseUrl/calendar/events/$eventId/rsvp'),
-      body: json.encode({'response': response}));
+  Future<void> rsvpEvent(
+    String eventId,
+    String response, {
+    String? onBehalfOfPersonId,
+  }) async {
+    final payload = <String, dynamic>{
+      'response': response,
+      if (onBehalfOfPersonId != null) 'onBehalfOfPersonId': onBehalfOfPersonId,
+    };
+    final result = await _send(
+      'POST',
+      Uri.parse('$baseUrl/calendar/events/${Uri.encodeComponent(eventId)}/rsvp'),
+      body: json.encode(payload),
+      boundAccountId: chatAccountId,
+    );
     if (result.statusCode != 200 && result.statusCode != 201) {
-      throw Exception('RSVP failed (${result.statusCode})');
+      String message = 'RSVP failed (${result.statusCode})';
+      String? errorCode;
+      try {
+        final decoded = json.decode(result.body);
+        if (decoded is Map) {
+          final rawMsg = decoded['message'];
+          if (rawMsg is String && rawMsg.trim().isNotEmpty) {
+            message = rawMsg.trim();
+          }
+          final rawCode = decoded['errorCode'];
+          if (rawCode is String && rawCode.trim().isNotEmpty) {
+            errorCode = rawCode.trim();
+          }
+        }
+      } catch (_) {}
+      throw ApiRequestException(result.statusCode, message, errorCode: errorCode);
     }
   }
 

@@ -424,7 +424,7 @@ void main() {
       await tester.tap(find.byTooltip('Messages'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       backend.unread = 5;
       await tester.pageBack();
       await tester.pumpAndSettle();

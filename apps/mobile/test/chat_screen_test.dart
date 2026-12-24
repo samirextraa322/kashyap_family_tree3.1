@@ -117,7 +117,7 @@ void main(){
   await tester.pump();connection.events.add({'type':'authenticated'});await tester.pump();
   expect(connection.sent,contains(equals({'type':'subscribe','conversationId':conversation})));
   await tester.enterText(find.byType(TextField),'A fictional message');await tester.pump();await tester.tap(find.byTooltip('Send message'));await tester.pumpAndSettle();
-  expect(find.textContaining('Queued for sending'),findsOneWidget);
+  expect(find.textContaining('Not sent yet. Trying again.'),findsOneWidget);
   expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,isEmpty);
   await tester.tap(find.byTooltip('Retry queued message'));await tester.pumpAndSettle();
   expect(requests.length,2);expect(requests[0]['clientMessageId'],requests[1]['clientMessageId']);expect(requests[0].keys,unorderedEquals(['content','clientMessageId']));

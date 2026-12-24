@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 import '../services/genealogy_api_service.dart';
 
 IconData claimStatusIcon(String status) => switch (status) {
@@ -23,11 +25,11 @@ String? _claimantNextStep(BuildContext context, String status) =>
           ne: 'अर्का स्वतन्त्र समीक्षकले अन्तिम निर्णय गर्नेछन्। समीक्षा बाँकी छ।',
           en: 'An independent reviewer will make the final decision. Your family link is still pending.'),
       'APPROVED' => context.launchText(
-          ne: 'तपाईंको खाता परिवारको अभिलेखसँग जोडिएको छ। आफ्नो परिवारको वंशावली हेर्न फर्कनुहोस्।',
-          en: 'Your family link is verified. Go back to explore your family tree.'),
+          ne: 'तपाईंको खाता वंशवृक्षसँग जोडिएको छ। आफ्नो परिवार हेर्न फर्कनुहोस्।',
+          en: 'Your account is linked to your family. Go back to see your family tree.'),
       'WITHDRAWN' => context.launchText(
-          ne: 'यो अनुरोध बन्द भएको छ। परिवारको अभिलेख यथावत् छ।',
-          en: 'This request is closed. Your family record remains in the tree.'),
+          ne: 'यो अनुरोध बन्द भयो। वंशवृक्षमा परिवारको नाम यथावत् छ।',
+          en: 'This request is closed. The name stays in the family tree.'),
       _ => null,
     };
 
@@ -350,16 +352,47 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
           )
         : (_errorKey == null ? null : labels[_errorKey]);
     return Scaffold(
-        appBar: AppBar(title: Text(labels['statusTitle']!)),
+        appBar: AppBar(
+          leading: Navigator.maybeOf(context)?.canPop() == true
+              ? IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => Navigator.maybeOf(context)?.pop(),
+                  icon: const AppIcon(AppGlyph.back, size: 24),
+                )
+              : null,
+          title: Text(labels['statusTitle']!),
+        ),
         body: _expired || !_current
             ? Center(child: Text(labels['session']!))
-            : ListView(padding: const EdgeInsets.all(16), children: [
+            : ListView(padding: const EdgeInsets.all(20), children: [
                 if (_loading || _saving || _uploading)
-                  const Center(child: CircularProgressIndicator()),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
                 if (errorMessage != null)
-                  Semantics(liveRegion: true, child: Text(errorMessage)),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.colors.softPeach,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        errorMessage,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: context.colors.accent),
+                      ),
+                    ),
+                  ),
                 if (_needsReload) ...[
                   Text(labels['reloadBeforeCorrection']!),
+                  const SizedBox(height: 12),
                   TextField(
                       key: const ValueKey('claim-unconfirmed-correction'),
                       controller: _description,
@@ -367,9 +400,12 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                       maxLines: 3,
                       decoration: InputDecoration(
                           labelText: labels['description'])),
-                  if (_evidence.isNotEmpty)
+                  if (_evidence.isNotEmpty) ...[
+                    const SizedBox(height: 8),
                     Text(
                         '${labels['additionalEvidence']}: ${_evidence.length}'),
+                  ],
+                  const SizedBox(height: 12),
                 ],
                 if (_status != null) ...[
                   Semantics(
@@ -382,15 +418,31 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                             : null,
                       )),
                   if (_status == 'REJECTED' && _claimant) ...[
-                    if (_feedback != null) Text(_feedback!),
+                    if (_feedback != null) ...[
+                      Text(_feedback!),
+                      const SizedBox(height: 8),
+                    ],
                     Text(labels['rejectedNext']!),
+                    const SizedBox(height: 12),
                   ],
                   if (_status == 'CORRECTION_REQUESTED') ...[
                     Text(labels['correctionReview']!),
-                    if (_correction != null && _correction!.trim().isNotEmpty)
-                      Text(_correction!),
+                    if (_correction != null && _correction!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: context.colors.stone,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(_correction!),
+                      ),
+                    ],
                     if (_claimant) ...[
-                      Text(labels['evidenceRetained']!),
+                      const SizedBox(height: 14),
+                      Text(labels['evidenceRetained']!,
+                          style: Theme.of(context).textTheme.bodySmall),
+                      const SizedBox(height: 14),
                       TextField(
                           key: const ValueKey('claim-correction-description'),
                           controller: _description,
@@ -399,8 +451,10 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                           maxLength: 2000,
                           decoration: InputDecoration(
                               labelText: labels['description'])),
+                      const SizedBox(height: 8),
                       CheckboxListTile(
                           key: const ValueKey('claim-correction-truth'),
+                          contentPadding: EdgeInsets.zero,
                           value: _truth,
                           onChanged: _canCorrect
                               ? (value) {
@@ -410,10 +464,13 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                 }
                               : null,
                           title: Text(labels['truth']!)),
-                      Text(labels['notice']!),
+                      const SizedBox(height: 8),
+                      Text(labels['notice']!,
+                          style: Theme.of(context).textTheme.bodySmall),
                       CheckboxListTile(
                           key: const ValueKey(
                               'claim-correction-evidence-notice'),
+                          contentPadding: EdgeInsets.zero,
                           value: _notice,
                           onChanged: _canCorrect
                               ? (value) {
@@ -423,6 +480,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                 }
                               : null,
                           title: Text(labels['noticeCheck']!)),
+                      const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                           isExpanded: true,
                           initialValue: _evidenceType,
@@ -449,6 +507,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                   }
                                 }
                               : null),
+                      const SizedBox(height: 12),
                       OutlinedButton(
                           key: const ValueKey(
                               'claim-correction-evidence-upload'),
@@ -459,6 +518,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                           child: Text(labels['upload']!)),
                       for (final item in _evidence)
                         ListTile(
+                            contentPadding: EdgeInsets.zero,
                             title: Text(evidenceNames[item['documentType']] ??
                                 labels['additionalEvidence']!),
                             trailing: IconButton(
@@ -472,20 +532,27 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                                         }
                                       }
                                     : null)),
-                      ElevatedButton(
+                      const SizedBox(height: 16),
+                      FilledButton(
                           onPressed: _canCorrect ? _resubmit : null,
                           child: Text(labels['resubmit']!)),
                     ],
                   ],
                 ],
-                if (_canWithdraw)
+                if (_canWithdraw) ...[
+                  const SizedBox(height: 10),
                   OutlinedButton(
                       key: const ValueKey('claim-withdraw'),
                       onPressed: _withdraw,
                       child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take back request'))),
-                OutlinedButton(
-                    onPressed: _loading || _saving || _uploading ? null : _load,
-                    child: Text(labels['statusRefresh']!)),
+                ],
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                      onPressed: _loading || _saving || _uploading ? null : _load,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(labels['statusRefresh']!)),
+                ),
               ]),
       );
   }

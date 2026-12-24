@@ -124,7 +124,7 @@ void main() {
     await tester.tap(find.byKey(const Key('voice-send')));
     await tester.pumpAndSettle();
     expect(find.text('Voice message · 0:04'), findsOneWidget);
-    expect(find.textContaining('Queued for sending'), findsOneWidget);
+    expect(find.textContaining('Not sent yet. Trying again.'), findsOneWidget);
     await _close(tester);
   });
 

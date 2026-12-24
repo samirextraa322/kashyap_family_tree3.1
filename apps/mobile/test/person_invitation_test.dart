@@ -23,7 +23,7 @@ void main() {
     await tester.tap(find.byKey(const Key('person-invitation-redeem')));
     await tester.pumpAndSettle();
     expect(writes, 1);
-    expect(find.textContaining('Your account is linked'), findsOneWidget);
+    expect(find.textContaining('Your account is connected'), findsOneWidget);
     expect(find.byKey(const Key('person-invitation-token')), findsNothing);
   });
   testWidgets('malformed token sends no request and server denial never reports success', (tester) async {
@@ -44,7 +44,7 @@ void main() {
     expect(writes, 1);
     expect(find.textContaining('This code could not be accepted'), findsOneWidget);
     expect(find.textContaining('Denied'), findsNothing);
-    expect(find.textContaining('Your account is linked'), findsNothing);
+    expect(find.textContaining('Your account is connected'), findsNothing);
   });
   testWidgets('replacement session clears token and cannot inherit a late link result', (tester) async {
     final pending = Completer<void>();
@@ -65,6 +65,6 @@ void main() {
     pending.complete();
     await tester.pumpAndSettle();
     expect(find.text('Your sign-in changed'), findsOneWidget);
-    expect(find.textContaining('Your account is linked'), findsNothing);
+    expect(find.textContaining('Your account is connected'), findsNothing);
   });
 }

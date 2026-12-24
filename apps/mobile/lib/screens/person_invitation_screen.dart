@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 
 class PersonInvitationScreen extends StatefulWidget {
   const PersonInvitationScreen({super.key, required this.api, this.onLinked});
@@ -130,6 +131,13 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
     final copy = context.launchText;
     return Scaffold(
         appBar: AppBar(
+            leading: Navigator.maybeOf(context)?.canPop() == true
+                ? IconButton(
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                    onPressed: () => Navigator.maybeOf(context)?.pop(),
+                    icon: const AppIcon(AppGlyph.back, size: 24),
+                  )
+                : null,
             title:
                 Text(copy(ne: 'परिवारको निमन्त्रणा', en: 'Family invitation'))),
         body: SafeArea(
@@ -142,11 +150,11 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                     child: HeritageHeading(
                       copy(
                           ne: 'परिवारसँग जोडिनुभयो',
-                          en: 'Family record linked'),
+                          en: 'Connected to the family tree'),
                       icon: Icons.verified_outlined,
                       subtitle: copy(
-                          ne: 'तपाईंको खाता प्रमाणित परिवारको अभिलेखसँग जोडिएको छ।',
-                          en: 'Your account is linked to its verified family record.'),
+                          ne: 'तपाईंको खाता वंशवृक्षमा रहेको तपाईंको नामसँग जोडिएको छ।',
+                          en: 'Your account is connected to your name in the family tree.'),
                     )),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
@@ -156,16 +164,16 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
               ] else ...[
                 HeritageHeading(
                   copy(
-                      ne: 'आफ्नो परिवारको अभिलेखसँग जोडिनुहोस्',
-                      en: 'Link your family record'),
+                      ne: 'आफ्नो वंशवृक्षसँग जोडिनुहोस्',
+                      en: 'Connect to your family tree'),
                   icon: Icons.link,
                   subtitle: copy(
-                      ne: 'परिवारका समीक्षकले यही खाताका लागि दिएको कोड प्रयोग गर्नुहोस्।',
-                      en: 'Use the code a family reviewer issued for this account.'),
+                      ne: 'परिवारका समीक्षकले यही खाताका लागि दिएको कोड राख्नुहोस्।',
+                      en: 'Use the code a family reviewer sent you for this account.'),
                 ),
                 Text(copy(
-                    ne: 'यो कोडले तपाईंको खाता पहिल्यै रहेको परिवारको अभिलेखसँग जोड्छ।',
-                    en: 'This code connects your account to an existing family record.')),
+                    ne: 'यो कोडले तपाईंको खाता वंशवृक्षमा पहिल्यै रहेको नामसँग जोड्छ।',
+                    en: 'This code connects your account to your name in the family tree.')),
                 const SizedBox(height: 16),
                 TextField(
                     key: const Key('person-invitation-token'),

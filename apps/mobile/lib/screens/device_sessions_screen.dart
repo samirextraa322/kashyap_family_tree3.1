@@ -120,6 +120,8 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
           if (item['isCurrent'] != true) ...[
             const SizedBox(height: 10),
             OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  backgroundColor: context.colors.raised),
               onPressed: _busy ? null : () => _revoke(item['id'] as String),
               child: Text(copy(ne: 'साइन आउट गर्नुहोस्', en: 'Sign out device')),
             ),
@@ -143,7 +145,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                 icon: const AppIcon(AppGlyph.back, size: 24),
               )
             : null,
-        title: Text(copy(ne: 'मेरा उपकरणहरू', en: 'My devices')),
+        title: Text(copy(ne: 'मेरा फोन र यन्त्र', en: 'My devices')),
       ),
       body: RefreshIndicator(
         onRefresh: () => _load(),
@@ -197,7 +199,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
               child: TextButton(
                 onPressed: _busy ? null : () => _load(),
                 child:
-                    Text(copy(ne: 'सूची ताजा गर्नुहोस्', en: 'Refresh devices')),
+                    Text(copy(ne: 'फेरि लोड गर्नुहोस्', en: 'Refresh')),
               ),
             ),
             const SizedBox(height: 24),
@@ -211,7 +213,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
               onPressed: _busy ? null : _logoutAll,
               child: Text(
                 copy(
-                  ne: 'सबै उपकरणबाट साइन आउट',
+                  ne: 'सबै फोनबाट साइन आउट',
                   en: 'Sign out everywhere',
                 ),
               ),

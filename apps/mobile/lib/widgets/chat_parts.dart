@@ -1,3 +1,4 @@
+import 'look/app_icon.dart';
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -579,6 +580,42 @@ class ChatJumpToNewestButton extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// The one back arrow of the chat pages; null where there is no page to go back to.
+Widget? chatBackButton(BuildContext context) =>
+    Navigator.maybeOf(context)?.canPop() == true
+        ? IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => Navigator.maybeOf(context)?.pop(),
+            icon: const AppIcon(AppGlyph.back, size: 24),
+          )
+        : null;
+
+/// Text boxes filled like the search on Messages, without an outline until used.
+class SoftFields extends StatelessWidget {
+  final Widget child;
+  const SoftFields({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final none = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none);
+    return Theme(
+      data: theme.copyWith(
+        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+          fillColor: context.colors.stone,
+          border: none,
+          enabledBorder: none,
+          focusedBorder: none.copyWith(
+              borderSide: BorderSide(color: context.colors.accent, width: 1.5)),
+        ),
+      ),
+      child: child,
     );
   }
 }

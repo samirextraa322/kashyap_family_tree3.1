@@ -21,7 +21,7 @@ Map<String, dynamic> _event(
       'canManage': canManage,
       'version': 1,
       'lifecycleState': 'ACTIVE',
-      'startsAt': '2033-12-23T20:23:11.803Z',
+      'startsAt': '2093-12-23T20:23:11.803Z',
       'location': 'Fictional hall',
       'rsvpCounts': {'going': 2, 'maybe': 1, 'declined': 0},
       'myRsvp': 'GOING',
@@ -74,13 +74,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Everyone in the community'), findsOneWidget);
     // "Nepal time" is added only when the phone is in another time zone.
-    final outside = DateTime.parse('2033-12-23T20:23:11.803Z')
+    final outside = DateTime.parse('2093-12-23T20:23:11.803Z')
             .toLocal()
             .timeZoneOffset !=
         const Duration(minutes: 345);
     expect(
         find.textContaining(
-            'Sat, 24 Dec 2033 · 2:08 AM${outside ? ' · Nepal time' : ''}'),
+            'Thu, 24 Dec 2093 · 2:08 AM${outside ? ' · Nepal time' : ''}'),
         findsOneWidget);
     expect(find.byType(Chip), findsNothing);
     expect(

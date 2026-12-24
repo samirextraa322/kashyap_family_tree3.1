@@ -54,7 +54,11 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       if(!mounted)return;
       final target=notice['destination'];
       if(target=='/community'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>CommunityScreen(apiService:widget.apiService)));}
-      else if(target=='/chat'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatScreen(apiService:widget.apiService)));}
+      else if(target=='/chat'){
+        final page=await _chatPage(notice['conversationId']);
+        if(!mounted)return;
+        await Navigator.push(context,MaterialPageRoute(builder:page));
+      }
       else if(target=='/calendar'){
         final eventId=notice['calendarEventId'];
         final validId=eventId is String&&RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$').hasMatch(eventId);
@@ -74,6 +78,20 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       await _load();
     } catch(_){if(mounted)setState(()=>_error='open');}
     finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  /// The chat the line is about; the list of chats when it cannot be found.
+  Future<WidgetBuilder> _chatPage(Object? conversationId) async {
+    final api=widget.apiService,account=widget.apiService.chatAccountId;
+    if(conversationId is String&&account!=null){
+      final rows=await api.requestJson('/chat/conversations',boundAccountId:account);
+      for(final row in (rows as List).whereType<Map>()){
+        if(row['id']==conversationId&&row['isParticipant']==true){
+          return (_)=>ChatConversationScreen(api:api,conversation:row,userId:account);
+        }
+      }
+    }
+    return (_)=>ChatScreen(apiService:api);
   }
 
   Future<void> _mark(String path) async {
@@ -112,7 +130,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
     final unread = notice['readAt'] == null;
-    final rawSubject = notice['subject'];
+    final rawSubject = notice[usesNepali ? 'subjectNe' : 'subjectEn'] ?? notice['subject'];
     final subject = rawSubject is String && rawSubject.trim().isNotEmpty ? rawSubject.trim() : null;
     final message = notificationMessage(notice, nepali: usesNepali);
     final text = Theme.of(context).textTheme;

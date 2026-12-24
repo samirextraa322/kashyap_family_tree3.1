@@ -1312,6 +1312,20 @@ class GalleryApi extends GenealogyApiService {
         'nextCursor': null,
       });
     }
+    if (path == '/claims/claim-corr-1') {
+      return _json({
+        'id': 'claim-corr-1',
+        'claimantUserId': GalleryFixture.meUserId,
+        'status': 'CORRECTION_REQUESTED',
+        'version': 2,
+        'relationshipDescription': fixture.nepali
+            ? 'हरि अधिकारी मेरो बुबा हुनुहुन्छ।'
+            : 'Hari Adhikari is my father.',
+        'correctionRequestNotes': fixture.nepali
+            ? 'कृपया आफ्नो पूरा नाम र परिवारको नाता स्पष्ट लेख्नुहोस्।'
+            : 'Please write your full name and how you are related to the family.',
+      });
+    }
     if (path == '/auth/sessions') {
       return _json({
         'items': [
@@ -1449,9 +1463,17 @@ class GalleryApi extends GenealogyApiService {
       if (path.endsWith('/history')) {
         return _json([
           {
+            'version': 2,
+            'action': 'CALENDAR_EVENT_UPDATED',
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+          },
+          {
             'version': 1,
             'action': 'CALENDAR_EVENT_CREATED',
-            'createdAt': DateTime.now().toUtc().toIso8601String(),
+            'createdAt': DateTime.now()
+                .toUtc()
+                .subtract(const Duration(days: 2))
+                .toIso8601String(),
           },
         ]);
       }
@@ -1510,11 +1532,64 @@ class GalleryApi extends GenealogyApiService {
       return http.Response.bytes(
           File('assets/heritage/window.jpg').readAsBytesSync(), 200);
     }
+    if (path.endsWith('/comment-reports')) {
+      return _json({
+        'items': [
+          {
+            'sequence': 1,
+            'commentId': 'c-1',
+            'content': fixture.nepali
+                ? 'शनिबार भेटघाटमा म पुरानो तस्बिर ल्याउँछु।'
+                : 'I will bring an old photo on Saturday.',
+            'category': 'OTHER',
+            'reason': fixture.nepali
+                ? 'यो गलत ठाउँमा राखिएको छ।'
+                : 'Posted in the wrong place.',
+            'status': 'OPEN',
+            'removed': false,
+            'canRestore': false,
+            'moderationVersion': 1,
+          },
+        ],
+        'nextBefore': null,
+      });
+    }
     if (path == '/community/posts') {
       return _json(fixture.communityPosts);
     }
     if (path == '/chat/conversations') {
       return _json(fixture.conversations);
+    }
+    if (path == '/chat/conversations/${GalleryFixture.groupConversationId}') {
+      return _json({
+        'id': GalleryFixture.groupConversationId,
+        'title': fixture.nepali ? 'पारिवारिक भेटघाट' : 'Family gathering',
+        'description': fixture.nepali
+            ? 'शनिबारको खाना र यात्रा सल्लाह।'
+            : 'Saturday lunch and ride sharing.',
+        'myRole': 'OWNER',
+        'isOwner': true,
+        'canManage': true,
+        'memberCount': 3,
+        'version': 1,
+        'members': [
+          {
+            'userId': GalleryFixture.meUserId,
+            'name': fixture.nepali ? 'माया अधिकारी' : 'Maya Adhikari',
+            'role': 'OWNER',
+          },
+          {
+            'userId': 'user-hari',
+            'name': fixture.nepali ? 'हरि अधिकारी' : 'Hari Adhikari',
+            'role': 'ADMIN',
+          },
+          {
+            'userId': 'user-sita',
+            'name': fixture.nepali ? 'सीता अधिकारी' : 'Sita Adhikari',
+            'role': 'MEMBER',
+          },
+        ],
+      });
     }
     if (path.startsWith('/chat/conversations/') && path.endsWith('/messages')) {
       final id = request.url.pathSegments[2];

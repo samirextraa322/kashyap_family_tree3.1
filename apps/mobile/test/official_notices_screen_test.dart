@@ -275,11 +275,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Notices unavailable'), findsOneWidget);
     expect(find.textContaining('private diagnostic'), findsNothing);
-    await tapVisible(tester, find.text('Retry'));
+    await tapVisible(tester, find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Notices unavailable'), findsOneWidget);
     expect(find.text('Untrusted title'), findsNothing);
-    await tapVisible(tester, find.text('Retry'));
+    await tapVisible(tester, find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Recovered notice'), findsOneWidget);
     await unmountNotices(tester);

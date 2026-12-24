@@ -14,6 +14,7 @@ Map<String, dynamic> _person(String id, String name) => {
       'primaryNameEnglish': name,
       'gender': 'OTHER',
       'livingStatus': 'LIVING',
+      'isClaimed': true,
       'generation': 3,
     };
 
@@ -58,10 +59,16 @@ void main() {
 
     await tester.tap(find.byKey(const Key('person-finder-a')));
     await tester.pumpAndSettle();
+    // A choice empties the box, so the next name is typed afresh.
+    await tester.enterText(finder, 'Bina');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('person-finder-b')));
     await tester.pumpAndSettle();
     expect(find.text('Create group (2 added)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('person-finder-b')));
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(InputChip, 'Bina Test'),
+        matching: find.byTooltip('Remove')));
     await tester.pumpAndSettle();
     expect(find.byType(InputChip), findsOneWidget);
     await tester.tap(create);

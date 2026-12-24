@@ -22,7 +22,7 @@ Future<void> fill(WidgetTester t) async {
   await t.pumpAndSettle();await t.tap(truth);await t.pumpAndSettle();
 }
 Future<void> press(WidgetTester t) async {
-  final button=find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!);
+  final button=find.widgetWithText(FilledButton,claimLabels()['resubmit']!);
   await t.scrollUntilVisible(button,200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
   await Scrollable.ensureVisible(t.element(button),alignment:0.5);await t.pumpAndSettle();
   expect(button.hitTestable(),findsOneWidget);await t.tap(button);await t.pumpAndSettle();
@@ -63,10 +63,10 @@ void main(){
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();
   await fill(t);await press(t);
   expect(posts,1);expect(find.textContaining('private internal'),findsNothing);
-  expect(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!),findsNothing);
+  expect(find.widgetWithText(FilledButton,claimLabels()['resubmit']!),findsNothing);
   final draft=t.widget<TextField>(find.byKey(const ValueKey('claim-unconfirmed-correction')));
   expect(draft.enabled,isFalse);expect(draft.controller!.text,'Updated relation');
-  final reload=find.widgetWithText(OutlinedButton,claimLabels()['statusRefresh']!);
+  final reload=find.text(claimLabels()['statusRefresh']!);
   await Scrollable.ensureVisible(t.element(reload),alignment:0.5);await t.pumpAndSettle();await t.tap(reload);await t.pumpAndSettle();
   expect(posts,1);expect(reads,2);
   expect(t.widget<TextField>(find.byKey(const ValueKey('claim-unconfirmed-correction'))).controller!.text,'Updated relation');
@@ -77,14 +77,14 @@ void main(){
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse(detail(owner:'another'))))..setAuthToken(token('reviewer'));addTearDown(api.dispose);
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();
   expect(find.text(claimStatusLabels()['CORRECTION_REQUESTED']!),findsOneWidget);
-  expect(find.byType(ElevatedButton),findsNothing);expect(find.byType(TextField),findsNothing);
+  expect(find.byType(FilledButton),findsNothing);expect(find.byType(TextField),findsNothing);
  });
  testWidgets('retained correction callback is single-flight and account replacement clears draft',(t)async{
   final result=Completer<http.Response>();var posts=0;
   final api=GenealogyApiService(client:MockClient((r){if(r.method=='GET')return Future.value(jsonResponse(detail()));posts++;return result.future;}))..setAuthToken(token('owner'));addTearDown(api.dispose);
   await t.pumpWidget(MaterialApp(home:ClaimStatusScreen(claimId:'claim',api:api)));await t.pumpAndSettle();await fill(t);
-  await t.scrollUntilVisible(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!),200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
-  final callback=t.widget<ElevatedButton>(find.widgetWithText(ElevatedButton,claimLabels()['resubmit']!)).onPressed!;
+  await t.scrollUntilVisible(find.widgetWithText(FilledButton,claimLabels()['resubmit']!),200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
+  final callback=t.widget<FilledButton>(find.widgetWithText(FilledButton,claimLabels()['resubmit']!)).onPressed!;
   callback();callback();await t.pump();expect(posts,1);
   api.setAuthToken(token('replacement'));callback();
   result.complete(jsonResponse(detail(status:'PENDING_TIER1')));await t.pumpAndSettle();

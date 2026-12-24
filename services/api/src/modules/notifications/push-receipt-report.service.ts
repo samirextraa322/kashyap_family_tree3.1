@@ -38,7 +38,8 @@ export class PushReceiptReportService {
   constructor(private readonly db: DatabaseService) {}
 
   async report(from?: string, to?: string): Promise<PushReceiptReport> {
-    const today = new Date().toISOString().slice(0, 10);
+    // Days are Nepal's days, here and in the query, whatever zone the servers run in.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(new Date());
     const end = to ?? today;
     const start = from ?? new Date(Date.parse(`${end}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
     if (!ISO_DAY.test(start) || !ISO_DAY.test(end) || Number.isNaN(Date.parse(start)) || Number.isNaN(Date.parse(end)) || start > end ||
@@ -55,7 +56,7 @@ export class PushReceiptReportService {
          FROM push_delivery_attempts p LEFT JOIN push_token_registrations r ON r.id = p.registration_id
          WHERE p.dispatch_id = d.id AND p.status = 'ACCEPTED'
          ORDER BY p.created_at LIMIT 1) a ON true
-       WHERE d.channel = 'PUSH' AND d.created_at >= $1::date AND d.created_at < ($2::date + 1)
+       WHERE d.channel = 'PUSH' AND d.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Kathmandu') AND d.created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu')
        LIMIT ${ROW_CAP}`, [start, end]);
     const buckets = new Map<string, { g: PushReceiptGroup; lat: number[] }>();
     for (const r of rows.rows) {

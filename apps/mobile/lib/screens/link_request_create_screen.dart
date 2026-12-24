@@ -257,7 +257,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
             onSelected: _busy ? null : (_) => setState(pick));
     return Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'सम्बन्ध थप्नुहोस्', en: 'Add a relative'))),
+            title: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add a relative'))),
         body: SafeArea(
             child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),

@@ -114,7 +114,8 @@ void main() {
     final paths = <String>[];
     final gatedApi = GenealogyApiService(sessionStore: MemorySessionStore(),
       chatOutboxStore: MemoryChatOutboxStore(), client: MockClient((request) async {
-        paths.add(request.url.path);
+        // Home's bell asks for one row only; the inbox itself asks without a limit.
+        paths.add(request.url.query == 'limit=1' ? '${request.url.path}?limit=1' : request.url.path);
         if (request.url.path == '/auth/mfa/status') {
           if (failStatus) { return jsonResponse({'message': 'unavailable'}, 503); }
           return jsonResponse({'required': true, 'enrolled': true, 'verified': true});
@@ -143,7 +144,8 @@ void main() {
     final calls = <String>[];
     final restoredApi = GenealogyApiService(sessionStore: store,
       chatOutboxStore: MemoryChatOutboxStore(), client: MockClient((request) async {
-        calls.add('${request.url.path}:${request.headers['Authorization']}');
+        final asked = request.url.query == 'limit=1' ? '${request.url.path}?limit=1' : request.url.path;
+        calls.add('$asked:${request.headers['Authorization']}');
         if (request.url.path == '/auth/native/refresh') {
           return jsonResponse({'accessToken': 'restored', 'refreshToken': 'rotated-refresh'});
         }
