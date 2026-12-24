@@ -350,8 +350,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 FocusManager.instance.primaryFocus?.unfocus();
                 final picked = await Navigator.of(dialogContext)
                     .push<Map<String, dynamic>>(MaterialPageRoute(
-                        builder: (_) =>
-                            CalendarAudiencePicker(api: widget.apiService)));
+                        builder: (_) => CalendarAudiencePicker(
+                            api: widget.apiService,
+                            initial:
+                                audience?['choice'] as AudienceChoice?)));
                 if (dialogContext.mounted &&
                     checkCalendarSession() &&
                     picked != null) {

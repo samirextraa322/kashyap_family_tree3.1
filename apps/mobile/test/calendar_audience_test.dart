@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
+import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 
@@ -88,4 +89,24 @@ void main(){
   expect(sent.single['audienceSelection'],{'type':'PEOPLE','personIds':['a','b']});
   expect(find.textContaining('Someone you chose cannot be invited'),findsOneWidget);expect(find.textContaining('unavailable'),findsNothing);
  });
+ testWidgets('Change on chosen guests opens with the earlier people selected',(tester)async{
+  final api=GenealogyApiService(client:MockClient((request)async{
+   if(request.url.path=='/genealogy/search'){return jsonResponse({'items':[for(final id in ['a','b'])
+    {'id':id,'primaryNameNepali':'Person $id','primaryNameEnglish':'Person $id','gender':'OTHER','livingStatus':'LIVING','generation':3}]});}
+   if(request.method=='POST'){return jsonResponse(preview({'type':'PEOPLE','personIds':['a','b']},['Person a','Person b'],0),201);}
+   return jsonResponse([]);
+  }))..setAuthToken('mock-access');addTearDown(api.dispose);
+  await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('calendar-add')));await tester.pumpAndSettle();
+  final choose=find.byKey(const ValueKey('calendar-choose-people'));
+  await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('audience-PEOPLE')));await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('person-finder')),'Person');await tester.pump(const Duration(milliseconds:400));await tester.pumpAndSettle();
+  for(final id in ['a','b']){final row=find.byKey(Key('person-finder-$id'));await tester.ensureVisible(row);await tester.pumpAndSettle();await tester.tap(row);await tester.pumpAndSettle();}
+  await tester.tap(find.byKey(const Key('audience-check')));await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('audience-use')));await tester.pumpAndSettle();
+  await tester.ensureVisible(choose);await tester.tap(choose);await tester.pumpAndSettle();
+  expect(find.widgetWithText(InputChip,'Person a'),findsOneWidget);expect(find.widgetWithText(InputChip,'Person b'),findsOneWidget);
+ });
+
 }
