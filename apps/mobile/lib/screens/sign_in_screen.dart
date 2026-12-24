@@ -760,7 +760,9 @@ class _SignInScreenState extends State<SignInScreen> {
         ? 0.0
         : keyboardOpen || availableHeight < 520
             ? 0.0
-            : (media.size.height - 500).clamp(120.0, 340.0);
+            : (media.size.height -
+                    (_step == _SignInStep.password ? 640 : 500))
+                .clamp(120.0, 340.0);
 
     final submitKey = _step == _SignInStep.choosePassword
         ? const Key('new-password-save')

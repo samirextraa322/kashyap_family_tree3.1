@@ -218,6 +218,75 @@ void main() {
     );
 
     _registerShot(
+      name: '01b-password-sign-in',
+      code: code,
+      signedIn: false,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+          SignInScreen(
+            apiService: api,
+            passwordSignIn: true,
+            onSignedIn: () {},
+            onBrowsePublic: () {},
+            onLanguageSelected: (_) {},
+          ),
+          locale: locale,
+        ));
+        await _precacheAssets(tester, const ['assets/heritage/window.jpg']);
+      },
+    );
+
+    _registerShot(
+      name: '01c-forgot-password',
+      code: code,
+      signedIn: false,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+          SignInScreen(
+            apiService: api,
+            passwordSignIn: true,
+            onSignedIn: () {},
+            onBrowsePublic: () {},
+            onLanguageSelected: (_) {},
+          ),
+          locale: locale,
+        ));
+        await _precacheAssets(tester, const ['assets/heritage/window.jpg']);
+        await tester.tap(find.byKey(const Key('sign-in-forgot')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '01d-wrong-code',
+      code: code,
+      signedIn: false,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+          SignInScreen(
+            apiService: api,
+            passwordSignIn: true,
+            onSignedIn: () {},
+            onBrowsePublic: () {},
+            onLanguageSelected: (_) {},
+          ),
+          locale: locale,
+        ));
+        await _precacheAssets(tester, const ['assets/heritage/window.jpg']);
+        await tester.tap(find.byKey(const Key('sign-in-forgot')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('sign-in-email')), 'maya@example.com');
+        await tester.tap(find.byKey(const Key('sign-in-submit')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('sign-in-code')), '123456');
+        await tester.tap(find.byKey(const Key('sign-in-submit')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
       name: '02-sign-in-code',
       code: code,
       signedIn: false,
