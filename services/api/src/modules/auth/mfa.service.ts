@@ -23,8 +23,14 @@ export class MfaService {
     if (!adminMfaEnforced()) new Logger(MfaService.name).warn('AUTH_ADMIN_MFA_ENFORCED=false: admin accounts sign in without an authenticator');
   }
 
-  async status(userId: string, session: any, roles: Role[]) {
-    const factor = (await this.db.query('SELECT generation,enabled_at FROM account_authenticators WHERE user_id=$1', [userId])).rows[0];
+  /** The account's authenticator row, or null. */
+  async readFactor(userId: string) {
+    return (await this.db.query('SELECT generation,enabled_at FROM account_authenticators WHERE user_id=$1', [userId])).rows[0] ?? null;
+  }
+
+  /** `known` is that row when the caller has already read it for this request. */
+  async status(userId: string, session: any, roles: Role[], known?: Awaited<ReturnType<MfaService['readFactor']>>) {
+    const factor = known === undefined ? await this.readFactor(userId) : known;
     const privileged = roles.some(role => PRIVILEGED_ROLES.includes(role));
     // Existing non-production fictional fixtures have no enrolled authenticator.
     // Enrollment itself enables enforcement in every environment; production
@@ -35,8 +41,9 @@ export class MfaService {
     return { required, eligible: privileged, enrolled: !!factor?.enabled_at, verified, generation: factor?.generation || 0 };
   }
 
-  async enforce(userId: string, session: any, roles: Role[], method?: string, path?: string) {
-    const status = await this.status(userId, session, roles);
+  async enforce(userId: string, session: any, roles: Role[], method?: string, path?: string,
+    factor?: Awaited<ReturnType<MfaService['readFactor']>>) {
+    const status = await this.status(userId, session, roles, factor);
     if (status.required && !status.verified && !isMfaBootstrapRequest(method || '', path || '')) {
       throw new ForbiddenException({ errorCode: 'MFA_REQUIRED', message: 'Authenticator verification is required. Open the security verification page.' });
     }

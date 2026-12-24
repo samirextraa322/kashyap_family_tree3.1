@@ -114,7 +114,30 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
     const user = await this.userRepo.findById(userId, client);
     if (!user) throw new NotFoundException('User account not found');
 
-    const rolesRes = await this.db.query('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [userId], client);
+    // Outside a transaction the reads that do not depend on each other start together. Inside one
+    // they share a connection, so they run one after another.
+    const together = <T>(read: () => Promise<T>): Promise<T> | (() => Promise<T>) => (client ? read : read());
+    const settle = async <T>(started: Promise<T> | (() => Promise<T>)): Promise<T> =>
+      typeof started === 'function' ? started() : started;
+    const readPerson = async () => {
+      if (!user.person_id) return null;
+      let [person, names] = client
+        ? [await this.personRepo.findById(user.person_id, false, client), null]
+        : await Promise.all([this.personRepo.findById(user.person_id, false),
+          this.personRepo.findNamesByPersonId(user.person_id)]);
+      if (!person) {
+        person = (await this.personRepo.resolveCanonicalPerson(user.person_id, client)).person;
+        names = null;
+      }
+      return person ? { person, names: names ?? await this.personRepo.findNamesByPersonId(person.id, client) } : null;
+    };
+    const rolesRead = together(() => this.db.query('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [userId], client));
+    const personRead = together(readPerson);
+    const prefRead = together(() => this.db.query('SELECT * FROM notification_preferences WHERE user_id = $1', [userId], client));
+    const minorRead = together(() => this.minorState(userId, client));
+    // Let every started read finish or fail before answering.
+    if (!client) await Promise.all([rolesRead, personRead, prefRead, minorRead] as Promise<unknown>[]);
+    const rolesRes = await settle(rolesRead);
     const roles: Role[] = rolesRes.rows.map((r: any) => r.role as Role);
     const roleAssignments = rolesRes.rows.map((r: any) => ({
       role: r.role as Role,
@@ -126,15 +149,11 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       ? JSON.parse(user.unlinked_profile) : (user.unlinked_profile || {});
     const personalProfile = readPersonalProfile(accountProfile.personalProfile);
     let linkedPerson: PersonRecord | null = null;
-    if (user.person_id) {
-      let person = await this.personRepo.findById(user.person_id, false, client);
-      if (!person) {
-        const resolved = await this.personRepo.resolveCanonicalPerson(user.person_id, client);
-        person = resolved.person;
-      }
-      if (person) {
+    const linked = await settle(personRead);
+    if (linked) {
+      const { person } = linked;
         linkedPerson = person;
-        const names = await this.personRepo.findNamesByPersonId(person.id, client);
+        const names = linked.names;
         // Names come primary first, so a language without a primary name still uses its own.
         const primaryNe = names.find((n) => n.language === 'ne')?.full_name || names[0]?.full_name;
         const primaryEn = names.find((n) => n.language === 'en')?.full_name || names[0]?.full_name;
@@ -156,7 +175,6 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
           education: person.education,
           biography: person.biography,
         };
-      }
     }
 
     if (!personDetail) {
@@ -174,7 +192,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const prefRes = await this.db.query('SELECT * FROM notification_preferences WHERE user_id = $1', [userId], client);
+    const prefRes = await settle(prefRead);
     const rawPrefs = prefRes.rows[0] || {};
     const preferences: NotificationPreferencesDto = {
       pushEnabled: rawPrefs.push_enabled ?? true,
@@ -193,7 +211,7 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       dobVisibility: linkedPerson?.dob_visibility ?? rawPrivacy.dobVisibility ?? defaultAccountPrivacy,
       analyticsOptOut: Boolean(user.analytics_opt_out),
     };
-    const minorState = await this.minorState(userId, client);
+    const minorState = await settle(minorRead);
     if (minorState.minor) {
       // Locked defaults: show the effective (clamped) scope, never a wider stored one.
       for (const key of Object.keys(MINOR_MAX_SCOPE) as MinorPrivacyField[]) {

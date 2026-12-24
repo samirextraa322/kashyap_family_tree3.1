@@ -218,10 +218,13 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_access == SocialAccess.signedOut) return;
 
     try {
-      final rows = await api.requestJson('/chat/conversations',
+      // Neither needs the other, so both are asked at once.
+      final listed = api.requestJson('/chat/conversations',
           boundAccountId: api.chatAccountId);
+      final mine = api.getMyProfile()..ignore();
+      final rows = await listed;
       if (!_current || revision != _loadRevision) return;
-      final profile = await api.getMyProfile();
+      final profile = await mine;
       if (!_current || revision != _loadRevision) return;
       final user = profile['user'];
       final id = profile['id'] ?? profile['userId'] ?? (user is Map ? user['id'] : null);

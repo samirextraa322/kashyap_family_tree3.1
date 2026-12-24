@@ -64,8 +64,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
+    // Four independent reads, started together: the database is a round trip away for each one.
+    // Every check below still runs, in the same order.
+    const [user, session, roleRecords, factor] = await Promise.all([
+      this.userRepo.findById(payload.sub),
+      this.sessionRepo.findById(payload.sid),
+      this.userRepo.getUserRoles(payload.sub),
+      this.mfa.readFactor(payload.sub),
+    ]);
     // 1. Verify user exists and check active status in database (AUTH-FR-010)
-    const user = await this.userRepo.findById(payload.sub);
     if (!user) {
       throw new UnauthorizedException({
         errorCode: ErrorCode.UNAUTHORIZED,
@@ -88,7 +95,6 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
 
     // 2. Validate persistent session state in PostgreSQL (Real-time server-side revocation)
-    const session = await this.sessionRepo.findById(payload.sid);
     if (!session || session.revoked_at !== null || new Date() > session.expires_at) {
       throw new UnauthorizedException({
         errorCode: ErrorCode.SESSION_EXPIRED,
@@ -105,7 +111,6 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     // 3. Derive permissions STRICTLY from current database assignments.
     // An empty role result must NEVER fall back to old JWT claims!
-    const roleRecords = await this.userRepo.getUserRoles(user.id);
     const roles: Role[] = roleRecords.map((r) => r.role);
     if (privilegedSessionExpired(roles, session.authenticated_at)) {
       await this.sessionRepo.revokeSession(session.id);
@@ -114,7 +119,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         message: 'Privileged session requires fresh authentication. Please log in again.',
       });
     }
-    await this.mfa.enforce(user.id, session, roles, request?.method, request?.originalUrl || request?.url);
+    await this.mfa.enforce(user.id, session, roles, request?.method, request?.originalUrl || request?.url, factor);
     const branchIds = roleRecords.map((r) => r.branch_id).filter((b): b is string => b !== null);
     const roleAssignments: UserRoleAssignment[] = roleRecords.map((r) => ({
       role: r.role,

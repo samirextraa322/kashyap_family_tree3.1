@@ -218,17 +218,23 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     const today = nptDateString(now);
     const monthDays = new Set<string>();
     for (let d = 0; d <= days; d++) for (const md of birthMonthDaysCelebratedOn(shiftCalendarDate(today, d))) monthDays.add(md);
-    const viewer = (await this.db.query<{ person_id: string | null }>(
-      `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-         AND ${verifiedCalendarIdentity('u')}`, [user.id])).rows[0];
+    const [viewers, relMax] = await Promise.all([
+      this.db.query<{ person_id: string | null }>(
+        `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+           AND ${verifiedCalendarIdentity('u')}`, [user.id]),
+      this.settings.relativesMaxDistance(),
+    ]);
+    const viewer = viewers.rows[0];
     if (!viewer) return { enabled: true, items: [] };
-    const relMax = await this.settings.relativesMaxDistance();
-    const distances = viewer.person_id ? await this.kinship.distancesFrom(viewer.person_id, Math.max(relMax, 1)) : new Map<string, number>();
-    const rows = (await this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
+    const [distances, candidates] = await Promise.all([
+      viewer.person_id ? this.kinship.distancesFrom(viewer.person_id, Math.max(relMax, 1)) : new Map<string, number>(),
+      this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
       WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=p.id
           WHERE (bb.blocker_id=$3 AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=$3))
-      ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id])).rows;
+      ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id]),
+    ]);
+    const rows = candidates.rows;
     const year = Number(today.slice(0, 4));
     const last = shiftCalendarDate(today, days);
     const found: { id: string; date: string }[] = [];

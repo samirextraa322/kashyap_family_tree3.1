@@ -236,9 +236,14 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       _loadFailed = false;
     });
     try {
-      final profile = await widget.api.getMyProfile();
+      // Asked together; none of them needs another's answer.
+      final mine = widget.api.getMyProfile();
+      final linked = widget.api.requestJson('/genealogy/link-requests')..ignore();
+      final waiting = widget.api.requestJson('/change-requests/to-confirm')
+        ..ignore();
+      final profile = await mine;
       if (!_current || serial != _loadSerial) return;
-      final result = await widget.api.requestJson('/genealogy/link-requests');
+      final result = await linked;
       if (!_current || serial != _loadSerial) return;
       final personId = profile['personId'];
       if (personId is! String? ||
@@ -254,7 +259,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       // Its own request: an older server or a failure must not hide the links.
       var toConfirm = <Map<String, dynamic>>[];
       try {
-        final rows = await widget.api.requestJson('/change-requests/to-confirm');
+        final rows = await waiting;
         if (rows is List) {
           toConfirm = [
             for (final row in rows)

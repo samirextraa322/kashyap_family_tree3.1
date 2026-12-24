@@ -80,14 +80,18 @@ export class ChatService {
    FROM chat_conversations c LEFT JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$1
    WHERE p.conversation_deleted_at IS NULL AND (p.id IS NOT NULL AND p.left_at IS NULL AND p.removed_at IS NULL OR c.conversation_type='FAMILY_BRANCH' AND c.branch_id=ANY($2::uuid[]) AND p.removed_at IS NULL)
      AND ($3 OR c.branch_id IS NULL OR c.branch_id=ANY($2::uuid[])) ORDER BY c.updated_at DESC,c.id LIMIT 100`,[user.id,user.branchIds,globalAdmin(user)])).rows;
-  const eligibleDirectIds=new Set(await eligibleDirectConversationIds(this.db,user.id,rows.filter(row=>row.type==='DIRECT').map(row=>row.id)));
+  const directIds=rows.filter(row=>row.type==='DIRECT').map(row=>row.id);
+  // Both reads are about the same chats, so they start together; only eligible chats are kept.
+  const [eligible,others]=await Promise.all([eligibleDirectConversationIds(this.db,user.id,directIds),
+   this.db.query<{conversation_id:string;user_id:string}>('SELECT conversation_id,user_id FROM chat_participants WHERE conversation_id=ANY($1::uuid[]) AND user_id<>$2',[directIds,user.id])]);
+  const eligibleDirectIds=new Set(eligible);
   const allowed=rows.filter(row=>row.type!=='DIRECT'||eligibleDirectIds.has(row.id));
-  const partners=new Map((await this.db.query<{conversation_id:string;user_id:string}>('SELECT conversation_id,user_id FROM chat_participants WHERE conversation_id=ANY($1::uuid[]) AND user_id<>$2',
-   [[...eligibleDirectIds],user.id])).rows.map(row=>[row.conversation_id,row.user_id]));
-  const names=await memberNames(this.db,[...new Set([...partners.values(),...allowed.map(row=>row._last?.senderUserId).filter((id):id is string=>typeof id==='string')])],user.id);
+  const partners=new Map(others.rows.filter(row=>eligibleDirectIds.has(row.conversation_id)).map(row=>[row.conversation_id,row.user_id]));
+  const [names,photos]=await Promise.all([
+   memberNames(this.db,[...new Set([...partners.values(),...allowed.map(row=>row._last?.senderUserId).filter((id):id is string=>typeof id==='string')])],user.id),
+   this.photos?.memberPhotos(partners.values(),user)]);
   // What the member would see on opening the chat, so the list says who wrote what last.
   const visible=allowed.map(({_last,...row})=>_last?{...row,lastMessage:{..._last,isMine:_last.senderUserId===user.id,...senderFields(names,_last.senderUserId)}}:row);
-  const photos=await this.photos?.memberPhotos(partners.values(),user);
   return visible.map(row=>{
    if(row.type!=='DIRECT')return row;
    const partner=partners.get(row.id),partnerPhoto=photos?.get(partner??'');

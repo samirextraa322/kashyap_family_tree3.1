@@ -207,9 +207,9 @@ export class NotificationInboxService {
         throw new BadRequestException('Invalid notification cursor');
       before = [new Date(parts[0]).toISOString(), parts[1]];
     }
-    const directIds = await eligibleDirectConversationIds(this.db,userId);
-    await syncLateClaimerCalendarInbox(this.db, userId);
-    const rows = await this.db.query(`SELECT n.id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+    // The calendar notices are caught up before anything is listed or counted.
+    const [directIds] = await Promise.all([eligibleDirectConversationIds(this.db,userId), syncLateClaimerCalendarInbox(this.db, userId)]);
+    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
       CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
         SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
         JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
@@ -240,7 +240,11 @@ export class NotificationInboxService {
       ) ev ON TRUE
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND ${this.visible('$5')} AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
-      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]);
+      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]),
+    this.db.query(`SELECT count(*)::int AS count FROM notification_inbox n
+      JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
+      AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+      AND n.read_at IS NULL AND ${this.visible('$2')}`,[userId,directIds])]);
     const pageRows = rows.rows.slice(0,number);
     const rsvpActorIds = pageRows
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
@@ -260,10 +264,6 @@ export class NotificationInboxService {
         ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {})};
     });
     const last = rows.rows[number-1];
-    const count = await this.db.query(`SELECT count(*)::int AS count FROM notification_inbox n
-      JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
-      AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND n.read_at IS NULL AND ${this.visible('$2')}`,[userId,directIds]);
     return {items,unreadCount:count.rows[0].count,
       nextCursor:rows.rows.length>number ? `${new Date(last.created_at).toISOString()}|${last.id}` : null};
   }
