@@ -112,8 +112,21 @@ class Phone {
   Future<void> signIn() =>
       api.signInWithPassword(email, password, platform: 'android');
 
+  /// The language of the one name typed in the first-time profile.
+  String typed = 'en';
+
+  /// Set for those whose only recorded name is the one they typed themselves:
+  /// the other language then has nothing but that name to show.
+  bool ownNameOnly = false;
+
+  String get shownNe => ownNameOnly && typed == 'en' ? nameEn : nameNe;
+  String get shownEn => ownNameOnly && typed == 'ne' ? nameNe : nameEn;
+
   Future<void> onboard() => api.completePersonalProfile(
-      fullName: nameEn, nameLanguage: 'en', calendar: 'AD', birthDate: born);
+      fullName: typed == 'ne' ? nameNe : nameEn,
+      nameLanguage: typed,
+      calendar: 'AD',
+      birthDate: born);
 }
 
 /// All the people in a tree answer, keyed by person id.

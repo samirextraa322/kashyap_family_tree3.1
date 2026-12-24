@@ -218,8 +218,11 @@ Future<void> treeSteps() async {
         {'parentId': harkaId, 'parentType': 'BIOLOGICAL', 'justificationReason': 'Made-up link'});
     maniId = await adminAdds('मणि नमुना', 'Mani Namuna', '1952-01-01',
         parents: [harkaId]);
+    final nani = await adminAdds('नानी नमुना', 'Nani Namuna', '1972-01-01',
+        gender: 'FEMALE', parents: [maniId]);
+    // One generation further out than a cousin, on both sides.
     kamal.personId = await adminAdds(kamal.nameNe, kamal.nameEn, kamal.born,
-        parents: [maniId]);
+        parents: [nani]);
     await inviteAndRedeem(kamal);
   });
 }

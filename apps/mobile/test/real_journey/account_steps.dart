@@ -6,7 +6,7 @@ Future<void> accountSteps() async {
   branchId = (await control('/branch'))['id'] as String;
 
   await step('everyone signs up with email and password', () async {
-    for (final phone in [...family, kamal, dorje, admin, checker]) {
+    for (final phone in [...family, kamal, dorje, nabin, admin, checker]) {
       await phone.signUp();
     }
     await control('/role?email=${admin.email}&role=SUPER_ADMIN');
@@ -52,7 +52,11 @@ Future<void> accountSteps() async {
   });
 
   await step('everyone fills in their own profile', () async {
-    for (final phone in [...family, kamal, dorje]) {
+    // Gita types a Nepali name, the others an English one. Hari and Gita join
+    // by asking to link, so that typed name is all the tree has for them.
+    gita.typed = 'ne';
+    hari.ownNameOnly = gita.ownNameOnly = true;
+    for (final phone in [...family, kamal, dorje, nabin]) {
       await phone.onboard();
       final me = await phone.api.getMyProfile();
       check(

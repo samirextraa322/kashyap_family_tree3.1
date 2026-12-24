@@ -15,7 +15,7 @@ if [ "$BUILD" = 1 ]; then
   for package in contracts localization test-fixtures; do
     (cd "$ROOT/packages/$package" && "$HEAVY" ../../services/api/node_modules/.bin/tsc) || exit 1
   done
-  (cd "$ROOT/services/api" && rm -rf dist && "$HEAVY" ./node_modules/.bin/nest build) || exit 1
+  (cd "$ROOT/services/api" && rm -rf dist tsconfig.build.tsbuildinfo && "$HEAVY" ./node_modules/.bin/nest build) || exit 1
 fi
 
 # PostgreSQL and Redis are shared with the database tests, so they are left running.

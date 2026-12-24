@@ -15,8 +15,11 @@ final bishnu =
     Phone('bishnu', 'विष्णुप्रसाद नमुना', 'Bishnuprasad Namuna', '1950-02-11');
 final prakash =
     Phone('prakash', 'प्रकाश नमुना', 'Prakash Namuna', '1998-09-30');
-final kamal = Phone('kamal', 'कमल नमुना', 'Kamal Namuna', '1974-04-04');
+final kamal = Phone('kamal', 'कमल नमुना', 'Kamal Namuna', '1995-04-04');
 final dorje = Phone('dorje', 'दोर्जे परीक्षण', 'Dorje Parikshan', '1990-06-06');
+
+/// A stranger who was never given anything by the family.
+final nabin = Phone('nabin', 'नबिन परीक्षण', 'Nabin Parikshan', '1992-08-08');
 final admin = Phone('admin', 'परीक्षण प्रशासक', 'Test Admin', '1980-01-01');
 final checker = Phone('checker', 'परीक्षण जाँचकर्ता', 'Test Checker', '1981-01-01');
 
@@ -85,4 +88,16 @@ Future<void> inviteAndRedeem(Phone who) async {
       .post('/person-invitations/redeem', {'token': made['token']}) as Map;
   check('${who.key} is linked by the invitation',
       done['status'] == 'LINKED' && done['personId'] == who.personId, done);
+}
+
+/// The admin website's edit of one person.
+Future<void> adminClearsMinorMark(String personId) async {
+  final page = await admin.get('/genealogy/people/$personId') as Map;
+  await admin.api.requestJson('/genealogy/people/$personId',
+      method: 'PATCH',
+      data: {
+        'version': page['version'],
+        'isMinorProtected': false,
+        'justificationReason': 'Made-up adult, mark removed for the journey test',
+      });
 }
