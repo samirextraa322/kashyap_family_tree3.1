@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/auth-context';
 import { formatDateTimeNepal } from '../lib/format';
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, ApiError } from '../lib/api-client';
 import type { AttentionDto, AttentionKey } from '@kashyap/contracts';
 import {
   Alert,
@@ -120,7 +120,7 @@ export default function Dashboard() {
       setData(value);
       setCounts(Object.fromEntries(value.items.map((item) => [item.key, item.count])));
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Dashboard unavailable');
+      setError(e instanceof ApiError && e.status < 500 ? e.message : 'Please try again in a moment.');
     }
   }, [accessToken, setCounts]);
 

@@ -255,12 +255,11 @@ export default function AuditPage() {
                     </TableCell>
                     <TableCell className="text-sm">
                       <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
-                      <p className="font-mono text-[11px] text-slate-500">{row.action}</p>
                     </TableCell>
                     <TableCell className="text-xs text-slate-700">
                       {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
                     </TableCell>
-                    <TableCell className="text-xs">
+                    <TableCell className="max-w-[20rem] break-all text-xs">
                       <p className="font-medium text-slate-800">
                         {formatEnumLabel(row.entityType)}
                       </p>
