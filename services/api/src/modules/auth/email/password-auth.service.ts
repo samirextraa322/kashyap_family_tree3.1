@@ -120,8 +120,11 @@ export class PasswordAuthService {
     const storedHash = row?.password_hash ?? null;
 
     // Always run exactly one scrypt verification so response timing does not reveal accounts.
-    const passwordOk = await verifyPassword(dto.password, storedHash ?? DUMMY_PASSWORD_HASH);
-    const invited = await this.emailAuth.isDestinationAllowed(email);
+    // The invite check does not depend on it, so it runs meanwhile.
+    const [passwordOk, invited] = await Promise.all([
+      verifyPassword(dto.password, storedHash ?? DUMMY_PASSWORD_HASH),
+      this.emailAuth.isDestinationAllowed(email),
+    ]);
     const accountUsable = Boolean(row && row.is_active && !row.is_suspended && !row.deleted_at);
     const operationId = randomUUID();
 

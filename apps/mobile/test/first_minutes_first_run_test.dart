@@ -1,0 +1,254 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/home/tree_gap_store.dart';
+import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
+import 'package:kashyap_mobile/screens/my_photo_screen.dart';
+import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
+import 'package:kashyap_mobile/screens/sign_in_screen.dart';
+import 'package:kashyap_mobile/screens/start/family_step.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+
+import 'support/pictures.dart';
+
+/// Fictional member only.
+final token =
+    'h.${base64Url.encode(utf8.encode(json.encode({'sub': 'u-1'})))}.s';
+
+http.Response reply(Object body) => http.Response.bytes(
+    utf8.encode(json.encode(body)), 200,
+    headers: {'content-type': 'application/json; charset=utf-8'});
+
+Map<String, dynamic> person(String id, String name) => {
+      'id': id,
+      'primaryNameEnglish': name,
+      'primaryNameNepali': 'काल्पनिक सदस्य',
+      'gender': 'OTHER',
+      'livingStatus': 'LIVING',
+    };
+
+/// A member at one point of the first days.
+GenealogyApiService memberApi({
+  bool linked = true,
+  String? avatar,
+  bool parent = false,
+  bool sent = false,
+}) {
+  final api = GenealogyApiService(client: MockClient((request) async {
+    return switch (request.url.path) {
+      '/profile/me' => reply({
+          'id': 'u-1',
+          'personId': linked ? 'me' : null,
+          'avatarAssetId': avatar,
+          'personalProfile': {'fullName': 'Fictional Member'},
+          if (linked)
+            'person': {
+              'primaryNameEnglish': 'Fictional Member',
+              'primaryNameNepali': 'काल्पनिक सदस्य',
+            },
+        }),
+      '/genealogy/people/me' => reply({
+          ...person('me', 'Fictional Member'),
+          'parents': [
+            if (parent)
+              {
+                'relationshipId': 'r1',
+                'role': 'BIOLOGICAL',
+                'person': person('p1', 'Fictional Parent'),
+              }
+          ],
+        }),
+      '/genealogy/link-requests' => reply({
+          'incoming': <Object>[],
+          'outgoing': [
+            if (sent)
+              {
+                'id': 'l1',
+                'parentPersonId': 'p1',
+                'childPersonId': null,
+                'viewerSide': 'child',
+                'parentRole': 'BIOLOGICAL',
+                'status': 'half_accepted',
+                'childAcceptedAt': '2026-01-01T00:00:00Z',
+              }
+          ],
+        }),
+      '/claims/mine' => reply({'items': <Object>[]}),
+      _ => reply(<String, Object>{}),
+    };
+  }))
+    ..setAuthToken(token);
+  addTearDown(api.dispose);
+  return api;
+}
+
+Widget home(GenealogyApiService api, {TreeGapDismissalStore? store}) =>
+    Scaffold(
+        body: HomeDashboard(
+            api: api,
+            useSliverList: true,
+            treeGapStore: store ?? MemoryTreeGapDismissalStore(),
+            directory: const [],
+            onPerson: (_) {},
+            onTree: (_) {},
+            onCalendar: () {},
+            onNotices: () {},
+            onCulture: () {},
+            onProfile: () {},
+            onFindFamily: () {},
+            onTurnOnAlerts: () {}));
+
+const photoStep = Key('home-next-photo');
+const parentsStep = Key('home-next-parents');
+
+void main() {
+  setUpAll(loadFonts);
+
+  Future<void> open(WidgetTester tester, Widget page) async {
+    await tester.pumpWidget(MaterialApp(home: page));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('after joining, the photo comes first and alone', (tester) async {
+    await open(tester, home(memberApi()));
+    expect(find.byKey(photoStep), findsOneWidget);
+    expect(find.byKey(parentsStep), findsNothing);
+    await tester.tap(find.descendant(
+        of: find.byKey(photoStep), matching: find.text('Add')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MyPhotoScreen), findsOneWidget);
+  });
+
+  testWidgets('then parents, which opens the add form', (tester) async {
+    await open(tester, home(memberApi(avatar: 'a1')));
+    expect(find.byKey(photoStep), findsNothing);
+    await tester.tap(find.descendant(
+        of: find.byKey(parentsStep), matching: find.text('Add')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
+    // The keyboard is already in the one field of the page.
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('link-search')))
+            .autofocus,
+        isTrue);
+  });
+
+  testWidgets('both done, or a parent asked for: nothing more to do',
+      (tester) async {
+    await open(tester, home(memberApi(avatar: 'a1', parent: true)));
+    expect(find.byKey(photoStep), findsNothing);
+    expect(find.byKey(parentsStep), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(tester, home(memberApi(avatar: 'a1', sent: true)));
+    expect(find.byKey(parentsStep), findsNothing);
+  });
+
+  testWidgets('"Not now" moves on and is remembered', (tester) async {
+    final store = MemoryTreeGapDismissalStore();
+    await open(tester, home(memberApi(), store: store));
+    await tester.tap(find.byKey(const Key('home-next-later')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(photoStep), findsNothing);
+    expect(find.byKey(parentsStep), findsOneWidget);
+    expect(store.dismissals.keys, contains('next:photo'));
+  });
+
+  testWidgets('a sent request is shown as waiting, not as find yourself',
+      (tester) async {
+    await open(tester, home(memberApi(linked: false, sent: true)));
+    expect(find.text('Waiting for your relative to confirm'), findsOneWidget);
+    expect(find.text('Find yourself in the family tree'), findsNothing);
+    expect(find.text('Add your photo'), findsOneWidget);
+    expect(find.text('Turn on alerts'), findsNothing);
+  });
+
+  testWidgets('sign-up asks for two things on two pages', (tester) async {
+    await open(
+        tester,
+        PersonalProfileOnboarding(
+            api: memberApi(linked: false),
+            profile: const {},
+            onCompleted: (_) {},
+            onSignOut: () async {}));
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(
+        tester
+            .widget<TextField>(find.descendant(
+                of: find.byKey(const Key('onboarding-name')),
+                matching: find.byType(TextField)))
+            .autofocus,
+        isTrue);
+  });
+
+  testWidgets('the phone Back button goes one page back while signing in',
+      (tester) async {
+    await open(
+        tester,
+        SignInScreen(
+            apiService: memberApi(),
+            passwordSignIn: true,
+            onSignedIn: () {},
+            onBrowsePublic: () {}));
+    await tester.enterText(
+        find.byKey(const Key('sign-in-email')), 'member@example.test');
+    await tester.ensureVisible(find.byKey(const Key('sign-in-create')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sign-in-create')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sign-in-password')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sign-in-password')), findsOneWidget);
+    expect(find.text('member@example.test'), findsOneWidget);
+  });
+
+  testWidgets('a new relative sees the code, a parent and Skip only',
+      (tester) async {
+    await open(
+        tester,
+        FamilyStep(
+            api: memberApi(linked: false), canAddChild: false, onDone: () {}));
+    expect(find.byKey(const Key('family-step-parent')), findsOneWidget);
+    expect(find.byKey(const Key('family-step-child')), findsNothing);
+  });
+
+  for (final (name: look, :language, :dark) in looks) {
+    testWidgets('pictures $look', (tester) async {
+      for (final (name, page, height) in <(String, Widget Function(), double)>[
+        ('next-photo', () => home(memberApi()), 640),
+        ('next-parents', () => home(memberApi(avatar: 'a1')), 640),
+        ('waiting', () => home(memberApi(linked: false, sent: true)), 900),
+        ('find-me', () => home(memberApi(linked: false)), 640),
+        (
+          'name',
+          () => PersonalProfileOnboarding(
+              api: memberApi(linked: false),
+              profile: const {},
+              onCompleted: (_) {},
+              onSignOut: () async {}),
+          640
+        ),
+        (
+          'family',
+          () => FamilyStep(
+              api: memberApi(linked: false),
+              canAddChild: false,
+              onDone: () {}),
+          760
+        ),
+      ]) {
+        await pumpSmall(tester, page(),
+            language: language, dark: dark, height: height);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: name);
+        await picture(tester, 'first-$name-$look');
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+  }
+}

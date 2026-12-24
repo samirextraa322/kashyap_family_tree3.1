@@ -10,7 +10,6 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/look/dhaka.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_format.dart';
@@ -803,7 +802,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         bottom: false,
         child: Column(
           children: [
-            if (!widget.reelsOnly) const DhakaRibbon(),
+            if (!widget.reelsOnly) const SizedBox(height: 4),
             _buildHeader(context),
             Expanded(
               child: _loading

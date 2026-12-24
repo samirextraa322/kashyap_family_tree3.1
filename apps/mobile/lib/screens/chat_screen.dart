@@ -219,10 +219,13 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_access == SocialAccess.signedOut) return;
 
     try {
-      final rows = await api.requestJson('/chat/conversations',
+      // Neither needs the other, so both are asked at once.
+      final listed = api.requestJson('/chat/conversations',
           boundAccountId: api.chatAccountId);
+      final mine = api.getMyProfile()..ignore();
+      final rows = await listed;
       if (!_current || revision != _loadRevision) return;
-      final profile = await api.getMyProfile();
+      final profile = await mine;
       if (!_current || revision != _loadRevision) return;
       final user = profile['user'];
       final id = profile['id'] ?? profile['userId'] ?? (user is Map ? user['id'] : null);
@@ -564,6 +567,54 @@ class _ChatScreenState extends State<ChatScreen> {
                     ne: 'समूह कुराकानी', en: 'Group conversation')
                 : context.launchText(
                     ne: 'निजी कुराकानी', en: 'Private conversation');
+    // Large text on a narrow phone: the time goes under the name, so that the
+    // name keeps the whole line.
+    final stacked = MediaQuery.textScalerOf(context).scale(16) > 20 &&
+        MediaQuery.sizeOf(context).width < 480;
+    final time = date == null
+        ? null
+        : Text(
+            today
+                ? friendlyClock(date, nepali: context.usesNepali)
+                : locale.formatShortDate(date),
+            style: Theme.of(context).textTheme.bodySmall,
+          );
+    final count = unread > 0
+        ? Semantics(
+            label: context.launchText(
+              ne: 'नपढिएका सन्देश',
+              en: 'Unread messages',
+            ),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppTheme.sindoor,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                locale.formatDecimal(unread),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          )
+        : null;
+    final badge = row['isMuted'] == true
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            Semantics(
+              label: context.launchText(ne: 'म्युट गरिएको', en: 'Muted'),
+              child: Icon(Icons.notifications_off_outlined,
+                  size: 16, color: context.colors.muted),
+            ),
+            if (count != null) ...[const SizedBox(width: 6), count],
+          ])
+        : count;
     return InkWell(
       onTap: _busy ? null : () => _run(() => _open(row)),
       borderRadius: BorderRadius.circular(16),
@@ -601,86 +652,47 @@ class _ChatScreenState extends State<ChatScreen> {
                     Text(
                       title,
                       style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 1,
+                      maxLines: stacked ? 3 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (stacked && (time != null || badge != null))
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (time != null) time,
+                          if (badge != null)
+                            UnconstrainedBox(child: badge),
+                        ],
+                      ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: 1,
+                      maxLines: stacked ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (date != null)
-                    Text(
-                      today
-                          ? friendlyClock(date, nepali: context.usesNepali)
-                          : locale.formatShortDate(date),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  if (unread > 0 || row['isMuted'] == true)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (row['isMuted'] == true)
-                            Semantics(
-                              label: context.launchText(
-                                ne: 'म्युट गरिएको',
-                                en: 'Muted',
-                              ),
-                              child: Icon(
-                                Icons.notifications_off_outlined,
-                                size: 16,
-                                color: context.colors.muted,
-                              ),
-                            ),
-                          if (row['isMuted'] == true && unread > 0)
-                            const SizedBox(width: 6),
-                          if (unread > 0)
-                            Semantics(
-                              label: context.launchText(
-                                ne: 'नपढिएका सन्देश',
-                                en: 'Unread messages',
-                              ),
-                              child: Container(
-                                constraints: const BoxConstraints(
-                                    minWidth: 22, minHeight: 22),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.sindoor,
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  locale.formatDecimal(unread),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  else if (date == null)
-                    Icon(Icons.chevron_right, color: context.colors.muted),
-                ],
-              ),
+              if (!stacked) ...[
+                const SizedBox(width: 8),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (time != null) time,
+                    if (badge != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: badge,
+                      )
+                    else if (date == null)
+                      Icon(Icons.chevron_right, color: context.colors.muted),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

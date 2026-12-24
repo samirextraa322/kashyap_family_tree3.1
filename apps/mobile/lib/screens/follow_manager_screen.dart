@@ -40,10 +40,10 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
 
   Future<void> _load() async {
     try {
-      final follows =
-          _maps(await widget.apiService.requestJson('/notifications/follows'));
-      final branches =
-          _maps(await widget.apiService.requestJson('/genealogy/branches'));
+      final followed = widget.apiService.requestJson('/notifications/follows');
+      final listed = widget.apiService.requestJson('/genealogy/branches')..ignore();
+      final follows = _maps(await followed);
+      final branches = _maps(await listed);
       if (!mounted) return;
       setState(() {
         _follows = follows;

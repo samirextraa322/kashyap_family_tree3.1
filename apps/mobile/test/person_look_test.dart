@@ -30,6 +30,8 @@ void main() {
               'generation': 4,
               'moolGhar': 'Test village',
               'currentAddress': 'Test ward, Test district',
+              'branchName': 'परीक्षण शाखा',
+              'branchNameEnglish': 'Synthetic branch',
             })),
       )..setAuthToken('mock');
       addTearDown(api.dispose);
@@ -53,6 +55,12 @@ void main() {
           findsAtLeastNWidgets(2));
       // One filled button only.
       expect(find.byType(FilledButton), findsOneWidget);
+      // The branch too is named in the chosen language only.
+      await tester.scrollUntilVisible(
+          find.text(language == 'ne' ? 'परीक्षण शाखा' : 'Synthetic branch'), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.text(language == 'ne' ? 'Synthetic branch' : 'परीक्षण शाखा'),
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

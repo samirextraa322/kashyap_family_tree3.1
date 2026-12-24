@@ -23,6 +23,7 @@ const _allowed = <String, (int, String)>{
   'widgets/family_date_picker.dart': (7, 'chosen day, month and year'),
   'widgets/language_choice.dart': (6, 'the chosen red chip and its words'),
   'widgets/appearance.dart': (3, 'words on the chosen red chip'),
+  'widgets/chat_parts.dart': (2, 'red badge with the number of new messages'),
   'widgets/messages_icon_button.dart': (1, 'red unread badge'),
   'widgets/voice_message.dart': (5, 'red play and record buttons'),
   // White on a photograph or on the black photo viewer.
@@ -54,5 +55,17 @@ void main() {
     expect(found, {
       for (final entry in _allowed.entries) entry.key: entry.value.$1,
     });
+  });
+
+  test('no woven strip across a screen; only pictures made to share have one',
+      () {
+    final screens = Directory('lib/screens')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) =>
+            file.path.endsWith('.dart') &&
+            file.readAsStringSync().contains('DhakaRibbon('))
+        .map((file) => file.path);
+    expect(screens, ['lib/screens/tree_picture_sheet.dart']);
   });
 }

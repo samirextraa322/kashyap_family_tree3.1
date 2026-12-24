@@ -1,13 +1,17 @@
+// The in-memory preferences come with shared_preferences.
+// ignore_for_file: depend_on_referenced_packages
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_event_form_widgets.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
-import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, titleKey;
+import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, chooseEveryone, titleKey;
 import 'native_session_test.dart' show jsonResponse;
 
 const audienceButton = 'Family or chosen people';
@@ -128,7 +132,61 @@ void main() {
     await tester.pumpAndSettle();await tapButton(tester,calendarLabels()['save']!);
     expect(find.text(calendarLabels()['audienceExpired']!),findsOneWidget);expect(find.text(clearButton),findsOneWidget);expect(bodies,isEmpty);
     await tapButton(tester,calendarLabels()['save']!);expect(bodies,isEmpty);
-    await tapButton(tester,clearButton);await tapButton(tester,calendarLabels()['save']!);
+    // Removing the list goes back to "family", never silently to everyone.
+    await tapButton(tester,clearButton);await tapButton(tester,calendarLabels()['save']!);expect(bodies,isEmpty);
+    await chooseEveryone(tester);await tapButton(tester,calendarLabels()['save']!);
     expect(bodies.single['audienceScope'],'COMMUNITY');expect(bodies.single.containsKey('audienceSelection'),isFalse);
   });
+
+  testWidgets('a new event starts at family and will not save to nobody', (tester) async {
+    var writes = 0;
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.method == 'POST') writes++;
+      return jsonResponse([]);
+    }))..setAuthToken('fixture');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    await createDialog(tester);
+    bool chosen(String key) => tester.widget<CalendarAudienceOption>(find.byKey(ValueKey(key))).selected;
+    expect(chosen('calendar-audience-invited'), isTrue);
+    expect(chosen('calendar-audience-community'), isFalse);
+    await tester.enterText(find.byKey(titleKey), 'Fictional family meal');
+    await chooseDate(tester);
+    await tapButton(tester, calendarLabels()['save']!);
+    expect(find.text('Choose the family or people who should see it.'), findsOneWidget);
+    expect(writes, 0);
+  });
+
+  for (final (choice, next) in [
+    ('calendar-private-event', 'calendar-private-event'),
+    ('calendar-audience-community', 'calendar-audience-invited'),
+  ]) {
+    testWidgets('after $choice the next event starts at $next', (tester) async {
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = null);
+      final api = GenealogyApiService(client: MockClient((request) async =>
+          request.method == 'POST' ? jsonResponse({'id': 'event-1'}, 201) : jsonResponse([])))
+        ..setAuthToken('fixture');
+      addTearDown(api.dispose);
+      await tester.pumpWidget(MaterialApp(home: CalendarEventsScreen(apiService: api)));
+      await tester.pumpAndSettle();
+      await createDialog(tester);
+      await tester.enterText(find.byKey(titleKey), 'Fictional first event');
+      await chooseDate(tester);
+      final option = find.byKey(ValueKey(choice));
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      await tapButton(tester, calendarLabels()['save']!);
+      // A shared event first offers its card.
+      final close = find.byKey(const ValueKey('event-card-close'));
+      if (close.evaluate().isNotEmpty) {
+        await tester.tap(close);
+        await tester.pumpAndSettle();
+      }
+      await createDialog(tester);
+      expect(tester.widget<CalendarAudienceOption>(find.byKey(ValueKey(next))).selected, isTrue);
+    });
+  }
 }

@@ -84,3 +84,27 @@ describe('Notification retry ownership at the external-send boundary', () => {
   });
 
 });
+
+describe('SMS for an account without a phone number', () => {
+  it('skips the job once instead of failing it and trying again', async () => {
+    let saved: string | undefined;
+    let claimed = false;
+    const query = jest.fn(async (sql: string, args: any[] = []) => {
+      if (sql.includes('SET worker_id = $1') && sql.includes('RETURNING *')) {
+        if (claimed) return { rows: [] };
+        claimed = true;
+        return { rows: [{ id: 'job-0', channel: 'SMS', recipient_user_id: 'email-member', retry_count: 1,
+          payload: { action: 'CLAIM_APPROVED_AND_LINKED', message: 'Generic fictional notice' } }] };
+      }
+      if (sql.includes('FROM user_accounts u')) return { rows: [{ id: args[0], sms_enabled: true, workflow_enabled: true }] };
+      if (sql.includes('SELECT phone_number')) return { rows: [{ phone_number: null }] };
+      if (sql.includes('SELECT id FROM notification_dispatches')) return { rows: [{ id: 'job-0' }] };
+      if (sql.includes('dispatched_at')) { saved = args[0]; return { rows: [{ id: 'job-0' }] }; }
+      return { rows: [] };
+    });
+    const sms = { sendOtp: jest.fn(), sendNotification: jest.fn() };
+    await new NotificationDispatcherService({ query } as any, sms).retryFailedDispatches();
+    expect(saved).toBe('SKIPPED');
+    expect(sms.sendNotification).not.toHaveBeenCalled();
+  });
+});

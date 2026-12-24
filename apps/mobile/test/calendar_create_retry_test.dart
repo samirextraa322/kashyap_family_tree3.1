@@ -9,7 +9,7 @@ import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
 import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
-import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, titleKey;
+import 'calendar_composition_test.dart' show tapButton, createDialog, chooseDate, chooseEveryone, titleKey;
 
 String token(String owner) => '${base64Url.encode(utf8.encode('{}'))}.${base64Url.encode(utf8.encode(jsonEncode({'sub':owner})))}.signature';
 Map<String,dynamic> draft() => {'title':'Private fixture','eventType':'GENERAL_EVENT','audienceScope':'INVITED_ONLY',
@@ -108,7 +108,7 @@ void main() {
    return jsonResponse([]);
   }))..setAuthToken('fixture');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
-  await tester.enterText(find.byKey(titleKey),'Original draft');await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
+  await tester.enterText(find.byKey(titleKey),'Original draft');await chooseDate(tester);await chooseEveryone(tester);await tapButton(tester,calendarLabels()['save']!);
   expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isFalse);
   await tapButton(tester,calendarLabels()['close']!);
   await tester.tap(find.byKey(const ValueKey('calendar-add')));await tester.pumpAndSettle();

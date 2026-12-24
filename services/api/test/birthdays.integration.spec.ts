@@ -190,5 +190,12 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
     expect(direct.items.map(i => i.personId)).toContain(ids.bina);
     expect(direct.items.map(i => i.personId)).not.toContain(ids.minu); // minor: immediate family only
     expect(direct.items.map(i => i.personId)).not.toContain(ids.bsOnly);
+    // Both languages, so the app can show the one the member reads.
+    await db.query(`INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary)
+      VALUES($1,'ne','नमुना','बिना','नमुना बिना',false)`, [ids.bina]);
+    const both = await svc().upcoming({ id: acct.chiran.id, roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: [branch] } as never, '30');
+    const bina = both.items.find(i => i.personId === ids.bina)!;
+    expect(bina.displayNameNepali).toBe('नमुना बिना');
+    expect(bina.displayNameEnglish).toBe(bina.displayName);
   });
 });

@@ -974,6 +974,7 @@ export class GenealogyService {
         || 'Unknown';
 
       const branchName = branchRes.rows[0]?.name_nepali || undefined;
+      const branchNameEnglish = branchRes.rows[0]?.name_english || undefined;
 
       const parentSummaries = await Promise.all(
         parentLinks.map(async (pl) => ({
@@ -1012,6 +1013,7 @@ export class GenealogyService {
         generation: person.generation,
         branchId: person.branch_id || undefined,
         branchName,
+        branchNameEnglish,
         birthYearBs: person.birth_year_bs,
         birthDateBs: person.birth_date_bs,
         birthDateAd: person.birth_date_ad,

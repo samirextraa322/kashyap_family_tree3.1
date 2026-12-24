@@ -110,9 +110,6 @@ void main() {
         find.byKey(const Key('onboarding-birth')), '20400514');
     await tester.pumpAndSettle();
     expect(find.text('14 Bhadra 2040 BS'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('onboarding-next')));
-    await tester.tap(find.byKey(const Key('onboarding-next')));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('onboarding-save')));
     await tester.tap(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
@@ -142,7 +139,7 @@ void main() {
             onSignOut: () async {},
             content: (_, __) => const Text('Home destination'))));
     await tester.pumpAndSettle();
-    for (final key in ['next', 'next', 'save']) {
+    for (final key in ['next', 'save']) {
       final button = find.byKey(Key('onboarding-$key'));
       await tester.ensureVisible(button);
       await tester.tap(button);

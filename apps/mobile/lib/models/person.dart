@@ -203,6 +203,7 @@ class PersonDetail extends PersonSummary {
   final List<SpouseRelation> spouses;
   final List<ChildRelation> children;
   final String? canonicalPersonId;
+  final String? branchNameEnglish;
 
   PersonDetail({
     required super.id,
@@ -247,6 +248,7 @@ class PersonDetail extends PersonSummary {
     this.spouses = const [],
     this.children = const [],
     this.canonicalPersonId,
+    this.branchNameEnglish,
   });
 
   factory PersonDetail.fromJson(Map<String, dynamic> json) {
@@ -310,6 +312,7 @@ class PersonDetail extends PersonSummary {
       spouses: spousesList,
       children: childrenList,
       canonicalPersonId: json['canonicalPersonId'],
+      branchNameEnglish: json['branchNameEnglish'],
     );
   }
 }

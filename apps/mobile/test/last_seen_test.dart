@@ -456,8 +456,6 @@ void main() {
     await tester.tap(find.byKey(const Key('onboarding-next')));
     await tester.pumpAndSettle();
     expect(find.text('1990-01-02'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('onboarding-next')));
-    await tester.pumpAndSettle();
     backend.offline = true;
     await tester.tap(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
@@ -483,7 +481,7 @@ void main() {
         onCompleted: (_) {},
         onSignOut: () async {})));
     await tester.pumpAndSettle();
-    for (final key in const ['onboarding-next', 'onboarding-next']) {
+    for (final key in const ['onboarding-next']) {
       await tester.tap(find.byKey(Key(key)));
       await tester.pumpAndSettle();
     }

@@ -52,6 +52,7 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('calendar-datetime')));
     await _tap(tester, find.byKey(const ValueKey('family-date-choose')));
     await _tap(tester, find.text('OK').last);
+    await _tap(tester, find.byKey(const ValueKey('calendar-audience-community')));
     await _tap(tester, find.text(calendarLabels()['save']!));
     expect(find.text('Event saved. Tell your family.'), findsOneWidget);
     expect(find.textContaining('Fictional picnic'), findsWidgets);

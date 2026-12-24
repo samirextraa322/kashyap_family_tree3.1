@@ -45,6 +45,11 @@ Future<void> createDialog(WidgetTester tester) async {
   await tester.tap(find.byTooltip(calendarLabels()['create']!)); await tester.pumpAndSettle();
   await openMoreOptions(tester);
 }
+/// A new event starts at family; these tests share with everyone.
+Future<void> chooseEveryone(WidgetTester tester) async {
+  final option=find.byKey(const ValueKey('calendar-audience-community'));
+  await tester.ensureVisible(option); await tester.tap(option); await tester.pumpAndSettle();
+}
 Future<void> openMoreOptions(WidgetTester tester) async {
   final more=find.byKey(const ValueKey('calendar-more-options'));
   await tester.ensureVisible(more); await tester.tap(more); await tester.pumpAndSettle();
@@ -71,6 +76,7 @@ void main(){
   await tester.ensureVisible(find.byKey(const ValueKey('calendar-event-type')));await tester.tap(find.byKey(const ValueKey('calendar-event-type')));await tester.pumpAndSettle();
   await tester.tap(find.text(calendarLabels()['communityMeeting']!).last);await tester.pumpAndSettle();
   expect(find.text('SHRADDHA'),findsNothing);await chooseDate(tester);
+  await chooseEveryone(tester);
   await tapButton(tester,calendarLabels()['save']!);
   expect(submitted,containsPair('title','Fictional community meeting'));expect(submitted,containsPair('eventType','COMMUNITY_MEETING'));
   expect(submitted,containsPair('description','Organizers approved these details.'));expect(submitted,containsPair('location','Fictional hall'));
@@ -89,7 +95,8 @@ void main(){
   }))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
   await tester.enterText(find.byKey(titleKey),'General fixture');await tester.enterText(find.byKey(descriptionKey),'   ');await tester.enterText(find.byKey(locationKey),'  ');
-  await chooseDate(tester);await tapButton(tester,calendarLabels()['save']!);
+  await chooseDate(tester);await chooseEveryone(tester);
+  await tapButton(tester,calendarLabels()['save']!);
   expect(submitted!['eventType'],'GENERAL_EVENT');expect(submitted!['description'],'');expect(submitted!['location'],'');
  });
 
@@ -226,7 +233,7 @@ void main(){
    if(request.method=='POST'){writes++;return pending.future;}return jsonResponse([]);
   }))..setAuthToken('old');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await createDialog(tester);
-  await tester.enterText(find.byKey(titleKey),'Single create fixture');await chooseDate(tester);
+  await tester.enterText(find.byKey(titleKey),'Single create fixture');await chooseDate(tester);await chooseEveryone(tester);
   final save=tester.widget<FilledButton>(saveButton()).onPressed!;
   save();save();await tester.pump();expect(writes,1);
   expect(tester.widget<TextField>(find.byKey(descriptionKey)).enabled,isFalse);

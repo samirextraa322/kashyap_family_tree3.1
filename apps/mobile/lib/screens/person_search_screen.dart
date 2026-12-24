@@ -2,7 +2,6 @@ import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/look/dhaka.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/person_avatar.dart';
 import 'family_events_screen.dart';
@@ -374,8 +373,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     ];
   }
 
-  /// Home has no app bar: the border sits at the very top and the greeting
-  /// carries the buttons.
+  /// Home has no app bar: the greeting carries the buttons.
   Widget _homeBody() => AnnotatedRegion<SystemUiOverlayStyle>(
         value: Theme.of(context).brightness == Brightness.dark
             ? SystemUiOverlayStyle.light
@@ -383,10 +381,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             : SystemUiOverlayStyle.dark,
         child: SafeArea(
           bottom: false,
-          child: Column(children: [
-            const DhakaRibbon(),
-            Expanded(child: _tabBody()),
-          ]),
+          child: _tabBody(),
         ),
       );
 
@@ -411,10 +406,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       key: _scaffold,
       appBar: chooser
           ? AppBar(
-              toolbarHeight: ribbonBarHeight,
-              flexibleSpace: const SafeArea(
-                  child: Align(
-                      alignment: Alignment.topCenter, child: DhakaRibbon())),
               title: Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

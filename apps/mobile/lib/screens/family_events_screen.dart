@@ -8,8 +8,6 @@ import '../theme/app_theme.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/look/dhaka.dart';
-import '../widgets/messages_icon_button.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
@@ -241,10 +239,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final canCreate = signedIn && dates != null && !dates.eventsFailed;
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: ribbonBarHeight,
         automaticallyImplyLeading: widget.showBackButton,
-        flexibleSpace: const SafeArea(
-            child: Align(alignment: Alignment.topCenter, child: DhakaRibbon())),
         title: Text(copy(ne: 'कार्यक्रम', en: 'Events'),
             style: Theme.of(context).textTheme.headlineSmall),
         actions: [

@@ -217,16 +217,20 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     const today = nptDateString(now);
     const monthDays = new Set<string>();
     for (let d = 0; d <= days; d++) for (const md of birthMonthDaysCelebratedOn(shiftCalendarDate(today, d))) monthDays.add(md);
-    const viewer = (await this.db.query<{ person_id: string | null }>(
+    const viewers = await this.db.query<{ person_id: string | null }>(
       `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-         AND ${verifiedCalendarIdentity('u')}`, [user.id])).rows[0];
+         AND ${verifiedCalendarIdentity('u')}`, [user.id]);
+    const viewer = viewers.rows[0];
     if (!viewer) return { enabled: true, items: [] };
-    const circles = viewer.person_id ? await this.circles.forPerson(viewer.person_id, true) : NO_CIRCLES;
-    const rows = (await this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
+    const [circles, candidates] = await Promise.all([
+      viewer.person_id ? this.circles.forPerson(viewer.person_id, true) : NO_CIRCLES,
+      this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
       WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=p.id
           WHERE (bb.blocker_id=$3 AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=$3))
-      ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id])).rows;
+      ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id]),
+    ]);
+    const rows = candidates.rows;
     const year = Number(today.slice(0, 4));
     const last = shiftCalendarDate(today, days);
     const found: { id: string; date: string }[] = [];
@@ -240,12 +244,14 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     }
     found.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const page = found.slice(0, UPCOMING_CAP);
-    const names = page.length ? (await this.db.query<{ person_id: string; full_name: string | null }>(
-      `SELECT DISTINCT ON (person_id) person_id,full_name FROM person_names WHERE person_id=ANY($1::uuid[])
+    const names = page.length ? (await this.db.query<{ person_id: string; language: string; full_name: string | null }>(
+      `SELECT person_id,language,full_name FROM person_names WHERE person_id=ANY($1::uuid[])
        ORDER BY person_id,is_primary DESC,id`, [page.map((f) => f.id)])).rows : [];
-    const nameOf = new Map(names.map((n) => [n.person_id, n.full_name]));
+    // The first row of a person is the primary name.
+    const nameOf = (id: string, language?: string) =>
+      names.find((n) => n.person_id === id && (!language || n.language === language))?.full_name ?? null;
     const dayNumber = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) / 86_400_000;
     return { enabled: true, items: page.map((f) => ({ personId: f.id, date: f.date, daysAway: dayNumber(f.date) - dayNumber(today),
-      displayName: nameOf.get(f.id) ?? null })) };
+      displayName: nameOf(f.id), displayNameNepali: nameOf(f.id, 'ne'), displayNameEnglish: nameOf(f.id, 'en') })) };
   }
 }

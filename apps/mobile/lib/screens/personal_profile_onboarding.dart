@@ -2,17 +2,15 @@ import 'package:flutter/material.dart';
 import '../services/bs_calendar.dart';
 import '../widgets/date_typing.dart';
 import '../services/calendar_time.dart';
-import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/friendly_time.dart';
 import '../services/friendly_error.dart';
 import '../services/review_features.dart';
 import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_date_picker.dart';
-import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/profile_photo_editor.dart';
 import 'start/family_step.dart';
 import 'member_account_screen.dart';
 
@@ -209,7 +207,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   String? _error;
   bool _busy = false;
   int _step = 0;
-  static const _steps = 3;
+  /// Name, then birth date. The photo is asked for later, on Home.
+  static const _steps = 2;
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   /// Typed but not yet saved, so going back or closing the app keeps it.
@@ -391,6 +390,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
     if (!_current || _busy) {
       return;
     }
+    if (_form.currentState!.validateGranularly().isNotEmpty) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -441,17 +441,16 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
   List<Widget> _nameStep(BuildContext context) {
     final copy = context.launchText;
     return [
-      Text(copy(ne: 'आफ्नो विवरण राख्नुहोस्', en: 'Complete your personal profile'),
+      Text(copy(ne: 'तपाईंको नाम', en: 'Your name'),
           style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 12),
-      Text(copy(
-          ne: 'सुरु गर्न आफ्नो पूरा नाम र जन्ममिति राख्नुहोस्। त्यसपछि परिवारको अभिलेख खोज्न वा समीक्षकको निमन्त्रणा प्रयोग गर्न सक्नुहुन्छ।',
-          en: 'Start with your full name and birth date. Then you can search existing family records or use a reviewer’s invitation.')),
       const SizedBox(height: 16),
       TextFormField(
           key: const Key('onboarding-name'),
           controller: _name,
           enabled: !_busy,
+          autofocus: _name.text.isEmpty,
+          textInputAction: TextInputAction.next,
+          onFieldSubmitted: (_) => _next(),
           maxLength: 200,
           decoration: InputDecoration(
               labelText:
@@ -466,15 +465,11 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       const SizedBox(height: 16),
       ExpansionTile(
         title: Text(copy(
-            ne: 'परिवार पहिचानका लागि थप विवरण',
-            en: 'Family clues (optional)')),
+            ne: 'आमाबुबाको नाम (चाहनुहुन्छ भने)',
+            en: 'Parents’ names (if you wish)')),
         initiallyExpanded: _father.text.isNotEmpty ||
             _mother.text.isNotEmpty,
         children: [
-          Text(copy(
-              ne: 'खोज सुरु गर्न चाहनुहुन्छ भने अभिभावकको नाम राख्नुहोस्। यो चरण पछि पनि गर्न सक्नुहुन्छ।',
-              en: 'Add a parent’s name if it helps you start. You can skip this and search for any relative next.')),
-          const SizedBox(height: 12),
           TextFormField(
               key: const Key('onboarding-father'),
               controller: _father,
@@ -545,6 +540,9 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           key: const Key('onboarding-birth'),
           controller: _birth,
           enabled: !_busy,
+          autofocus: _birth.text.isEmpty,
+          onFieldSubmitted: (_) => _save(),
+          textInputAction: TextInputAction.done,
           keyboardType: TextInputType.number,
           inputFormatters: dateTyping,
           onChanged: (_) => setState(() {}),
@@ -580,57 +578,13 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
               ne: 'वि.सं. जन्ममिति अहिले सुरक्षित गर्न मिल्दैन। सही ईस्वी मिति थाहा भए त्यो लेख्नुहोस्।',
               en: 'Nepali (BS) birth dates cannot be saved yet. Use AD if you know your exact AD date.')),
         ),
-          ];
-  }
-
-  Widget _answer(String label, String value) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 14)),
-        Text(value, style: Theme.of(context).textTheme.titleMedium),
-      ]));
-
-  List<Widget> _reviewStep(BuildContext context) {
-    final copy = context.launchText;
-    final initialAsset = widget.profile['avatarAssetId'] as String?;
-    return [
-      Text(copy(ne: 'जाँचेर सुरक्षित गर्नुहोस्', en: 'Check and save'),
-          style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 16),
-      ProfilePhotoEditor(
-        api: widget.api,
-        initialAsset: initialAsset,
-        friendly: true,
-        displayName: _name.text.trim(),
-        onLater: () {
-          if (!_busy) {
-            _save();
-          }
-        },
-      ),
-      const SizedBox(height: 20),
-      _answer(copy(ne: 'पूरा नाम', en: 'Full name'), _name.text.trim()),
-      _answer(
-          copy(ne: 'जन्ममिति', en: 'Birth date'),
-          _calendar == 'BS'
-              ? context.bsText(_birthValue(_birth.text))
-              : friendlyDateOnly(_birthValue(_birth.text),
-                      nepali: context.usesNepali, includeYear: true) ??
-                  _birth.text.trim()),
-      if (_father.text.trim().isNotEmpty)
-        _answer(copy(ne: 'बुबाको नाम', en: 'Father’s name'), _father.text.trim()),
-      if (_mother.text.trim().isNotEmpty)
-        _answer(copy(ne: 'आमाको नाम', en: 'Mother’s name'), _mother.text.trim()),
-      HeritageHeading(
-        copy(ne: 'तपाईंको खाताको विवरण', en: 'Your account details'),
-        icon: Icons.lock_outline,
-      ),
       Text(
           copy(
-              ne: 'यो विवरण खाताका लागि हो। यसबाट वंशवृक्षमा नयाँ अभिलेख बन्दैन र परिवारसँग स्वतः जोडिँदैन।',
-              en: 'Saving these details sets up your account. Your family connection is verified separately.'),
+              ne: 'यो तपाईंको खाताको विवरण हो। परिवारसँग जोडिन अर्को व्यक्तिले पुष्टि गर्नुपर्छ।',
+              en: 'This sets up your account. Someone in the family confirms before you are connected.'),
           style: Theme.of(context).textTheme.bodySmall),
-    ];
+          ];
   }
 
   @override
@@ -647,7 +601,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         },
         child: Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'तपाईंको प्रोफाइल', en: 'Your profile')),
+            // Each page names itself; a title here only got cut off.
             actions: [
               IconButton(
                   tooltip:
@@ -692,8 +646,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                           const SizedBox(height: 24),
                           ...switch (_step) {
                             0 => _nameStep(context),
-                            1 => _birthStep(context),
-                            _ => _reviewStep(context),
+                            _ => _birthStep(context),
                           },
                           if (_error != null)
                             Container(

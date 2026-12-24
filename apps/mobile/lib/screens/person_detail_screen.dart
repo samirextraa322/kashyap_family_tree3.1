@@ -273,7 +273,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
     final infoRows = <Widget>[
       if (_hasText(p.branchName))
-        _infoRow(copy(ne: 'शाखा', en: 'Branch'), p.branchName!.trim()),
+        _infoRow(
+            copy(ne: 'शाखा', en: 'Branch'),
+            (context.usesNepali || !_hasText(p.branchNameEnglish)
+                    ? p.branchName!
+                    : p.branchNameEnglish!)
+                .trim()),
       if (p.generation != null)
         _infoRow(
           copy(ne: 'पुस्ता', en: 'Generation'),

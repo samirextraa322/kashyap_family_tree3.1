@@ -77,12 +77,28 @@ export function selfReportedAdBirthDate(birthDate: { calendar?: unknown; value?:
 }
 
 /**
- * The date of birth of an account in AD: the linked Person's `birth_date_ad`, else the self-reported
- * onboarding date. A member who entered a BS date is protected as a minor like anyone else.
+ * A linked record that has a BS date and no AD date: a full day is converted with the approved table.
+ * A year alone counts only when even its youngest day is under 18 (the safer reading); never as adult.
+ */
+function recordBsBirthDate(dateBs: unknown, yearBs: unknown): string | null {
+  const full = selfReportedAdBirthDate({ calendar: 'BS', value: dateBs });
+  if (full) return full;
+  const year = Number(yearBs);
+  if (!Number.isInteger(year) || year <= 0) return null;
+  const last = [32, 31, 30, 29].map((day) => bsToAdApproved(year, 12, day)).find(Boolean);
+  const latest = last ? todayInNepal(last) : null;
+  if (!latest) return null;
+  const today = todayInNepal();
+  return isMinor(latest > today ? today : latest, today) === true ? (latest > today ? today : latest) : null;
+}
+
+/**
+ * The date of birth of an account in AD: the linked Person's `birth_date_ad`, else its BS date, else
+ * the self-reported onboarding date. A member who entered a BS date is protected as a minor like anyone else.
  */
 export async function loadAccountBirthDate(runner: Queryable, userId: string): Promise<{ birthDate: string | null; joinedDay: string | null; ackAt: Date | null; attestedAt: Date | null }> {
   const res = await runner.query(
-    `SELECT p.birth_date_ad::text AS person_dob, u.unlinked_profile, u.created_at, u.min_age_attested_at, u.adult_privacy_prompt_ack_at
+    `SELECT p.birth_date_ad::text AS person_dob, p.birth_date_bs, p.birth_year_bs, u.unlinked_profile, u.created_at, u.min_age_attested_at, u.adult_privacy_prompt_ack_at
        FROM user_accounts u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = $1`,
     [userId],
   );
@@ -95,7 +111,7 @@ export async function loadAccountBirthDate(runner: Queryable, userId: string): P
   const attestedAt = (row.min_age_attested_at as Date | null) ?? null;
   const created = (attestedAt ?? (row.created_at as Date | null)) ?? null;
   return {
-    birthDate: (row.person_dob as string | null) ?? selfDob,
+    birthDate: (row.person_dob as string | null) ?? recordBsBirthDate(row.birth_date_bs, row.birth_year_bs) ?? selfDob,
     joinedDay: created ? todayInNepal(new Date(created)) : null,
     ackAt: (row.adult_privacy_prompt_ack_at as Date | null) ?? null,
     attestedAt,

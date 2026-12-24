@@ -544,6 +544,10 @@ class HomeFeedController extends ChangeNotifier {
   }
 
   /// Hides a tree gap prompt for 30 days.
+  /// True until the member says "Not now" to this prompt, then again later.
+  bool promptDue(String id) =>
+      (_dismissedGaps[id] ?? 0) <= _now.millisecondsSinceEpoch;
+
   Future<void> dismissTreeGap(String gapId) async {
     if (!_current) return;
     final until = _now.add(treeGapDismissDuration).millisecondsSinceEpoch;
@@ -584,7 +588,11 @@ class HomeFeedController extends ChangeNotifier {
     );
     final gap = findTreeGap(
       tree: _tree,
-      dismissedUntilMs: _dismissedGaps,
+      // My own missing parents are Home's "next step", not a second prompt.
+      dismissedUntilMs: {
+        ..._dismissedGaps,
+        if (_tree != null) 'parents:${_tree!.id}': 8640000000000000,
+      },
       now: _now,
     );
     return buildHomeFeed(

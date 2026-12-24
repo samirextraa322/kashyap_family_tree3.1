@@ -10,11 +10,40 @@ import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
+
+/// The last choice of who sees a new event, kept per account on this phone.
+/// Only "family or chosen people" and "private" are ever kept: "everyone" is
+/// chosen again each time, so nothing goes to the whole community by habit.
+String _audienceKey(GenealogyApiService api) =>
+    'new_event_audience_${api.chatAccountId}';
+
+Future<bool> _lastWasPrivate(GenealogyApiService api) async {
+  try {
+    return await SharedPreferencesAsync().getString(_audienceKey(api)) ==
+        'PRIVATE';
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _rememberAudience(GenealogyApiService api,
+    {required bool private, required bool community}) async {
+  try {
+    final preferences = SharedPreferencesAsync();
+    community
+        ? await preferences.remove(_audienceKey(api))
+        : await preferences.setString(
+            _audienceKey(api), private ? 'PRIVATE' : 'FAMILY');
+  } catch (_) {
+    // Forgetting the choice only means starting at "family" next time.
+  }
+}
 
 /// Opens the add-event form from any screen. Returns the new event's id, or
 /// null when nothing was added.
@@ -250,7 +279,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final location = TextEditingController();
     var eventType = 'GENERAL_EVENT';
     String? quick, filledTitle;
-    var privateEvent = false;
+    // Family or chosen people, unless the member kept to private last time.
+    var privateEvent = await _lastWasPrivate(widget.apiService);
+    if (!mounted || !checkCalendarSession()) return;
+    var community = false;
     DateTime? selected;
     var reminder = false;
     var busy = false;
@@ -281,6 +313,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       selected = null;
       audience = null;
       privateEvent = false;
+      community = false;
     };
     try {
       final route = DialogRoute<void>(
@@ -481,30 +514,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                   en: 'Who can see it'),
                               style: Theme.of(context).textTheme.titleMedium),
                           CalendarAudienceOption(
-                              key: const ValueKey(
-                                  'calendar-audience-community'),
-                              title: copy(
-                                  ne: 'समुदायका सबै',
-                                  en: 'Everyone in the community'),
-                              subtitle: copy(
-                                  ne: 'एप चलाउने सबै सदस्यले देख्छन्',
-                                  en: 'All members of the app can see it'),
-                              selected: !privateEvent && audience == null,
-                              onTap: busy || submitted
-                                  ? null
-                                  : () {
-                                      if (dialogContext.mounted &&
-                                          checkCalendarSession() &&
-                                          !busy &&
-                                          !submitted) {
-                                        update(() {
-                                          privateEvent = false;
-                                          audience = null;
-                                          audienceError = null;
-                                        });
-                                      }
-                                    }),
-                          CalendarAudienceOption(
                               key:
                                   const ValueKey('calendar-audience-invited'),
                               title: copy(
@@ -515,7 +524,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                       ne: 'नजिकको परिवार वा तपाईंले छानेका मानिस',
                                       en: 'Your close family, or people you choose')
                                   : _guestCount(dialogContext, audience!),
-                              selected: audience != null,
+                              selected: !community && !privateEvent,
                               onTap: busy || submitted
                                   ? null
                                   : () async {
@@ -525,6 +534,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           _activeDialog?.isCurrent != true) {
                                         return;
                                       }
+                                      update(() {
+                                        community = false;
+                                        privateEvent = false;
+                                        audienceError = null;
+                                      });
                                       final picked = await Navigator.of(
                                               dialogContext)
                                           .push<Map<String, dynamic>>(
@@ -538,7 +552,33 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           picked != null) {
                                         update(() {
                                           audience = picked;
+                                          community = false;
                                           privateEvent = false;
+                                          audienceError = null;
+                                        });
+                                      }
+                                    }),
+                          CalendarAudienceOption(
+                              key: const ValueKey(
+                                  'calendar-audience-community'),
+                              title: copy(
+                                  ne: 'समुदायका सबै',
+                                  en: 'Everyone in the community'),
+                              subtitle: copy(
+                                  ne: 'एप चलाउने सबै सदस्यले देख्छन्',
+                                  en: 'All members of the app can see it'),
+                              selected: community,
+                              onTap: busy || submitted
+                                  ? null
+                                  : () {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() {
+                                          community = true;
+                                          privateEvent = false;
+                                          audience = null;
                                           audienceError = null;
                                         });
                                       }
@@ -560,6 +600,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           !busy &&
                                           !submitted) {
                                         update(() {
+                                          community = false;
                                           privateEvent = true;
                                           audience = null;
                                           audienceError = null;
@@ -740,7 +781,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                             : null;
                                         audienceError = expired
                                             ? labels['audienceExpired']
-                                            : null;
+                                            : !community &&
+                                                    !privateEvent &&
+                                                    audience == null
+                                                ? copy(
+                                                    ne: 'कसले देख्ने भनेर परिवार वा मानिस छान्नुहोस्।',
+                                                    en: 'Choose the family or people who should see it.')
+                                                : null;
                                         descriptionError =
                                             description.text.trim().length >
                                                     10000
@@ -785,7 +832,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           'eventType': eventType,
                                           'audienceScope': privateEvent
                                               ? 'PRIVATE'
-                                              : audience == null
+                                              : community
                                                   ? 'COMMUNITY'
                                                   : 'INVITED_ONLY',
                                           if (audience != null)
@@ -801,6 +848,10 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                               reminder ? [60] : <int>[],
                                         });
                                         if (!checkCalendarSession()) return;
+                                        await _rememberAudience(
+                                            widget.apiService,
+                                            private: privateEvent,
+                                            community: community);
                                         _createdId = created is Map
                                             ? created['id']?.toString()
                                             : null;

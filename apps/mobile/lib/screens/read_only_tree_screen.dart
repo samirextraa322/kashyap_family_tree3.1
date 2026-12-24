@@ -14,9 +14,7 @@ import '../services/tree_depth.dart';
 import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
-import '../widgets/look/dhaka.dart';
 import '../widgets/add_relative.dart';
-import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
 import 'change_request_screen.dart';
 import 'family_book_screen.dart';
@@ -405,19 +403,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 en: 'Tree unavailable or access denied; retry',
               )
             : null;
-    // The ribbon belongs to the main tab, not to a tree opened on top of it.
-    final tab = !(ModalRoute.of(context)?.canPop ?? false);
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: tab ? ribbonBarHeight : null,
-        flexibleSpace: tab
-            ? const SafeArea(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: DhakaRibbon(height: 8),
-                ),
-              )
-            : null,
         title: Text(copy(ne: 'वंशवृक्ष', en: 'Family Tree')),
         actions: [
           IconButton(

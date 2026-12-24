@@ -18,6 +18,9 @@ class FamilyDateItem {
   final FamilyDateKind kind;
   final String id;
   final String title;
+  /// A birthday name in each language, when the server has it.
+  final String titleNe;
+  final String titleEn;
   final String nepalDateYmd;
   final int daysAway;
   final String? startsAt;
@@ -32,6 +35,8 @@ class FamilyDateItem {
     required this.kind,
     required this.id,
     required this.title,
+    this.titleNe = '',
+    this.titleEn = '',
     required this.nepalDateYmd,
     required this.daysAway,
     this.startsAt,
@@ -53,7 +58,8 @@ class FamilyDateItem {
   }
 
   String displayTitle(BuildContext context) {
-    final trimmed = title.trim();
+    final own = (context.usesNepali ? titleNe : titleEn).trim();
+    final trimmed = own.isNotEmpty ? own : title.trim();
     if (trimmed.isNotEmpty) return trimmed;
     return isBirthday
         ? context.launchText(ne: 'परिवारको सदस्य', en: 'Family member')
@@ -174,6 +180,12 @@ String _ymd(DateTime date) =>
         kind: FamilyDateKind.birthday,
         id: personId,
         title: displayName,
+        titleNe: entry['displayNameNepali'] is String
+            ? entry['displayNameNepali'] as String
+            : '',
+        titleEn: entry['displayNameEnglish'] is String
+            ? entry['displayNameEnglish'] as String
+            : '',
         nepalDateYmd: _ymd(celebration),
         daysAway: daysAway,
       ),
