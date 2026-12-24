@@ -25,15 +25,16 @@ import { MarriagesController } from './marriages.controller';
 import { MarriagesService } from './marriages.service';
 import { GotraCheckController } from './gotra-check.controller';
 import { GotraCheckService } from './gotra-check.service';
+import { NotJoinedController, NotJoinedService } from './not-joined';
 import { FamilyCirclesService } from './privacy/family-circles.service';
 
 @Module({
   imports: [ProfileModule],
-  controllers: [GenealogyController, GuardiansController, LinkRequestsController, LinkSamplesController, MemorialController, FamilyCodesController, MarriagesController, GotraCheckController],
+  controllers: [GenealogyController, GuardiansController, LinkRequestsController, LinkSamplesController, MemorialController, FamilyCodesController, MarriagesController, GotraCheckController, NotJoinedController],
   providers: [
     GenealogyService,
     MemorialService,
-    MarriagesService, GotraCheckService,
+    MarriagesService, GotraCheckService, NotJoinedService,
     FamilyCodesService,
     GuardianService,
     SearchService,

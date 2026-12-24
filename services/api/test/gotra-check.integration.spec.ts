@@ -73,4 +73,23 @@ describe('Gotra to check (PostgreSQL/HTTP)', () => {
     await http().get('/admin/gotra-check').set('Authorization', `Bearer ${member}`).expect(403);
     await confirm(member, mine).expect(403);
   });
+
+  it('not joined yet: living grown-ups without an account, in my branches only', async () => {
+    const admin = await adminOf(f.branchId);
+    const invitable = await person('Still Invite', null);
+    const joined = await person('Has Joined', null);
+    await f.link(await f.account(), joined);
+    const passed = await person('Passed Away', null);
+    await f.db.query("UPDATE persons SET living_status = 'DECEASED' WHERE id = $1", [passed]);
+    const child = await person('Small Child', null);
+    await f.db.query('UPDATE persons SET is_minor_protected = TRUE WHERE id = $1', [child]);
+    const get = async (token: string) => (await http().get('/admin/not-joined').set('Authorization', `Bearer ${token}`).expect(200))
+      .body.items.map((i: { id: string }) => i.id);
+    const found = await get(admin);
+    expect(found).toContain(invitable);
+    for (const id of [joined, passed, child]) expect(found).not.toContain(id);
+    const elsewhere = (await f.db.query('SELECT id FROM branches WHERE id <> $1 LIMIT 1', [f.branchId])).rows[0].id;
+    expect(await get(await adminOf(elsewhere))).not.toContain(invitable);
+    await http().get('/admin/not-joined').set('Authorization', `Bearer ${await f.token(await f.account())}`).expect(403);
+  });
 });

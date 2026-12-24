@@ -18,6 +18,7 @@ import {
   Laptop,
   LayoutDashboard,
   ListChecks,
+  Mail,
   MapPin,
   Megaphone,
   MessageSquare,
@@ -68,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'People', href: '/people', icon: Users },
       { label: 'Members', href: '/members', icon: UserCog },
+      { label: 'Not joined yet', href: '/not-joined', icon: Mail },
       { label: 'Tree', href: '/tree', icon: Network },
       { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'claims' },
       {
