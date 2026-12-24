@@ -304,8 +304,9 @@ class HomeComposerBar extends StatelessWidget {
           padding: const EdgeInsets.only(left: 14, top: 6),
           child: Text(
             copy(
-              ne: 'तपाईंको परिवार शाखाका सबैले यो देख्नेछन्।',
-              en: 'Everyone in your family branch will see this.',
+              // The post carries no branch, so the server shows it to all.
+              ne: 'एप चलाउने सबै सदस्यले यो देख्नेछन्।',
+              en: 'All members of the app will see this.',
             ),
             key: const ValueKey('home-composer-audience'),
             style: theme.textTheme.bodySmall,

@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -192,6 +192,9 @@ class _FakeBackend {
   Map<String, dynamic>? tree;
   final List<String> requestedPaths = [];
   final List<String> mediaRequests = [];
+  int createPostStatus = 201;
+  final List<Map> createdPosts = [];
+  final List<Map> uploadedPhotos = [];
   int rsvpStatus = 200;
   int postLikeStatus = 200;
   final List<String> rsvpCalls = [];
@@ -201,6 +204,17 @@ class _FakeBackend {
         ? request.url.path
         : '${request.url.path}?${request.url.query}';
     requestedPaths.add('${request.method} $full');
+
+    if (request.method == 'POST' && request.url.path == '/community/posts') {
+      if (createPostStatus != 201) return jsonResponse({}, createPostStatus);
+      createdPosts.add(jsonDecode(request.body) as Map);
+      return jsonResponse(
+          {'id': 'new-post', 'version': 1, 'moderationStatus': 'PUBLISHED'}, 201);
+    }
+    if (request.url.path == '/community/posts/new-post/media') {
+      uploadedPhotos.add(jsonDecode(request.body) as Map);
+      return jsonResponse({'assetId': 'asset-new', 'version': 2}, 201);
+    }
 
     if (request.url.path.contains('/media/')) {
       mediaRequests.add(request.url.path);
@@ -262,6 +276,10 @@ class _FakeBackend {
       case '/cultural/content/published':
         return jsonResponse(culture);
       case '/community/posts':
+        // Without a page size the server answers with a plain list.
+        if (!request.url.queryParameters.containsKey('limit')) {
+          return jsonResponse(postsPage1);
+        }
         if (request.url.queryParameters['cursor'] != null) {
           return jsonResponse({'items': postsPage2, 'nextCursor': null});
         }
@@ -747,12 +765,12 @@ void main() {
       expect(find.byKey(const ValueKey('home-needs-reply-see-all')), findsOneWidget);
       // Audience disclosure on writing box.
       await tester.scrollUntilVisible(
-        find.text('Everyone in your family branch will see this.'),
+        find.text('All members of the app will see this.'),
         200,
         scrollable: verticalScroll,
       );
       expect(
-        find.text('Everyone in your family branch will see this.'),
+        find.text('All members of the app will see this.'),
         findsOneWidget,
       );
       // No culture articles, no elder question invented.
@@ -781,24 +799,6 @@ void main() {
       expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
     });
 
-    testWidgets('unlinked user never requests /community/posts and asks only to find yourself, with culture', (tester) async {
-      final backend = _FakeBackend()
-        ..linked = false
-        ..culture = [
-          {
-            'id': 'cult-1',
-            'title_nepali': 'पुरानो मन्दिर',
-            'title_english': 'A temple on the hill',
-            'content_nepali': 'कथा',
-            'content_english': 'Story text here.',
-            'provenance': 'Archive',
-            'published_at': _now.toIso8601String(),
-          },
-        ];
-      final api = backend.api();
-      addTearDown(api.dispose);
-
-      await tester.pumpWidget(_wrap(HomeDashboard(
     testWidgets('pulling to refresh brings in a new family request', (tester) async {
       final backend = _FakeBackend();
       final api = backend.api();
@@ -893,6 +893,24 @@ void main() {
       expect(find.byType(HomeDashboard), findsOneWidget);
     });
 
+    testWidgets('unlinked user never requests /community/posts and asks only to find yourself, with culture', (tester) async {
+      final backend = _FakeBackend()
+        ..linked = false
+        ..culture = [
+          {
+            'id': 'cult-1',
+            'title_nepali': 'पुरानो मन्दिर',
+            'title_english': 'A temple on the hill',
+            'content_nepali': 'कथा',
+            'content_english': 'Story text here.',
+            'provenance': 'Archive',
+            'published_at': _now.toIso8601String(),
+          },
+        ];
+      final api = backend.api();
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(_wrap(HomeDashboard(
         api: api,
         useSliverList: true,
         now: () => _now,

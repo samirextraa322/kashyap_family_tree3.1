@@ -20,6 +20,7 @@ import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
+import 'community_screen.dart';
 import 'home/elder_question_source.dart';
 import 'home/home_feed_cards.dart';
 import 'home/home_feed_controller.dart';
@@ -104,10 +105,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   late final int _session;
   Map<String, dynamic>? _profile;
   FamilyDatesLoadResult? _dates;
-  List<PersonSummary> _family = [];
 
   /// What is coming, counted from today.
   FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
+  List<PersonSummary> _family = [];
 
   /// Null until the server has said whether a parent is recorded.
   bool? _hasParent;
@@ -182,7 +183,6 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   @override
-  @override
   DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
 
   @override
@@ -190,6 +190,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (_current && widget.api.authToken != null) _loadDates();
   }
 
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // "Today" may have changed while the app was away.
     if (state == AppLifecycleState.resumed &&
@@ -365,8 +366,26 @@ class _HomeDashboardState extends State<HomeDashboard>
       context,
       MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
     );
-    if (result == null || !_current) return;
-    await _feed.createPost(result);
+    if (result == null || !mounted || !_current) return;
+    // The news page sends it, photo and all, and keeps it if that fails.
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => CommunityScreen(apiService: widget.api, draft: result),
+      ),
+    );
+    await _reloadFeed();
+  }
+
+  /// After writing something on another page.
+  Future<void> _reloadFeed() async {
+    if (!_current) return;
+    final id = _profile?['personId'];
+    await _feed.loadFeed(
+      linked: id is String && id.isNotEmpty,
+      myPersonId: id is String ? id : null,
+      userInitiated: true,
+    );
   }
 
   Future<void> _openPostComments(Map<String, dynamic> post) async {
@@ -376,6 +395,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         builder: (_) => CommunityCommentsScreen(api: widget.api, post: post),
       ),
     );
+    await _reloadFeed();
   }
 
   Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
