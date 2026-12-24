@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { HeartHandshake } from 'lucide-react';
 import type { WaitingMarriagesDto } from '@kashyap/contracts';
 import { useAuth } from '../../context/auth-context';
+import { useAsk } from '../../components/confirm';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { formatDateOnly } from '../../lib/format';
 import { mayOpen } from '../../lib/nav-roles';
@@ -24,6 +25,7 @@ const plainError = (error: unknown) =>
 
 export default function MarriagesPage() {
   const { accessToken, user, isLoading } = useAuth();
+  const ask = useAsk();
   const allowed = mayOpen('/marriages', user?.roles ?? []);
   const [list, setList] = useState<WaitingMarriagesDto | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -47,6 +49,12 @@ export default function MarriagesPage() {
   async function verify(marriage: Marriage) {
     if (!accessToken) return;
     const [a, b] = marriage.people;
+    const answer = await ask({
+      title: `Verify the marriage of ${nameOf(a)} and ${nameOf(b)}?`,
+      message: `The families of ${nameOf(a)} and ${nameOf(b)} will see each other in the app. Check with someone who knows them first.`,
+      confirmLabel: 'Yes, verify',
+    });
+    if (answer === null) return;
     setBusy(keyOf(marriage));
     setMessage(null);
     try {

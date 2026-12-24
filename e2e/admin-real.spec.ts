@@ -23,7 +23,7 @@ test('the map opens for an admin who has saved no location', async ({ page }) =>
   await expect(page.getByText('Map request failed')).toHaveCount(0);
 });
 
-test('the people list and the members list read plainly', async ({ page }) => {
+test('the people list names the branch in English', async ({ page }) => {
   await signIn(page);
   await page.route('**/genealogy/branches', (route) =>
     route.fulfill({ json: [{ id: 'b1', code: 'KASKI', nameNepali: 'कास्की शाखा', nameEnglish: 'Kaski Branch' }] }),
@@ -38,7 +38,10 @@ test('the people list and the members list read plainly', async ({ page }) => {
   );
   await page.goto('/people');
   await expect(page.getByRole('cell', { name: 'Kaski Branch' })).toBeVisible();
+});
 
+test('a member with no name shows the email once', async ({ page }) => {
+  await signIn(page);
   await page.route('**/admin/members?*', (route) =>
     route.fulfill({
       json: {
@@ -50,4 +53,59 @@ test('the people list and the members list read plainly', async ({ page }) => {
   await page.goto('/members');
   await expect(page.getByRole('button', { name: /fi\*\*\*@example\.test/ })).toBeVisible();
   await expect(page.getByText('fi***@example.test')).toHaveCount(1);
+});
+
+test('verifying a marriage says who will see whom, and can be backed out', async ({ page }) => {
+  await signIn(page);
+  let verified = 0;
+  await page.route('**/admin/marriages/waiting', (route) =>
+    route.fulfill({
+      json: {
+        items: [{
+          people: [{ id: 'a', name: 'Fictional One', generation: 3 }, { id: 'b', name: 'Fictional Two', generation: 3 }],
+          status: 'CURRENT', marriageDateBs: null, addedAt: '2026-01-01T00:00:00.000Z', disputed: false,
+        }],
+        total: 1,
+      },
+    }),
+  );
+  await page.route('**/admin/marriages/a/b/verify', (route) => {
+    verified += 1;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/marriages');
+  await page.getByRole('button', { name: 'Verify the marriage of Fictional One and Fictional Two' }).click();
+  await expect(page.getByRole('dialog')).toContainText('will see each other');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(verified).toBe(0);
+  await page.getByRole('button', { name: 'Verify the marriage of Fictional One and Fictional Two' }).click();
+  await page.getByRole('button', { name: 'Yes, verify' }).click();
+  await expect(page.getByText('The marriage of Fictional One and Fictional Two is verified.')).toBeVisible();
+  expect(verified).toBe(1);
+});
+
+test('rejecting a claim asks first and names the person', async ({ page }) => {
+  await signIn(page);
+  let decisions = 0;
+  await page.route(/:\d+\/claims\?/, (route) =>
+    route.request().resourceType() === 'document'
+      ? route.fallback()
+      : route.fulfill({
+          json: [{
+            id: 'c1', status: 'PENDING_TIER1', claimantName: 'Fictional Asker', resubmissionCount: 0, version: 1,
+            createdAt: '2026-01-01T00:00:00.000Z', evidenceAttachments: [], relationshipDescription: 'Made up',
+            targetPerson: { id: 'p1', primaryNameNepali: 'काल्पनिक', primaryNameEnglish: 'Fictional Record' },
+          }],
+        }),
+  );
+  await page.route('**/claims/c1/tier1-review', (route) => {
+    decisions += 1;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/claims');
+  await page.getByRole('button', { name: /Fictional Asker/ }).click();
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Fictional Record');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(decisions).toBe(0);
 });

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ChevronRight, RefreshCw, UserCheck } from 'lucide-react';
+import { useAsk } from '../../components/confirm';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { useReveal } from '../../components/useReveal';
@@ -71,6 +72,7 @@ const askedBy = (claim: ClaimDetailDto) => claim.claimantName || claim.claimantE
 
 export default function ClaimsAdminPage() {
   const { accessToken, user, hasRole, isLoading } = useAuth();
+  const ask = useAsk();
   const scope = JSON.stringify([user?.id, accessToken, isLoading]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
@@ -145,8 +147,29 @@ export default function ClaimsAdminPage() {
     }
   }
 
+  /** Rejecting and linking are asked about first, naming the people. */
+  async function confirmed(decision: string): Promise<boolean> {
+    if (!activeClaim || (decision !== 'REJECTED' && decision !== 'APPROVED')) return true;
+    const who = askedBy(activeClaim);
+    const record = activeClaim.targetPerson.primaryNameEnglish || activeClaim.targetPerson.primaryNameNepali;
+    const answer = await ask(decision === 'REJECTED'
+      ? {
+          title: `Reject the request from ${who}?`,
+          message: `Their account will not be linked to the family record of ${record}.`,
+          confirmLabel: 'Yes, reject',
+          danger: true,
+        }
+      : {
+          title: `Link ${who} to ${record}?`,
+          message: `The account of ${who} becomes ${record} in the family tree, and can see what ${record}'s relatives see. This is hard to undo.`,
+          confirmLabel: 'Yes, link them',
+        });
+    return answer !== null;
+  }
+
   async function handleTier1(decision: 'VOUCHED' | 'REJECTED' | 'CORRECTION_REQUESTED') {
     if (scopeRef.current !== scope || !activeClaim || !accessToken) return;
+    if (!(await confirmed(decision))) return;
     setActionLoading(true);
     setMessage(null);
     try {
@@ -165,6 +188,7 @@ export default function ClaimsAdminPage() {
 
   async function handleTier2(decision: 'APPROVED' | 'REJECTED' | 'CORRECTION_REQUESTED') {
     if (scopeRef.current !== scope || !activeClaim || !accessToken) return;
+    if (!(await confirmed(decision))) return;
     setActionLoading(true);
     setMessage(null);
     try {
@@ -405,16 +429,12 @@ export default function ClaimsAdminPage() {
                       {statusLabel(activeClaim.status)}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-xs font-medium text-slate-500">Resubmissions</dt>
-                    <dd className="mt-0.5 text-slate-900">{activeClaim.resubmissionCount}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-slate-500">Record version</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-slate-700">
-                      v{activeClaim.version}
-                    </dd>
-                  </div>
+                  {activeClaim.resubmissionCount > 0 && (
+                    <div>
+                      <dt className="text-xs font-medium text-slate-500">Times sent again</dt>
+                      <dd className="mt-0.5 text-slate-900">{activeClaim.resubmissionCount}</dd>
+                    </div>
+                  )}
                   <div className="sm:col-span-2">
                     <dt className="text-xs font-medium text-slate-500">Relationship description</dt>
                     <dd className="mt-0.5 text-slate-800">
