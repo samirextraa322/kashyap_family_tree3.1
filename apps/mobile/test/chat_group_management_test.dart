@@ -37,4 +37,19 @@ void main(){
     expect(find.text('Fictional owner · Group owner'),findsOneWidget);expect(find.byType(TextField),findsNothing);
     expect(find.text(chatGroupLabels()['promote']!),findsNothing);expect(find.text(chatGroupLabels()['remove']!),findsNothing);expect(find.text(chatGroupLabels()['transfer']!),findsNothing);
   });
+  testWidgets('names follow the app language, roles are plain words and the two find controls differ',(tester)async{
+    final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse({'id':'group-3','title':'Test trio',
+      'description':'','version':1,'myRole':'OWNER','canManage':true,'isOwner':true,'memberCount':1,'members':[
+        {'userId':'owner','name':'परीक्षण सदस्य','nameNepali':'परीक्षण सदस्य','nameEnglish':'Test Member','role':'OWNER'},
+      ]})))..setAuthToken('mock-access');addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home:ChatGroupManagementScreen(api:api,conversationId:'group-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Test trio · Group owner · 1 person'),findsOneWidget);
+    expect(find.textContaining('OWNER'),findsNothing);
+    expect(find.text('Search by name'),findsOneWidget);
+    expect(find.byTooltip('Search'),findsOneWidget);
+    final member=find.text('Test Member · Group owner');
+    await tester.scrollUntilVisible(member,200,scrollable:find.byType(Scrollable).first);
+    expect(member,findsOneWidget);
+  });
 }

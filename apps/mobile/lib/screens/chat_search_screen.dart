@@ -7,7 +7,6 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chat_parts.dart';
-import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 
 /// Server-backed search inside a single conversation.
@@ -261,7 +260,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                             ),
                           )
                         : _lastTerm.isEmpty
-                            ? HeritageEmpty(
+                            ? _SearchHint(
                                 icon: Icons.search,
                                 message: copy(
                                   ne: 'यो कुराकानीभित्रका पुराना सन्देश खोज्नुहोस्।',
@@ -269,7 +268,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                                 ),
                               )
                             : _results.isEmpty
-                                ? HeritageEmpty(
+                                ? _SearchHint(
                                     icon: Icons.chat_bubble_outline,
                                     message: copy(
                                       ne: 'मिल्दो सन्देश भेटिएन।',
@@ -385,4 +384,23 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       ),
     );
   }
+}
+
+/// A few words at the top of the page, with no box around them.
+class _SearchHint extends StatelessWidget {
+  final IconData icon;
+  final String message;
+  const _SearchHint({required this.icon, required this.message});
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(children: [
+          Icon(icon, size: 32, color: context.colors.muted),
+          const SizedBox(height: 12),
+          Text(message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      );
 }

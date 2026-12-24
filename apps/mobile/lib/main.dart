@@ -15,6 +15,7 @@ import 'screens/authenticator_screen.dart';
 import 'screens/personal_profile_onboarding.dart';
 import 'localization/launch_copy.dart';
 import 'widgets/appearance.dart';
+import 'widgets/keyboard_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -235,7 +236,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
       builder: (context, child) => AppearanceScope(
           mode: _themeMode ?? ThemeMode.system,
           onSelected: _selectTheme,
-          child: SystemBars(child: child!)),
+          child: SystemBars(child: KeyboardInsetGuard(child: child!))),
       locale: _locale,
       supportedLocales: const [Locale('en'), Locale('ne')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

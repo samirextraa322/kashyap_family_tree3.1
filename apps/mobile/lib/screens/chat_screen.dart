@@ -170,7 +170,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _conversations = [];
   final _query = TextEditingController();
   SocialAccess _access = SocialAccess.checking;
@@ -179,6 +179,12 @@ class _ChatScreenState extends State<ChatScreen> {
   String _userId = '';
   late final int _session;
   int _loadRevision = 0;
+  // Nothing tells the phone that someone made a group or wrote first, so the
+  // open list asks again by itself.
+  static const _refreshEvery = Duration(seconds: 8);
+  Timer? _refresher;
+  bool _refreshing = false;
+  bool _foreground = true;
 
   bool get _current => mounted &&
       widget.apiService.pushSessionGeneration == _session;
@@ -188,7 +194,36 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _session = widget.apiService.pushSessionGeneration;
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _refresher = Timer.periodic(_refreshEvery, (_) => unawaited(_refresh()));
     _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) unawaited(_refresh());
+  }
+
+  /// Quietly: no spinner, and a failure keeps the list already on screen.
+  Future<void> _refresh() async {
+    if (!_current || !_foreground || _refreshing || _busy ||
+        _access != SocialAccess.admitted ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _refreshing = true;
+    final revision = _loadRevision;
+    try {
+      final rows = await widget.apiService.requestJson('/chat/conversations',
+          boundAccountId: widget.apiService.chatAccountId);
+      if (!_current || revision != _loadRevision || rows is! List) return;
+      setState(() => _conversations = rows.cast<Map<String, dynamic>>());
+    } catch (_) {
+      // The next turn, or pulling down, asks again.
+    } finally {
+      _refreshing = false;
+    }
   }
 
   void _sessionChanged() {
@@ -204,6 +239,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _refresher?.cancel();
     _query.dispose();
     super.dispose();
   }
@@ -334,6 +371,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final compose = context.launchText(ne: 'नयाँ सन्देश', en: 'New message');
     return Scaffold(
       appBar: AppBar(
+        leading: chatBackButton(context),
         title: Text(
           context.launchText(ne: 'सन्देशहरू', en: 'Messages'),
           style: Theme.of(context).textTheme.headlineSmall,
@@ -774,6 +812,18 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       setState((){_isAtBottom=atBottom;if(atBottom)_newWhileScrolledUp=0;});
     }
   }
+  /// The list's length is only an estimate until it is drawn, and the keyboard
+  /// or a waiting message makes it shorter: someone at the newest stays there.
+  bool _keepAtNewest(ScrollMetricsNotification notice){
+    if(!_isAtBottom||_jumping||_pendingInitialTarget)return false;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!_isAtBottom||_jumping||!_scrollController.hasClients)return;
+      final position=_scrollController.position;
+      if(position.isScrollingNotifier.value)return;
+      if(position.maxScrollExtent-position.pixels>0.5)position.jumpTo(position.maxScrollExtent);
+    });
+    return false;
+  }
   void _scrollToBottom({bool animate=true}){
     if(_newWhileScrolledUp>0||!_isAtBottom){
       setState((){_isAtBottom=true;_newWhileScrolledUp=0;});
@@ -800,16 +850,37 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(mounted&&_highlightedMessageId==id){setState(()=>_highlightedMessageId=null);}
     });
   }
+  /// The list only draws what is near the screen, so a loaded message may have
+  /// no widget yet: move a screen at a time towards it until it does.
+  Future<bool> _reveal(String id) async {
+    final binding=WidgetsBinding.instance;
+    for(var step=0;step<600;step++){
+      binding.scheduleFrame();
+      await binding.endOfFrame;
+      if(!mounted||!_scrollController.hasClients)return false;
+      final target=_messageKeys[id]?.currentContext;
+      if(target!=null&&target.mounted){
+        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
+        _highlightMessage(id);
+        return true;
+      }
+      final ids=[for(final m in _messages)if(m is Map)m['id']];
+      final index=ids.indexOf(id);
+      if(index<0)return false;
+      final firstDrawn=ids.indexWhere((other)=>_messageKeys[other]?.currentContext!=null);
+      final position=_scrollController.position;
+      final up=firstDrawn<0||index<firstDrawn;
+      final next=(position.pixels+(up?-1:1)*position.viewportDimension*0.8)
+          .clamp(position.minScrollExtent,position.maxScrollExtent).toDouble();
+      if(next==position.pixels)return false;
+      _scrollController.jumpTo(next);
+    }
+    return false;
+  }
   Future<void> _jumpToMessage(String messageId,[num? sequence]) async {
     if(_jumping)return;
     _jumping=true;
     try{
-      final targetKey=_messageKeys[messageId];
-      if(targetKey?.currentContext!=null){
-        await Scrollable.ensureVisible(targetKey!.currentContext!,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
-        _highlightMessage(messageId);
-        return;
-      }
       var found=_messages.any((m)=>m is Map&&m['id']==messageId);
       if(!found&&sequence!=null&&sequence>0){
         final rows=await widget.api.requestJson('$_path/messages?around=${sequence.toInt()}',boundAccountId:widget.userId) as List;
@@ -836,14 +907,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(context.launchText(ne:'सन्देश उपलब्ध छैन',en:'Message not available'))));
         return;
       }
-      WidgetsBinding.instance.addPostFrameCallback((_){
-        if(!mounted)return;
-        final ctx=_messageKeys[messageId]?.currentContext;
-        if(ctx!=null){
-          unawaited(Scrollable.ensureVisible(ctx,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut));
-          _highlightMessage(messageId);
-        }
-      });
+      await _reveal(messageId);
+      if(mounted)_onScroll();
     }catch(e){
       if(mounted){setState(()=>_error=friendlyError(e,nepali:context.usesNepali));}
     }finally{
@@ -1090,6 +1155,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
           if(shouldAutoScroll){_scrollToBottom(animate:false);}
           if(_pendingInitialTarget){
+            _isAtBottom=false;
             _pendingInitialTarget=false;
             unawaited(_jumpToMessage(widget.initialTargetMessageId!,widget.initialTargetSequence));
           }
@@ -1420,8 +1486,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       final endsRun = i == rows.length - 1 ||
           rows[i + 1]['senderUserId'] != sender ||
           (days[i + 1] != null && days[i + 1] != shownDay);
+      final showMeta = endsRun ||
+          _metaLine(context, rows[i]) != _metaLine(context, rows[i + 1]);
       children.add(_buildMessageTile(context, rows[i],
-          startsRun: startsRun, endsRun: endsRun));
+          startsRun: startsRun, endsRun: endsRun, showMeta: showMeta));
     }
     return children;
   }
@@ -1610,10 +1678,14 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   /// The bubble and its small time line. A long press opens the actions, which
   /// screen readers also get as custom actions.
   Widget _buildBubble(BuildContext context, Map<dynamic, dynamic> m,
-      {required bool endsRun, required String? spokenName}) {
+      {required bool endsRun,
+      required bool showMeta,
+      required String? spokenName}) {
     final own = m['senderUserId'] == widget.userId;
     final actions = _messageActions(context, m);
     void openActions() {
+      // Closing the sheet must not bring the keyboard up over the messages.
+      FocusManager.instance.primaryFocus?.unfocus();
       HapticFeedback.mediumImpact();
       showChatMessageActions(context, actions);
     }
@@ -1666,7 +1738,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 child: _buildBubbleContent(context, m),
               ),
             ),
-            if (meta.isNotEmpty)
+            if (showMeta && meta.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: Text(meta, style: Theme.of(context).textTheme.bodySmall),
@@ -1678,7 +1750,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
 
   Widget _buildMessageTile(BuildContext context, Map<dynamic, dynamic> m,
-      {required bool startsRun, required bool endsRun}) {
+      {required bool startsRun,
+      required bool endsRun,
+      required bool showMeta}) {
     final copy = context.launchText;
     final own = m['senderUserId'] == widget.userId;
     final group = widget.conversation['type'] != 'DIRECT';
@@ -1731,7 +1805,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     ),
                   // A screen reader hears who wrote it even without the name.
                   _buildBubble(context, m,
-                      endsRun: endsRun, spokenName: showName ? null : who),
+                      endsRun: endsRun,
+                      showMeta: showMeta,
+                      spokenName: showName ? null : who),
                 ],
               ),
             ),
@@ -1747,8 +1823,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     Map<String, String> outboxLabels,
   ) {
     final failed = row.state == 'failed';
-    final statusText =
-        failed ? outboxLabels['failed']! : outboxLabels['queued']!;
+    final behind = !failed && _pending
+        .takeWhile((other) => other.id != row.id)
+        .any((other) => other.state != 'failed' && other.attempts > 0);
+    final status = row.failureStatus;
+    final statusText = outboxLabels[failed
+        ? switch (status) {
+            400 || 409 || 413 => 'refused',
+            403 || 404 => 'notAllowed',
+            _ => status != null && status >= 500 ? 'server' : 'failed',
+          }
+        : behind
+            ? 'behind'
+            : row.attempts > 0
+                ? 'waiting'
+                : 'queued']!;
     return Padding(
       key: ValueKey('queued-${row.id}'),
       padding: const EdgeInsets.only(bottom: 8),
@@ -1826,24 +1915,44 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                           ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: outboxLabels['retry'],
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => _queuedAction(row, false),
-                    icon: Icon(Icons.refresh,
-                        size: 20, color: context.colors.text),
-                  ),
-                  IconButton(
-                    tooltip: outboxLabels['discard'],
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => _queuedAction(row, true),
-                    icon: Icon(Icons.close,
-                        size: 20, color: context.colors.muted),
-                  ),
+                  if (!failed) ...[
+                    IconButton(
+                      tooltip: outboxLabels['retry'],
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => _queuedAction(row, false),
+                      icon: Icon(Icons.refresh,
+                          size: 20, color: context.colors.text),
+                    ),
+                    IconButton(
+                      tooltip: outboxLabels['discard'],
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => _queuedAction(row, true),
+                      icon: Icon(Icons.close,
+                          size: 20, color: context.colors.muted),
+                    ),
+                  ],
                 ],
               ),
+              if (failed)
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      key: ValueKey('queued-retry-${row.id}'),
+                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                      onPressed: () => _queuedAction(row, false),
+                      child: Text(outboxLabels['again']!),
+                    ),
+                    TextButton(
+                      key: ValueKey('queued-remove-${row.id}'),
+                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                      onPressed: () => _queuedAction(row, true),
+                      child: Text(outboxLabels['removeShort']!),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -2153,7 +2262,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           Expanded(
             child: Stack(
               children: [
-                ListView(
+                NotificationListener<ScrollMetricsNotification>(
+                  onNotification: _keepAtNewest,
+                  child: ListView(
                   controller: _scrollController,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   children: [
@@ -2169,7 +2280,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                       ),
                     ..._buildMessages(context),
                   ],
-                ),
+                )),
+                if (_hasFirstSnapshot && _messages.isEmpty && _pending.isEmpty)
+                  Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        copy(
+                          ne: 'अहिलेसम्म कुनै सन्देश छैन। पहिलो नमस्ते भन्नुहोस्।',
+                          en: 'No messages yet. Say namaste.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
                 if (!_isAtBottom)
                   Positioned(
                     right: 14,

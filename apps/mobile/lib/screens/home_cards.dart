@@ -21,12 +21,14 @@ class HomeHeader extends StatelessWidget {
     if (start == null && end.isEmpty) return greeting;
     final buttons = [
       for (final action in end)
-        Padding(padding: const EdgeInsets.only(left: 6), child: action),
+        Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Semantics(container: true, child: action)),
     ];
     if (MediaQuery.textScalerOf(context).scale(10) > 12) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          if (start != null) start,
+          if (start != null) Semantics(container: true, child: start),
           const Spacer(),
           ...buttons,
         ]),

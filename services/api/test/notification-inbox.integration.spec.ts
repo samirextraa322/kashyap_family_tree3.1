@@ -9,6 +9,7 @@ import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
+import { ChatService } from '../src/modules/chat/chat.service';
 import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../src/modules/auth/auth.constants';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
 
@@ -16,7 +17,7 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
  let iso:DisposableDatabase,app:INestApplication,db:DatabaseService,dispatcher:NotificationDispatcherService,inbox:NotificationInboxService;
  let owner:{id:string;token:string;personId:string},other:{id:string;token:string;personId:string};
  const auth=(u:{token:string})=>`Bearer ${u.token}`;
- const event=async(action:string,recipient:string,entityType='PROFILE_CLAIM',entityId=randomUUID())=>{
+ const event=async(action:string,recipient:string,entityType='PROFILE_CLAIM',entityId:string=randomUUID())=>{
   return (await db.query(`INSERT INTO audit_outbox(action,entity_type,entity_id,actor_id,status,notification_status)
     VALUES($1,$2,$3,$4,'PENDING','PENDING') RETURNING *`, [action,entityType,entityId,recipient])).rows[0];
  };
@@ -183,5 +184,53 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
    await db.query('UPDATE user_sessions SET revoked_at=NOW() WHERE user_id=$1',[other.id]);
    await request(app.getHttpServer()).get('/notifications').set('Authorization',auth(other)).expect(401);
   }finally{if(previous===undefined)delete process.env.ALLOW_SIMULATED_NOTIFICATIONS;else process.env.ALLOW_SIMULATED_NOTIFICATIONS=previous;}
+ });
+
+ it('keeps one line per chat with the name and count, and reads it with the chat',async()=>{
+  const chat=app.get(ChatService);
+  const reader={id:owner.id,roles:['VERIFIED_MEMBER'],branchIds:[]} as never;
+  const say=async(conversation:string,count:number)=>{
+   const ids:{id:string;sequence:number}[]=[];
+   for(let i=0;i<count;i++){
+    const row=(await db.query("INSERT INTO chat_messages(conversation_id,sender_id,message_text) VALUES($1,$2,'PRIVATE WORDS') RETURNING id,sequence::int AS sequence",[conversation,other.id])).rows[0];
+    ids.push(row);
+    await dispatcher.processRecord(await event('CHAT_MESSAGE_CREATED',other.id,'chat_message',row.id));
+   }
+   return ids;
+  };
+  const make=async(type:string,title:string)=>{
+   const id=(await db.query('INSERT INTO chat_conversations(conversation_type,is_group,created_by,title) VALUES($1,$2,$3,$4) RETURNING id',[type,type!=='DIRECT',other.id,title])).rows[0].id;
+   await db.query('INSERT INTO chat_participants(conversation_id,user_id) VALUES($1,$2),($1,$3)',[id,owner.id,other.id]);
+   return id as string;
+  };
+  await db.query(`INSERT INTO person_names(person_id,language,first_name,last_name,full_name,is_primary)
+    VALUES($1,'en','Sender','Test','Sender Test',true) ON CONFLICT DO NOTHING`,[other.personId]);
+  await db.query("UPDATE person_names SET full_name='Sender Test' WHERE person_id=$1 AND language='en'",[other.personId]);
+  await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1",[other.personId]);
+  await inbox.markAllRead(owner.id);
+  const direct=await make('DIRECT','Fictional lines'),group=await make('GROUP','Picnic plans');
+  const sent=await say(direct,3);await say(group,2);
+  const lines=async()=>{
+   const page=await inbox.list(owner.id);
+   return {unread:page.unreadCount,items:page.items.filter((n:any)=>[direct,group].includes(n.conversationId))};
+  };
+  let now=await lines();
+  expect(now.items.map((n:any)=>[n.subjectEn,n.messageEn,n.readAt===null])).toEqual([
+    ['Picnic plans','2 new messages',true],['Sender Test','3 new messages',true]]);
+  expect(now.unread).toBe(2);
+  expect(JSON.stringify(now)).not.toContain('PRIVATE WORDS');
+  // Reading the chat reads its line, and a late notice for a read message stays read.
+  await chat.read(direct,reader,sent[2].sequence);
+  await inbox.record(await event('CHAT_MESSAGE_CREATED',other.id,'chat_message',sent[1].id),owner.id,{chat_enabled:true,in_app_enabled:true});
+  now=await lines();
+  expect(now.items.find((n:any)=>n.conversationId===direct)).toMatchObject({messageEn:'Messages',messageCount:0});
+  expect(now.items.find((n:any)=>n.conversationId===direct)!.readAt).not.toBeNull();
+  expect(now.unread).toBe(1);
+  // Opening the group's line reads all of its notices.
+  await inbox.markRead(owner.id,now.items.find((n:any)=>n.conversationId===group)!.id);
+  expect((await lines()).unread).toBe(0);
+  // A name the reader may not see is left out rather than shown.
+  await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[other.personId]);
+  expect((await lines()).items.find((n:any)=>n.conversationId===direct)).not.toHaveProperty('subject');
  });
 });

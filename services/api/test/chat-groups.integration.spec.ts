@@ -146,6 +146,8 @@ describe('Governed private/branch group roles and membership boundaries (Postgre
   const g=(await request(app.getHttpServer()).post('/chat/conversations').set(auth(owner)).send({type:'GROUP',title:'Fictional HTTP group',memberPersonIds:[b.personId,c.personId]}).expect(201)).body;
   const detail=await info(g.id);expect(detail).toMatchObject({type:'GROUP',version:1,myRole:'OWNER',canManage:true,memberCount:3});
   expect(detail.members.filter(m=>m.role==='OWNER').map(m=>m.userId)).toEqual([owner.id]);
+  // Names come in each language, so the app can show the one the member reads.
+  expect(detail.members.find(m=>m.userId===b.id)).toMatchObject({nameEnglish:'Fictional Group Member',nameNepali:null});
   expect(JSON.stringify(detail)).not.toContain('+977');
   expect((await db.query("SELECT * FROM audit_outbox WHERE entity_id=$1 AND action='CHAT_GROUP_CREATED'",[g.id])).rows).toHaveLength(1);
  });
@@ -262,7 +264,7 @@ describe('Governed private/branch group roles and membership boundaries (Postgre
  });
  it('masks private profile names in member rosters',async()=>{
   const g=await group();await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1",[b.personId]);
-  try{expect((await info(g.id)).members.find(x=>x.userId===b.id).name).toBe('Member');}
+  try{expect((await info(g.id)).members.find(x=>x.userId===b.id)).toMatchObject({name:'Member',nameEnglish:null});}
   finally{await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1",[b.personId]);}
  });
  it('does not trust stale actor roles after revocation or suspension',async()=>{

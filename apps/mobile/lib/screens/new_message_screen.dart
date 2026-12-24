@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/close_family.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/chat_parts.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
 
@@ -66,8 +67,10 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
     final nepali = context.usesNepali;
     const go = Icon(Icons.chevron_right);
     return Scaffold(
-      appBar: AppBar(title: Text(copy(ne: 'नयाँ सन्देश', en: 'New message'))),
-      body: ListView(
+      appBar: AppBar(
+          leading: chatBackButton(context),
+          title: Text(copy(ne: 'नयाँ सन्देश', en: 'New message'))),
+      body: SoftFields(child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
           PersonFinder(
@@ -98,7 +101,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
               ),
           ],
         ],
-      ),
+      )),
     );
   }
 }
