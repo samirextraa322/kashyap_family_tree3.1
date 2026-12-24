@@ -34,6 +34,7 @@ flutter:
     - assets/heritage/tree.png
     - assets/heritage/temple.jpg
     - assets/heritage/window.jpg
+    - assets/heritage/family.jpg
   fonts:
     - family: Mukta
       fonts:

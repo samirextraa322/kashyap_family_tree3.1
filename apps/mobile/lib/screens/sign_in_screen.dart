@@ -8,7 +8,6 @@ import '../services/genealogy_api_service.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
-import '../widgets/look/dhaka.dart';
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 
@@ -310,12 +309,33 @@ class _SignInScreenState extends State<SignInScreen> {
         children: [
           if (showPhoto)
             Image.asset(
-              'assets/heritage/window.jpg',
+              'assets/heritage/family.jpg',
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.2),
+              alignment: const Alignment(0, 0.35),
               excludeFromSemantics: true,
             ),
-          if (hasLanguage)
+          // The photo melts into the page instead of ending in a hard edge.
+          if (showPhoto)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    context.colors.background.withValues(alpha: 0),
+                    context.colors.background.withValues(alpha: 0.7),
+                    context.colors.background,
+                  ],
+                  stops: const [0.8, 0.94, 1],
+                ),
+              ),
+            ),
+          // On most phones the languages are in view by name further down. On a
+          // small phone or with large text they are not, so the button stays.
+          if (hasLanguage &&
+              (!showPhoto ||
+                  MediaQuery.sizeOf(context).height < 700 ||
+                  MediaQuery.textScalerOf(context).scale(10) > 13))
             Positioned(
               top: topPad + 8,
               right: 12,
@@ -774,7 +794,7 @@ class _SignInScreenState extends State<SignInScreen> {
         : keyboardOpen || availableHeight < 520
             ? 0.0
             : (media.size.height -
-                    (_step == _SignInStep.password ? 640 : 500))
+                    (_step == _SignInStep.password ? 610 : 500))
                 .clamp(120.0, 340.0);
 
     final submitKey = _step == _SignInStep.choosePassword
@@ -816,14 +836,13 @@ class _SignInScreenState extends State<SignInScreen> {
               reduceMotion: reduceMotion,
             ),
             if (photoHeight == 0) SizedBox(height: media.padding.top),
-            const DhakaRibbon(height: 10),
           ],
           Expanded(
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 24,
-                showWelcomeChrome ? 20 : 12,
+                showWelcomeChrome ? 8 : 12,
                 24,
                 24 + media.padding.bottom,
               ),
