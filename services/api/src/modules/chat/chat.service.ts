@@ -711,6 +711,46 @@ export class ChatService {
    return {success:true};
   });
  }
+ /** Lists people this member has blocked, using the same privacy-safe member names as chat. */
+ async listBlocks(user:AuthenticatedUser){
+  member(user);
+  const rows=(await this.db.query<{blocked_id:string}>(
+   'SELECT blocked_id FROM chat_blocks WHERE blocker_id=$1 ORDER BY created_at DESC, blocked_id LIMIT 200',[user.id])).rows;
+  const names=await memberNames(this.db,rows.map(r=>r.blocked_id),user.id);
+  return {items:rows.map(r=>{
+   const found=names.get(r.blocked_id)??HIDDEN_NAME;
+   return {userId:r.blocked_id,name:found.name,nameNepali:found.nepali,nameEnglish:found.english};
+  })};
+ }
+
+ /** Applies the existing chat block rule to another member (revoking shared direct-chat media too). */
+ async blockUser(user:AuthenticatedUser,body:unknown){
+  member(user);
+  allowedFields(body,['userId']);
+  const targetId=uuid((body as {userId?:unknown}).userId,'member');
+  if(targetId===user.id)throw new BadRequestException('You cannot block yourself');
+  return this.db.transaction(async client=>{
+   const target=(await client.query('SELECT id FROM user_accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE',[targetId])).rows[0];
+   if(!target)throw new NotFoundException('Member not found');
+   const direct=(await client.query<{id:string}>(
+    `SELECT c.id FROM chat_conversations c
+     JOIN chat_participants a ON a.conversation_id=c.id AND a.user_id=$1
+     JOIN chat_participants b ON b.conversation_id=c.id AND b.user_id=$2
+     WHERE c.conversation_type='DIRECT'`,[user.id,targetId])).rows;
+   for(const conv of direct)await this.media.revoke(client,conv.id);
+   await client.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[user.id,targetId]);
+   return {success:true};
+  });
+ }
+
+ /** Removes only the caller's own block; the other person's block, if any, stays. */
+ async unblockUser(user:AuthenticatedUser,targetIdRaw:string){
+  member(user);
+  const targetId=uuid(targetIdRaw,'member');
+  await this.db.query('DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2',[user.id,targetId]);
+  return {success:true};
+ }
+
  async block(id:string,user:AuthenticatedUser){
   return this.tx(id,'membership',async client=>{
    const conv=await this.access(id,user,client);if(conv.conversation_type!=='DIRECT')throw new BadRequestException('Only direct conversations can be blocked');

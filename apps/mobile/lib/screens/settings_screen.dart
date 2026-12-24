@@ -8,6 +8,7 @@ import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
 import 'account_deletion_screen.dart';
+import 'blocked_people_screen.dart';
 import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
 import 'notification_settings_screen.dart';
@@ -138,6 +139,12 @@ class SettingsScreen extends StatelessWidget {
             divider: true,
           ),
           if (api.chatAccountId != null) ...[
+            link(
+              Icons.block_outlined,
+              copy(ne: 'रोकिएका व्यक्ति', en: 'Blocked people'),
+              () => open(BlockedPeopleScreen(api: api)),
+              divider: true,
+            ),
             link(
               Icons.mail_outline,
               copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
