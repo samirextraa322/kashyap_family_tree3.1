@@ -781,7 +781,11 @@ export class ChatService {
   const role=myState.group_role;
   const members=(await this.db.query(`SELECT p.user_id AS "userId",p.group_role AS role,
    CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND
-    (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name
+    (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name,
+   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN
+    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='ne' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameNepali",
+   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR u.id=$2) THEN
+    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='en' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameEnglish"
    FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id LEFT JOIN persons person ON person.id=u.person_id
    LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=person.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
    WHERE p.conversation_id=$1 AND p.left_at IS NULL AND p.removed_at IS NULL
