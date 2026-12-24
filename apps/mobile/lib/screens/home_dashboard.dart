@@ -388,6 +388,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   venue: entry.venue,
                   myRsvp: response,
                   isPrivate: entry.isPrivate,
+                  pendingProxyInvites: entry.pendingProxyInvites,
                   rawEvent: entry.rawEvent == null
                       ? null
                       : {...entry.rawEvent!, 'myRsvp': response},
@@ -406,6 +407,12 @@ class _HomeDashboardState extends State<HomeDashboard>
   void _openNeedsReplyItem(NeedsReplyItem item) {
     if (item.kind == NeedsReplyKind.eventInvite && item.event != null) {
       _openEvent(item.event!);
+    } else if (item.kind == NeedsReplyKind.proxyInvite && item.event != null) {
+      _openEvent(
+        item.event!,
+        openAnswerFor: true,
+        focusPersonId: item.proxyPersonId,
+      );
     } else {
       _openLinkRequestsAndRefresh();
     }
@@ -895,13 +902,21 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
-  Future<void> _openEvent(FamilyDateItem item) async {
+  Future<void> _openEvent(
+    FamilyDateItem item, {
+    bool openAnswerFor = false,
+    String? focusPersonId,
+  }) async {
     if (!_current) return;
     await Navigator.push(
         context,
         MaterialPageRoute<void>(
-            builder: (_) =>
-                CalendarEventDetailScreen(api: widget.api, eventId: item.id)));
+            builder: (_) => CalendarEventDetailScreen(
+                  api: widget.api,
+                  eventId: item.id,
+                  openAnswerFor: openAnswerFor,
+                  focusPersonId: focusPersonId,
+                )));
     if (_current) await _loadDates();
   }
 

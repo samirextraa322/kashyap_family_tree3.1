@@ -82,6 +82,7 @@ class _NeedsReplyRow extends StatelessWidget {
     final theme = Theme.of(context);
     final event = item.event;
     final isEvent = item.kind == NeedsReplyKind.eventInvite && event != null;
+    final isProxy = item.kind == NeedsReplyKind.proxyInvite && event != null;
     final req = item.linkRequest;
 
     final String title;
@@ -89,7 +90,7 @@ class _NeedsReplyRow extends StatelessWidget {
     final Widget leading;
     final String actionLabel;
 
-    if (isEvent) {
+    if (isEvent || isProxy) {
       final date = parseIsoDateOnly(event.nepalDateYmd)!;
       final parts =
           friendlyDate(date, nepali: context.usesNepali).split(' ');
@@ -98,7 +99,7 @@ class _NeedsReplyRow extends StatelessWidget {
         month: parts[1],
         color: context.colors.marigoldSoft,
       );
-      title = event.displayTitle(context);
+      title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
       final dateText = event.formattedDate(context);
       subtitle = venue != null ? '$dateText · $venue' : dateText;
@@ -1375,40 +1376,27 @@ class HomeNextStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _UnlinkedActionCard(
-          key: Key(photo ? 'home-next-photo' : 'home-next-parents'),
-          leading: photo
-              ? HeritageAvatar(
-                  name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
-              : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
-          title: photo
-              ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
-              : copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents'),
-          subtitle: photo
-              ? copy(
-                  ne: 'आफन्तले सजिलै चिन्नेछन्',
-                  en: 'So relatives know it is you')
-              : copy(
-                  ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
-                  en: 'Your family tree grows from here'),
-          buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
-          onPressed: onPressed,
-        ),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: TextButton(
-            key: const Key('home-next-later'),
-            style: TextButton.styleFrom(
-                foregroundColor: context.colors.muted,
-                minimumSize: const Size(48, 48)),
-            onPressed: onLater,
-            child: Text(copy(ne: 'अहिले होइन', en: 'Not now')),
-          ),
-        ),
-      ],
+    return _UnlinkedActionCard(
+      key: Key(photo ? 'home-next-photo' : 'home-next-parents'),
+      leading: photo
+          ? HeritageAvatar(
+              name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
+          : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
+      title: photo
+          ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
+          : copy(ne: 'आफ्ना आमाबुबा थप्नुहोस्', en: 'Add your parents'),
+      subtitle: photo
+          ? copy(
+              ne: 'आफन्तले सजिलै चिन्नेछन्',
+              en: 'So relatives know it is you')
+          : copy(
+              ne: 'तपाईंको परिवार वृक्ष यहीँबाट सुरु हुन्छ',
+              en: 'Your family tree grows from here'),
+      buttonLabel: copy(ne: 'थप्नुहोस्', en: 'Add'),
+      onPressed: onPressed,
+      secondaryKey: const Key('home-next-later'),
+      secondaryLabel: copy(ne: 'अहिले होइन', en: 'Not now'),
+      onSecondary: onLater,
     );
   }
 }
@@ -1421,6 +1409,9 @@ class _UnlinkedActionCard extends StatelessWidget {
     required this.subtitle,
     required this.buttonLabel,
     required this.onPressed,
+    this.secondaryKey,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   final Widget leading;
@@ -1428,6 +1419,9 @@ class _UnlinkedActionCard extends StatelessWidget {
   final String subtitle;
   final String buttonLabel;
   final VoidCallback onPressed;
+  final Key? secondaryKey;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -1454,6 +1448,22 @@ class _UnlinkedActionCard extends StatelessWidget {
               onPressed: onPressed,
               child: Text(buttonLabel),
             );
+            final secondaryButton =
+                secondaryLabel != null && onSecondary != null
+                    ? TextButton(
+                        key: secondaryKey,
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.colors.muted,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                        onPressed: onSecondary,
+                        child: Text(secondaryLabel!),
+                      )
+                    : null;
             final text = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1469,7 +1479,41 @@ class _UnlinkedActionCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   text,
                   const SizedBox(height: 10),
-                  button,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      button,
+                      if (secondaryButton != null) secondaryButton,
+                    ],
+                  ),
+                ],
+              );
+            }
+            if (secondaryButton != null) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      leading,
+                      const SizedBox(width: 12),
+                      Expanded(child: text),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      secondaryButton,
+                      button,
+                    ],
+                  ),
                 ],
               );
             }

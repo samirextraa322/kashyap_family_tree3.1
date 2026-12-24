@@ -204,18 +204,33 @@ List<NeedsReplyItem> buildNeedsReply({
   // Unanswered upcoming event invitations (daysAway >= 0, not private/cancelled).
   for (final item in upcomingDates) {
     if (item.isBirthday || item.daysAway < 0 || item.isPrivate) continue;
-    if (excludeEventIds.contains(item.id)) continue;
     final rsvp = item.myRsvp;
-    if (rsvp != null && rsvp != 'INVITED') continue;
-    out.add(
-      NeedsReplyItem(
-        id: item.id,
-        kind: NeedsReplyKind.eventInvite,
-        title: item.title,
-        event: item,
-        isCloseFamily: false,
-      ),
-    );
+    if (!excludeEventIds.contains(item.id) &&
+        (rsvp == null || rsvp == 'INVITED')) {
+      out.add(
+        NeedsReplyItem(
+          id: item.id,
+          kind: NeedsReplyKind.eventInvite,
+          title: item.title,
+          event: item,
+          isCloseFamily: false,
+        ),
+      );
+    }
+    // Close relatives without the app who still need a reply (one line each).
+    for (final proxy in item.pendingProxyInvites) {
+      final personName = proxy.nameFor(nepali: nepali);
+      out.add(
+        NeedsReplyItem(
+          id: '${item.id}:${proxy.personId}',
+          kind: NeedsReplyKind.proxyInvite,
+          title: '$personName: ${item.title}',
+          event: item,
+          proxyPersonId: proxy.personId,
+          isCloseFamily: true,
+        ),
+      );
+    }
   }
 
   // Incoming or outgoing link requests where this viewer still needs to accept.

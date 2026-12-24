@@ -18,7 +18,7 @@ enum HomeFeedItemKind {
 }
 
 /// One waiting action shown in the fixed "Needs your reply" block at the top.
-enum NeedsReplyKind { eventInvite, linkRequest }
+enum NeedsReplyKind { eventInvite, proxyInvite, linkRequest }
 
 class NeedsReplyItem {
   const NeedsReplyItem({
@@ -27,6 +27,7 @@ class NeedsReplyItem {
     required this.title,
     this.subtitle,
     this.event,
+    this.proxyPersonId,
     this.linkRequest,
     this.isCloseFamily = false,
   });
@@ -36,6 +37,7 @@ class NeedsReplyItem {
   final String title;
   final String? subtitle;
   final FamilyDateItem? event;
+  final String? proxyPersonId;
   final LinkRequest? linkRequest;
   final bool isCloseFamily;
 

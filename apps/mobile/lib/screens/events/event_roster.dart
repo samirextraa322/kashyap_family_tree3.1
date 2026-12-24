@@ -40,19 +40,54 @@ enum RosterGroup {
 const _hiddenName = 'Member';
 
 class RosterPerson {
-  const RosterPerson(
-      {required this.name,
-      required this.group,
-      required this.hasApp,
-      this.answeredBy});
+  const RosterPerson({
+    this.personId,
+    required this.name,
+    this.nameNepali,
+    this.nameEnglish,
+    this.photoVersion,
+    required this.group,
+    required this.hasApp,
+    this.answeredBy,
+    this.answeredByNepali,
+    this.answeredByEnglish,
+    this.answeredByMe = false,
+    this.canAnswerFor = false,
+  });
+
+  final String? personId;
 
   /// Null when the name is not shown to this account.
   final String? name;
+  final String? nameNepali;
+  final String? nameEnglish;
+  final String? photoVersion;
   final RosterGroup group;
   final bool hasApp;
 
   /// Set when someone else answered; empty when that name is not shown.
   final String? answeredBy;
+  final String? answeredByNepali;
+  final String? answeredByEnglish;
+  final bool answeredByMe;
+  final bool canAnswerFor;
+
+  String? displayNameFor(BuildContext context) {
+    final preferred = context.usesNepali ? nameNepali : nameEnglish;
+    final fallback = context.usesNepali ? nameEnglish : nameNepali;
+    final chosen = (preferred ?? fallback ?? name)?.trim();
+    if (chosen == null || chosen.isEmpty || chosen == _hiddenName) return null;
+    return chosen;
+  }
+
+  String? answeredByFor(BuildContext context) {
+    if (answeredBy == null) return null;
+    final preferred = context.usesNepali ? answeredByNepali : answeredByEnglish;
+    final fallback = context.usesNepali ? answeredByEnglish : answeredByNepali;
+    final chosen = (preferred ?? fallback ?? answeredBy)?.trim();
+    if (chosen == null || chosen.isEmpty || chosen == _hiddenName) return '';
+    return chosen;
+  }
 }
 
 class EventRoster {
@@ -66,7 +101,11 @@ class EventRoster {
     final people = [
       for (final row in (json['people'] as List).cast<Map>())
         RosterPerson(
+          personId: shown(row['personId']),
           name: shown(row['displayName']),
+          nameNepali: shown(row['displayNameNepali']),
+          nameEnglish: shown(row['displayNameEnglish']),
+          photoVersion: shown(row['photoVersion']),
           group: RosterGroup.values.firstWhere(
               (group) => group.code == row['response'],
               orElse: () => RosterGroup.awaiting),
@@ -74,6 +113,10 @@ class EventRoster {
           answeredBy: row['proxyByName'] is String
               ? shown(row['proxyByName']) ?? ''
               : null,
+          answeredByNepali: shown(row['proxyByNameNepali']),
+          answeredByEnglish: shown(row['proxyByNameEnglish']),
+          answeredByMe: row['answeredByMe'] == true,
+          canAnswerFor: row['canAnswerFor'] == true,
         ),
     ];
     // The server's order (by name) is kept; unnamed people go last.
