@@ -563,6 +563,44 @@ class _ChatScreenState extends State<ChatScreen> {
                     ne: 'समूह कुराकानी', en: 'Group conversation')
                 : context.launchText(
                     ne: 'निजी कुराकानी', en: 'Private conversation');
+    // Large text on a narrow phone: the time goes under the name, so that the
+    // name keeps the whole line.
+    final stacked = MediaQuery.textScalerOf(context).scale(16) > 20 &&
+        MediaQuery.sizeOf(context).width < 480;
+    final time = date == null
+        ? null
+        : Text(
+            today
+                ? friendlyClock(date, nepali: context.usesNepali)
+                : locale.formatShortDate(date),
+            style: Theme.of(context).textTheme.bodySmall,
+          );
+    final badge = unread > 0
+        ? Semantics(
+            label: context.launchText(
+              ne: 'नपढिएका सन्देश',
+              en: 'Unread messages',
+            ),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppTheme.sindoor,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                locale.formatDecimal(unread),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          )
+        : null;
     return InkWell(
       onTap: _busy ? null : () => _run(() => _open(row)),
       borderRadius: BorderRadius.circular(16),
@@ -600,66 +638,47 @@ class _ChatScreenState extends State<ChatScreen> {
                     Text(
                       title,
                       style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 1,
+                      maxLines: stacked ? 3 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (stacked && (time != null || badge != null))
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (time != null) time,
+                          if (badge != null)
+                            UnconstrainedBox(child: badge),
+                        ],
+                      ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: 1,
+                      maxLines: stacked ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (date != null)
-                    Text(
-                      today
-                          ? friendlyClock(date, nepali: context.usesNepali)
-                          : locale.formatShortDate(date),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  if (unread > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Semantics(
-                        label: context.launchText(
-                          ne: 'नपढिएका सन्देश',
-                          en: 'Unread messages',
-                        ),
-                        child: Container(
-                          constraints:
-                              const BoxConstraints(minWidth: 22, minHeight: 22),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.sindoor,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            locale.formatDecimal(unread),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (date == null)
-                    Icon(Icons.chevron_right, color: context.colors.muted),
-                ],
-              ),
+              if (!stacked) ...[
+                const SizedBox(width: 8),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (time != null) time,
+                    if (badge != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: badge,
+                      )
+                    else if (date == null)
+                      Icon(Icons.chevron_right, color: context.colors.muted),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
