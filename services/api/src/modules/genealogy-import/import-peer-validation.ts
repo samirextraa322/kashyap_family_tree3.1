@@ -4,8 +4,13 @@ import { GenealogyImportPayload, GenealogyImportIssue } from '@kashyap/contracts
 
 /** Conservative conflict detection: retained corrections require explicit reconciliation. */
 export async function validateImportPeers(tx:PoolClient,batchId:string,payload:GenealogyImportPayload) {
- const peers=(await tx.query(`SELECT id,source_hash,payload FROM genealogy_import_batches
-  WHERE dataset_key=$1 AND branch_id=$2 AND id<>$3 ORDER BY id LIMIT 51`,
+ const peers=(await tx.query(`SELECT id,source_hash,payload FROM genealogy_import_batches b
+  WHERE b.dataset_key=$1 AND b.branch_id=$2 AND b.id<>$3
+    AND NOT EXISTS (
+      SELECT 1 FROM genealogy_import_promotions pr
+       WHERE pr.batch_id = b.id AND pr.state = 'ROLLED_BACK'
+    )
+  ORDER BY b.id LIMIT 51`,
   [payload.datasetKey,payload.branchId,batchId])).rows;
  const issues:GenealogyImportIssue[]=[],keys=new Set<string>();
  const add=(entity:GenealogyImportIssue['entity'],sourceId:string,code:string)=>{

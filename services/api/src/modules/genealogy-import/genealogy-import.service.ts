@@ -274,23 +274,37 @@ export class GenealogyImportService {
       if (Number(size.bytes) > MAX_IMPORT_PAYLOAD_BYTES) {
         throw new BadRequestException('Protected staged payload exceeds 8 MiB');
       }
-      const inserted = (
+      // Serialize concurrent staging for the same file so two simultaneous uploads yield one active batch,
+      // while allowing a fresh batch once an earlier batch has been rolled back.
+      await tx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('genealogy-import:stage:' || $1 || ':' || $2, 0))",
+        [payload.datasetKey, hash],
+      );
+      const existing = (
         await tx.query<BatchRow>(
-          `INSERT INTO genealogy_import_batches(dataset_key,branch_id,source_hash,source_description,payload,created_by,person_count,parent_count)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-           ON CONFLICT(dataset_key,source_hash) DO NOTHING
-           RETURNING *`,
-          [payload.datasetKey, payload.branchId, hash, payload.sourceDescription, serialized, userId, payload.persons.length, payload.parentLinks.length],
+          `SELECT b.* FROM genealogy_import_batches b
+            WHERE b.dataset_key = $1 AND b.source_hash = $2
+              AND NOT EXISTS (
+                SELECT 1 FROM genealogy_import_promotions pr
+                 WHERE pr.batch_id = b.id AND pr.state = 'ROLLED_BACK'
+              )
+            ORDER BY b.created_at DESC, b.id DESC
+            LIMIT 1
+            FOR SHARE OF b`,
+          [payload.datasetKey, hash],
         )
       ).rows[0];
-      const row =
-        inserted ||
-        (
-          await tx.query<BatchRow>(
-            'SELECT * FROM genealogy_import_batches WHERE dataset_key = $1 AND source_hash = $2 FOR SHARE',
-            [payload.datasetKey, hash],
-          )
-        ).rows[0];
+      const inserted = existing
+        ? undefined
+        : (
+            await tx.query<BatchRow>(
+              `INSERT INTO genealogy_import_batches(dataset_key,branch_id,source_hash,source_description,payload,created_by,person_count,parent_count)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+               RETURNING *`,
+              [payload.datasetKey, payload.branchId, hash, payload.sourceDescription, serialized, userId, payload.persons.length, payload.parentLinks.length],
+            )
+          ).rows[0];
+      const row = inserted || existing!;
       if (!row.payload) throw new ConflictException('Source payload was erased; it cannot be restored by retry');
       await this.evidence(tx, userId, row.id, inserted ? 'GENEALOGY_IMPORT_STAGED' : 'GENEALOGY_IMPORT_STAGE_REPLAY', {
         sourceHash: hash,
