@@ -9,6 +9,8 @@ export interface UpcomingBirthdayDto {
   /** The name in each language, so the app can show the one the member reads; null when not recorded. */
   displayNameNepali: string | null;
   displayNameEnglish: string | null;
+  /** Version of the Person's photo, only when this member may see it. */
+  photoVersion?: string;
 }
 
 export interface UpcomingBirthdaysDto {
