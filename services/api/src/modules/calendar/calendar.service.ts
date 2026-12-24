@@ -128,12 +128,14 @@ export class CalendarService {
     return u;
   }
   /** The invited list carries both names, so each app shows its own language. */
-  async previewWithNames(userId:string,body:any){
-    const preview:any=await this.previewInvitations(userId,body);
-    const lists=[preview.recipients,...(preview.groups??[]).map((g:any)=>g.recipients)];
-    const names=await namesByPerson(this.db,lists.flat().filter((r:any)=>r.personId&&r.name!=='Member').map((r:any)=>r.personId));
-    const named=(rows:any[])=>rows.map(r=>r.name==='Member'?r:{...r,...names.get(r.personId)});
-    return {...preview,recipients:named(preview.recipients),...(preview.groups?{groups:preview.groups.map((g:any)=>({...g,recipients:named(g.recipients)}))}:{})};
+  async previewWithNames(userId:string,body:unknown){
+    type Recipient={personId?:string|null;name?:string};
+    type Preview={recipients:Recipient[];groups?:Array<{recipients:Recipient[]}>};
+    const preview=await this.previewInvitations(userId,body) as unknown as Preview;
+    const lists=[preview.recipients,...(preview.groups??[]).map(g=>g.recipients)].flat();
+    const names=await namesByPerson(this.db,lists.filter(r=>r.personId&&r.name!=='Member').map(r=>r.personId!));
+    const named=(rows:Recipient[])=>rows.map(r=>r.name==='Member'||!r.personId?r:{...r,...names.get(r.personId)});
+    return {...preview,recipients:named(preview.recipients),...(preview.groups?{groups:preview.groups.map(g=>({...g,recipients:named(g.recipients)}))}:{})};
   }
   async previewInvitations(userId:string,body:any,client?:any,preAuthorizedActor?:any,eventId?:string){
     if(body?.audienceSelection!==undefined)return this.audiences.preview(userId,body);
