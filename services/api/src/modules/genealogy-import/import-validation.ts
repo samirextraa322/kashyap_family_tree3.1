@@ -199,7 +199,7 @@ function privateContacts(value: unknown): GenealogyImportPrivateContact[] {
     const fields = Object.fromEntries(
       [...required, ...optional.filter((field) => record[field] !== undefined)].map((field) => [
         field,
-        sourceText(record[field], `private contact ${field}`, field === 'notes' ? 255 : 255),
+        sourceText(record[field], `private contact ${field}`, field === 'notes' ? 1000 : 255),
       ]),
     );
     return { sourceId: id(record.sourceId), personSourceId: id(record.personSourceId), ...fields } as GenealogyImportPrivateContact;

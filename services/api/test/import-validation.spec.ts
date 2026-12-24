@@ -12,6 +12,7 @@ describe('Source-preserving import validation',()=>{
   const p=parseImportPayload({...payload(),privateContacts:[{...contact,personSourceId:'MISSING'},contact],claims:[{sourceId:'CASE-CON',entityType:'PRIVATE_CONTACT',entitySourceId:'MISSING',fieldOrRelationship:'Consent',riskLevel:'High',visibility:'Private',status:'Pending'}]});expect(validateImport(p).map(i=>i.code)).toEqual(expect.arrayContaining(['DUPLICATE_SOURCE_ID','DANGLING_PERSON_REFERENCE','DANGLING_ENTITY_REFERENCE','PRIVATE_CONTACT_SOURCE_REVIEW_REQUIRED']));
  });
  it('rejects malformed, oversized and unknown private contact fields and preserves legacy hashes',()=>{
+  const notes='n'.repeat(1000);expect(parseImportPayload({...payload(),privateContacts:[{...contact,notes}]}).privateContacts![0].notes).toBe(notes);
   for(const privateContacts of [null,{},Array(401).fill(contact),[{...contact,unknown:'private'}],[{...contact,contactValue:undefined}],[{...contact,contactValue:'x'.repeat(256)}],[{...contact,notes:'bad\u0000text'}],[{...contact,verified:true}],[{...contact,personSourceId:'bad id'}]])expect(()=>parseImportPayload({...payload(),privateContacts})).toThrow();
   const body=payload(),p=parseImportPayload(body);expect(p).not.toHaveProperty('privateContacts');expect(importHash(p)).toBe(importHash(body as any));
  });
