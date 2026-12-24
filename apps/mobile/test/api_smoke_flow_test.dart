@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
+import 'package:kashyap_mobile/screens/person_detail_screen.dart';
+import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
@@ -188,5 +190,49 @@ void main() {
       expect(find.text('Hari Prasad Adhikari (Synthetic Test)'), findsOneWidget);
       expect(find.text('Santosh Adhikari (Synthetic Test)'), findsOneWidget);
     });
+
+    testWidgets('a search result opens the tree with that person in the middle', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: PersonSearchScreen(apiService: FakeGenealogyApiService()),
+      ));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'अधिकारी');
+      await tester.pumpAndSettle();
+      final open = find.byKey(const ValueKey('search-tree-p-201'));
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(
+          tester.widget<ReadOnlyTreeScreen>(find.byType(ReadOnlyTreeScreen)).rootPersonId,
+          'p-201');
+    });
+
+    testWidgets('a distant relative has a name, a generation and the tree, nothing else', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: PersonDetailScreen(
+            personId: 'p-far', apiService: _DistantApi()..setAuthToken('a.b.c')),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Generation 7'), findsOneWidget);
+      expect(find.byKey(const Key('person-action-tree')), findsOneWidget);
+      for (final gone in ['person-action-message', 'person-action-invite', 'person-add-parent', 'person-action-relationship']) {
+        expect(find.byKey(Key(gone)), findsNothing);
+      }
+      expect(find.text('Parents'), findsNothing);
+    });
   });
+}
+
+class _DistantApi extends FakeGenealogyApiService {
+  @override
+  Future<PersonDetail> getPerson(String id) async => PersonDetail.fromJson({
+        'id': id,
+        'primaryNameNepali': 'टाढाको नातेदार (परीक्षण)',
+        'primaryNameEnglish': 'Distant Relative (Synthetic Test)',
+        'gender': 'UNKNOWN',
+        'livingStatus': 'UNKNOWN',
+        'generation': 7,
+        'nameOnly': true,
+      });
 }

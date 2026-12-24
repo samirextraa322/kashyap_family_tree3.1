@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -149,6 +150,8 @@ describe('Event card in chat with permission-checked per-viewer render (EVT-10, 
     anil = await createUser('+9779847600001', 'Fictional Anil', branch);
     hari = await createUser('+9779847600002', 'Fictional Hari', branch);
     bikash = await createUser('+9779847600003', 'Fictional Bikash', otherBranch);
+
+    await makeSiblings(db, [anil.personId, hari.personId, bikash.personId]);
 
     // Group containing Anil (organizer/sender), Hari (invited), and Bikash (not invited)
     groupId = (

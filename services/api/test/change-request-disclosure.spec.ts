@@ -4,6 +4,7 @@ import { ChangeRequestType, Role } from '@kashyap/contracts';
 
 const assetId = '11111111-1111-4111-8111-111111111111';
 const PERSON = '22222222-2222-4222-8222-222222222222';
+const REQUEST = '00000000-0000-4000-8000-0000000000aa';
 const owner = {id: 'owner', roles: [Role.REGISTERED_USER], roleAssignments: []} as any;
 const reviewer = {id: 'reviewer', roles: [Role.SUPER_ADMIN], roleAssignments: []} as any;
 function harness(asset?: any, related = false) {
@@ -38,7 +39,7 @@ describe('Change request disclosure and private evidence boundary', () => {
   it.each(['submit', 'get', 'list', 'resubmit'])('%s never discloses stored target values to the requester', async operation => {
     const h = harness();
     const result = operation === 'submit' ? await h.service.submitRequest('owner', body)
-      : operation === 'get' ? await h.service.getRequestById('request', owner)
+      : operation === 'get' ? await h.service.getRequestById(REQUEST, owner)
       : operation === 'list' ? (await h.service.listRequests(owner))[0]
       : await h.service.resubmit('request', 'owner', {proposedChanges: body.proposedChanges});
     expect(result.currentSnapshot).toBeUndefined();
@@ -49,7 +50,7 @@ describe('Change request disclosure and private evidence boundary', () => {
 
   it('does not expose a requester snapshot merely because they also hold administrator authority', async () => {
     const h = harness();
-    expect((await h.service.getRequestById('request', {...reviewer, id: 'owner'})).currentSnapshot).toBeUndefined();
+    expect((await h.service.getRequestById(REQUEST, {...reviewer, id: 'owner'})).currentSnapshot).toBeUndefined();
   });
 
   it('does not disclose a snapshot through an administrator escalating their own proposal', async () => {
@@ -61,14 +62,14 @@ describe('Change request disclosure and private evidence boundary', () => {
 
   it('retains the review snapshot for an independently authorized reviewer', async () => {
     const h = harness();
-    const result = await h.service.getRequestById('request', reviewer);
+    const result = await h.service.getRequestById(REQUEST, reviewer);
     expect(result.currentSnapshot).toEqual(h.snapshot);
     expect(result.visualDiff?.fields[0].oldValue).toBe(h.snapshot.currentAddress);
   });
 
   it('does not expose review snapshots to a recused family reviewer', async () => {
     const h = harness(undefined, true);
-    expect((await h.service.getRequestById('request', reviewer)).currentSnapshot).toBeUndefined();
+    expect((await h.service.getRequestById(REQUEST, reviewer)).currentSnapshot).toBeUndefined();
     expect((await h.service.listRequests(reviewer))[0].currentSnapshot).toBeUndefined();
   });
 
@@ -76,18 +77,18 @@ describe('Change request disclosure and private evidence boundary', () => {
     const h = harness();
     h.record().request_type = ChangeRequestType.ADD_PARENT_LINK;
     h.record().proposed_changes = {isChild: true, childPersonId: 'existing-child'};
-    const preview = (await h.service.getRequestById('request', reviewer)).visualDiff?.graphImpact;
+    const preview = (await h.service.getRequestById(REQUEST, reviewer)).visualDiff?.graphImpact;
     expect(preview?.proposedRelationship).toEqual({
       action: 'ADD',
       relationship: 'CHILD',
       relative: {personId: 'existing-child'},
     });
-    expect((await h.service.getRequestById('request', owner)).visualDiff?.graphImpact).toBeUndefined();
+    expect((await h.service.getRequestById(REQUEST, owner)).visualDiff?.graphImpact).toBeUndefined();
 
     const recused = harness(undefined, true);
     recused.record().request_type = ChangeRequestType.ADD_PARENT_LINK;
     recused.record().proposed_changes = h.record().proposed_changes;
-    expect((await recused.service.getRequestById('request', reviewer)).visualDiff?.graphImpact).toBeUndefined();
+    expect((await recused.service.getRequestById(REQUEST, reviewer)).visualDiff?.graphImpact).toBeUndefined();
   });
 
   it('distinguishes an existing spouse removal from a new named parent', () => {
@@ -104,7 +105,7 @@ describe('Change request disclosure and private evidence boundary', () => {
 
   it.each(['get', 'list'])('%s requires an explicit actor', async operation => {
     const h = harness();
-    await expect(operation === 'get' ? h.service.getRequestById('request') : h.service.listRequests()).rejects.toThrow('Authentication required');
+    await expect(operation === 'get' ? h.service.getRequestById(REQUEST) : h.service.listRequests()).rejects.toThrow('Authentication required');
     expect(h.query).not.toHaveBeenCalled();
   });
 

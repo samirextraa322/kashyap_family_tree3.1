@@ -7,6 +7,7 @@ import { ApplicationSettingDto, ApplicationSettingHistoryDto } from '@kashyap/co
 import { useAuth } from '../../context/auth-context';
 import { ApiClient, SessionRefreshError } from '../../lib/api-client';
 import { formatDateTimeNepal, formatPlainLabel, isUuid } from '../../lib/format';
+import { isFamilyReach, reachChange, reachExample, reachLabel, reachValues } from './family-reach';
 import {
   Alert,
   Badge,
@@ -31,6 +32,7 @@ function formatSettingValue(setting: ApplicationSettingDto): string {
   if (setting.type === 'BOOLEAN') {
     return setting.value ? 'On' : 'Off';
   }
+  if (isFamilyReach(setting)) return reachLabel(setting, setting.value);
   const num = Number(setting.value);
   const keyLower = `${setting.key} ${setting.labelEnglish}`.toLowerCase();
   if (Number.isFinite(num)) {
@@ -51,15 +53,17 @@ function formatSettingValue(setting: ApplicationSettingDto): string {
   return String(setting.value);
 }
 
-function formatSingleValue(type: ApplicationSettingDto['type'], val: unknown): string {
+function formatSingleValue(setting: ApplicationSettingDto, val: unknown): string {
+  if (isFamilyReach(setting)) return reachLabel(setting, val);
   if (val === null || val === undefined) return 'Initial default';
-  if (type === 'BOOLEAN') return val === true || val === 'true' ? 'On' : 'Off';
+  if (setting.type === 'BOOLEAN') return val === true || val === 'true' ? 'On' : 'Off';
   return String(val);
 }
 
 function getSettingTopic(setting: ApplicationSettingDto): string {
   const key = setting.key.toLowerCase();
   const label = setting.labelEnglish.toLowerCase();
+  if (isFamilyReach(setting)) return 'Who sees whom in the family';
   if (key.includes('calendar') || key.includes('event') || key.includes('invite') || label.includes('invitation') || label.includes('audience')) {
     return 'Calendar and invitations';
   }
@@ -375,6 +379,20 @@ export default function SettingsPage() {
                     <option value="false">Off</option>
                     <option value="true">On</option>
                   </Select>
+                ) : isFamilyReach(selected) ? (
+                  <Select
+                    id="setting-new-value"
+                    value={value}
+                    disabled={busy}
+                    aria-describedby="setting-reach-example"
+                    onChange={(e) => setValue(e.target.value)}
+                  >
+                    {reachValues(selected, settings).map((n) => (
+                      <option key={n} value={String(n)}>
+                        {reachLabel(selected, n)}
+                      </option>
+                    ))}
+                  </Select>
                 ) : (
                   <Input
                     id="setting-new-value"
@@ -389,6 +407,19 @@ export default function SettingsPage() {
                   />
                 )}
               </Field>
+
+              {isFamilyReach(selected) && (
+                <div className="space-y-3">
+                  <p id="setting-reach-example" className="text-sm text-slate-700">
+                    {reachExample(selected, Number(value))}
+                  </p>
+                  {reachChange(selected, Number(value)) && (
+                    <Alert variant="warning">
+                      {reachChange(selected, Number(value))} It counts as soon as you save.
+                    </Alert>
+                  )}
+                </div>
+              )}
 
               <Field
                 label="Change reason"
@@ -408,8 +439,8 @@ export default function SettingsPage() {
               </Field>
 
               <p className="text-xs text-slate-600">
-                {formatSingleValue(selected.type, selected.value)} →{' '}
-                {formatSingleValue(selected.type, value || null)}
+                {formatSingleValue(selected, selected.value)} →{' '}
+                {formatSingleValue(selected, value || null)}
               </p>
 
               <div className="flex justify-end gap-2">
@@ -442,8 +473,8 @@ export default function SettingsPage() {
                       className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
                     >
                       <p className="text-xs font-semibold text-slate-900">
-                        {formatSingleValue(selected.type, r.oldValue)} →{' '}
-                        {formatSingleValue(selected.type, r.newValue)}{' '}
+                        {formatSingleValue(selected, r.oldValue)} →{' '}
+                        {formatSingleValue(selected, r.newValue)}{' '}
                         <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
                           v{r.version}
                         </span>

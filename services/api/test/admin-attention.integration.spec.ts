@@ -48,11 +48,11 @@ describe('Admin dashboard: what needs attention (PostgreSQL)', () => {
 
     const all = await counts(actor(Role.SUPER_ADMIN));
     expect(Object.keys(all).sort()).toEqual(
-      ['changes', 'claims', 'comments', 'disputes', 'duplicates', 'locations', 'messages', 'posts', 'removals']);
+      ['changes', 'claims', 'comments', 'disputes', 'duplicates', 'locations', 'marriages', 'messages', 'posts', 'removals']);
     expect(all).toMatchObject({ claims: 2, removals: 1, disputes: 0 });
 
     const verifier = await counts(actor(Role.BRANCH_VERIFIER, mine));
-    expect(Object.keys(verifier).sort()).toEqual(['changes', 'claims', 'duplicates']);
+    expect(Object.keys(verifier).sort()).toEqual(['changes', 'claims', 'duplicates', 'marriages']);
     expect(verifier.claims).toBe(1);
 
     const central = await counts(actor(Role.CENTRAL_ADMIN));

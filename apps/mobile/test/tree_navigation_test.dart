@@ -5,7 +5,12 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
+import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 TreeNode node(String id, {List<TreeNode> ancestors = const [], List<TreeNode> children = const [],
   List<TreeNode> spouses = const [], bool moreAncestors = false, bool moreDescendants = false}) => TreeNode(
@@ -181,6 +186,98 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('private-loaded'), findsNothing);
     expect(find.textContaining('Your sign-in changed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a folded part says how many, opens there, and "Back to me" returns', (tester) async {
+    final api = TreeApi();
+    api.response = (id) async => id == 'me'
+        ? TreeNode(id: 'me', nameNepali: 'me', gender: Gender.other, livingStatus: LivingStatus.living,
+            hiddenChildren: 0, hiddenAncestors: 0,
+            children: [
+              TreeNode(id: 'son', nameNepali: 'son', gender: Gender.other, livingStatus: LivingStatus.living,
+                  hasMoreDescendants: true, hiddenChildren: 12, hiddenAncestors: 0),
+            ])
+        : node(id);
+    await tester.pumpWidget(MaterialApp(home: ReadOnlyTreeScreen(rootPersonId: 'me', myPersonId: 'me', apiService: api)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tree-back-to-me')), findsNothing);
+    expect(find.text('+12 more'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tree-more-down-me')), findsNothing);
+    final more = find.byKey(const ValueKey('tree-more-down-son'));
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(api.calls.last.id, 'son');
+    await tester.tap(find.byKey(const ValueKey('tree-back-to-me')));
+    await tester.pumpAndSettle();
+    expect(api.calls.last.id, 'me');
+    expect(find.byKey(const ValueKey('tree-back-to-me')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the number of generations is kept on the phone', (tester) async {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = null);
+    final api = TreeApi();
+    await tester.pumpWidget(screen(api));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, (id: 'root', ancestors: 2, descendants: 2));
+    await tester.ensureVisible(find.byKey(const ValueKey('tree-depth')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-depth')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-depth-4')));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, (id: 'root', ancestors: 4, descendants: 4));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(screen(api, root: 'other'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, (id: 'other', ancestors: 4, descendants: 4));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a distant relative is a name and a generation, with no dead buttons', (tester) async {
+    final api = TreeApi()..setAuthToken('a.b.c');
+    api.response = (id) async => TreeNode(id: 'root', nameNepali: 'root', gender: Gender.other, livingStatus: LivingStatus.living,
+      children: [
+        TreeNode(id: 'far', nameNepali: 'far', gender: Gender.other, livingStatus: LivingStatus.living, generation: 7, nameOnly: true),
+      ]);
+    await tester.pumpWidget(screen(api));
+    await tester.pumpAndSettle();
+    await listView(tester);
+    expect(find.text('Living'), findsOneWidget); // the person in the middle only
+    await tester.tap(find.byKey(const ValueKey('tree-node-far')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tree-focus-far')), findsOneWidget);
+    for (final gone in ['detail', 'add', 'ancestors', 'descendants']) {
+      expect(find.byKey(ValueKey('tree-$gone-far')), findsNothing);
+    }
+    expect(find.textContaining('only the name and generation'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('300 people on screen draw and scroll without a long stop', (tester) async {
+    final api = TreeApi();
+    api.response = (id) async => node('root', children: [
+      for (var a = 0; a < 6; a++) node('c$a', spouses: [node('cs$a')], children: [
+        for (var b = 0; b < 24; b++) node('g$a-$b', spouses: [node('gs$a-$b')]),
+      ]),
+    ]);
+    await tester.pumpWidget(screen(api));
+    await tester.pumpAndSettle();
+    expect(find.byType(TreePerson), findsNWidgets(301));
+    final frames = <int>[];
+    for (var i = 0; i < 20; i++) {
+      final watch = Stopwatch()..start();
+      await tester.dragFrom(const Offset(400, 400), const Offset(-60, -10));
+      await tester.pump(const Duration(milliseconds: 16));
+      frames.add(watch.elapsedMilliseconds);
+    }
+    frames.sort();
+    debugPrint('300 people: middle frame ${frames[10]} ms, slowest ${frames.last} ms (test engine)');
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 }

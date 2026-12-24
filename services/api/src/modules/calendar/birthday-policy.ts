@@ -1,4 +1,5 @@
 import { PrivacyVisibility } from '@kashyap/contracts';
+import type { FamilyCircle } from '../genealogy';
 import { nptDateString, nptInstant, shiftCalendarDate } from './calendar-notification-time';
 
 /**
@@ -11,9 +12,6 @@ import { nptDateString, nptInstant, shiftCalendarDate } from './calendar-notific
 
 /** 08:00 Asia/Kathmandu: the same hour as the settled event-day reminder. */
 export const BIRTHDAY_NOTIFY_HOUR_NPT = 8;
-
-/** Immediate family means verified kinship distance of at most this many hops (D-03, 07 section 3). */
-export const IMMEDIATE_FAMILY_DISTANCE = 1;
 
 export function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
@@ -99,9 +97,10 @@ export interface BirthdayVisibilityInput {
   profileVisibility: string | null | undefined;
   /** Known minor or uncertain age (PrivacyEngineService.isMinorOrUncertainAge). */
   minor: boolean;
-  /** Verified kinship distance between the recipient's Person and the birthday Person; null when unreachable. */
-  distance: number | null;
-  relativesMaxDistance: number;
+  /** The circle in which the recipient sees the birthday Person (FamilyCirclesService); null when not at all. */
+  circle: FamilyCircle | null;
+  /** Parent, child or current spouse. */
+  immediate: boolean;
 }
 
 /**
@@ -110,15 +109,13 @@ export interface BirthdayVisibilityInput {
  * immediate family and never when the DOB is PRIVATE. Never grants more than the engine would.
  */
 export function recipientMaySeeBirthday(i: BirthdayVisibilityInput): boolean {
-  const immediate = i.distance !== null && i.distance <= IMMEDIATE_FAMILY_DISTANCE;
   const dob = i.dobVisibility ?? PrivacyVisibility.VERIFIED_COMMUNITY;
   const profile = i.profileVisibility ?? PrivacyVisibility.VERIFIED_COMMUNITY;
   if (dob === PrivacyVisibility.PRIVATE || profile === PrivacyVisibility.PRIVATE) return false;
-  if (i.minor) return immediate;
-  if (profile === PrivacyVisibility.IMMEDIATE_FAMILY && !immediate) return false;
-  if (dob === PrivacyVisibility.IMMEDIATE_FAMILY) return immediate;
-  if (dob === PrivacyVisibility.RELATIVES) return immediate || (i.distance !== null && i.distance <= i.relativesMaxDistance);
-  return true;
+  if (i.minor || dob === PrivacyVisibility.IMMEDIATE_FAMILY) return i.immediate;
+  if (i.circle === 'CLOSE' || i.circle === 'RELATIVES') return true;
+  // Outside the family only an open page with an open date of birth. On the family line only the name is known.
+  return i.circle === null && profile === PrivacyVisibility.PUBLIC && dob === PrivacyVisibility.PUBLIC;
 }
 
 /** Generic, name-free lock-screen copy (08-UX-Design, no names, no dates, no kinship term). */

@@ -1,3 +1,4 @@
+import { makeSiblings } from './helpers/one-family';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -109,6 +110,7 @@ describe('E4-6 Unlinked organizer family-scope publish guard (G-11, AC-EVT-02-2)
       linked: true,
       name: 'Fictional Invitee',
     });
+    await makeSiblings(db, [linkedOrganizer.personId, invitee.personId]);
   }, 60_000);
 
   afterAll(async () => {

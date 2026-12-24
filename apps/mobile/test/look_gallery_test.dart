@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/authenticator_screen.dart';
@@ -20,6 +22,7 @@ import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
 import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/chat_search_screen.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
@@ -56,6 +59,7 @@ import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/appearance.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
+import 'package:kashyap_mobile/widgets/family_visibility_choice.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 import 'package:kashyap_mobile/widgets/person_finder.dart';
@@ -281,6 +285,48 @@ class _CodeGalleryApi extends GalleryApi {
     }
     return super.requestJson(path,
         method: method, data: data, boundAccountId: boundAccountId);
+  }
+}
+
+/// A big family: parts are folded, and one distant relative is a name only.
+class _FoldedTreeApi extends GalleryApi {
+  _FoldedTreeApi({required super.fixture});
+
+  @override
+  Future<TreeNode> getTree(String personId,
+      {int ancestors = 2, int descendants = 2}) async {
+    TreeNode person(String id, String ne, String en, int generation,
+            {int? up,
+            int? down,
+            bool nameOnly = false,
+            List<TreeNode> ancestors = const [],
+            List<TreeNode> spouses = const [],
+            List<TreeNode> children = const []}) =>
+        TreeNode(
+            id: id,
+            nameNepali: ne,
+            nameEnglish: en,
+            gender: Gender.other,
+            livingStatus: LivingStatus.living,
+            generation: generation,
+            nameOnly: nameOnly,
+            ancestors: ancestors,
+            spouses: spouses,
+            children: children,
+            hasMoreAncestors: (up ?? 0) > 0,
+            hasMoreDescendants: (down ?? 0) > 0,
+            hiddenAncestors: up,
+            hiddenChildren: down);
+    return person('p-maya', 'माया शर्मा', 'Maya Sharma', 6, ancestors: [
+      person('p-hari', 'हरि शर्मा', 'Hari Sharma', 5, up: 2, down: 3),
+      person('p-sita', 'सीता शर्मा', 'Sita Sharma', 5, up: 2),
+    ], spouses: [
+      person('p-anil', 'अनिल अधिकारी', 'Anil Adhikari', 6, up: 2),
+    ], children: [
+      person('p-nisha', 'निशा अधिकारी', 'Nisha Adhikari', 7, down: 12),
+      person('p-far', 'काल्पनिक टाढाको नातेदार', 'Fictional Distant Relative', 7,
+          nameOnly: true),
+    ]);
   }
 }
 
@@ -1376,6 +1422,66 @@ void main() {
       },
     );
 
+    for (final (name, myId, list) in const [
+      ('75-tree-folded', 'p-maya', false),
+      ('76-tree-back-to-me', 'p-somebody-else', false),
+      ('77-tree-name-only', 'p-maya', true),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        draw: (tester, fixture, _) async {
+          final api = _FoldedTreeApi(fixture: fixture);
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+              ReadOnlyTreeScreen(
+                  rootPersonId: 'p-maya', myPersonId: myId, apiService: api),
+              locale: locale));
+          await tester.pumpAndSettle();
+          if (!list) return;
+          await tester.tap(find.byIcon(Icons.list));
+          await tester.pumpAndSettle();
+          final far = find.byKey(const ValueKey('tree-node-p-far'));
+          await tester.scrollUntilVisible(far, 150,
+              scrollable: find
+                  .descendant(
+                      of: find.byType(ListView),
+                      matching: find.byType(Scrollable))
+                  .first);
+          await tester.pumpAndSettle();
+          await tester.tap(far);
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+
+    _registerShot(
+      name: '78-privacy-choice',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+            ProfilePrivacyScreen(apiService: api),
+            locale: locale));
+        await tester.pumpAndSettle();
+        await Scrollable.ensureVisible(
+            tester.element(find.byType(FamilyVisibilityChoice)));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '79-connect-with-code',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: true);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(_galleryShell(
+            LinkRequestCreateScreen(
+                api: api, ownPersonId: GalleryFixture.mePersonId),
+            locale: locale));
+      },
+    );
+
     // Surfaces that dark mode touches and the shots above do not show.
     for (final (name, screen) in <(String, Widget Function(GalleryApi))>[
       ('64-change-password', (api) => ChangePasswordScreen(api: api)),
@@ -1625,6 +1731,313 @@ void main() {
           },
         );
       }
+    }
+  }
+
+  for (final code in const ['en', 'ne']) {
+    for (final (suffix, size, textScale) in const [('', _phoneSize, 1.0), ('-large', Size(320, 700), 2.0)]) {
+      _registerShot(
+        name: '17e-reply-chat',
+        code: code,
+        size: size,
+        textScale: textScale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          final chat = FakeChatConnection();
+          final api = ChatTestApi(chat, MockClient((_) async => http.Response('[]', 200)));
+          api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+            ChatConversationScreen(
+              api: api,
+              conversation: {
+                'id': 'c1',
+                'title': code == 'ne' ? 'भक्तपुर परिवार' : 'Bhaktapur Family',
+                'type': 'GROUP',
+                'memberCount': 12,
+                'isParticipant': true,
+                'isMuted': true,
+                'lastReadSequence': 2,
+              },
+              userId: 'viewer',
+            ),
+            locale: Locale(code),
+            textScale: textScale,
+          ));
+          await tester.pump();
+          chat.events.add({
+            'type': 'snapshot',
+            'conversationId': 'c1',
+            'typingUserIds': <String>[],
+            'messages': [
+              {
+                'id': '1',
+                'senderUserId': 'asha',
+                'senderName': 'Asha Test',
+                'senderNameNepali': 'आशा परीक्षण',
+                'sequence': 1,
+                'content': code == 'ne' ? 'भोलि पूजा कति बजे छ?' : 'What time is the puja tomorrow?',
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+                'isDeleted': false,
+                'readByUserIds': <String>[],
+                'deliveredToUserIds': <String>[],
+              },
+              {
+                'id': '2',
+                'senderUserId': 'viewer',
+                'sequence': 2,
+                'content': code == 'ne' ? 'बिहान ८ बजे हुन्छ।' : 'It starts at 8 AM.',
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+                'isDeleted': false,
+                'readByUserIds': ['asha'],
+                'deliveredToUserIds': ['asha'],
+                'replyTo': {
+                  'id': '1',
+                  'available': true,
+                  'sequence': 1,
+                  'senderUserId': 'asha',
+                  'senderName': 'Asha Test',
+                  'senderNameNepali': 'आशा परीक्षण',
+                  'kind': 'TEXT',
+                  'content': code == 'ne' ? 'भोलि पूजा कति बजे छ?' : 'What time is the puja tomorrow?',
+                },
+              },
+              {
+                'id': '3',
+                'senderUserId': 'asha',
+                'senderName': 'Asha Test',
+                'senderNameNepali': 'आशा परीक्षण',
+                'sequence': 3,
+                'content': code == 'ne' ? 'धन्यवाद, म आइपुग्छु।' : 'Thank you, I will be there.',
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+                'isDeleted': false,
+                'readByUserIds': <String>[],
+                'deliveredToUserIds': <String>[],
+                'replyTo': {'id': 'gone', 'available': false},
+              },
+            ],
+          });
+          await tester.pumpAndSettle();
+          final replyTarget = find.byKey(const ValueKey('chat-message-3'));
+          await tester.scrollUntilVisible(replyTarget, -150, scrollable: find.byType(Scrollable).first);
+          await Scrollable.ensureVisible(tester.element(replyTarget), alignment: 0.5);
+          await tester.pumpAndSettle();
+          await tester.longPress(replyTarget);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(code == 'ne' ? 'जवाफ दिनुहोस्' : 'Reply'));
+          await tester.pumpAndSettle();
+        },
+      );
+
+      _registerShot(
+        name: '17e-menu',
+        code: code,
+        size: size,
+        textScale: textScale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          final chat = FakeChatConnection();
+          final api = ChatTestApi(chat, MockClient((_) async => http.Response('[]', 200)));
+          api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+            ChatConversationScreen(
+              api: api,
+              conversation: {
+                'id': 'c1',
+                'title': code == 'ne' ? 'भक्तपुर परिवार' : 'Bhaktapur Family',
+                'type': 'GROUP',
+                'isParticipant': true,
+              },
+              userId: 'viewer',
+            ),
+            locale: Locale(code),
+            textScale: textScale,
+          ));
+          await tester.pump();
+          chat.events.add({
+            'type': 'snapshot',
+            'conversationId': 'c1',
+            'typingUserIds': <String>[],
+            'messages': [
+              {
+                'id': '1',
+                'senderUserId': 'asha',
+                'senderName': 'Asha Test',
+                'senderNameNepali': 'आशा परीक्षण',
+                'sequence': 1,
+                'content': code == 'ne' ? 'नमस्ते सबैलाई!' : 'Hello everyone!',
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+                'isDeleted': false,
+                'readByUserIds': <String>[],
+                'deliveredToUserIds': <String>[],
+              },
+            ],
+          });
+          await tester.pumpAndSettle();
+          await tester.longPress(find.byKey(const ValueKey('chat-message-1')));
+          await tester.pumpAndSettle();
+        },
+      );
+
+      _registerShot(
+        name: '17e-search',
+        code: code,
+        size: size,
+        textScale: textScale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          final api = ChatTestApi(
+            FakeChatConnection(),
+            MockClient((_) async => http.Response(
+                  jsonEncode({
+                    'items': [
+                      {
+                        'id': 's1',
+                        'conversationId': 'c1',
+                        'senderUserId': 'asha',
+                        'senderName': 'Asha Test',
+                        'senderNameNepali': 'आशा परीक्षण',
+                        'sequence': 10,
+                        'content': code == 'ne' ? 'दशैंको दिन बिहान ८ बजे भेटौं।' : 'Let us meet at 8 AM on Dashain morning.',
+                        'createdAt': DateTime.now().toUtc().toIso8601String(),
+                        'kind': 'TEXT',
+                      },
+                      {
+                        'id': 's2',
+                        'conversationId': 'c1',
+                        'senderUserId': 'viewer',
+                        'sequence': 4,
+                        'content': code == 'ne' ? 'दशैंको शुभकामना सबैलाई!' : 'Happy Dashain to everyone!',
+                        'createdAt': DateTime.now().subtract(const Duration(days: 3)).toUtc().toIso8601String(),
+                        'kind': 'TEXT',
+                      },
+                    ],
+                    'page': 1,
+                    'hasMore': false,
+                  }),
+                  200,
+                  headers: {'content-type': 'application/json; charset=utf-8'},
+                )),
+          );
+          api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+            ChatSearchScreen(
+              api: api,
+              conversationId: 'c1',
+              conversationTitle: code == 'ne' ? 'भक्तपुर परिवार' : 'Bhaktapur Family',
+              userId: 'viewer',
+            ),
+            locale: Locale(code),
+            textScale: textScale,
+          ));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const Key('chat-search-input')),
+            code == 'ne' ? 'दशैं' : 'Dashain',
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+        },
+      );
+
+      _registerShot(
+        name: '17e-mute',
+        code: code,
+        size: size,
+        textScale: textScale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          final api = ChatTestApi(
+            FakeChatConnection(),
+            MockClient((_) async => http.Response('[]', 200)),
+          );
+          api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+            ChatConversationScreen(
+              api: api,
+              conversation: {
+                'id': 'c1',
+                'title': code == 'ne' ? 'भक्तपुर परिवार' : 'Bhaktapur Family',
+                'type': 'GROUP',
+                'isParticipant': true,
+                'isMuted': true,
+              },
+              userId: 'viewer',
+            ),
+            locale: Locale(code),
+            textScale: textScale,
+          ));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip(code == 'ne' ? 'कुराकानी विकल्पहरू' : 'Conversation options'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(code == 'ne' ? 'सूचना फेरि खोल्नुहोस्' : 'Turn notifications back on'));
+          await tester.pumpAndSettle();
+        },
+      );
+
+      _registerShot(
+        name: '17e-muted-list',
+        code: code,
+        size: size,
+        textScale: textScale,
+        suffix: suffix,
+        draw: (tester, _, __) async {
+          final api = ChatTestApi(
+            FakeChatConnection(),
+            MockClient((req) async {
+              if (req.url.path == '/chat/conversations') {
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': 'c1',
+                      'type': 'GROUP',
+                      'title': code == 'ne' ? 'भक्तपुर परिवार समूह' : 'Bhaktapur Family Group',
+                      'isParticipant': true,
+                      'unreadCount': 5,
+                      'isMuted': true,
+                      'mutedForever': true,
+                      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+                      'lastMessage': {
+                        'text': code == 'ne' ? 'भोलि भेटौंला' : 'See you tomorrow',
+                        'kind': 'TEXT',
+                        'isMine': false,
+                        'senderName': 'Asha Test',
+                        'senderNameNepali': 'आशा परीक्षण',
+                        'createdAt': DateTime.now().toUtc().toIso8601String(),
+                      },
+                    },
+                    {
+                      'id': 'c2',
+                      'type': 'DIRECT',
+                      'title': 'Private',
+                      'partnerName': 'Bina Test',
+                      'partnerNameNepali': 'बिना परीक्षण',
+                      'isParticipant': true,
+                      'unreadCount': 1,
+                      'isMuted': false,
+                      'updatedAt': DateTime.now().subtract(const Duration(hours: 2)).toUtc().toIso8601String(),
+                    },
+                  ]),
+                  200,
+                  headers: {'content-type': 'application/json; charset=utf-8'},
+                );
+              }
+              return http.Response('{"id":"viewer"}', 200);
+            }),
+          );
+          api.setAuthToken('header.eyJzdWIiOiJ2aWV3ZXIifQ.signature');
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+            ChatScreen(apiService: api),
+            locale: Locale(code),
+            textScale: textScale,
+          ));
+          await tester.pumpAndSettle();
+        },
+      );
     }
   }
 

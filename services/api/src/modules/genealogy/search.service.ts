@@ -6,6 +6,7 @@ import { PersonPhotoService } from './person-photo.service';
 import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE } from './family-suggestions.service';
 import { KinshipReadPort } from './privacy/kinship-read';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import { normalizeSearchQuery } from './search-normalization';
 import { PersonSearchQueryDto, PersonSearchResponseDto } from '@kashyap/contracts';
 
@@ -19,9 +20,11 @@ export class SearchService {
     @Optional() private readonly personPhotos?: PersonPhotoService,
     @Optional() private readonly db?: DatabaseService,
     @Optional() private readonly kinship?: KinshipReadPort,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
   ) {}
 
   async searchPersons(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<PersonSearchResponseDto> {
+    if (this.familyCircles) viewer = await this.familyCircles.withCircles(viewer);
     const result = await this.personRepo.searchPersons(filter, viewer, await this.familyScope(filter, viewer));
     const familyOnly = new Set(result.familyOnlyIds);
 
@@ -32,6 +35,7 @@ export class SearchService {
       if (familyOnly.has(item.id)) {
         delete shown.birthYearBs;
         delete shown.deathYearBs;
+        shown.askOnly = true;
       }
       return shown;
     });
@@ -47,15 +51,16 @@ export class SearchService {
   }
 
   /**
-   * The inviter's family (6 hops), only for a signed-in account that is not yet in the tree and only when
-   * it searches for a name of at least two letters, so the family cannot simply be listed.
+   * The inviter's family (6 hops), for a signed-in account that is not yet in the tree or a member who used a
+   * relative's family code, and only when it searches for a name of at least two letters, so the family
+   * cannot simply be listed.
    */
   private async familyScope(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<string[] | undefined> {
-    if (!this.db || !this.kinship || !viewer?.userId || viewer.personId || !filter.query) return undefined;
+    if (!this.db || !this.kinship || !viewer?.userId || !filter.query) return undefined;
     // A home-village filter could probe a value the result itself hides.
     if (filter.moolGhar) return undefined;
     if ([...normalizeSearchQuery(filter.query).replace(/[%_\\\s]/g, '')].length < 2) return undefined;
-    const inviter = await familyInviterPersonId(this.db, viewer.userId);
+    const inviter = await familyInviterPersonId(this.db, viewer.userId, { codeWhenLinked: true });
     if (!inviter) return undefined;
     return [...(await this.kinship.distancesFrom(inviter, FAMILY_SUGGESTIONS_MAX_DISTANCE)).keys()];
   }

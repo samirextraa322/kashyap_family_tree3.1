@@ -30,6 +30,8 @@ export interface PrivacySettingsDto {
   contactVisibility: VisibilityScope;
   addressVisibility: VisibilityScope;
   analyticsOptOut?: boolean;
+  /** Distant blood relatives may see this person's name and generation. Off unless they choose it; only for a person in the tree. */
+  showInFamilyLine?: boolean;
 }
 
 export interface NotificationPreferencesDto {

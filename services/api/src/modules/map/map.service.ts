@@ -1,9 +1,9 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, Optional, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
-import { PrivacyEngineService } from '../genealogy/privacy/privacy-engine.service';
+import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { member } from '../auth/membership.policy';
 
@@ -21,27 +21,32 @@ function admin(user:AuthenticatedUser,branch:string){return user.roleAssignments
 
 @Injectable()
 export class MapService {
- constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly privacy:PrivacyEngineService){}
+ constructor(private readonly db:DatabaseService,private readonly audit:AuditOutboxRepository,private readonly privacy:PrivacyEngineService,@Optional() private readonly circles?:FamilyCirclesService){}
  private async rows(){
-  return (await this.db.query(`SELECT h.*,p.birth_year_bs,p.birth_date_bs,p.birth_date_ad::text AS birth_date_ad,p.living_status,p.is_minor_protected,p.profile_visibility,p.is_archived,
-   EXISTS(SELECT 1 FROM profile_claims c WHERE c.target_person_id=h.person_id AND c.status='DISPUTED') AS disputed,
-   ARRAY(SELECT child_id FROM parent_links l WHERE l.parent_id=h.person_id AND l.confidence='VERIFIED'
-    UNION SELECT parent_id FROM parent_links l WHERE l.child_id=h.person_id AND l.confidence='VERIFIED'
-    UNION SELECT CASE WHEN l.person_id=h.person_id THEN l.spouse_id ELSE l.person_id END FROM spouse_links l WHERE (l.person_id=h.person_id OR l.spouse_id=h.person_id) AND l.confidence='VERIFIED' AND (l.status IS NULL OR l.status<>'CANCELLED')) AS family
+  return (await this.db.query(`SELECT h.*,p.birth_year_bs,p.birth_date_bs,p.birth_date_ad::text AS birth_date_ad,p.living_status,p.is_minor_protected,p.profile_visibility,p.is_archived,p.claimed_user_id,p.branch_id AS person_branch_id,
+   EXISTS(SELECT 1 FROM profile_claims c WHERE c.target_person_id=h.person_id AND c.status='DISPUTED') AS disputed
    FROM household_locations h JOIN persons p ON p.id=h.person_id JOIN user_accounts u ON u.id=h.owner_user_id
    WHERE h.status='APPROVED' AND h.map_consent AND h.approx_latitude IS NOT NULL AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.person_id=h.person_id ORDER BY h.id LIMIT 5000`)).rows;
  }
  private eligible(row:any){return !row.protected_location&&!row.disputed&&!row.is_archived&&row.living_status==='LIVING'&&!this.privacy.isMinorOrUncertainAge(row);}
- private visible(scope:string,row:any,user:AuthenticatedUser){
+ /** The household's own choice, and the person must have a page this member may open. */
+ private visible(row:any,user:AuthenticatedUser,viewer:ViewerContext){
   if(row.owner_user_id===user.id)return true;
-  if(scope==='PRIVATE')return false;
-  if(scope==='IMMEDIATE_FAMILY')return !!user.personId&&row.family.includes(user.personId);
-  if(scope==='BRANCH')return user.branchIds.includes(row.branch_id);
-  return ['VERIFIED_COMMUNITY','PUBLIC','PUBLIC_AGGREGATE'].includes(scope);
+  const id=row.person_id,branch=row.person_branch_id??undefined,reviewer=this.privacy.isAuthorizedAdmin(viewer,branch);
+  if(!this.privacy.isRecordVisible({...row,id,branch_id:branch},viewer)||this.privacy.isNameOnly(viewer,id,branch))return false;
+  switch(row.visibility){
+   case 'IMMEDIATE_FAMILY':return this.privacy.isImmediateFamily(viewer,id);
+   case 'BRANCH':return user.branchIds.includes(row.branch_id);
+   case 'VERIFIED_COMMUNITY':return reviewer||this.privacy.isNearRelative(viewer,id);
+   case 'PUBLIC_AGGREGATE':return true;
+   default:return false;
+  }
  }
  async getHouseholds(query:any={},user?:AuthenticatedUser){
   const match=bounds(query);if(!verified(user))return this.getDistrictClusters(query);
-  return (await this.rows()).filter(r=>this.eligible(r)&&this.visible(r.visibility,r,user!)&&this.visible(r.profile_visibility,r,user!)).map(r=>({
+  const base:ViewerContext={userId:user!.id,personId:user!.personId,roles:user!.roles,roleAssignments:user!.roleAssignments,branchIds:user!.branchIds,isVerifiedMember:true};
+  const viewer=this.circles?await this.circles.withCircles(base):base;
+  return (await this.rows()).filter(r=>this.eligible(r)&&this.visible(r,user!,viewer)).map(r=>({
    id:r.id,title:r.title,district:r.district,municipality:r.municipality,branchId:r.branch_id,
    approxLatitude:Number(r.approx_latitude),approxLongitude:Number(r.approx_longitude),precision:'LOCALITY',
   })).filter(match).slice(0,500);

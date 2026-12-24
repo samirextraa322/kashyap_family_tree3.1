@@ -9,6 +9,10 @@ const _neMonths = [
   'जुलाई', 'अगस्ट', 'सेप्टेम्बर', 'अक्टोबर', 'नोभेम्बर', 'डिसेम्बर',
 ];
 
+/// The small English day in a BS month: the first of a month names it.
+String adCellDay(DateTime day) =>
+    day.day == 1 ? '${_enMonths[day.month - 1]} 1' : '${day.day}';
+
 String localDigits(String text, {required bool nepali}) => nepali
     ? text.replaceAllMapped(
         RegExp('[0-9]'), (match) => '०१२३४५६७८९'[int.parse(match[0]!)])

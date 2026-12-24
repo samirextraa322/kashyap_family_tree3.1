@@ -126,7 +126,8 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     expect(await people('Laxmi Old')).toHaveLength(0);
 
     // A requester who is not close to the person has no relative route.
-    const outside = await submit(stranger, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' });
+    await expect(submit(stranger, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' })).rejects.toMatchObject({ status: 404 });
+    const outside = await submit(far, ChangeRequestType.ADD_CHILD, father.personId, { primaryNameEnglish: 'Outside Claim', gender: 'MALE' });
     expect(outside).toMatchObject({ confirmation: 'ADMIN' });
     expect(await ids(daughter)).not.toContain(outside.id);
   });
@@ -235,6 +236,17 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     const request = await grandmother(son, father, 'Yamuna Old');
     await expect(fam.confirm(request.id, daughter.userId)).resolves.toEqual({ status: 'NEEDS_ADMIN' });
     expect(await people('Yamuna Old')).toHaveLength(0);
+  });
+
+  it('refuses the same person asked for twice while the first is waiting', async () => {
+    const { son, father } = await family();
+    const first = await submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
+    await expect(submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: ' twice  TEST ' }))
+      .rejects.toMatchObject({ status: 409, response: { errorCode: 'ADDITION_ALREADY_WAITING' } });
+    // Someone else's request, another relation, and asking again after withdrawing all still work.
+    await submit(father, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
+    await cr.withdraw(first.id, son.userId);
+    await submit(son, ChangeRequestType.ADD_CHILD, son.personId, { primaryNameEnglish: 'Twice Test' });
   });
 
   it('keeps at most 20 open additions for one member', async () => {

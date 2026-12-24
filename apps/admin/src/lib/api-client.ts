@@ -40,7 +40,14 @@ import { apiFetch } from './session';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string | undefined, message: string) { super(message); }
+  constructor(
+    public status: number,
+    public code: string | undefined,
+    message: string,
+    public blockers?: Record<string, number>,
+  ) {
+    super(message);
+  }
 }
 
 export class SessionRefreshError extends Error {
@@ -91,7 +98,7 @@ export class ApiClient {
 
   static async genealogyImports<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{
     const response=await apiFetch(`${API_BASE}/admin/genealogy-imports${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
-    const data=await response.json();if(!response.ok)throw new SessionRefreshError(response.status,data.message||'Genealogy staging request failed');return data;
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new ApiError(response.status,data.errorCode,data.message||'Genealogy staging request failed',data.blockers);return data;
   }
 
   static async branchAdministration<T>(path:string,token:string,method='GET',body?:unknown):Promise<T>{

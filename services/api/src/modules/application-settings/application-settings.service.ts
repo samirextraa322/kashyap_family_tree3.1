@@ -5,7 +5,7 @@ import {ApplicationSettingDto,ApplicationSettingHistoryDto} from '@kashyap/contr
 import {DatabaseService} from '../../database/database.service';
 import {AuditOutboxRepository} from '../../database/repositories/audit-outbox.repository';
 import { allowedFields, textField } from '../../common/validation/request-fields';
-import {settingCatalog,settingDefinition,settingValue,integerSettingValue,numberSettingValue,booleanSettingValue,stringArraySettingValue,RELATIVES_MAX_DISTANCE_KEY,BS_CONVERSION_APPROVED_KEY,MUTUAL_CONSENT_BRANCHES_KEY,AUTO_PROPOSE_THRESHOLD_KEY,SAMPLE_REVIEW_DEADLINE_DAYS_KEY,GA_SAMPLING_ENABLED_KEY} from './application-settings.catalog';
+import {settingCatalog,settingDefinition,settingValue,integerSettingValue,numberSettingValue,booleanSettingValue,stringArraySettingValue,RELATIVES_GENERATIONS_KEY,FAMILY_LINE_GENERATIONS_KEY,BS_CONVERSION_APPROVED_KEY,MUTUAL_CONSENT_BRANCHES_KEY,AUTO_PROPOSE_THRESHOLD_KEY,SAMPLE_REVIEW_DEADLINE_DAYS_KEY,GA_SAMPLING_ENABLED_KEY} from './application-settings.catalog';
 
  const CALENDAR_POLICY_KEYS = ['calendar.max_invitees','calendar.max_audience_persons','calendar.max_audience_edges','calendar.preview_ttl_minutes'] as const;
 
@@ -18,7 +18,7 @@ export class ApplicationSettingsService {
  }
  async listWithQuery(userId:string,query:any){allowedFields(query,[]);return this.list(userId);}
  async list(userId:string){return this.db.transaction(async tx=>{
-  await this.authorize(userId,tx);const rows=(await tx.query('SELECT * FROM application_settings ORDER BY setting_key')).rows;
+  await this.authorize(userId,tx);const rows=(await tx.query('SELECT * FROM application_settings WHERE setting_key=ANY($1::text[]) ORDER BY setting_key',[Object.keys(settingCatalog)])).rows;
   if(rows.length!==Object.keys(settingCatalog).length)throw new Error('Incomplete application settings');
   const values=rows.map(r=>this.dto(r));
   for(const row of rows)await this.audit.recordAuditIntent({action:'APPLICATION_SETTING_READ',entityType:'APPLICATION_SETTING',entityId:row.id,actorId:userId,newValue:{key:row.setting_key,version:row.version}},tx);
@@ -27,6 +27,7 @@ export class ApplicationSettingsService {
  async update(userId:string,key:string,body:any){return this.db.transaction(async tx=>{
   await this.authorize(userId,tx);settingDefinition(key);allowedFields(body,['value','version','reason']);const value=settingValue(key,body.value),reason=textField(body.reason,'Change reason',1000,10);
   if(!Number.isInteger(body.version)||body.version<1||body.version>2147483647)throw new BadRequestException('Current setting version required');
+  await this.assertFamilyReach(tx,key,value);
   const row=(await tx.query('SELECT * FROM application_settings WHERE setting_key=$1 FOR UPDATE',[key])).rows[0];
   if(!row)throw new Error('Missing application setting');if(row.version!==body.version)throw new ConflictException('Setting changed; reload before editing');
   if(JSON.stringify(row.value)===JSON.stringify(value))throw new BadRequestException('Choose a different value');
@@ -54,11 +55,28 @@ export class ApplicationSettingsService {
   for(const key of CALENDAR_POLICY_KEYS)if(values[key]===undefined)throw new Error('Missing calendar setting');
   return {maxInvitees:values['calendar.max_invitees'],maxPersons:values['calendar.max_audience_persons'],maxEdges:values['calendar.max_audience_edges'],previewTtlMinutes:values['calendar.preview_ttl_minutes'],versions};
  }
- /** PRF-04: read per request, never cached, so a change applies to the next request (AC-PRF-04-2). */
- async relativesMaxDistance(tx?:PoolClient):Promise<number>{
-  const row=(await this.db.query('SELECT value FROM application_settings WHERE setting_key=$1',[RELATIVES_MAX_DISTANCE_KEY],tx)).rows[0];
-  if(!row)throw new Error('Missing relatives distance setting');
-  return integerSettingValue(RELATIVES_MAX_DISTANCE_KEY,row.value);
+ /**
+  * TREE-CIRCLES: how far members see, read on every request so a change counts from the next one.
+  * The family line is never narrower than the relatives; null means no limit.
+  */
+ async familyReach(tx?:PoolClient):Promise<{relativesGenerations:number;lineGenerations:number|null}>{
+  const rows=(await this.db.query('SELECT setting_key,value FROM application_settings WHERE setting_key=ANY($1::text[])',[[RELATIVES_GENERATIONS_KEY,FAMILY_LINE_GENERATIONS_KEY]],tx)).rows;
+  const read=(key:typeof RELATIVES_GENERATIONS_KEY|typeof FAMILY_LINE_GENERATIONS_KEY)=>{
+   const row=rows.find(r=>r.setting_key===key);if(!row)throw new Error('Missing family visibility setting');
+   return integerSettingValue(key,row.value);
+  };
+  const line=read(FAMILY_LINE_GENERATIONS_KEY);
+  return {relativesGenerations:read(RELATIVES_GENERATIONS_KEY),lineGenerations:line===settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue?null:line};
+ }
+ /** The two numbers are compared under one lock, so two admins saving at once cannot cross them. */
+ private async assertFamilyReach(tx:PoolClient,key:string,value:unknown):Promise<void>{
+  const keys=[FAMILY_LINE_GENERATIONS_KEY,RELATIVES_GENERATIONS_KEY] as string[];
+  if(!keys.includes(key))return;
+  const rows=(await tx.query<{setting_key:string;value:unknown}>('SELECT setting_key,value FROM application_settings WHERE setting_key=ANY($1::text[]) ORDER BY setting_key FOR UPDATE',[keys])).rows;
+  const next=(k:string)=>Number(k===key?value:rows.find(r=>r.setting_key===k)?.value);
+  const line=next(FAMILY_LINE_GENERATIONS_KEY);
+  if(line!==settingCatalog[FAMILY_LINE_GENERATIONS_KEY].noLimitValue&&line<next(RELATIVES_GENERATIONS_KEY))
+   throw new BadRequestException('The family line cannot reach fewer generations than relatives');
  }
  /** E2-2 / D-04: read per request, never cached, so a toggle applies to the next request (AC-BS-SWITCH-1). */
  async bsConversionApproved(tx?:PoolClient):Promise<boolean>{

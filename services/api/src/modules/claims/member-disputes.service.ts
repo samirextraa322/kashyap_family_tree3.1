@@ -66,7 +66,7 @@ export class MemberDisputesService {
     if(!person?.is_claimed||person.claimed_user_id!==claimantId||person.claimant_person_id!==personId){
       throw new ConflictException('Reload current claim state');
     }
-    const latest=await this.genealogy.getPersonById(personId,this.viewer(actor));
+    const latest=await this.genealogy.getOpenPerson(personId,this.viewer(actor));
     if(latest.id!==personId)throw new ForbiddenException('Person unavailable for dispute');
   }
 
@@ -79,7 +79,7 @@ export class MemberDisputesService {
       const claim=(await client.query('SELECT target_person_id FROM profile_claims WHERE id=$1',[claimId])).rows[0];
       if(!claim)throw new NotFoundException('Claim record not found');
       const personId=claim.target_person_id;
-      const visible=await this.genealogy.getPersonById(personId,this.viewer(actor));
+      const visible=await this.genealogy.getOpenPerson(personId,this.viewer(actor));
       if(visible.id!==personId)throw new ConflictException('Reload the current Person before disputing');
       return this.claims.fileDispute(claimId,actor.id,{...body,reason},{client,authorize:async(locked,tx)=>{
         if(locked.target_person_id!==personId)throw new ConflictException('Reload current claim state');
@@ -116,7 +116,7 @@ export class MemberDisputesService {
       if((await client.query('SELECT 1 FROM member_dispute_closures WHERE account_id=$1 AND submission_key=$2',[actor.id,key])).rows.length){
         throw new ConflictException({errorCode:'MEMBER_DISPUTE_SUBMISSION_ABANDONED',message:'Original dispute submission was permanently closed'});
       }
-      const visible = await this.genealogy.getPersonById(personId,this.viewer(actor));
+      const visible = await this.genealogy.getOpenPerson(personId,this.viewer(actor));
       if (visible.id !== personId) throw new ConflictException('Reload the current Person before disputing');
       const current = (await client.query(`SELECT c.id FROM profile_claims c JOIN persons p ON p.id=c.target_person_id
         JOIN user_accounts u ON u.id=c.claimant_user_id AND u.person_id=p.id

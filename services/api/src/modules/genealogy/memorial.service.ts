@@ -36,14 +36,10 @@ export class MemorialService {
 
   /** Visible to whoever can see the Person (same privacy rule as the person profile). */
   async getMemorial(personId: string, viewer: ViewerContext): Promise<MemorialDto> {
-    const person = await this.personRepo.findById(personId);
-    if (!person || (person as { privacy_redacted_at?: unknown }).privacy_redacted_at) {
-      throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Memorial not found' });
-    }
+    const notFound = () => new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Memorial not found' });
     const visible = await this.db.transaction((client) => this.genealogy.canSeeContactRecord(personId, viewer, client));
-    if (!visible) {
-      throw new ForbiddenException({ errorCode: ErrorCode.FORBIDDEN, message: 'Access denied: Profile is marked private by owner' });
-    }
+    const person = await this.personRepo.findById(personId);
+    if (!visible || !person || (person as { privacy_redacted_at?: unknown }).privacy_redacted_at) throw notFound();
     const res = await this.db.query('SELECT * FROM person_memorials WHERE person_id = $1', [personId]);
     const m = res.rows[0];
     if (!m) throw new NotFoundException({ errorCode: 'MEMORIAL_NOT_FOUND', message: 'Memorial not found' });

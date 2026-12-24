@@ -91,6 +91,14 @@ describe('Organizer RSVP inbox notice shows who replied without storing it in DB
     organizer = await makeMember('+9779847393001', 'Hari Adhikari', 'हरि अधिकारी');
     sita = await makeMember('+9779847393002', 'Sita Adhikari', 'सीता अधिकारी');
     otherGuest = await makeMember('+9779847393003', 'Gita Adhikari', 'गीता अधिकारी');
+    // An organizer can only invite people in their own family circles: these three share a parent.
+    const parent = (await db.query<{ id: string }>(
+      "INSERT INTO persons(gender, living_status, generation, branch_id) VALUES('FEMALE', 'DECEASED', 2, $1) RETURNING id", [branchId],
+    )).rows[0].id;
+    await db.query(
+      "INSERT INTO parent_links(parent_id, child_id, parent_type, confidence) SELECT $1, child, 'BIOLOGICAL', 'VERIFIED' FROM UNNEST($2::uuid[]) child",
+      [parent, [organizer.personId, sita.personId, otherGuest.personId]],
+    );
   }, 60_000);
 
   afterAll(async () => {

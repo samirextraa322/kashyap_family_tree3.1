@@ -602,6 +602,27 @@ void main() {
       expect(expired?.personId, 'p-anil');
     });
 
+    test('never asks to add parents for someone known by name only', () {
+      final tree = TreeNode(
+        id: 'p-maya',
+        nameNepali: 'माया',
+        gender: Gender.female,
+        livingStatus: LivingStatus.living,
+        hasMoreAncestors: true,
+        spouses: [
+          TreeNode(
+            id: 'p-anil',
+            nameNepali: 'अनिल',
+            gender: Gender.male,
+            livingStatus: LivingStatus.living,
+            nameOnly: true,
+          ),
+        ],
+      );
+      expect(findTreeGap(tree: tree, dismissedUntilMs: const {}, now: _now),
+          isNull);
+    });
+
     test('scales cleanly with 3, 30, and 300 relatives', () {
       for (final count in [3, 30, 300]) {
         final close = [

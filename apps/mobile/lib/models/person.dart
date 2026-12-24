@@ -5,7 +5,7 @@ Gender parseGender(String? g) {
   if (g == null) return Gender.male;
   final upper = g.toUpperCase();
   if (upper == 'FEMALE') return Gender.female;
-  if (upper == 'OTHER') return Gender.other;
+  if (upper == 'OTHER' || upper == 'UNKNOWN') return Gender.other;
   return Gender.male;
 }
 
@@ -88,6 +88,13 @@ class PersonSummary {
   final int? version;
   final bool isMinorProtected;
 
+  /// Someone further away in the family: a name and a generation, no page.
+  final bool nameOnly;
+
+  /// Found only through a relative's invitation or family code: a link can be
+  /// asked for, their page is closed.
+  final bool askOnly;
+
   PersonSummary({
     required this.id,
     required this.primaryNameNepali,
@@ -107,6 +114,8 @@ class PersonSummary {
     this.isArchived = false,
     this.version,
     this.isMinorProtected = false,
+    this.nameOnly = false,
+    this.askOnly = false,
   });
 
   String get fullNameNepali => primaryNameNepali;
@@ -133,7 +142,7 @@ class PersonSummary {
     if (g == null) return Gender.male;
     final upper = g.toUpperCase();
     if (upper == 'FEMALE') return Gender.female;
-    if (upper == 'OTHER') return Gender.other;
+    if (upper == 'OTHER' || upper == 'UNKNOWN') return Gender.other;
     return Gender.male;
   }
 
@@ -164,6 +173,8 @@ class PersonSummary {
       isArchived: json['isArchived'] == true,
       version: json['version'],
       isMinorProtected: json['isMinorProtected'] == true,
+      nameOnly: json['nameOnly'] == true,
+      askOnly: json['askOnly'] == true,
     );
   }
 }
@@ -212,6 +223,7 @@ class PersonDetail extends PersonSummary {
     super.isArchived,
     super.version,
     super.isMinorProtected,
+    super.nameOnly,
     this.names = const [],
     this.birthDateBs,
     this.birthDateAd,
@@ -270,6 +282,7 @@ class PersonDetail extends PersonSummary {
       isArchived: json['isArchived'] == true,
       version: json['version'],
       isMinorProtected: json['isMinorProtected'] == true,
+      nameOnly: json['nameOnly'] == true,
       names: namesList,
       birthDateBs: json['birthDateBs'] ?? json['dateOfBirthBs'],
       birthDateAd: json['birthDateBsOnly'] == true ? null : json['birthDateAd'],

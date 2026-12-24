@@ -1044,12 +1044,21 @@ class _HomeDashboardState extends State<HomeDashboard>
               onPressed: () => widget.onTree(_profile?['personId'] as String?),
               child: Text(copy(ne: 'वंशवृक्ष', en: 'View tree')))),
       const SizedBox(height: 8),
-      if (people.isEmpty)
+      // Say nothing about the family until its answer has arrived.
+      if (people.isEmpty && _checkingFamily)
+        const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: LinearProgressIndicator(key: Key('home-family-loading')))
+      else if (people.isEmpty)
         HeritageEmpty(
             icon: Icons.account_tree_outlined,
-            message: copy(
-                ne: 'वंशावलीमा जोडिएपछि तपाईंका आफन्त यहाँ देखिनेछन्।',
-                en: 'Your relatives appear here once you join the tree.')),
+            message: linked
+                ? copy(
+                    ne: 'तपाईंका आमाबुबा, जीवनसाथी वा सन्तान थप्नुहोस्।',
+                    en: 'Add your parents, spouse or children.')
+                : copy(
+                    ne: 'वंशावलीमा जोडिएपछि तपाईंका आफन्त यहाँ देखिनेछन्।',
+                    en: 'Your relatives appear here once you join the tree.')),
       if (people.isNotEmpty || linked)
         // No fixed height: long names and large text make the row taller.
         SingleChildScrollView(

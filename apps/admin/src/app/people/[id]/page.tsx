@@ -198,6 +198,28 @@ export default function PersonProfilePage() {
     }
   };
 
+  const handleFamilyLine = async () => {
+    if (!token || !person) return;
+    const show = !person.showInFamilyLine;
+    const reason = await ask({
+      title: show ? 'Show this name in the family line?' : 'Stop showing this name in the family line?',
+      message: show
+        ? 'Distant blood relatives will see the name and generation, and nothing else. Agree this with the person or their close family first.'
+        : 'Distant relatives will no longer see this person. Close family and relatives still do.',
+      confirmLabel: show ? 'Show the name' : 'Stop showing it',
+      reason: { label: 'Reason', minLength: 10 },
+    });
+    if (reason === null) return;
+    setActionError(null);
+    try {
+      await ApiClient.updatePerson(
+        person.id, { showInFamilyLine: show, justificationReason: reason, version: person.version || 1 }, token);
+      void fetchPerson();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Could not save this choice');
+    }
+  };
+
   const handleRemoveLink = async (kind: 'parent' | 'spouse', otherId: string) => {
     if (!token) return;
     const sure = await ask({
@@ -622,6 +644,24 @@ export default function PersonProfilePage() {
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {!person.isClaimed && person.livingStatus === LivingStatus.LIVING && person.showInFamilyLine !== undefined && (
+        <Card>
+          <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-slate-900">
+                {person.showInFamilyLine ? 'The name is shown in the family line' : 'The name is not shown in the family line'}
+              </p>
+              <p className="text-xs text-slate-600">
+                This person has no account, so you choose for them whether distant relatives see their name and generation.
+              </p>
+            </div>
+            <Button className="shrink-0" onClick={() => void handleFamilyLine()}>
+              {person.showInFamilyLine ? 'Stop showing it' : 'Show the name'}
+            </Button>
+          </CardContent>
+        </Card>
       )}
 
       {/* Destructive actions grouped at the bottom */}

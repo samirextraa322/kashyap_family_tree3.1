@@ -1,3 +1,5 @@
+import { livingMinorSql } from '../../common/privacy/known-minor';
+
 /**
  * Profile-visibility predicate shared by Person search and duplicate/match candidate lookup, so a hidden
  * Person is never returned (or scored) for a viewer who could not search for it. Extracted unchanged from
@@ -10,13 +12,15 @@ export interface PersonVisibilityViewer {
   roleAssignments?: Array<{ role: string; branchId?: string | null }>;
   branchIds?: string[];
   isVerifiedMember?: boolean;
+  /** From FamilyCirclesService; the same answer the privacy engine uses. Absent: nobody through the family. */
+  circles?: { readonly seen: ReadonlyMap<string, 'CLOSE' | 'RELATIVES' | 'LINE'> };
 }
 
 export function appendPersonVisibilityConditions(
   viewer: PersonVisibilityViewer | undefined,
   params: unknown[],
   conditions: string[],
-  options: { includeArchived?: boolean; alsoVisible?: string } = {},
+  options: { includeArchived?: boolean; alsoVisible?: string; nameOnlyMatch?: () => string } = {},
 ): string | undefined {
   const isSuperAdmin = viewer?.roles?.some((r) => r === 'SUPER_ADMIN' || r === 'CENTRAL_ADMIN');
   let branchAdminBranches: string[] = [];
@@ -41,34 +45,21 @@ export function appendPersonVisibilityConditions(
     conditions.push('p.is_archived = FALSE');
   }
 
-  // Unauthenticated guest: strictly ONLY sees PUBLIC profiles
-  // Authenticated member: sees PUBLIC, VERIFIED_COMMUNITY, their own claimed record, or branch admin scope;
-  // IMMEDIATE_FAMILY requires a verified family relation
   if (isSuperAdmin) return undefined;
+  // PUBLIC pages (never a living child's), the viewer's own record, their family circles, and an admin's branches.
+  const open = [`(p.profile_visibility = 'PUBLIC' AND NOT ${livingMinorSql('p')})`];
   if (viewer?.userId) {
-    const isVerified = Boolean(viewer.isVerifiedMember || viewer.roles?.includes('VERIFIED_MEMBER') || viewer.roles?.includes('SUPER_ADMIN'));
-    // RELATIVES lists the record for verified members (field-level distance gating is in the privacy engine).
-    const allowedVisibilities = isVerified ? "('PUBLIC', 'VERIFIED_COMMUNITY', 'RELATIVES')" : "('PUBLIC')";
-    params.push(viewer.userId);
-    const uParam = params.length;
-
-    let immFamilyCond = '';
-    if (viewer.personId) {
-      params.push(viewer.personId);
-      const pParam = params.length;
-      immFamilyCond = ` OR (p.profile_visibility IN ('IMMEDIATE_FAMILY', 'RELATIVES') AND (p.id = $${pParam} OR p.id IN (SELECT spouse_id FROM spouse_links WHERE person_id = $${pParam} AND (status IS NULL OR status <> 'CANCELLED') AND confidence = 'VERIFIED' UNION SELECT person_id FROM spouse_links WHERE spouse_id = $${pParam} AND (status IS NULL OR status <> 'CANCELLED') AND confidence = 'VERIFIED' UNION SELECT parent_id FROM parent_links WHERE child_id = $${pParam} AND confidence = 'VERIFIED' UNION SELECT child_id FROM parent_links WHERE parent_id = $${pParam} AND confidence = 'VERIFIED')))`;
-    }
-
-    if (branchAdminBranches.length > 0) {
-      params.push(branchAdminBranches);
-      const bParam = params.length;
-      conditions.push(`(p.profile_visibility IN ${allowedVisibilities} OR p.claimed_user_id = $${uParam} OR p.branch_id = ANY($${bParam})${immFamilyCond})`);
-    } else {
-      conditions.push(`(p.profile_visibility IN ${allowedVisibilities} OR p.claimed_user_id = $${uParam}${immFamilyCond})`);
-    }
-  } else {
-    conditions.push(`p.profile_visibility = 'PUBLIC'`);
+    open.push(`p.claimed_user_id = $${params.push(viewer.userId)}`);
+    if (viewer.personId) open.push(`p.id = $${params.push(viewer.personId)}`);
+    const seen = [...(viewer.circles?.seen ?? [])];
+    const near = seen.filter(([, circle]) => circle !== 'LINE').map(([id]) => id);
+    const line = seen.filter(([, circle]) => circle === 'LINE').map(([id]) => id);
+    if (near.length) open.push(`p.id = ANY($${params.push(near)}::uuid[])`);
+    // Of these people only name and generation are known, so nothing else may decide that they match.
+    if (line.length) open.push(`(p.id = ANY($${params.push(line)}::uuid[]) AND (${options.nameOnlyMatch?.() ?? 'TRUE'}))`);
+    if (branchAdminBranches.length > 0) open.push(`p.branch_id = ANY($${params.push(branchAdminBranches)})`);
   }
+  conditions.push(`(${open.join(' OR ')})`);
   if (!options.alsoVisible || !viewer?.userId) return undefined;
   const usual = conditions.pop() as string;
   conditions.push(`(${usual} OR (${options.alsoVisible}))`);

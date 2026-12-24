@@ -6,8 +6,8 @@ import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
-import { accountBirthRange, DuplicateService, LinkService } from '../genealogy';
-import { isMinor, selfReportedAdBirthDate, todayInNepal } from '../profile';
+import { accountBirthRange, DuplicateService, LinkService, minorFromBirthFacts } from '../genealogy';
+import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
 import type { ChangeRequestRecord } from './change-requests.service';
 
@@ -84,20 +84,6 @@ const roughBsYear = (facts: { birthDateBs?: unknown; birthYearBs?: unknown; birt
   bsYear(facts.birthDateBs, facts.birthYearBs) ??
   (typeof facts.birthDateAd === 'string' ? Number(facts.birthDateAd.slice(0, 4)) + 57 : null);
 
-/** true/false when the age is certain from what is recorded, null when it cannot be known. */
-function minorFromFacts(profile: unknown, adDate: string | null, birthYearBs: number | null): boolean | null {
-  const today = todayInNepal();
-  const range = accountBirthRange(profile, { birth_date_ad_text: adDate, birth_year_bs: birthYearBs });
-  if (range) {
-    if (isMinor(range.latest, today) === false) return false;
-    return isMinor(range.earliest, today) === true ? true : null;
-  }
-  if (!birthYearBs) return null;
-  // A BS year without an approved calendar table: only the clear cases are decided.
-  const age = Number(today.slice(0, 4)) - (birthYearBs - 56);
-  return age >= 19 ? false : age <= 17 ? true : null;
-}
-
 @Injectable()
 export class FamilyAddService {
   constructor(
@@ -123,6 +109,30 @@ export class FamilyAddService {
       throw new ConflictException({
         errorCode: 'TOO_MANY_OPEN_ADDITIONS',
         message: 'Too many additions are waiting. Withdraw one or wait for them to be checked.',
+      });
+    }
+  }
+
+  /** The same person asked for twice would be added twice. Runs under the lock taken by assertUnderLimit. */
+  async assertNotWaiting(
+    client: PoolClient, requesterUserId: string, type: string, targetPersonId: string | undefined, changes: Record<string, unknown>,
+  ): Promise<void> {
+    const name = (key: string) => String(changes[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const wanted = [name('primaryNameNepali'), name('primaryNameEnglish')];
+    if (!wanted.some(Boolean)) return;
+    const waiting = await client.query(
+      `SELECT proposed_changes FROM genealogy_change_requests
+        WHERE requester_user_id = $1 AND request_type = $2 AND target_person_id = $3
+          AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')`,
+      [requesterUserId, type, targetPersonId],
+    );
+    const same = waiting.rows.some(({ proposed_changes: old }) =>
+      ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
+        String(old?.[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wanted[index]));
+    if (same) {
+      throw new ConflictException({
+        errorCode: 'ADDITION_ALREADY_WAITING',
+        message: 'You already asked to add this person. It is waiting to be confirmed.',
       });
     }
   }
@@ -226,9 +236,9 @@ export class FamilyAddService {
           message: 'A birth date is already recorded. Ask for a change instead.',
         });
       }
-      const adultNow = minorFromFacts(
+      const adultNow = minorFromBirthFacts(
         {}, date.ad ?? selfReportedAdBirthDate({ calendar: 'BS', value: date.bs }), date.yearBs) === false;
-      const saidMinorBefore = minorFromFacts(user.unlinked_profile, null, null) === true;
+      const saidMinorBefore = minorFromBirthFacts(user.unlinked_profile, null, null) === true;
       if (adultNow && (person.is_minor_protected || saidMinorBefore)) {
         throw new ConflictException({
           errorCode: 'BIRTH_DATE_NEEDS_REVIEW',
@@ -361,7 +371,7 @@ export class FamilyAddService {
           trust: 'mutual_consent',
           minorProtected:
             proposal.type !== 'ADD_PARENT' && changes.livingStatus !== 'DECEASED' &&
-            minorFromFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs)) !== false,
+            minorFromBirthFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs)) !== false,
         },
       });
       await client.query(
@@ -422,8 +432,8 @@ export class FamilyAddService {
     const year = bsYear(row.birth_date_bs, row.birth_year_bs);
     const day = recordedDay(row);
     // The record's own date must say adult too: an older account date cannot overrule it.
-    if ((day || year) && minorFromFacts({}, day, year) !== false) return null;
-    return minorFromFacts(row.unlinked_profile, day, year) === false
+    if ((day || year) && minorFromBirthFacts({}, day, year) !== false) return null;
+    return minorFromBirthFacts(row.unlinked_profile, day, year) === false
       ? { userId: row.id, personId: row.person_id }
       : null;
   }
@@ -567,9 +577,9 @@ export class FamilyAddService {
         [p.targetPersonId],
       );
       if (married.rowCount) return false;
-      const targetMinor = minorFromFacts(
+      const targetMinor = minorFromBirthFacts(
         target.unlinked_profile, target.birth_date_ad, bsYear(target.birth_date_bs, target.birth_year_bs));
-      const newMinor = minorFromFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs));
+      const newMinor = minorFromBirthFacts({}, changes.birthDateAd ?? null, bsYear(changes.birthDateBs, changes.birthYearBs));
       if (targetMinor === true || newMinor === true) return false;
     }
 

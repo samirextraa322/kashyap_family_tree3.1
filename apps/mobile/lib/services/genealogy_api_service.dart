@@ -193,7 +193,9 @@ class GenealogyApiService {
     currentOwner:()=>chatAccountId,send:(message,owner) async {
       if(message.attachment?['mimeType']==voiceMimeType){return _sendVoice(message,owner);}
       final response=await _send('POST',Uri.parse('$baseUrl/chat/conversations/${message.conversationId}/${message.attachment==null?'messages':'attachments'}'),
-        boundAccountId:owner,body:json.encode({'content':message.content,'clientMessageId':message.id,...?message.attachment}));
+        boundAccountId:owner,body:json.encode({'content':message.content,'clientMessageId':message.id,
+          if(message.replyToMessageId!=null)'replyToMessageId':message.replyToMessageId,
+          ...?message.attachment}));
       if(response.statusCode<200||response.statusCode>=300){throw ChatSendFailure(response.statusCode);}
       final value=json.decode(response.body);
       if(value is! Map||value['id'] is! String){throw const FormatException('Invalid committed message response');}
@@ -219,7 +221,8 @@ class GenealogyApiService {
     accepted(await _send('PUT', Uri.parse(baseUrl).resolve(target), boundAccountId: owner,
       bytes: bytes, headers: {'Content-Type': voiceMimeType}));
     final sent = accepted(await _send('POST', Uri.parse('$conversation/attachments'), boundAccountId: owner,
-      body: json.encode({'content': message.content, 'clientMessageId': message.id, 'intentId': id})));
+      body: json.encode({'content': message.content, 'clientMessageId': message.id, 'intentId': id,
+        if (message.replyToMessageId != null) 'replyToMessageId': message.replyToMessageId})));
     if (sent['id'] is! String) { throw const FormatException('Invalid committed message response'); }
   }
 
@@ -1368,7 +1371,7 @@ class GenealogyApiService {
     String? education,
     String? biography,
     String? currentAddress,
-    Map<String, String>? privacy,
+    Map<String, Object>? privacy,
   }) async {
     final uri = Uri.parse('$baseUrl/profile/profile');
     final body = json.encode({

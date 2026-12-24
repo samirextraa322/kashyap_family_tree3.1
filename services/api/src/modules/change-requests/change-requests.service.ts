@@ -116,6 +116,7 @@ export class ChangeRequestsService {
           });
         }
         await this.familyAdd.assertUnderLimit(client, requesterUserId);
+        await this.familyAdd.assertNotWaiting(client, requesterUserId, dto.type, dto.targetPersonId, changes);
       }
       await this.validateEvidenceAssets(client, requesterUserId, dto.evidenceAssetIds);
       if (memorialPayload) {
@@ -941,7 +942,9 @@ export class ChangeRequestsService {
 
   async getRequestById(id: string, actor?: AuthenticatedUser): Promise<ChangeRequestDetailDto> {
     if (!actor) throw new UnauthorizedException('Authentication required');
-    const res = await this.db.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1', [id]);
+    const res = isUuid(id)
+      ? await this.db.query<ChangeRequestRecord>('SELECT * FROM genealogy_change_requests WHERE id = $1', [id])
+      : { rows: [] };
     const req = res.rows[0];
     if (!req) {
       throw new NotFoundException('Change request not found');

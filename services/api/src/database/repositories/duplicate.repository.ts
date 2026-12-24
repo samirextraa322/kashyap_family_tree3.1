@@ -252,7 +252,8 @@ export class DuplicateRepository {
     const params: unknown[] = [keyed.map((k) => k.keys.nameKey), keyed.map((k) => k.keys.phoneticKey), keyed.map((k) => k.raw)];
     const conditions: string[] = [];
     if (context.viewer) {
-      appendPersonVisibilityConditions(context.viewer, params, conditions);
+      // People known by name only are never scored: a match would tell more than their name.
+      appendPersonVisibilityConditions(context.viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
     } else {
       conditions.push('p.is_archived = FALSE');
     }
@@ -370,7 +371,7 @@ export class DuplicateRepository {
   ): Promise<CandidateParentRow[]> {
     const params: unknown[] = [childIds];
     const conditions: string[] = [];
-    if (viewer) appendPersonVisibilityConditions(viewer, params, conditions);
+    if (viewer) appendPersonVisibilityConditions(viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
     else conditions.push('p.is_archived = FALSE');
     const links = await this.executeQuery<{ child_id: string; parent_id: string; parent_gender: string }>(
       `SELECT pl.child_id, pl.parent_id, p.gender AS parent_gender

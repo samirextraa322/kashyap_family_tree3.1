@@ -198,14 +198,14 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
     final copy = context.launchText;
     if (index == 0) return copy(ne: 'तपाईं', en: 'You');
     if (node.hidden || node.personId == null) {
-      return copy(ne: 'गोप्य परिवारका सदस्य', en: 'Private family member');
+      return copy(ne: 'एक नातेदार', en: 'A relative');
     }
     if (node.personId == widget.targetPersonId) {
       return widget.targetDisplayName;
     }
     final resolved = _resolvedNames[node.personId!];
     if (resolved != null && resolved.trim().isNotEmpty) return resolved;
-    return copy(ne: 'गोप्य परिवारका सदस्य', en: 'Private family member');
+    return copy(ne: 'एक नातेदार', en: 'A relative');
   }
 
   /// "Hari's parent": who this person is to the one just above. A neutral step,

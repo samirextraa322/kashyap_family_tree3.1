@@ -56,21 +56,28 @@ describe('R1-8 scheduling and quiet hours', () => {
 });
 
 describe('R1-8 recipient visibility and minors', () => {
-  const base = { dobVisibility: 'VERIFIED_COMMUNITY', profileVisibility: 'VERIFIED_COMMUNITY', minor: false, distance: 3, relativesMaxDistance: 2 };
-  it('adults follow dob visibility', () => {
+  const base = { dobVisibility: 'VERIFIED_COMMUNITY', profileVisibility: 'VERIFIED_COMMUNITY', minor: false, circle: 'RELATIVES' as const, immediate: false };
+  it('adults follow dob visibility inside the family circles', () => {
     expect(recipientMaySeeBirthday(base)).toBe(true);
     expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'PRIVATE' })).toBe(false);
     expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'IMMEDIATE_FAMILY' })).toBe(false);
-    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'IMMEDIATE_FAMILY', distance: 1 })).toBe(true);
-    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'RELATIVES' })).toBe(false);
-    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'RELATIVES', distance: 2 })).toBe(true);
+    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'IMMEDIATE_FAMILY', circle: 'CLOSE' })).toBe(false); // a sibling
+    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'IMMEDIATE_FAMILY', circle: 'CLOSE', immediate: true })).toBe(true);
+    expect(recipientMaySeeBirthday({ ...base, dobVisibility: 'RELATIVES' })).toBe(true);
     expect(recipientMaySeeBirthday({ ...base, profileVisibility: 'PRIVATE' })).toBe(false);
   });
+  it('tells nobody on the family line, and a stranger only when page and date are open', () => {
+    expect(recipientMaySeeBirthday({ ...base, circle: null })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, circle: 'LINE', dobVisibility: 'PUBLIC' })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, circle: null, profileVisibility: 'PUBLIC' })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, circle: null, profileVisibility: 'PUBLIC', dobVisibility: 'PUBLIC' })).toBe(true);
+  });
   it('minors or uncertain age reach only verified immediate family', () => {
-    expect(recipientMaySeeBirthday({ ...base, minor: true, distance: 2 })).toBe(false);
-    expect(recipientMaySeeBirthday({ ...base, minor: true, distance: null })).toBe(false);
-    expect(recipientMaySeeBirthday({ ...base, minor: true, distance: 1 })).toBe(true);
-    expect(recipientMaySeeBirthday({ ...base, minor: true, distance: 1, dobVisibility: 'PRIVATE' })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, minor: true })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, minor: true, circle: null })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, minor: true, circle: 'CLOSE' })).toBe(false);
+    expect(recipientMaySeeBirthday({ ...base, minor: true, circle: 'CLOSE', immediate: true })).toBe(true);
+    expect(recipientMaySeeBirthday({ ...base, minor: true, circle: 'CLOSE', immediate: true, dobVisibility: 'PRIVATE' })).toBe(false);
   });
 });
 

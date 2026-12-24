@@ -520,6 +520,7 @@ class GalleryFixture {
           'contactVisibility': 'IMMEDIATE_FAMILY',
           'dobVisibility': 'RELATIVES',
           'addressVisibility': 'PRIVATE',
+          'showInFamilyLine': false,
         },
         'onboarding': const {
           'required': true,

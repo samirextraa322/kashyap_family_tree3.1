@@ -32,10 +32,15 @@ describe('FAMILY-ADD fixes (PostgreSQL)', () => {
     const child = await f.member('Sita Child', { gender: 'FEMALE', birth: '1985-01-01' });
     // The child has asked to add their mother: a different parent, of the other kind.
     await submit(child, ChangeRequestType.ADD_PARENT, child.personId, { primaryNameEnglish: 'Maya Mother', gender: 'FEMALE' });
+    // Two trees that are not joined yet: a parent is found this way only when their page is open.
+    const openPage = (id: string) => f.db.query("UPDATE persons SET profile_visibility='PUBLIC' WHERE id=$1", [id]);
+    await expect(links.propose(actor(child.userId), { targetPersonId: father.personId, relation: 'PARENT_OF_ME' })).rejects.toMatchObject({ status: 404 });
+    await openPage(father.personId);
     const open = await links.propose(actor(child.userId), { targetPersonId: father.personId, relation: 'PARENT_OF_ME' });
     expect(open.status).toBe('proposed');
 
     const other = await f.member('Gopal Father', { birth: '1955-01-01' });
+    await openPage(other.personId);
     const second = await f.member('Nabin Child', { birth: '1985-01-01' });
     await submit(second, ChangeRequestType.ADD_PARENT, second.personId, { primaryNameEnglish: 'Rival Father', gender: 'MALE' });
     const review = await links.propose(actor(second.userId), { targetPersonId: other.personId, relation: 'PARENT_OF_ME' });

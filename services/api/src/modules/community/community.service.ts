@@ -1,5 +1,5 @@
-import { PersonPhotoService, type MemberPhoto } from '../genealogy';
-import { authorFields, memberNames, type MemberName } from '../../common/names/member-names';
+import { FamilyCirclesService, PersonPhotoService, type MemberPhoto, type ViewerContext } from '../genealogy';
+import { authorFields, memberNames, type MemberName, type SeesPerson } from '../../common/names/member-names';
 import { decodeCursor, encodeCursor, feedLimit, searchPattern } from '../../common/search/feed-search';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import type { PoolClient } from 'pg';
@@ -23,7 +23,16 @@ const REVIEWED_CATEGORIES = ['MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE'];
 export class CommunityService {
   private readonly privacy=new PrivacyEngineService();
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService,
-    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig, @Optional() private readonly photos?: PersonPhotoService) {}
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig, @Optional() private readonly photos?: PersonPhotoService,
+    @Optional() private readonly circles?: FamilyCirclesService) {}
+
+  /** Whose name this member may read on a post or comment: the same family rule as everywhere else. */
+  private async sees(user: AuthenticatedUser, client?: PoolClient): Promise<SeesPerson> {
+    const base: ViewerContext = { userId: user.id, personId: user.personId, roles: user.roles, roleAssignments: user.roleAssignments, branchIds: user.branchIds, isVerifiedMember: true };
+    const viewer = this.circles ? await this.circles.withCircles(base, client) : base;
+    return person => !this.privacy.isRecordVisible(person, viewer) ? false
+      : this.privacy.isNearRelative(viewer, person.id) || this.privacy.isAuthorizedAdmin(viewer, person.branch_id) ? 'NEAR' : 'NAME';
+  }
 
   /** Adds `authorPhoto` where the viewer sees the author's name and may see their photo. */
   private async withPhotos<T extends { authorUserId?: string | null }>(items: T[], names: ReadonlyMap<string, MemberName>, user: AuthenticatedUser): Promise<Array<T & { authorPhoto?: MemberPhoto }>> {
@@ -152,7 +161,7 @@ export class CommunityService {
       [user.id, globalAdmin(user) || moderatorAll, branches, options.branchId || null, !!options.queue, moderatorAll, modBranches, cursor ? 0 : (page - 1) * limit, !!options.reels, reelsEnabled,
         options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1]);
     const rows = result.rows.slice(0, limit);
-    const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id);
+    const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id, undefined, await this.sees(user));
     const items = await this.withPhotos(rows.map(row => this.dto(row, user, names)), names, user);
     const last = rows[rows.length - 1];
     return { items, nextCursor: result.rows.length > limit && last ? encodeCursor({ ts: last.cursor_ts, id: last.id }) : null };
@@ -162,10 +171,13 @@ export class CommunityService {
     const privileged=row.author_user_id===user.id||canModerate(user,row.branch_id);
     const adultAuthor=row.author_active&&!row.author_suspended&&!row.author_deleted&&row.author_person_id&&row.living_status==='LIVING'&&!row.is_archived&&row.is_claimed&&row.claimed_user_id===row.author_user_id
       &&!this.privacy.isMinorOrUncertainAge(row);
-    const phoneAllowed=adultAuthor&&row.contact_consent&&row.contact_visibility==='VERIFIED_COMMUNITY'&&row.status==='PUBLISHED'
+    // "Verified community" means the author's relatives; PUBLIC on the record stays open to every member who sees the author.
+    const author=names.get(row.author_user_id);
+    const shared=(visibility:string)=>!!author&&(author.near||visibility==='PUBLIC');
+    const phoneAllowed=adultAuthor&&shared(row.phone_visibility)&&row.contact_consent&&row.contact_visibility==='VERIFIED_COMMUNITY'&&row.status==='PUBLISHED'
       &&['PUBLIC','VERIFIED_COMMUNITY'].includes(row.phone_visibility)
       &&['PUBLIC','VERIFIED_COMMUNITY'].includes(row.author_privacy?.contactVisibility);
-    const localityAllowed=adultAuthor&&row.locality_visibility==='VERIFIED_COMMUNITY'&&row.status==='PUBLISHED'
+    const localityAllowed=adultAuthor&&shared(row.address_visibility)&&row.locality_visibility==='VERIFIED_COMMUNITY'&&row.status==='PUBLISHED'
       &&['PUBLIC','VERIFIED_COMMUNITY'].includes(row.address_visibility)
       &&['PUBLIC','VERIFIED_COMMUNITY'].includes(row.author_privacy?.addressVisibility);
     return { locality:privileged||localityAllowed?row.locality:undefined,
@@ -207,7 +219,7 @@ export class CommunityService {
         VALUES ($1,$2,$3,$4,$5,'PENDING') RETURNING *`, [user.id, branchId, title, content, body.category])).rows[0];
       await this.saveRevision(row, user.id, 'Initial submission', client);
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
-      const names = await memberNames(this.db, [user.id], user.id, client);
+      const names = await memberNames(this.db, [user.id], user.id, client, () => false);
       if (!this.autoPublishes(row.category)) return this.dto(row, user, names);
       // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
       return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user, names);
@@ -234,7 +246,7 @@ export class CommunityService {
       if (post.author_user_id !== user.id) throw new ForbiddenException('Only the author may edit this post');
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before editing');
       if (body.category === 'ANNOUNCEMENT' && !canModerate(user, post.branch_id)) throw new ForbiddenException('Announcements require moderator authority');
-      const names = await memberNames(this.db, [user.id], user.id, client);
+      const names = await memberNames(this.db, [user.id], user.id, client, () => false);
       if (post.title === title && post.content === content && post.category === body.category) return this.dto(post, user, names);
       const status = await this.statusAfterAuthorChange(post, body.category, client);
       const updated = (await client.query(`UPDATE community_posts SET title=$2,content=$3,category=$4,
@@ -330,7 +342,7 @@ export class CommunityService {
     await this.visiblePost(id, user);
     const rows = (await this.db.query<{ authorUserId: string | null }>(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
       content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 200`, [id])).rows;
-    const names = await memberNames(this.db, rows.map(c => c.authorUserId), user.id);
+    const names = await memberNames(this.db, rows.map(c => c.authorUserId), user.id, undefined, await this.sees(user));
     return this.withPhotos(rows.map(c => ({ ...c, ...authorFields(names, c.authorUserId) })), names, user);
   }
 
@@ -348,7 +360,7 @@ export class CommunityService {
         WHERE c.post_id=$1 AND c.deleted_at IS NULL AND ($2::uuid IS NULL OR
           (c.created_at,c.id) < (SELECT boundary.created_at,boundary.id FROM community_comments boundary WHERE boundary.id=$2 AND boundary.post_id=$1))
         ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor])).rows;
-      const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client);
+      const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client,await this.sees(user,client));
       return {names,items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
     });
     // Asked after the transaction, so a page never holds two connections.
@@ -366,7 +378,7 @@ export class CommunityService {
       if (parent && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL', [parent, id])).rows.length) throw new BadRequestException('Reply must belong to this post');
       const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content) VALUES($1,$2,$3,$4) RETURNING id', [id, user.id, parent, content])).rows[0];
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
-      const names = await memberNames(this.db, [user.id], user.id, client);
+      const names = await memberNames(this.db, [user.id], user.id, client, () => false);
       return { ...row, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content };
     });
   }

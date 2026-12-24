@@ -323,11 +323,72 @@ describe('family codes (integration)', () => {
     for (let i = 0; i < 12; i++) await redeem(child, made.code, '192.0.2.251').expect(200);
   });
 
-  it('refuses redeeming by a linked account and creating by anyone not a linked adult member', async () => {
+  it('opens to a member of another tree exactly what a newcomer sees, and a link request both must accept', async () => {
+    const granny = await linkedMember('Yonder Granny');
+    const mum = await linkedMember('Yonder Mum', { parent: granny.personId });
+    const hidden = [
+      await person('Yonder Closed', { parent: granny.personId, visibility: PrivacyVisibility.IMMEDIATE_FAMILY }),
+      await person('Yonder Kid', { parent: mum.personId, birthDateAd: '2020-01-01' }),
+      await person('Yonder Gone', { parent: granny.personId, living: LivingStatus.DECEASED }),
+    ];
+    const shown = [granny.personId!, mum.personId!].sort();
+    const own = await linkedMember('Quarry Uncle');
+    const me = await linkedMember('Quarry Member', { dobAd: '1995-01-01', parent: await person('Quarry Elder', { parent: own.personId }) });
+
+    // Without a code: nobody by name, and the same refusal as for an id nobody has.
+    const plain = (body: object) => JSON.stringify(body).replace(/"(requestId|timestamp|path)":"[^"]*"/g, '');
+    expect(await found(me, 'Yonder')).toEqual([]);
+    const refused = await propose(me, mum.personId!).expect(404);
+    expect(plain(refused.body)).toBe(plain((await propose(me, randomUUID()).expect(404)).body));
+    // An access invite used long ago opens nothing for a member.
+    await db.query(
+      `INSERT INTO access_invites (destination_hash, destination_hint, channel, issuer_kind, issuer_account_id, issuer_person_id, status, expires_at, used_by, used_at)
+       VALUES ('fictional-hash-of-a-member', 'f***@example.org', 'email', 'member', $1, $2, 'used', now() + interval '1 day', $3, now())`,
+      [mum.id, mum.personId, me.id]);
+    expect(await found(me, 'Yonder')).toEqual([]);
+
+    const made = await newCode(mum);
+    const newcomer = await account();
+    await redeem(newcomer, made.code).expect(200);
+    await redeem(me, made.code).expect(200);
+    const mine = await search(me, 'Yonder', { limit: 100 });
+    expect(mine).toEqual(await search(newcomer, 'Yonder', { limit: 100 }));
+    expect(mine.items.map((i) => i.id).sort()).toEqual(shown);
+    expect(mine.items.every((i) => i.birthYearBs === undefined && (i as { askOnly?: boolean }).askOnly)).toBe(true);
+    for (const id of [...shown, ...hidden]) await http().get(`/genealogy/people/${id}`).set('Authorization', auth(me)).expect(404);
+    for (const id of hidden) await propose(me, id).expect(404);
+    for (const query of ['', 'Y', 'z%']) expect((await found(me, query)).filter((id) => shown.includes(id))).toEqual([]);
+
+    // Asking is not enough: nothing is joined before the other side agrees.
+    const asked = await propose(me, mum.personId!).expect(201);
+    expect((await db.query('SELECT 1 FROM parent_links WHERE parent_id = $1 AND child_id = $2', [mum.personId, me.personId])).rows).toEqual([]);
+    expect(asked.body.status).not.toBe('committed');
+
+    // Cancelled: closed again at once.
+    await http().post(`/genealogy/family-codes/${made.id}/revoke`).set('Authorization', auth(mum)).expect((r) => expect([200, 201]).toContain(r.status));
+    expect(await found(me, 'Yonder')).toEqual([]);
+  });
+
+  it('a code used before joining the tree ends on joining, one\'s own code opens nothing, and wrong tries count alike', async () => {
+    const issuer = await linkedMember('Wander Issuer');
+    const made = await newCode(issuer);
+    const child = await account();
+    await redeem(child, made.code).expect(200);
+    expect(await found(child, 'Wander')).toEqual([issuer.personId]);
+    child.personId = await person('Quarry Joined', { claimedBy: child.id });
+    expect(await found(child, 'Wander')).toEqual([]);
+    await redeem(child, made.code).expect(200);
+    expect(await found(child, 'Wander')).toEqual([issuer.personId]);
+    expect((await db.query('SELECT use_count FROM family_codes WHERE id = $1', [made.id])).rows[0].use_count).toBe(1);
+
+    expect((await redeem(issuer, made.code).expect(404)).body.errorCode).toBe('FAMILY_CODE_INVALID');
+    const guesser = await linkedMember('Quarry Guesser');
+    for (let i = 0; i < 10; i++) await redeem(guesser, '5555-5555', `198.51.100.${i + 1}`).expect(404);
+    await redeem(guesser, made.code, '198.51.100.99').expect(429);
+  });
+
+  it('refuses creating by anyone not a linked adult member, and everything without signing in', async () => {
     const made = await newCode(father);
-    const linked = await linkedMember('Xeno Linked');
-    const res = await redeem(linked, made.code).expect(409);
-    expect(res.body.errorCode ?? res.body.code).toBe('FAMILY_CODE_ALREADY_LINKED');
     await create(await account()).expect(403);
     await create(await account({ role: Role.VERIFIED_MEMBER })).expect(403);
     const young = await linkedMember('Xeno Young', { dobAd: new Date(Date.now() - 15 * 365 * 86_400_000).toISOString().slice(0, 10) });

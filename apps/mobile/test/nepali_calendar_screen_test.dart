@@ -58,7 +58,7 @@ void main() {
     for (var number = 1; number <= today.daysInMonth!; number++) {
       final day = BsDay(today.year, today.month, number);
       expect(tester.widget<Text>(find.byKey(ValueKey('ad-day-${day.iso}'))).data,
-          '${day.ad!.day}');
+          day.ad!.day == 1 ? endsWith(' 1') : '${day.ad!.day}');
     }
 
     final cell = find.byKey(ValueKey('bs-calendar-day-${other.iso}'));

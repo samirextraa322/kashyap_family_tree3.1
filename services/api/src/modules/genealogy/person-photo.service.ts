@@ -6,7 +6,7 @@ import { GenealogyLinkRepository } from '../../database/repositories/genealogy-l
 import { MediaStorageService } from '../../media/media-storage.service';
 import type { AuthenticatedUser } from '../auth';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
-import { RelativesContextService } from './privacy/relatives-context.service';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 
 /** The persons columns the engine reads, plus the READY thumbnail of the linked account's current photo. */
 export interface PersonPhotoRow {
@@ -78,15 +78,15 @@ export function photoVersionOf(row: Pick<PersonPhotoRow, 'asset_id' | 'thumbnail
 export class PersonPhotoService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly linkRepo: GenealogyLinkRepository,
     private readonly privacyEngine: PrivacyEngineService,
     private readonly storage: MediaStorageService,
-    @Optional() private readonly relativesContext?: RelativesContextService,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
   ) {}
 
   /** True only when the full profile the viewer would get for this Person keeps its avatar. */
   canSeePhoto(person: PersonPhotoRow, viewer: ViewerContext | undefined): boolean {
-    if (!viewer?.userId || person.is_archived || !this.privacyEngine.isRecordVisible(person, viewer)) return false;
+    const record = { ...person, branch_id: person.branch_id ?? undefined, claimed_user_id: person.claimed_user_id ?? undefined };
+    if (!viewer?.userId || person.is_archived || !this.privacyEngine.isRecordVisible(record, viewer)) return false;
     const profile = {
       id: person.id,
       branchId: person.branch_id ?? undefined,
@@ -171,13 +171,7 @@ export class PersonPhotoService {
     if (!viewer?.userId || ids.length === 0) return [];
     const rows = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [ids, viewer.userId])).rows;
     if (rows.length === 0) return [];
-    let context = viewer;
-    if (viewer.personId) {
-      context = { ...viewer, verifiedFamilyPersonIds: await this.linkRepo.getVerifiedImmediateFamilyIds(viewer.personId) };
-      if (this.relativesContext && rows.some((r) => r.profile_visibility === PrivacyVisibility.RELATIVES)) {
-        context = (await this.relativesContext.withKinship(context))!;
-      }
-    }
+    const context = this.familyCircles ? await this.familyCircles.withCircles(viewer) : viewer;
     return rows.filter((row) => this.canSeePhoto(row, context));
   }
 }

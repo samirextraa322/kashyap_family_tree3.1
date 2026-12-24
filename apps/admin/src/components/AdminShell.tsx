@@ -76,6 +76,7 @@ export const NAV_GROUPS: NavGroup[] = [
         countKey: 'changes',
       },
       { label: 'Duplicates', href: '/duplicates', icon: Copy, countKey: 'duplicates' },
+      { label: 'Marriages', href: '/marriages', icon: HeartHandshake, countKey: 'marriages' },
       { label: 'Removal requests', href: '/removal-requests', icon: UserMinus, countKey: 'removals' },
       { label: 'Branches', href: '/branches', icon: GitBranch },
       { label: 'Imports', href: '/imports', icon: Upload },

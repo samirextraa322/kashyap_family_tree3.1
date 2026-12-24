@@ -1,3 +1,4 @@
+import { isLivingMinor } from '../../common/privacy/known-minor';
 import { assertLifeDates } from './life-dates';
 import {
   Injectable,
@@ -31,7 +32,8 @@ import { GenealogyLinkRepository } from '../../database/repositories/genealogy-l
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { DatabaseService } from '../../database/database.service';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
-import { RelativesContextService } from './privacy/relatives-context.service';
+import { FamilyCirclesService } from './privacy/family-circles.service';
+import { TreeReader } from './tree-reader';
 import { PersonPhotoService } from './person-photo.service';
 import { DuplicateService } from './duplicate.service';
 import { bsOnlyLabel, isBsOnlyDate } from './bs-only-date';
@@ -53,12 +55,6 @@ export interface ActorContext {
 /** Every node of a tree, for one batch photo lookup. */
 function treeNodes(root: TreeNodeDto): TreeNodeDto[] {
   return [root, ...[...root.spouses, ...root.children, ...(root.ancestors || [])].flatMap(treeNodes)];
-}
-
-/** A person with a name in one language only is shown by that name, never as unknown. */
-function treeNames(names: ReadonlyArray<{ language: string; full_name: string }>): { nameNepali: string; nameEnglish: string } {
-  const pick = (language: string) => names.find((n) => n.language === language)?.full_name || names[0]?.full_name;
-  return { nameNepali: pick('ne') || 'अज्ञात', nameEnglish: pick('en') || 'Unknown' };
 }
 
 @Injectable()
@@ -105,7 +101,7 @@ export class GenealogyService {
     @Optional() private readonly privacyEngine?: PrivacyEngineService,
     @Optional() private readonly duplicateService?: DuplicateService,
     @Optional() @Inject(GENEALOGY_TEST_FIXTURE_MODE) explicitTestFixtureMode?: boolean,
-    @Optional() private readonly relativesContext?: RelativesContextService,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
     @Optional() private readonly personPhotos?: PersonPhotoService,
   ) {
     // Support legacy unit test constructor signature where 4th argument was boolean
@@ -380,7 +376,7 @@ export class GenealogyService {
           this.checkDualBranchAuthority(actor, p1.branch_id, p2.branch_id);
         }
 
-        await this.linkRepo!.addSpouseLink(personId, spouseId, status, marriageDateBs, client);
+        await this.linkRepo!.addSpouseLink(personId, spouseId, status, marriageDateBs, client, actor?.id);
 
         if (this.auditOutboxRepo && actor) {
           await this.auditOutboxRepo.recordAuditIntent(
@@ -558,7 +554,7 @@ export class GenealogyService {
                   actor.roles.includes(Role.BRANCH_ADMIN),
               }
             : undefined;
-          const actorViewer = baseViewer ? await this.withVerifiedFamily(baseViewer, client) : undefined;
+          const actorViewer = baseViewer ? await this.withCircles(baseViewer, client) : undefined;
           const evalDto = {
             names: dto.names,
             branchId: dto.branchId,
@@ -661,7 +657,7 @@ export class GenealogyService {
         // Add spouse links if provided
         if (dto.spousePersonIds && dto.spousePersonIds.length > 0) {
           for (const s of dto.spousePersonIds) {
-            await this.linkRepo!.addSpouseLink(created.id, s.personId, s.status, s.marriageDateBs, client);
+            await this.linkRepo!.addSpouseLink(created.id, s.personId, s.status, s.marriageDateBs, client, actor?.id);
           }
         }
 
@@ -813,6 +809,7 @@ export class GenealogyService {
             dob_visibility: dto.dobVisibility,
             profile_visibility: (dto as any).profileVisibility || (dto as any).privacyVisibility,
             is_minor_protected: dto.isMinorProtected,
+            show_in_family_line: dto.showInFamilyLine,
           },
           dto.names ? dto.names.map((n) => ({
             language: n.language,
@@ -825,6 +822,14 @@ export class GenealogyService {
           dto.version,
           client,
         );
+
+        if (dto.showInFamilyLine !== undefined && (typeof dto.showInFamilyLine !== 'boolean' || updated?.claimed_user_id)) {
+          throw new BadRequestException('Only the member can choose whether their name is shown in the family line');
+        }
+
+        if (dto.showInFamilyLine && updated && isLivingMinor(updated)) {
+          throw new BadRequestException('A name can be shown in the family line only from age 18');
+        }
 
         if (!updated) {
           throw new BadRequestException({
@@ -914,30 +919,37 @@ export class GenealogyService {
     if (mem) mem.isArchived = true;
   }
 
-  private async withVerifiedFamily(viewer?: ViewerContext, client?: PoolClient): Promise<ViewerContext | undefined> {
-    if (!viewer?.personId) return viewer;
-    return {
-      ...viewer,
-      verifiedFamilyPersonIds: await this.linkRepo!.getVerifiedImmediateFamilyIds(viewer.personId, client),
-    };
+  /** The viewer with their family circles, read once per request. Without the service nobody is seen through the family. */
+  async withCircles(viewer?: ViewerContext, client?: PoolClient): Promise<ViewerContext | undefined> {
+    return this.familyCircles ? this.familyCircles.withCircles(viewer, client) : viewer;
   }
 
+  /** One answer for "hidden", "archived" and "no such person", so an id can never be probed. */
+  private personNotFound(): NotFoundException {
+    return new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Person not found' });
+  }
+
+  /** True for people whose page the viewer may open. Someone known by name only has no page. */
   async canSeeContactRecord(personId: string, viewer: ViewerContext, client: PoolClient): Promise<boolean> {
+    const seen = await this.withCircles(viewer, client);
     const person = await this.personRepo!.findById(personId, false, client);
-    return !!person && this.privacyEngine!.isRecordVisible(person, await this.withVerifiedFamily(viewer, client));
+    return !!person && this.privacyEngine!.isRecordVisible(person, seen)
+      && !this.privacyEngine!.isNameOnly(seen, person.id, person.branch_id);
+  }
+
+  /** For chat, follows and disputes: like getPersonById, but someone known by name only counts as not there. */
+  async getOpenPerson(id: string, viewer: ViewerContext): Promise<PersonDetailDto> {
+    const person = await this.getPersonById(id, viewer);
+    if (person.nameOnly) throw this.personNotFound();
+    return person;
   }
 
   async getPersonById(id: string, viewer?: ViewerContext): Promise<PersonDetailDto> {
     if (this.isDatabaseAvailable) {
-      viewer = await this.withVerifiedFamily(viewer);
+      viewer = await this.withCircles(viewer);
       const canonicalRes = await this.personRepo!.resolveCanonicalPerson(id);
       const person = canonicalRes.person;
-      if (!person) {
-        throw new NotFoundException({
-          errorCode: ErrorCode.PERSON_NOT_FOUND,
-          message: `Person with ID ${id} not found`,
-        });
-      }
+      if (!person || (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer))) throw this.personNotFound();
 
       const activeId = person.id;
 
@@ -950,22 +962,6 @@ export class GenealogyService {
           ? this.db!.query('SELECT name_nepali, name_english FROM branches WHERE id = $1', [person.branch_id])
           : Promise.resolve({ rows: [] }),
       ]);
-
-      if (this.privacyEngine && !this.privacyEngine.isRecordVisible(person, viewer)) {
-        throw new ForbiddenException({
-          errorCode: ErrorCode.FORBIDDEN,
-          message: 'Access denied: Profile is marked private by owner',
-        });
-      }
-
-      // PRF-04: walk the live graph once per request, and only when this Person has a RELATIVES-level field.
-      // Without the context (e.g. a unit test) the engine treats the distance as infinity and omits the fields.
-      if (
-        this.relativesContext &&
-        [person.profile_visibility, person.address_visibility, person.dob_visibility].includes(PrivacyVisibility.RELATIVES)
-      ) {
-        viewer = await this.relativesContext.withKinship(viewer);
-      }
 
       const primaryNameNe = names.find((n) => n.language === 'ne' && n.is_primary)?.full_name
         || names.find((n) => n.language === 'ne')?.full_name
@@ -1040,6 +1036,7 @@ export class GenealogyService {
         isArchived: person.is_archived,
         version: person.version || 1,
         isMinorProtected: person.is_minor_protected,
+        showInFamilyLine: Boolean(person.show_in_family_line),
         canonicalPersonId: canonicalRes.wasRedirected ? canonicalRes.canonicalId : undefined,
         names: names.map((n) => ({
           language: n.language,
@@ -1149,7 +1146,7 @@ export class GenealogyService {
       };
 
       if (this.privacyEngine) {
-        return this.privacyEngine.filterPersonSummary(summary, viewer);
+        return this.privacyEngine.filterPersonSummary({ ...summary, dobVisibility: p.dob_visibility }, viewer);
       }
       return summary;
     }
@@ -1170,21 +1167,10 @@ export class GenealogyService {
     }
 
     if (this.isDatabaseAvailable) {
-      const canonicalRes = await this.personRepo!.resolveCanonicalPerson(query.rootPersonId);
-      const root = canonicalRes.person;
-      if (!root) {
-        throw new NotFoundException({
-          errorCode: ErrorCode.PERSON_NOT_FOUND,
-          message: `Root person with ID ${query.rootPersonId} not found`,
-        });
-      }
-
-      viewer = await this.withVerifiedFamily(viewer);
-      const rawTree = await this.buildSubtreeFromDb(root.id, descDepth, ascDepth, new Set(), viewer);
-      if (!rawTree) {
-        throw new ForbiddenException({ errorCode: ErrorCode.FORBIDDEN, message: 'Profile is private' });
-      }
-      const tree = this.privacyEngine ? this.privacyEngine.filterTreeNode(rawTree, viewer) : rawTree;
+      viewer = await this.withCircles(viewer);
+      const root = (await this.personRepo!.resolveCanonicalPerson(query.rootPersonId)).person;
+      const tree = root && await new TreeReader(this.db!, this.privacyEngine!, viewer).read(root.id, ascDepth, descDepth);
+      if (!tree) throw this.personNotFound();
       await this.personPhotos?.addPhotoVersions(treeNodes(tree), viewer);
       return tree;
     }
@@ -1199,115 +1185,6 @@ export class GenealogyService {
     }
 
     return this.buildSubtree(query.rootPersonId, descDepth, ascDepth);
-  }
-
-  private async buildSubtreeFromDb(
-    personId: string,
-    descDepthRemaining: number,
-    ascDepthRemaining: number = 0,
-    visited: Set<string> = new Set(),
-    viewer?: ViewerContext,
-    /** The child's other parents. Each gets an own ancestor node, so none is listed as a spouse instead. */
-    coParentIds: ReadonlySet<string> = new Set(),
-  ): Promise<TreeNodeDto | null> {
-    if (visited.size >= 500) {
-      throw new BadRequestException({
-        errorCode: ErrorCode.MAX_TREE_DEPTH_EXCEEDED,
-        message: 'Tree node budget exceeded (maximum 500 nodes per query)',
-      });
-    }
-    visited.add(personId);
-
-    const p = await this.personRepo!.findById(personId);
-    if (!p) throw new NotFoundException(`Person ${personId} not found`);
-
-    if (this.privacyEngine && !this.privacyEngine.isRecordVisible(p, viewer)) {
-      return null;
-    }
-
-    const [names, childLinks, parentLinks, spouseLinks] = await Promise.all([
-      this.personRepo!.findNamesByPersonId(personId),
-      this.linkRepo!.getChildrenByParentId(personId),
-      this.linkRepo!.getParentsByChildId(personId),
-      this.linkRepo!.getSpousesByPersonId(personId),
-    ]);
-
-    const { nameNepali: nameNe, nameEnglish: nameEn } = treeNames(names);
-
-    const childNodes: TreeNodeDto[] = [];
-    if (descDepthRemaining > 0) {
-      for (const cl of childLinks) {
-        if (!visited.has(cl.child_id)) {
-          const childP = await this.personRepo!.findById(cl.child_id);
-          if (childP && (!this.privacyEngine || this.privacyEngine.isRecordVisible(childP, viewer))) {
-            const childNode = await this.buildSubtreeFromDb(cl.child_id, descDepthRemaining - 1, 0, visited, viewer);
-            if (childNode) childNodes.push(childNode);
-          }
-        }
-      }
-    }
-
-    const ancestorNodes: TreeNodeDto[] = [];
-    if (ascDepthRemaining > 0) {
-      const parentIds = new Set(parentLinks.map((link) => link.parent_id));
-      for (const pl of parentLinks) {
-        if (!visited.has(pl.parent_id)) {
-          const parentP = await this.personRepo!.findById(pl.parent_id);
-          if (parentP && (!this.privacyEngine || this.privacyEngine.isRecordVisible(parentP, viewer))) {
-            const ancestorNode = await this.buildSubtreeFromDb(pl.parent_id, 0, ascDepthRemaining - 1, visited, viewer, parentIds);
-            if (ancestorNode) ancestorNodes.push(ancestorNode);
-          }
-        }
-      }
-    }
-
-    const spouseNodes: TreeNodeDto[] = [];
-    if (descDepthRemaining > 0 || ascDepthRemaining > 0) {
-      for (const sl of spouseLinks) {
-        if (!visited.has(sl.spouse_id) && !coParentIds.has(sl.spouse_id)) {
-          if (visited.size >= 500) {
-            throw new BadRequestException({
-              errorCode: ErrorCode.MAX_TREE_DEPTH_EXCEEDED,
-              message: 'Tree node budget exceeded (maximum 500 nodes per query)',
-            });
-          }
-          visited.add(sl.spouse_id);
-          const sp = await this.personRepo!.findById(sl.spouse_id);
-          if (sp && (!this.privacyEngine || this.privacyEngine.isRecordVisible(sp, viewer))) {
-            const spNames = await this.personRepo!.findNamesByPersonId(sl.spouse_id);
-            spouseNodes.push({
-              id: sp.id,
-              ...treeNames(spNames),
-              gender: sp.gender,
-              generation: sp.generation,
-              livingStatus: sp.living_status,
-              isClaimed: sp.is_claimed,
-              spouses: [],
-              children: [],
-              ancestors: [],
-              hasMoreAncestors: false,
-              hasMoreDescendants: false,
-            });
-          }
-        }
-      }
-    }
-
-    return {
-      id: p.id,
-      nameNepali: nameNe,
-      nameEnglish: nameEn,
-      gender: p.gender,
-      generation: p.generation,
-      livingStatus: p.living_status,
-      isClaimed: p.is_claimed,
-      avatarUrl: undefined,
-      spouses: spouseNodes,
-      children: childNodes,
-      ancestors: ancestorNodes,
-      hasMoreAncestors: parentLinks.length > 0 && ascDepthRemaining === 0,
-      hasMoreDescendants: childLinks.length > 0 && descDepthRemaining === 0,
-    };
   }
 
   private buildSubtree(personId: string, descDepthRemaining: number, ascDepthRemaining: number = 0): TreeNodeDto {

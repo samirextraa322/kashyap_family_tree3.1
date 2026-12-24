@@ -64,7 +64,8 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
           link(
             Icons.account_tree_outlined,
             copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
-            () => ReadOnlyTreeScreen(rootPersonId: personId, apiService: api),
+            () => ReadOnlyTreeScreen(
+                rootPersonId: personId, apiService: api, myPersonId: personId),
           ),
         link(
           Icons.family_restroom,

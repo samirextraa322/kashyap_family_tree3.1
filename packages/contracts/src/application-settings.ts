@@ -3,7 +3,8 @@ export type ApplicationSettingKey =
   | 'calendar.max_audience_persons'
   | 'calendar.max_audience_edges'
   | 'calendar.preview_ttl_minutes'
-  | 'visibility.relatives_max_distance'
+  | 'visibility.relatives_generations'
+  | 'visibility.family_line_generations'
   | 'calendar.bsConversionApproved'
   | 'linking.mutualConsentBranches'
   | 'matching.autoProposeThreshold'
@@ -21,6 +22,8 @@ export interface ApplicationSettingDto {
   descriptionNepali: string;
   minimum?: number;
   maximum?: number;
+  /** A value outside minimum..maximum that means "no limit". */
+  noLimitValue?: number;
   value: ApplicationSettingValue;
   version: number;
   updatedAt: string;

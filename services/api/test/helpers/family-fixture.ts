@@ -1,7 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
 import { Role } from '@kashyap/contracts';
+import { randomUUID } from 'crypto';
 import { AppModule } from '../../src/app.module';
 import { DatabaseService } from '../../src/database/database.service';
+import { SessionRepository } from '../../src/database/repositories/session.repository';
+import { getJwtSecret, JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from '../../src/modules/auth/auth.constants';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './disposable-db';
 
 /** Fictional members and relatives for the family tree tests. */
@@ -84,12 +88,21 @@ export async function familyFixture(dbName: string) {
       [a, b],
     );
 
+  /** A signed-in session for requests over HTTP. */
+  const token = async (userId: string): Promise<string> => {
+    const session = await moduleRef.get(SessionRepository).createSession({
+      userId, refreshTokenHash: randomUUID(), devicePlatform: 'WEB', ipAddress: '127.0.0.1', userAgent: 'family-fixture', expiresAt: new Date(Date.now() + 3600000),
+    });
+    return moduleRef.get(JwtService).sign({ sub: userId, sid: session.id, tokenType: 'access' },
+      { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM });
+  };
+
   const close = async () => {
     await app.close();
     await iso.cleanup();
   };
 
-  return { app, moduleRef, db, branchId, person, account, link, member, parent, spouses, close };
+  return { app, moduleRef, db, branchId, person, account, link, member, parent, spouses, token, close };
 }
 
 export type FamilyFixture = Awaited<ReturnType<typeof familyFixture>>;

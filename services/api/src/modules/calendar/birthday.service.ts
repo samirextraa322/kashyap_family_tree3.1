@@ -5,8 +5,7 @@ import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
-import { ApplicationSettingsService } from '../application-settings';
-import { KinshipReadPort, PrivacyEngineService } from '../genealogy';
+import { FamilyCirclesService, KinshipReadPort, NO_CIRCLES, PrivacyEngineService } from '../genealogy';
 import { member, AuthenticatedUser } from '../auth';
 import { resolveDefaultFamilySubgraph } from './calendar-audience-presets';
 import { CALENDAR_CLOCK, nptDateString, shiftCalendarDate } from './calendar-notification-time';
@@ -70,7 +69,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     private readonly db: DatabaseService,
     private readonly audit: AuditOutboxRepository,
     private readonly kinship: KinshipReadPort,
-    private readonly settings: ApplicationSettingsService,
+    private readonly circles: FamilyCirclesService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
     @Optional() @Inject(CALENDAR_CLOCK) private readonly clock?: () => Date,
   ) {}
@@ -177,9 +176,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
    * see the DOB under the privacy rules. Minors go only to verified immediate family.
    */
   async resolveRecipients(client: PoolClient, person: PersonRow, now: Date): Promise<string[]> {
-    const relMax = await this.settings.relativesMaxDistance(client);
-    const distances = await this.kinship.distancesFrom(person.id, Math.max(relMax, 1), client);
-    const immediate = [...distances].filter(([, d]) => d <= 1).map(([id]) => id);
+    const immediate = [...(await this.kinship.distancesFrom(person.id, 1, client)).keys()];
     // The audience is the Person's own family circle. The synthetic viewer only lets the walk see every
     // record; each recipient is then judged individually by recipientMaySeeBirthday.
     const sub = await resolveDefaultFamilySubgraph({
@@ -202,10 +199,12 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
          AND COALESCE((SELECT np.birthdays_enabled FROM notification_preferences np WHERE np.user_id=u.id),TRUE)
        ORDER BY u.id LIMIT ${RECIPIENT_CAP}`, [audience, person.id, immediate])).rows;
     const minor = this.isMinor(person, now);
-    return candidates.filter((c) => recipientMaySeeBirthday({
-      dobVisibility: person.dob_visibility, profileVisibility: person.profile_visibility, minor,
-      distance: c.person_id ? distances.get(c.person_id) ?? null : null, relativesMaxDistance: relMax,
-    })).map((c) => c.id);
+    const seenBy = await this.circles.viewersOf(person.id, candidates.flatMap((c) => c.person_id ?? []), client);
+    return candidates.filter((c) => {
+      const seen = c.person_id ? seenBy.get(c.person_id) : undefined;
+      return recipientMaySeeBirthday({ dobVisibility: person.dob_visibility, profileVisibility: person.profile_visibility, minor,
+        circle: seen?.circle ?? null, immediate: seen?.immediate ?? false });
+    }).map((c) => c.id);
   }
 
   /** GET /life/birthdays/upcoming: only Persons the member may see, AD dates only, same policy as delivery. */
@@ -218,16 +217,13 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
     const today = nptDateString(now);
     const monthDays = new Set<string>();
     for (let d = 0; d <= days; d++) for (const md of birthMonthDaysCelebratedOn(shiftCalendarDate(today, d))) monthDays.add(md);
-    const [viewers, relMax] = await Promise.all([
-      this.db.query<{ person_id: string | null }>(
-        `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-           AND ${verifiedCalendarIdentity('u')}`, [user.id]),
-      this.settings.relativesMaxDistance(),
-    ]);
+    const viewers = await this.db.query<{ person_id: string | null }>(
+      `SELECT u.person_id FROM user_accounts u WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
+         AND ${verifiedCalendarIdentity('u')}`, [user.id]);
     const viewer = viewers.rows[0];
     if (!viewer) return { enabled: true, items: [] };
-    const [distances, candidates] = await Promise.all([
-      viewer.person_id ? this.kinship.distancesFrom(viewer.person_id, Math.max(relMax, 1)) : new Map<string, number>(),
+    const [circles, candidates] = await Promise.all([
+      viewer.person_id ? this.circles.forPerson(viewer.person_id, true) : NO_CIRCLES,
       this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
       WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=p.id
@@ -243,7 +239,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
         .find((d): d is string => d !== null && d >= today && d <= last);
       if (!date) continue;
       if (!recipientMaySeeBirthday({ dobVisibility: p.dob_visibility, profileVisibility: p.profile_visibility, minor: this.isMinor(p, now),
-        distance: distances.get(p.id) ?? null, relativesMaxDistance: relMax })) continue;
+        circle: circles.seen.get(p.id) ?? null, immediate: circles.immediate.has(p.id) })) continue;
       found.push({ id: p.id, date });
     }
     found.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));

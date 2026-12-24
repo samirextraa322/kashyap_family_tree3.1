@@ -262,7 +262,8 @@ TreeGapPrompt? findTreeGap({
     tree,
   ];
   for (final node in candidates) {
-    if (node.id.isEmpty) continue;
+    // Nothing can be added to someone known by name only.
+    if (node.id.isEmpty || node.nameOnly) continue;
     if (node.ancestors.isNotEmpty || node.hasMoreAncestors) continue;
     final gapId = 'parents:${node.id}';
     final hiddenUntil = dismissedUntilMs[gapId];
