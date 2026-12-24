@@ -15,7 +15,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { RedisService } from '../../redis/redis.service';
 import { AuthenticatedUser, member } from '../auth';
-import { MinorPolicyService, minorNotAllowed } from '../profile';
+import { MinorPolicyService } from '../profile';
 import {
   FAMILY_CODE_HASH_KEY_MIN_LENGTH,
   FAMILY_CODE_MAX_LIVE,
@@ -28,6 +28,7 @@ import {
   normalizeFamilyCode,
 } from './family-code.policy';
 import { nptDayWindow } from './family-suggestions.service';
+import { linkedAdultPersonId } from './linked-adult';
 
 export class FamilyCodeRateLimitException extends HttpException {
   constructor(errorCode: string, readonly retryAfterSeconds: number) {
@@ -83,7 +84,7 @@ export class FamilyCodesService {
     member(actor);
     const hashKey = this.hashKey();
     return this.db.transaction(async (tx) => {
-      const personId = await this.issuerPersonId(tx, actor.id);
+      const personId = await linkedAdultPersonId(tx, this.minorPolicy, actor.id);
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('family-code:person:' || $1, 0))", [personId]);
       const { start, nextStart } = nptDayWindow();
       const counts = (await tx.query<{ live: number; today: number }>(
@@ -117,29 +118,6 @@ export class FamilyCodesService {
       );
       return { ...toDto(row), code: formatFamilyCode(code) };
     });
-  }
-
-  /** Active, verified, linked, adult member, or nothing. */
-  private async issuerPersonId(tx: PoolClient, accountId: string): Promise<string> {
-    const row = (await tx.query<{ person_id: string | null; is_active: boolean; is_suspended: boolean; deleted_at: Date | null; verified: boolean }>(
-      `SELECT u.person_id, u.is_active, u.is_suspended, u.deleted_at,
-              (u.is_phone_verified OR EXISTS (SELECT 1 FROM account_email_identities e
-                 WHERE e.user_id = u.id AND e.verified_at IS NOT NULL)) AS verified
-         FROM user_accounts u WHERE u.id = $1 FOR SHARE`,
-      [accountId],
-    )).rows[0];
-    if (!row || !row.is_active || row.is_suspended || row.deleted_at || !row.verified) {
-      throw new ForbiddenException('Active verified account required');
-    }
-    const person = row.person_id
-      ? (await tx.query<{ id: string; is_minor_protected: boolean }>(
-          "SELECT id, is_minor_protected FROM persons WHERE id = $1 AND is_archived = FALSE AND living_status = 'LIVING' FOR SHARE",
-          [row.person_id],
-        )).rows[0]
-      : undefined;
-    if (!person) throw new ForbiddenException('A linked member account is required to make a family code');
-    if (person.is_minor_protected || (await this.minorPolicy.isKnownMinor(accountId, tx))) throw minorNotAllowed();
-    return person.id;
   }
 
   /** The caller's codes that are neither cancelled nor expired. No code text and no names. */

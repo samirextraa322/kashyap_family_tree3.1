@@ -5,6 +5,7 @@
 import { createHash } from 'crypto';
 import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachments';
 import { communityReactionConfig, CommunityReactionType } from '../../platform/config/community-reactions';
+import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
 export interface Capabilities {
@@ -18,6 +19,8 @@ export interface Capabilities {
   chatVoiceMessages: boolean;
   /** JOIN-CODE: family codes can be made and redeemed (needs the invite hash key). */
   familyCodes: boolean;
+  /** INVITE-LINK: members invite a close relative by a link; newcomers may ask as a spouse, brother or sister. */
+  relativeInvites: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -55,6 +58,7 @@ export function capabilities(
     chatInlineAttachments: chatInlineAttachmentsEnabled(env),
     chatVoiceMessages: true,
     familyCodes: (env.ACCESS_INVITE_HASH_KEY ?? '').trim().length >= 32,
+    relativeInvites: relativeInvitesEnabled(env),
     accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

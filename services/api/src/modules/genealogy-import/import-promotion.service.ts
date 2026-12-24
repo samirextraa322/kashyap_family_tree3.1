@@ -538,7 +538,8 @@ export class GenealogyImportPromotionService {
         `SELECT
           (SELECT count(*) FROM persons WHERE id=ANY($1::uuid[]) AND (is_claimed OR claimed_user_id IS NOT NULL)) AS "claimedPersons",
           (SELECT count(*) FROM profile_claims WHERE target_person_id=ANY($1::uuid[])) AS "profileClaims",
-          (SELECT count(*) FROM person_link_invitations WHERE target_person_id=ANY($1::uuid[])) AS "linkInvitations",
+          (SELECT count(*) FROM person_link_invitations WHERE target_person_id=ANY($1::uuid[]))
+            + (SELECT count(*) FROM relative_invitations WHERE target_person_id=ANY($1::uuid[]) OR inviter_person_id=ANY($1::uuid[])) AS "linkInvitations",
           (SELECT count(*) FROM link_requests WHERE parent_person_id=ANY($1::uuid[]) OR child_person_id=ANY($1::uuid[]) OR created_person_id=ANY($1::uuid[])) AS "linkRequests",
           (SELECT count(*) FROM parent_links WHERE (parent_id=ANY($1::uuid[]) OR child_id=ANY($1::uuid[])) AND NOT (id=ANY($2::uuid[])))
           + (SELECT count(*) FROM spouse_links WHERE (person_id=ANY($1::uuid[]) OR spouse_id=ANY($1::uuid[])) AND NOT (id=ANY($3::uuid[]))) AS "laterEdges",

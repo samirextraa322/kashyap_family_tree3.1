@@ -162,6 +162,17 @@ export class PersonPhotoService {
     };
   }
 
+  /**
+   * The photo of a member who invited this account, for the page that asks "is this you?". Sending the
+   * invitation is the member's permission; the caller has checked the invitation. Null when there is none.
+   */
+  async inviterPhoto(personId: string, accountId: string): Promise<Buffer | null> {
+    const row = (await this.db.query<PersonPhotoRow>(CANDIDATES_SQL, [[personId], accountId])).rows[0];
+    if (!row || row.is_minor_protected) return null;
+    const asset = (await this.db.query('SELECT * FROM media_assets WHERE id = $1', [row.thumbnail_id])).rows[0];
+    return asset ? this.storage.read(asset, 1024 * 1024).catch(() => null) : null;
+  }
+
   private unavailable(): NotFoundException {
     return new NotFoundException('Photo not found');
   }

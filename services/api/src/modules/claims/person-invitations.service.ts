@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { AnalyticsEventName, IssuePersonInvitationDto, PersonInvitationReceiptDto, Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -9,10 +9,9 @@ import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { getJwtSecret } from '../auth/auth.constants';
 import { normalizeEmail } from '../auth/email/email-auth.service';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
-import { readPersonalProfile } from '../profile/profile-onboarding';
 import { AnalyticsService, daysSince } from '../analytics';
+import { assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson, profileStartedAt } from './person-join';
 
-const activeClaims = ['PENDING_TIER1', 'PENDING_TIER2', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED', 'DISPUTED'];
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 @Injectable()
@@ -46,15 +45,6 @@ export class PersonInvitationsService {
       throw new ForbiddenException('An independent authorized reviewer for this branch is required');
     }
   }
-  private targetAvailable(person: any): void {
-    if (!person || person.is_archived || person.living_status !== 'LIVING' || !person.branch_id) throw new ConflictException('Person requires governed review');
-    if (person.is_claimed || person.claimed_user_id) throw new ConflictException('Person is already claimed');
-  }
-  private async claimsClear(tx: any, personId: string, userId?: string): Promise<void> {
-    const result = await tx.query(`SELECT id FROM profile_claims WHERE status=ANY($1::text[])
-      AND (target_person_id=$2 OR claimant_user_id=$3) LIMIT 1`, [activeClaims, personId, userId || null]);
-    if (result.rows.length) throw new ConflictException('An existing claim requires governed review');
-  }
   private async verifiedDestination(tx: any, user: any, channel: string): Promise<string | undefined> {
     if (channel === 'PHONE') return user.is_phone_verified && user.phone_number ? user.phone_number : undefined;
     return (await tx.query('SELECT email FROM account_email_identities WHERE user_id=$1 AND verified_at IS NOT NULL FOR SHARE', [user.id])).rows[0]?.email;
@@ -63,15 +53,8 @@ export class PersonInvitationsService {
     return { id: row.id, expiresAt: new Date(row.expires_at).toISOString(), status: row.consumed_at ? 'REDEEMED' : row.revoked_at ? 'REVOKED' : new Date(row.expires_at).getTime() <= Date.now() ? 'EXPIRED' : 'PENDING',
       alreadyIssued: !token, ...(token ? { token } : {}), tokenRecovery: token ? 'RETURNED_ONCE' : 'REVOKE_AND_REISSUE' };
   }
-  private async transaction<T>(run: (tx: any) => Promise<T>): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
-      try { return await this.db.transaction(async tx => { await tx.query("SET LOCAL lock_timeout='5s'"); return run(tx); }); }
-      catch (error) {
-        if (['40P01', '40001'].includes(error?.code) && attempt < 1) continue;
-        if (['40P01', '40001', '55P03'].includes(error?.code)) throw new ServiceUnavailableException('Identity operation is busy; retry the same request');
-        throw error;
-      }
-    }
+  private transaction<T>(run: (tx: any) => Promise<T>): Promise<T> {
+    return identityTransaction(this.db, run);
   }
 
   async issue(requester: AuthenticatedUser, body: IssuePersonInvitationDto): Promise<PersonInvitationReceiptDto> {
@@ -101,8 +84,8 @@ export class PersonInvitationsService {
         if (existing.payload_hash !== payloadHash) throw new ConflictException('Creation key already used for another invitation');
         return this.receipt(existing);
       }
-      this.targetAvailable(person);
-      await this.claimsClear(tx, personId, recipient?.id);
+      assertPersonAvailable(person);
+      await assertNoOpenClaim(tx, personId, recipient?.id);
       const row = (await tx.query(`INSERT INTO person_link_invitations(target_person_id,issuer_user_id,recipient_channel,recipient_hash,token_hash,creation_key,payload_hash,reason,expires_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_TIMESTAMP+($9::int * INTERVAL '1 hour')) RETURNING *`,
         [personId, requester.id, channel, recipientHash, hash(token), key, payloadHash, reason, hours])).rows[0];
@@ -123,11 +106,7 @@ export class PersonInvitationsService {
     const outcome = await this.transaction(async tx => {
       const invitation = (await tx.query('SELECT * FROM person_link_invitations WHERE token_hash=$1 FOR UPDATE', [hash(token)])).rows[0];
       if (!invitation) throw new NotFoundException('Invitation unavailable');
-      let user: any, person: any;
-      const lockAccount = async () => { user = (await tx.query('SELECT * FROM user_accounts WHERE id=$1 FOR UPDATE', [requester.id])).rows[0]; };
-      const lockPerson = async () => { person = (await tx.query('SELECT *,birth_date_ad::text AS birth_date_ad_text FROM persons WHERE id=$1 FOR UPDATE', [invitation.target_person_id])).rows[0]; };
-      // Match the existing final-claim approval's deterministic account/Person order.
-      if (requester.id < invitation.target_person_id) { await lockAccount(); await lockPerson(); } else { await lockPerson(); await lockAccount(); }
+      const { user, person } = await lockAccountAndPerson(tx, requester.id, invitation.target_person_id);
       if (!user?.is_active || user.is_suspended || user.deleted_at) throw new ForbiddenException('Active account required');
       const destination = await this.verifiedDestination(tx, user, invitation.recipient_channel);
       if (!destination || !timingSafeEqual(Buffer.from(this.recipientHash(invitation.recipient_channel, destination), 'hex'), Buffer.from(invitation.recipient_hash, 'hex'))) {
@@ -140,26 +119,15 @@ export class PersonInvitationsService {
         throw new ConflictException('Invitation has already been used');
       }
       if (invitation.revoked_at || new Date(invitation.expires_at).getTime() <= Date.now()) throw new ConflictException('Invitation has expired or been revoked');
-      this.targetAvailable(person);
-      if (user.person_id) throw new ConflictException('Account is already linked; governed review is required');
-      if (!readPersonalProfile(typeof user.unlinked_profile === 'string' ? JSON.parse(user.unlinked_profile)?.personalProfile : user.unlinked_profile?.personalProfile)) {
-        throw new ConflictException('Complete your personal profile before connecting family');
-      }
+      assertPersonAvailable(person);
+      assertAccountCanJoin(user);
       await this.authority(tx, invitation.issuer_user_id, person, user.id);
-      await this.claimsClear(tx, person.id, user.id);
-      // This follows canonical claim approval: no new Person, parents or spouses.
-      await tx.query('UPDATE user_accounts SET person_id=$1,updated_at=NOW() WHERE id=$2', [person.id, user.id]);
-      await tx.query('UPDATE persons SET claimed_user_id=$1,is_claimed=true,version=version+1,updated_at=NOW() WHERE id=$2', [user.id, person.id]);
-      // A trusted identity link grants member access in this branch, never authority roles.
-      await this.users.assignRole(user.id, Role.VERIFIED_MEMBER, person.branch_id, invitation.issuer_user_id, tx);
+      await assertNoOpenClaim(tx, person.id, user.id);
+      await joinAccountToPerson(tx, this.users, user.id, person, invitation.issuer_user_id);
       await tx.query('UPDATE person_link_invitations SET consumed_at=CURRENT_TIMESTAMP,consumed_by=$1 WHERE id=$2', [user.id, invitation.id]);
       await this.audit.recordAuditIntent({ action: 'PERSON_LINK_INVITATION_REDEEMED', entityType: 'PERSON_LINK_INVITATION', entityId: invitation.id, actorId: user.id,
         newValue: { personId: person.id, issuerId: invitation.issuer_user_id, role: Role.VERIFIED_MEMBER, branchId: person.branch_id } }, tx);
-      const profileAudit = (await tx.query(
-        `SELECT created_at FROM audit_outbox WHERE entity_type = 'USER_ACCOUNT' AND entity_id = $1 AND action = 'PERSONAL_PROFILE_COMPLETED' ORDER BY created_at ASC LIMIT 1`,
-        [user.id],
-      )).rows[0];
-      const daysSinceProfile = daysSince(profileAudit?.created_at ?? user.min_age_attested_at ?? user.created_at);
+      const daysSinceProfile = daysSince(await profileStartedAt(tx, user));
       return { response: { status: 'LINKED' as const, personId: person.id, alreadyRedeemed: false }, daysSinceProfile };
     });
     if (!outcome.response.alreadyRedeemed) {

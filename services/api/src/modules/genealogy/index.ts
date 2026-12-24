@@ -15,3 +15,7 @@ export { accountBirthRange, minorFromBirthFacts, isMinorProtectedOnCreate } from
 export { isBsOnlyDate } from './bs-only-date';
 export { assertLifeDates, isoDay } from './life-dates';
 export { DuplicateService } from './duplicate.service';
+export { closeRelatives, closeRelationTo } from './close-relatives';
+export type { CloseRelative } from './close-relatives';
+export { linkedAdultPersonId } from './linked-adult';
+export { nptDayWindow } from './family-suggestions.service';

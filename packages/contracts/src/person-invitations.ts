@@ -16,3 +16,59 @@ export interface PersonInvitationReceiptDto {
 }
 export interface RedeemPersonInvitationDto { token: string; }
 export interface PersonInvitationRedemptionDto { status: 'LINKED'; personId: string; alreadyRedeemed: boolean; }
+
+/** What the invited person is to the member who invites. */
+export type CloseRelation = 'PARENT' | 'CHILD' | 'SPOUSE' | 'SIBLING';
+export interface PersonNamesDto { nameNe: string | null; nameEn: string | null; }
+/** A close relative who has not joined and may be invited by the caller. */
+export interface InvitableRelativeDto extends PersonNamesDto {
+  personId: string;
+  relation: CloseRelation;
+  /** Set while the caller's own invitation is open. */
+  invitation?: { id: string; status: 'OPEN' | 'WAITING'; createdAt: string; expiresAt: string };
+}
+/** Someone opened the caller's link and says they are this relative. */
+export interface RelativeInvitationReplyDto extends PersonNamesDto {
+  id: string;
+  personId: string;
+  account: { name: string | null; contact: string | null };
+  openedAt: string;
+  expiresAt: string;
+}
+export interface RelativeInvitationsDto { relatives: InvitableRelativeDto[]; replies: RelativeInvitationReplyDto[]; }
+export interface RelativeInvitationIssuedDto extends PersonNamesDto {
+  id: string;
+  personId: string;
+  createdAt: string;
+  expiresAt: string;
+  /** Returned once. The token is after '#', so it reaches no web server. Never log or store it. */
+  link: string;
+}
+/** All a newcomer sees before joining: who invited them and the name on their place. */
+export interface RelativeInvitationPreviewDto {
+  person: PersonNamesDto;
+  inviter: PersonNamesDto & { photo: string | null };
+}
+export type RelativeInvitationProgress = 'WAITING' | 'JOINED' | 'DECLINED' | 'CLOSED';
+export interface RelativeInvitationProgressDto {
+  status: RelativeInvitationProgress;
+  /** Only while waiting or joined. */
+  person?: PersonNamesDto;
+  inviter?: PersonNamesDto;
+}
+export type RelativeInvitationState =
+  'OPEN' | 'WAITING' | 'JOINED' | 'DECLINED' | 'CANCELLED' | 'REPLACED' | 'WITHDRAWN' | 'UNDONE' | 'EXPIRED';
+export interface AdminRelativeInvitationDto {
+  id: string;
+  status: RelativeInvitationState;
+  relation: CloseRelation;
+  person: PersonNamesDto & { id: string };
+  inviter: PersonNamesDto & { userId: string };
+  account: { userId: string; name: string | null; contact: string | null } | null;
+  createdAt: string;
+  openedAt: string | null;
+  decidedAt: string | null;
+  undoneAt: string | null;
+  canUndo: boolean;
+}
+export interface AdminRelativeInvitationPageDto { items: AdminRelativeInvitationDto[]; nextCursor: string | null; }

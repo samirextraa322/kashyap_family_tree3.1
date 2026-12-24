@@ -479,14 +479,20 @@ export class LinkService {
     return !!account && !!person && (await this.canProposerSeeTarget(tx, account, person));
   }
 
-  private async canProposerSeeTarget(
-    tx: PoolClient,
-    callerAccount: AccountEligibilityRow,
-    targetPerson: PersonRow,
-    options: { byFamilyCode?: boolean } = {},
-  ): Promise<boolean> {
-    if (targetPerson.is_archived) return false;
+  /** Of these people, those this member may see with more than a name. One viewer is built for all of them. */
+  async visiblePeople(tx: PoolClient, accountId: string, personIds: readonly string[]): Promise<Set<string>> {
+    const account = await this.loadAccount(tx, accountId);
+    const seen = new Set<string>();
+    if (!account || !personIds.length) return seen;
+    const viewer = await this.viewerOf(tx, account);
+    for (const id of personIds) {
+      const person = await this.loadPerson(tx, id);
+      if (person && !person.is_archived && this.seesPerson(viewer, person)) seen.add(id);
+    }
+    return seen;
+  }
 
+  private async viewerOf(tx: PoolClient, callerAccount: AccountEligibilityRow): Promise<ViewerContext> {
     const rolesRes = await tx.query<RoleRow>('SELECT role, branch_id FROM user_roles WHERE user_id = $1', [
       callerAccount.id,
     ]);
@@ -511,27 +517,36 @@ export class LinkService {
         ].includes(r),
       ),
     };
-    const viewer = this.familyCircles ? await this.familyCircles.withCircles(caller, tx) : caller;
+    return this.familyCircles ? await this.familyCircles.withCircles(caller, tx) : caller;
+  }
 
-    if (
-      this.privacyEngine.isRecordVisible(
-        {
-          id: targetPerson.id,
-          is_archived: targetPerson.is_archived,
-          branch_id: targetPerson.branch_id ?? undefined,
-          living_status: targetPerson.living_status,
-          is_minor_protected: targetPerson.is_minor_protected,
-          birth_year_bs: targetPerson.birth_year_bs,
-          birth_date_bs: targetPerson.birth_date_bs,
-          birth_date_ad: targetPerson.birth_date_ad_text,
-          profile_visibility: targetPerson.profile_visibility,
-          claimed_user_id: targetPerson.claimed_user_id ?? undefined,
-        },
-        viewer,
-      ) && !this.privacyEngine.isNameOnly(viewer, targetPerson.id, targetPerson.branch_id ?? undefined)
-    ) {
-      return true;
-    }
+  private seesPerson(viewer: ViewerContext, targetPerson: PersonRow): boolean {
+    return this.privacyEngine.isRecordVisible(
+      {
+        id: targetPerson.id,
+        is_archived: targetPerson.is_archived,
+        branch_id: targetPerson.branch_id ?? undefined,
+        living_status: targetPerson.living_status,
+        is_minor_protected: targetPerson.is_minor_protected,
+        birth_year_bs: targetPerson.birth_year_bs,
+        birth_date_bs: targetPerson.birth_date_bs,
+        birth_date_ad: targetPerson.birth_date_ad_text,
+        profile_visibility: targetPerson.profile_visibility,
+        claimed_user_id: targetPerson.claimed_user_id ?? undefined,
+      },
+      viewer,
+    ) && !this.privacyEngine.isNameOnly(viewer, targetPerson.id, targetPerson.branch_id ?? undefined);
+  }
+
+  private async canProposerSeeTarget(
+    tx: PoolClient,
+    callerAccount: AccountEligibilityRow,
+    targetPerson: PersonRow,
+    options: { byFamilyCode?: boolean } = {},
+  ): Promise<boolean> {
+    if (targetPerson.is_archived) return false;
+    const viewer = await this.viewerOf(tx, callerAccount);
+    if (this.seesPerson(viewer, targetPerson)) return true;
 
     // The inviter's family is for an account that has no place in the tree yet. A member reaches it only to
     // ask for a link, and only with a relative's family code.

@@ -110,6 +110,11 @@ services:
         value: "false"
       - key: RETENTION_PURGE_ENABLED
         value: "false"
+      # INVITE-LINK: links that invite one close relative. The owner switches it on.
+      - key: RELATIVE_INVITES_ENABLED
+        value: "false"
+      - key: JOIN_LINK_HOST
+        value: kashyap-staging-admin.vercel.app
       - key: IMPORT_PROMOTION_ENABLED
         value: "false"
       - key: CHAT_BREAK_GLASS_ENABLED

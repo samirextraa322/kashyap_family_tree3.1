@@ -147,6 +147,7 @@ export function classifyPushKind(action: string | null | undefined): AnalyticsPu
     action.startsWith('CLAIM_') ||
     action.startsWith('CHANGE_REQUEST_') ||
     action.startsWith('LINK_REQUEST_') ||
+    action.startsWith('RELATIVE_') ||
     action === 'COMMUNITY_POST_MODERATED' ||
     action.includes('DISPUTE')
   ) {
