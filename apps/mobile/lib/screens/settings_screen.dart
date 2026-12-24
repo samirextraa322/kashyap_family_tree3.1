@@ -7,6 +7,7 @@ import '../widgets/appearance.dart';
 import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
+import 'account_deletion_screen.dart';
 import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
 import 'notification_settings_screen.dart';
@@ -134,7 +135,7 @@ class SettingsScreen extends StatelessWidget {
             Icons.policy_outlined,
             copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
             () => open(PolicyAcknowledgementsScreen(api: api)),
-            divider: api.chatAccountId != null,
+            divider: true,
           ),
           if (api.chatAccountId != null) ...[
             link(
@@ -157,9 +158,24 @@ class SettingsScreen extends StatelessWidget {
               Icons.password_outlined,
               copy(ne: 'पासवर्ड', en: 'Password'),
               () => open(ChangePasswordScreen(api: api)),
-              divider: false,
+              divider: true,
             ),
           ],
+          ListTile(
+            key: const Key('settings-delete-account'),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            leading: Icon(Icons.delete_outline, color: context.colors.accent),
+            title: Text(
+              copy(ne: 'मेरो खाता हटाउनुहोस्', en: 'Delete my account'),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyLarge
+                  ?.copyWith(color: context.colors.accent),
+            ),
+            trailing: Icon(Icons.chevron_right, color: context.colors.muted),
+            onTap: () => open(AccountDeletionScreen(api: api)),
+          ),
         ],
       ),
     );

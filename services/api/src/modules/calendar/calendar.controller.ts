@@ -25,6 +25,7 @@ import {
   EventAudienceScope,
 } from '@kashyap/contracts';
 import { CalendarService } from './calendar.service';
+import { ContentReportsService } from './content-reports.service';
 import { EventPhotosService } from './event-photos.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -41,6 +42,7 @@ export class CalendarController {
   constructor(
     private readonly calendarService: CalendarService,
     private readonly eventPhotos: EventPhotosService,
+    private readonly contentReports: ContentReportsService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -184,5 +186,45 @@ export class CalendarController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.eventPhotos.remove(id, photoId, user);
+  }
+
+  @Post('events/:id/report')
+  @Header('Cache-Control', 'private, no-store')
+  reportEvent(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ) {
+    return this.contentReports.reportEvent(id, user, body);
+  }
+
+  @Post('events/:id/photos/:photoId/report')
+  @Header('Cache-Control', 'private, no-store')
+  reportEventPhoto(
+    @Param('id') id: string,
+    @Param('photoId') photoId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ) {
+    return this.contentReports.reportEventPhoto(id, photoId, user, body);
+  }
+
+  @Get('content-reports')
+  @Header('Cache-Control', 'private, no-store')
+  listContentReports(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('status') status?: string,
+  ) {
+    return this.contentReports.listReports(user, status);
+  }
+
+  @Post('content-reports/:reportId/resolve')
+  @Header('Cache-Control', 'private, no-store')
+  resolveContentReport(
+    @Param('reportId') reportId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ) {
+    return this.contentReports.resolveReport(reportId, user, body);
   }
 }

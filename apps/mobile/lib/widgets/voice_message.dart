@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/voice_audio.dart';
@@ -155,6 +157,62 @@ class VoiceRecorderBar extends StatelessWidget {
         spacing: 6,
         children: [Icon(icon, size: 20), Text(text, textAlign: TextAlign.center)],
       );
+}
+
+const _micNoticeKey = 'microphone_notice_shown';
+
+Future<bool> _micAlreadyAsked() async =>
+    await SharedPreferencesAsync().getBool(_micNoticeKey) ?? false;
+
+Future<void> _rememberMicAsked() =>
+    SharedPreferencesAsync().setBool(_micNoticeKey, true);
+
+/// Explains why the microphone is needed in one plain sentence before Android asks.
+Future<bool> confirmMicrophoneOnce(
+  BuildContext context, {
+  Future<bool> Function() alreadyAsked = _micAlreadyAsked,
+  Future<void> Function() rememberAsked = _rememberMicAsked,
+}) async {
+  try {
+    if (await alreadyAsked()) return true;
+  } on MissingPluginException {
+    return true;
+  } catch (_) {
+    // Show the notice when saved preference cannot be read.
+  }
+  if (!context.mounted) return false;
+  final copy = context.launchText;
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(copy(ne: 'माइक्रोफोन प्रयोग', en: 'Use microphone')),
+      content: Text(copy(
+        ne: 'आवाज सन्देश रेकर्ड गर्न मात्र यो एपले माइक्रोफोन प्रयोग गर्छ।',
+        en: 'This app uses the microphone only to record your voice message.',
+      )),
+      actions: [
+        TextButton(
+          key: const Key('mic-notice-cancel'),
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+        ),
+        FilledButton(
+          key: const Key('mic-notice-continue'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(copy(ne: 'अगाडि बढ्नुहोस्', en: 'Continue')),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    await rememberAsked();
+  } catch (_) {
+    // Continuing once is still safe if saving the flag fails.
+  }
+  return true;
 }
 
 /// Asked after a refusal: says plainly what to do and opens the app's settings.

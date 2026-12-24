@@ -6,6 +6,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/content_report_dialog.dart';
 import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
@@ -552,6 +553,43 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => CalendarEventHistoryScreen(
                 api: widget.api, eventId: widget.eventId)));
+      case 'report':
+        _reportEvent();
+    }
+  }
+
+  Future<void> _reportEvent() async {
+    if (_busy || _event == null || !checkCalendarSession()) return;
+    final copy = context.launchText;
+    final reason = await askContentReportReason(
+      context,
+      titleNe: 'कार्यक्रम रिपोर्ट गर्नुहोस्',
+      titleEn: 'Report event',
+      hintNe: 'के समस्या भयो छोटकरीमा लेख्नुहोस्। यो जिम्मेवार समीक्षकलाई पठाइनेछ।',
+      hintEn: 'Briefly explain the problem. A moderator will review it.',
+    );
+    if (reason == null || !mounted || !checkCalendarSession()) return;
+    final sentText = copy(ne: 'रिपोर्ट पठाइयो।', en: 'Report sent.');
+    setState(() {
+      _busy = true;
+      _errorKey = null;
+    });
+    try {
+      await widget.api.requestJson(
+        '/calendar/events/${Uri.encodeComponent(widget.eventId)}/report',
+        method: 'POST',
+        data: {'reason': reason},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(sentText)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyError(error, nepali: context.usesNepali))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -581,7 +619,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             ? null
             : Text(copy(ne: 'कार्यक्रम विवरण', en: 'Event details')),
         actions: [
-          if (calendarSessionCurrent && event?['canManage'] == true)
+          if (calendarSessionCurrent && event != null)
             PopupMenuButton<String>(
               key: const ValueKey('detail-menu'),
               tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
@@ -590,14 +628,17 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               enabled: !_busy,
               onSelected: _menu,
               itemBuilder: (_) => [
-                if (!cancelled)
+                if (event['canManage'] == true && !cancelled)
                   _menuItem('edit', Icons.edit_outlined,
                       copy(ne: 'सम्पादन', en: 'Edit event')),
-                if (!cancelled)
+                if (event['canManage'] == true && !cancelled)
                   _menuItem('cancel', Icons.event_busy_outlined,
                       copy(ne: 'रद्द गर्नुहोस्', en: 'Cancel event')),
-                _menuItem('history', Icons.history,
-                    copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
+                if (event['canManage'] == true)
+                  _menuItem('history', Icons.history,
+                      copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
+                _menuItem('report', Icons.flag_outlined,
+                    copy(ne: 'रिपोर्ट', en: 'Report event')),
               ],
             ),
           const SizedBox(width: 8),

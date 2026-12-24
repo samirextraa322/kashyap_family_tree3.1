@@ -29,11 +29,14 @@ describe('Server-driven capabilities (ADR-0010, E1-4)', () => {
       communityReactionCountsPublic: false,
       minAppVersion: '1.2.3',
       calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
+      publicHelpEmail: null,
     });
     expect(capabilities({ COMMUNITY_REELS_ENABLED: 'TRUE', CHAT_CALLS_ENABLED: '1' }))
       .toMatchObject({ communityReels: false, chatCalls: false, bsConversionApproved: false });
     expect(capabilities({ COMMUNITY_REELS_ENABLED: 'true', CHAT_CALLS_ENABLED: 'true' }, '1.2.3', true))
-      .toMatchObject({ communityReels: true, chatCalls: true, bsConversionApproved: true });
+      .toMatchObject({ communityReels: true, chatCalls: true, bsConversionApproved: true, publicHelpEmail: null });
+    expect(capabilities({ PUBLIC_HELP_EMAIL: 'help@example.test' }, '1.2.3').publicHelpEmail).toBe('help@example.test');
+    expect(capabilities({ PUBLIC_HELP_EMAIL: 'bad' }, '1.2.3').publicHelpEmail).toBeNull();
   });
 
   it('builds a stable strong ETag and matches If-None-Match variants', () => {
@@ -76,6 +79,7 @@ describe('Server-driven capabilities (ADR-0010, E1-4)', () => {
       communityReactionCountsPublic: false,
       minAppVersion: '2.0.0',
       calendarDatasetVersion: BS_CALENDAR_DATASET_VERSION,
+      publicHelpEmail: null,
     });
     expect(first.headers['cache-control']).toBe('private, no-cache');
     const etag = first.headers.etag;

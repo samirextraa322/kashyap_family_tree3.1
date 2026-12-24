@@ -9,6 +9,7 @@ import '../services/event_photo_cache.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/content_report_dialog.dart';
 import '../widgets/look/app_icon.dart';
 
 /// Full-screen swipeable viewer for an event's photos.
@@ -153,6 +154,46 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
     }
   }
 
+  Future<void> _reportPhoto() async {
+    if (_busy || _photos.isEmpty) return;
+    final photo = _photos[_index];
+    final photoId = photo['id'];
+    final owner = _owner;
+    if (photoId is! String || owner == null || widget.api.chatAccountId != owner) {
+      return;
+    }
+    final reason = await askContentReportReason(
+      context,
+      titleNe: 'तस्बिर रिपोर्ट गर्नुहोस्',
+      titleEn: 'Report photo',
+      hintNe: 'के समस्या भयो छोटकरीमा लेख्नुहोस्। यो जिम्मेवार समीक्षकलाई पठाइनेछ।',
+      hintEn: 'Briefly explain the problem. A moderator will review it.',
+    );
+    if (reason == null || !mounted || widget.api.chatAccountId != owner) return;
+    final sentText = context.launchText(ne: 'रिपोर्ट पठाइयो।', en: 'Report sent.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.requestJson(
+        '/calendar/events/${Uri.encodeComponent(widget.eventId)}/photos/${Uri.encodeComponent(photoId)}/report',
+        method: 'POST',
+        data: {'reason': reason},
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(sentText)));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = friendlyError(error, nepali: context.usesNepali);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -181,6 +222,13 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
           style: const TextStyle(color: Colors.white),
         ),
         actions: [
+          if (photo != null)
+            IconButton(
+              key: const ValueKey('event-photo-report'),
+              tooltip: copy(ne: 'तस्बिर रिपोर्ट गर्नुहोस्', en: 'Report photo'),
+              onPressed: _busy ? null : _reportPhoto,
+              icon: const Icon(Icons.flag_outlined, color: Colors.white),
+            ),
           if (canRemove)
             IconButton(
               key: const ValueKey('event-photo-delete'),

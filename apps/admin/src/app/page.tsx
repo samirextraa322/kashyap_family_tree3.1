@@ -33,6 +33,7 @@ import {
   Skeleton,
 } from '../components/ui';
 import { useDashboardCounts } from '../components/DashboardCountsContext';
+import { HowItIsGoing } from '../components/HowItIsGoing';
 import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
@@ -265,6 +266,8 @@ export default function Dashboard() {
           ))}
         </nav>
       </section>
+
+      <HowItIsGoing />
 
       <Alert variant="info">
         Cultural calculations display unavailable when approved rules or calendar sources are

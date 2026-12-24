@@ -985,6 +985,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _record() async {
     FocusScope.of(context).unfocus();
+    final allowed = await confirmMicrophoneOnce(context);
+    if (!allowed || !mounted) return;
     final result = await _voice.startRecording();
     if (mounted && result == VoiceStart.denied) await showMicrophoneRefused(context, _voice.audio);
   }
