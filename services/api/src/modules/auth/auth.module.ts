@@ -5,6 +5,8 @@ import { EmailProvider, selectEmailProvider } from './email/email-provider';
 import { SessionManagementController } from './session-management.controller';
 import { SessionManagementService } from './session-management.service';
 import { MfaService } from './mfa.service';
+import { MembersController } from './members.controller';
+import { MembersService } from './members.service';
 import { MfaController } from './mfa.controller';
 import { Module, Global, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
@@ -63,6 +65,7 @@ const isProd = process.env.NODE_ENV === 'production';
     AuthController,
     MfaController,
     SessionManagementController,
+    MembersController,
     AccessInvitesController,
   ],
   providers: [
@@ -73,6 +76,7 @@ const isProd = process.env.NODE_ENV === 'production';
     AccessInviteImportService,
     { provide: EmailProvider, useClass: selectEmailProvider() },
     SessionManagementService,
+    MembersService,
     AuthService,
     OtpIngressGuard,
     MfaService,

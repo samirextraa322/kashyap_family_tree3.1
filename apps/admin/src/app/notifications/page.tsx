@@ -18,6 +18,7 @@ import {
   PageHeader,
   Skeleton,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 interface Notice {
   id: string;
@@ -57,7 +58,7 @@ export default function NotificationsPage() {
 
   const request = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const response = await fetch(`${BASE}/notifications${path}`, {
+      const response = await apiFetch(`${BASE}/notifications${path}`, {
         method,
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

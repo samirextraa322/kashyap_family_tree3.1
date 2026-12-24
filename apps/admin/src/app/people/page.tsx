@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Download, Plus, Search, Users, X } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
+import { toCsv } from '../../lib/csv';
 import { formatEnumLabel, formatGeneration } from '../../lib/format';
 import {
   Alert,
@@ -71,7 +72,7 @@ export default function PeoplePage() {
     generation: 4,
     birthDateBs: '',
     justificationReason: '',
-    privacyVisibility: PrivacyVisibility.PUBLIC,
+    privacyVisibility: '' as PrivacyVisibility | '',
     allowDuplicateOverride: false,
   });
   const [duplicateWarnings, setDuplicateWarnings] = useState<
@@ -196,7 +197,7 @@ export default function PeoplePage() {
       generation: 4,
       birthDateBs: '',
       justificationReason: '',
-      privacyVisibility: PrivacyVisibility.PUBLIC,
+      privacyVisibility: '' as PrivacyVisibility | '',
       allowDuplicateOverride: false,
     });
     setModalError(null);
@@ -250,9 +251,14 @@ export default function PeoplePage() {
           birthDateBs: addForm.birthDateBs || undefined,
           justificationReason: addForm.justificationReason.trim(),
           allowDuplicateOverride: addForm.allowDuplicateOverride,
-          dobVisibility: addForm.privacyVisibility,
-          phoneVisibility: addForm.privacyVisibility,
-          addressVisibility: addForm.privacyVisibility,
+          // Left out unless chosen, so the server's own private-by-default settings apply.
+          ...(addForm.privacyVisibility
+            ? {
+                dobVisibility: addForm.privacyVisibility,
+                phoneVisibility: addForm.privacyVisibility,
+                addressVisibility: addForm.privacyVisibility,
+              }
+            : {}),
         },
         token,
       );
@@ -282,15 +288,17 @@ export default function PeoplePage() {
       const content =
         format === 'json'
           ? JSON.stringify(res, null, 2)
-          : [
-              'id,primaryNameNepali,primaryNameEnglish,branchId,generation,livingStatus',
-              ...(res.persons || []).map(
-                (p) =>
-                  `"${p.id}","${p.primaryNameNepali || ''}","${p.primaryNameEnglish || ''}","${
-                    p.branchId || ''
-                  }","${p.generation || ''}","${p.livingStatus || ''}"`,
-              ),
-            ].join('\n');
+          : toCsv([
+              ['Record ID', 'Name (Nepali)', 'Name (English)', 'Branch', 'Generation', 'Living status'],
+              ...(res.persons || []).map((p) => [
+                p.id,
+                p.primaryNameNepali,
+                p.primaryNameEnglish,
+                branches.find((b) => b.id === p.branchId)?.nameEnglish ?? '',
+                p.generation,
+                formatEnumLabel(p.livingStatus),
+              ]),
+            ]);
       const mime = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8;';
       const blob = new Blob([content], { type: mime });
       const url = URL.createObjectURL(blob);
@@ -828,7 +836,28 @@ export default function PeoplePage() {
           </div>
 
           <Field
-            label="Justification reason"
+            label="Who can see this"
+            htmlFor="add-visibility"
+            hint="Applies to birth date, phone and address."
+          >
+            <Select
+              id="add-visibility"
+              value={addForm.privacyVisibility}
+              onChange={(e) =>
+                setAddForm({ ...addForm, privacyVisibility: e.target.value as PrivacyVisibility | '' })
+              }
+            >
+              <option value="">
+                Standard (recommended): phone and address close family only, birth date verified members
+              </option>
+              <option value={PrivacyVisibility.IMMEDIATE_FAMILY}>Close family only</option>
+              <option value={PrivacyVisibility.PRIVATE}>Private</option>
+              <option value={PrivacyVisibility.VERIFIED_COMMUNITY}>All verified members</option>
+            </Select>
+          </Field>
+
+          <Field
+            label="Why are you adding this person?"
             htmlFor="add-justification"
             hint="Record the source or reason for adding this person."
             required

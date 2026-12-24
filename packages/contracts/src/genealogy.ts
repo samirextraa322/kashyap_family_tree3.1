@@ -149,13 +149,14 @@ export interface AdminUpdatePersonDto {
   livingStatus?: LivingStatus;
   branchId?: string;
   generation?: number;
-  birthYearBs?: number;
-  birthDateBs?: string;
-  birthDateAd?: string;
+  /** For the dates: null clears the stored value, absent leaves it alone. */
+  birthYearBs?: number | null;
+  birthDateBs?: string | null;
+  birthDateAd?: string | null;
   birthPlace?: string;
-  deathYearBs?: number;
-  deathDateBs?: string;
-  deathDateAd?: string;
+  deathYearBs?: number | null;
+  deathDateBs?: string | null;
+  deathDateAd?: string | null;
   deathPlace?: string;
   gotra?: string;
   kuldevata?: string;

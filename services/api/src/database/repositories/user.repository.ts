@@ -80,19 +80,20 @@ export class UserRepository {
     await this.db.query(query, [id, isVerified]);
   }
 
-  async setSuspension(id: string, isSuspended: boolean, reason?: string): Promise<void> {
+  async setSuspension(id: string, isSuspended: boolean, reason?: string, client?: PoolClient): Promise<void> {
     const query = `
       UPDATE user_accounts
       SET is_suspended = $2, suspension_reason = $3, updated_at = CURRENT_TIMESTAMP
       WHERE id = $1;
     `;
-    await this.db.query(query, [id, isSuspended, reason || null]);
+    await this.db.query(query, [id, isSuspended, reason || null], client);
 
     if (isSuspended) {
       // Invalidate active sessions immediately upon account suspension (AUTH-FR-010)
       await this.db.query(
         `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL;`,
         [id],
+        client,
       );
     }
   }

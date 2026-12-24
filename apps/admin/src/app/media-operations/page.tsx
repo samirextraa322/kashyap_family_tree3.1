@@ -25,6 +25,8 @@ import {
   TableWrapper,
   Textarea,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
+import { useAsk } from '../../components/confirm';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -59,6 +61,7 @@ interface InventoryReport {
 }
 
 export default function MediaOperations() {
+  const ask = useAsk();
   const { user, accessToken, isLoading } = useAuth();
   const [runs, setRuns] = useState<InventoryRun[]>([]);
   const [report, setReport] = useState<InventoryReport | null>(null);
@@ -73,7 +76,7 @@ export default function MediaOperations() {
   current.current = user?.id;
 
   async function request(path = '', method = 'GET', data?: unknown) {
-    const response = await fetch(`${API}/media-operations/inventories${path}`, {
+    const response = await apiFetch(`${API}/media-operations/inventories${path}`, {
       method,
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       cache: 'no-store',
@@ -399,11 +402,9 @@ export default function MediaOperations() {
               size="sm"
               variant="primary"
               disabled={busy}
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  window.confirm(
-                    'Schedule selected image/deletion jobs? Current permissions and legal holds will be checked.',
-                  )
+                  (await ask({ title: 'Schedule these jobs?', message: 'Schedule selected image/deletion jobs? Current permissions and legal holds will be checked.', confirmLabel: 'Schedule' })) !== null
                 ) {
                   void operate(
                     () =>
@@ -437,11 +438,9 @@ export default function MediaOperations() {
                       size="sm"
                       variant="primary"
                       disabled={busy || reason.trim().length < 5}
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          window.confirm(
-                            `Copy ${migrationIds.length} verified legacy assets to private storage? Original local files will be retained.`,
-                          )
+                          (await ask({ title: 'Copy old files?', message: `Copy ${migrationIds.length} verified legacy assets to private storage? Original local files will be retained.`, confirmLabel: 'Copy files' })) !== null
                         ) {
                           void operate(
                             () =>
@@ -463,11 +462,9 @@ export default function MediaOperations() {
                       size="sm"
                       variant="danger"
                       disabled={busy || reason.trim().length < 5}
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          window.confirm(
-                            `Approve permanent deletion of ${orphanIds.length} selected expired uploads? References, checksums and legal holds will be rechecked.`,
-                          )
+                          (await ask({ title: 'Delete for good?', message: `Approve permanent deletion of ${orphanIds.length} selected expired uploads? References, checksums and legal holds will be rechecked.`, confirmLabel: 'Delete uploads', danger: true })) !== null
                         ) {
                           void operate(
                             () =>

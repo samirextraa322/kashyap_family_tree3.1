@@ -39,6 +39,7 @@ import {
   type Media,
   type Revision,
 } from './post-dialogs';
+import { useAsk } from '../../components/confirm';
 
 interface Comment {
   canRemove?: boolean;
@@ -68,6 +69,7 @@ function getPostAuthor(post: CommunityPost): string | null {
 }
 
 export default function CommunityPage() {
+  const ask = useAsk();
   const { accessToken, user, isLoading } = useAuth();
   const session = useRef(accessToken);
   session.current = accessToken;
@@ -419,9 +421,9 @@ export default function CommunityPage() {
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          onClick={() => {
-                            const reason = window.prompt('Appeal reason (at least 5 characters)');
-                            if (reason) {
+                          onClick={async () => {
+                            const reason = await ask({ title: 'Appeal this decision', confirmLabel: 'Send appeal', reason: { label: 'Why should it be looked at again?', minLength: 5 } });
+                            if (reason !== null) {
                               void action(async () => {
                                 await ApiClient.community(
                                   `/posts/${p.id}/appeal`,
@@ -506,9 +508,9 @@ export default function CommunityPage() {
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          onClick={() => {
-                            const reason = window.prompt('Escalation reason (at least 5 characters)');
-                            if (reason) {
+                          onClick={async () => {
+                            const reason = await ask({ title: 'Send to the central reviewers', confirmLabel: 'Send', reason: { label: 'Why does it need them?', minLength: 5 } });
+                            if (reason !== null) {
                               void action(async () => {
                                 await ApiClient.community(
                                   `/posts/${p.id}/escalate`,
@@ -623,11 +625,9 @@ export default function CommunityPage() {
                             size="sm"
                             variant="danger"
                             disabled={busy}
-                            onClick={() => {
-                              const reason = window.prompt(
-                                'Image removal reason (at least 5 characters)',
-                              );
-                              if (reason) {
+                            onClick={async () => {
+                              const reason = await ask({ title: 'Remove this image?', confirmLabel: 'Remove image', danger: true, reason: { label: 'Why remove it?', minLength: 5 } });
+                              if (reason !== null) {
                                 void action(async () => {
                                   await ApiClient.community(
                                     `/posts/${p.id}/media`,
@@ -682,8 +682,8 @@ export default function CommunityPage() {
                           size="sm"
                           variant="danger"
                           disabled={busy}
-                          onClick={() => {
-                            if (window.confirm('Remove this post?')) {
+                          onClick={async () => {
+                            if ((await ask({ title: 'Remove this post?', confirmLabel: 'Remove post', danger: true })) !== null) {
                               void action(async () => {
                                 await ApiClient.community(`/posts/${p.id}`, accessToken, 'DELETE');
                               });
@@ -732,16 +732,14 @@ export default function CommunityPage() {
                                   variant="outline"
                                   disabled={busy}
                                   aria-label={`Report comment: ${c.content}`}
-                                  onClick={() => {
-                                    const cat = window.prompt(
-                                      'Report category: ABUSE, PRIVACY, SPAM or OTHER',
-                                      'OTHER',
-                                    );
-                                    if (!cat) return;
-                                    const reason = window.prompt(
-                                      'Comment report reason (at least 5 characters)',
-                                    );
-                                    if (reason) {
+                                  onClick={async () => {
+                                    const cat = await ask({
+                                      title: 'Report this comment', confirmLabel: 'Next',
+                                      choice: { label: 'What is wrong with it?', options: [['OTHER', 'Something else'], ['ABUSE', 'Abuse'], ['PRIVACY', 'Privacy'], ['SPAM', 'Spam']] },
+                                    });
+                                    if (cat === null) return;
+                                    const reason = await ask({ title: 'Report this comment', confirmLabel: 'Send report', reason: { label: 'What happened?', minLength: 5 } });
+                                    if (reason !== null) {
                                       void action(async () => {
                                         await ApiClient.community(
                                           `/posts/${p.id}/comments/${c.id}/flag`,
@@ -764,11 +762,9 @@ export default function CommunityPage() {
                                     variant="danger"
                                     disabled={busy}
                                     aria-label={`Remove comment: ${c.content}`}
-                                    onClick={() => {
-                                      const reason = window.prompt(
-                                        'Comment removal reason (at least 5 characters). The comment is removed from the conversation; replies remain.',
-                                      );
-                                      if (reason) {
+                                    onClick={async () => {
+                                      const reason = await ask({ title: 'Remove this comment? Replies remain.', confirmLabel: 'Remove comment', danger: true, reason: { label: 'Why remove it?', minLength: 5 } });
+                                      if (reason !== null) {
                                         void action(async () => {
                                           await ApiClient.community(
                                             `/posts/${p.id}/comments/${c.id}`,

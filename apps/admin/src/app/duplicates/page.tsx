@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
@@ -15,7 +16,6 @@ import {
   CardTitle,
   EmptyState,
   ErrorState,
-  IdWithCopy,
   PageContainer,
   PageHeader,
   Select,
@@ -34,6 +34,12 @@ import {
   DuplicateCandidateStatus,
   DuplicateCompareDto,
 } from '@kashyap/contracts';
+import { useAsk } from '../../components/confirm';
+import { useReveal } from '../../components/useReveal';
+
+const names = (links: Array<{ person?: { primaryNameNepali?: string; primaryNameEnglish?: string } }> | undefined) =>
+  (links ?? []).map((link) => link.person?.primaryNameNepali || link.person?.primaryNameEnglish || 'Private relative').join(', ') ||
+  'None recorded';
 
 export default function DuplicatesPage() {
   const { accessToken, user } = useAuth();
@@ -63,6 +69,10 @@ export default function DuplicatesPage() {
 
   const [dismissReason, setDismissReason] = useState('');
   const [dismissing, setDismissing] = useState(false);
+  // Only a tap scrolls the details into view; the first item is selected on load without moving the page.
+  const [tapped, setTapped] = useState<string | null>(null);
+  const detailsRef = useReveal(tapped);
+  const ask = useAsk();
 
   const selectCandidate = useCallback(
     async (c: DuplicateCandidateDto) => {
@@ -152,7 +162,7 @@ export default function DuplicatesPage() {
     e.preventDefault();
     if (!token || !activeCandidate || !comparison) return;
     if (!justificationReason.trim()) {
-      setMergeError('Merge justification reason is required.');
+      setMergeError('Say why these two records are the same person.');
       return;
     }
 
@@ -162,6 +172,14 @@ export default function DuplicatesPage() {
       survivingPersonId === comparison.personA.id ? comparison.personA : comparison.personB;
     const absorbedPerson =
       survivingPersonId === comparison.personA.id ? comparison.personB : comparison.personA;
+
+    const sure = await ask({
+      title: 'Merge these two records?',
+      message: `“${absorbedPerson.primaryNameNepali}” will be folded into “${survivingPerson.primaryNameNepali}” (the record you chose to keep), with their family links. This cannot be undone.`,
+      confirmLabel: 'Merge for good',
+      danger: true,
+    });
+    if (sure === null) return;
 
     setMerging(true);
     setMergeError(null);
@@ -227,6 +245,9 @@ export default function DuplicatesPage() {
             a: comparison.personA.birthDateBs || 'Unavailable',
             b: comparison.personB.birthDateBs || 'Unavailable',
           },
+          { label: 'Parents', a: names(comparison.personA.parents), b: names(comparison.personB.parents) },
+          { label: 'Spouses', a: names(comparison.personA.spouses), b: names(comparison.personB.spouses) },
+          { label: 'Children', a: names(comparison.personA.children), b: names(comparison.personB.children) },
           {
             label: 'Account claimed',
             a: comparison.personA.isClaimed ? 'Claimed' : 'Unclaimed',
@@ -301,7 +322,10 @@ export default function DuplicatesPage() {
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => void selectCandidate(c)}
+                    onClick={() => {
+                      setTapped(c.id);
+                      void selectCandidate(c);
+                    }}
                     aria-current={selected ? 'true' : undefined}
                     className={`block w-full p-4 text-left transition-colors ${
                       selected
@@ -340,6 +364,7 @@ export default function DuplicatesPage() {
           </Card>
 
           {/* Right comparison workspace */}
+          <div ref={detailsRef} className="min-w-0 scroll-mt-20">
           {activeCandidate ? (
             <Card className="flex flex-col overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -382,9 +407,8 @@ export default function DuplicatesPage() {
                   <>
                     {bothClaimed && (
                       <Alert variant="error" title="Merge blocked">
-                        Both profiles are claimed by separate user accounts. For identity safety,
-                        two claimed profiles cannot be merged directly
-                        (CANNOT_MERGE_CLAIMED_PERSONS).
+                        Each of these records is linked to a different member account, so they
+                        cannot be merged.
                       </Alert>
                     )}
 
@@ -423,7 +447,9 @@ export default function DuplicatesPage() {
                                   ({label})
                                 </span>
                               </p>
-                              <IdWithCopy id={person.id} label="ID" className="mt-1" />
+                              <Link href={`/people/${person.id}`} className="text-xs font-normal underline">
+                                Open this record
+                              </Link>
                             </div>
                           </label>
                         ))}
@@ -487,7 +513,7 @@ export default function DuplicatesPage() {
                       htmlFor="merge-justification"
                       className="block text-xs font-semibold text-slate-800"
                     >
-                      Merge justification <span className="text-red-700">*</span>
+                      Why are these the same person? <span className="text-red-700">*</span>
                     </label>
                     <Textarea
                       id="merge-justification"
@@ -529,6 +555,7 @@ export default function DuplicatesPage() {
               description="Choose a pair from the queue to compare details side by side."
             />
           )}
+          </div>
         </div>
       )}
     </PageContainer>

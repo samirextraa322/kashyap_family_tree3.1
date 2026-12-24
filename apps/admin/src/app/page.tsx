@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  Copy,
+  MessageCircle,
+  UserMinus,
   FileCheck2,
   Home,
   MapPin,
@@ -16,10 +19,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/auth-context';
-import { formatDateTimeNepal, formatEnumLabel } from '../lib/format';
+import { formatDateTimeNepal } from '../lib/format';
+import { ApiClient } from '../lib/api-client';
+import type { AttentionDto, AttentionKey } from '@kashyap/contracts';
 import {
   Alert,
-  Badge,
   Card,
   CardContent,
   ErrorState,
@@ -28,17 +32,23 @@ import {
   Skeleton,
 } from '../components/ui';
 import { useDashboardCounts } from '../components/DashboardCountsContext';
+import { apiFetch } from '../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
-interface DashboardData {
-  scope?: string;
-  generatedAt?: string;
-  persons?: number;
-  pendingClaims?: number;
-  pendingChanges?: number;
-  pendingLocations?: number;
-}
+const QUEUES: Record<AttentionKey, { label: string; href: string; icon: React.ComponentType<{ className?: string }> }> = {
+  claims: { label: 'People asking to be linked to a family record', href: '/claims', icon: UserCheck },
+  changes: { label: 'Changes family members asked for', href: '/change-requests', icon: FileCheck2 },
+  duplicates: { label: 'Possible duplicate people', href: '/duplicates', icon: Copy },
+  disputes: { label: 'Disputed links', href: '/claims', icon: UserCheck },
+  posts: { label: 'Posts to check', href: '/community', icon: Home },
+  comments: { label: 'Reported comments', href: '/community', icon: MessageCircle },
+  messages: { label: 'Reported messages', href: '/chat', icon: MessageSquare },
+  removals: { label: 'Requests to remove a person', href: '/removal-requests', icon: UserMinus },
+  locations: { label: 'Household locations to check', href: '/map', icon: MapPin },
+};
+
+interface Health { status?: string; database?: string; mediaStorage?: string }
 
 const APPLICATION_AREAS = [
   {
@@ -83,9 +93,10 @@ export default function Dashboard() {
   const router = useRouter();
   const { user, accessToken, isLoading } = useAuth();
   const { setCounts } = useDashboardCounts();
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<AttentionDto | null>(null);
+  const [persons, setPersons] = useState<number | null>(null);
+  const [health, setHealth] = useState<Health | 'unreachable' | null>(null);
   const [error, setError] = useState('');
-  const [loadingData, setLoadingData] = useState(false);
 
   useEffect(() => {
     if (!isLoading && (!user || !accessToken)) router.replace('/login');
@@ -93,24 +104,21 @@ export default function Dashboard() {
 
   const loadDashboard = useCallback(async () => {
     if (!accessToken) return;
-    setLoadingData(true);
     setError('');
+    // The health answer carries its own 503 when something is down, so read the body either way.
+    apiFetch(`${API}/health/ready`, { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((value: Health) => setHealth(value))
+      .catch(() => setHealth('unreachable'));
+    ApiClient.json<{ persons?: number }>('/audit/dashboard', accessToken)
+      .then((value) => setPersons(value.persons ?? null))
+      .catch(() => setPersons(null));
     try {
-      const response = await fetch(`${API}/audit/dashboard`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      const value = await response.json();
-      if (!response.ok) throw new Error(value.message || 'Dashboard unavailable');
+      const value = await ApiClient.json<AttentionDto>('/audit/attention', accessToken);
       setData(value);
-      setCounts({
-        pendingClaims: typeof value.pendingClaims === 'number' ? value.pendingClaims : 0,
-        pendingChanges: typeof value.pendingChanges === 'number' ? value.pendingChanges : 0,
-        pendingLocations: typeof value.pendingLocations === 'number' ? value.pendingLocations : 0,
-      });
+      setCounts(Object.fromEntries(value.items.map((item) => [item.key, item.count])));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Dashboard unavailable');
-    } finally {
-      setLoadingData(false);
     }
   }, [accessToken, setCounts]);
 
@@ -119,35 +127,7 @@ export default function Dashboard() {
     void loadDashboard();
   }, [accessToken, isLoading, loadDashboard]);
 
-  const queueItems = useMemo(() => {
-    if (!data) return [];
-    const items = [
-      {
-        label: 'Pending claims',
-        description: 'Identity claims waiting for review',
-        value: data.pendingClaims ?? 0,
-        href: '/claims',
-        icon: UserCheck,
-      },
-      {
-        label: 'Change requests',
-        description: 'Suggested record updates waiting for approval',
-        value: data.pendingChanges ?? 0,
-        href: '/change-requests',
-        icon: FileCheck2,
-      },
-      {
-        label: 'Location reviews',
-        description: 'Household locations waiting for verification',
-        value: data.pendingLocations ?? 0,
-        href: '/map',
-        icon: MapPin,
-      },
-    ];
-    return items.sort((a, b) => b.value - a.value);
-  }, [data]);
-
-  const totalPending = queueItems.reduce((sum, item) => sum + item.value, 0);
+  const waiting = (data?.items ?? []).filter((item) => item.count > 0 && QUEUES[item.key]);
 
   if (isLoading) {
     return (
@@ -170,8 +150,8 @@ export default function Dashboard() {
     <PageContainer className="space-y-8">
       <PageHeader
         eyebrow="Nepali Bansawali"
-        title="Executive dashboard"
-        description="Pending reviews and family record shortcuts in one place."
+        title="Home dashboard"
+        description="What is waiting for you, and shortcuts to the family records."
       />
 
       {error && (
@@ -182,123 +162,81 @@ export default function Dashboard() {
         />
       )}
 
-      {!data && !error && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading counts">
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <Skeleton className="h-32 w-full rounded-xl" />
-        </div>
-      )}
+      {!data && !error && <Skeleton className="h-40 w-full rounded-xl" aria-label="Loading counts" />}
 
       {data && (
-        <div className="space-y-6">
-          <section aria-labelledby="attention-heading" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="attention-heading" className="text-base font-semibold text-slate-900">
-                Needs your attention
-              </h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                <Badge variant="maroon">
-                  {data.scope === 'GLOBAL' ? formatEnumLabel('GLOBAL') : formatEnumLabel('BRANCH')}
-                </Badge>
-                {data.generatedAt && (
-                  <span>Updated {formatDateTimeNepal(data.generatedAt)}</span>
-                )}
-              </div>
-            </div>
-
-            {totalPending === 0 ? (
-              <Card className="border-green-200 bg-green-50/70">
-                <CardContent className="flex flex-col items-start gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3">
-                    <CheckCircle2
-                      className="mt-0.5 h-5 w-5 shrink-0 text-green-700"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="text-sm font-semibold text-green-950">All caught up</p>
-                      <p className="text-sm text-green-900/90">
-                        There are no pending claims, change requests, or location reviews right now.
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    href="/people"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-green-300 bg-white px-3.5 py-2 text-sm font-medium text-green-900 hover:bg-green-100/60 sm:min-h-[38px]"
-                  >
-                    Browse people
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {queueItems.map(({ label, description, value, href, icon: Icon }) => (
-                  <Link
-                    key={label}
-                    href={href}
-                    className={`group rounded-xl border p-5 shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-maroon-600 ${
-                      value > 0
-                        ? 'border-maroon-200 bg-white hover:border-maroon-500'
-                        : 'border-slate-200 bg-white/80 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-800">{label}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">{description}</p>
-                        <p
-                          className={`mt-3 text-3xl font-bold tracking-tight ${
-                            value > 0 ? 'text-maroon-800' : 'text-slate-400'
-                          }`}
-                        >
-                          {value}
-                        </p>
-                      </div>
-                      <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
-                          value > 0
-                            ? 'bg-maroon-50 text-maroon-700'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        <Icon className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                    </div>
-                    <p className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-maroon-700 group-hover:underline">
-                      {value > 0 ? 'Open queue' : 'View history'}
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </p>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <Card>
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gold-100 text-gold-900">
-                  <Users className="h-5 w-5" aria-hidden="true" />
-                </div>
+        <section aria-labelledby="attention-heading" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="attention-heading" className="text-base font-semibold text-slate-900">
+              Needs your attention
+            </h2>
+            <span className="text-xs text-slate-600">Updated {formatDateTimeNepal(data.generatedAt)}</span>
+          </div>
+          {waiting.length === 0 ? (
+            <Card className="border-green-200 bg-green-50/70">
+              <CardContent className="flex items-start gap-3 py-5">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-green-700" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-medium text-slate-600">Total people in directory</p>
-                  <p className="text-2xl font-bold text-slate-900">
-                    {loadingData ? '...' : data.persons ?? 0}
-                  </p>
+                  <p className="text-sm font-semibold text-green-950">All caught up</p>
+                  <p className="text-sm text-green-900/90">Nothing is waiting for you right now.</p>
                 </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+              {waiting.map((item) => {
+                const { label, href, icon: Icon } = QUEUES[item.key];
+                return (
+                  <li key={item.key}>
+                    <Link href={href} className="flex min-h-[56px] items-center gap-3 px-4 py-3 hover:bg-slate-50">
+                      <Icon className="h-5 w-5 shrink-0 text-maroon-700" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 text-sm font-medium text-slate-900">{label}</span>
+                      <span className="rounded-full bg-maroon-50 px-2.5 py-0.5 text-sm font-bold text-maroon-800">
+                        {item.count}
+                      </span>
+                      <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {persons !== null && (
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
+              <div>
+                <p className="text-sm font-medium text-slate-600">Total people in directory</p>
+                <p className="text-2xl font-bold text-slate-900">{persons}</p>
               </div>
-              <Link
-                href="/people"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[38px]"
-              >
+              <Link href="/people" className="text-sm font-medium text-maroon-800 underline">
                 Open directory
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </CardContent>
           </Card>
-        </div>
-      )}
+        )}
+        {health && (
+          <Card>
+            <CardContent className="space-y-1 py-5 text-sm">
+              <h2 className="font-semibold text-slate-900">System</h2>
+              {health === 'unreachable' ? (
+                <p className="text-red-800">The server could not be reached. Try again in a few minutes.</p>
+              ) : health.status === 'ok' ? (
+                <p className="text-green-800">Everything is working.</p>
+              ) : (
+                <>
+                  {health.database !== 'up' && <p className="text-red-800">The records database is not responding.</p>}
+                  {health.mediaStorage !== 'up' && <p className="text-red-800">Photo and file storage is not working.</p>}
+                  <p className="text-slate-600">If this does not clear soon, tell your technical helper.</p>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
 
       <section aria-labelledby="shortcuts-heading" className="space-y-3">
         <h2 id="shortcuts-heading" className="text-base font-semibold text-slate-900">

@@ -33,6 +33,8 @@ export class AuditController {
  list(@CurrentUser() user:AuthenticatedUser,@Query() q:any){return this.audit.listAuditLogs(user,q);}
  @Get('dashboard') @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN)
  dashboard(@CurrentUser() user:AuthenticatedUser){return this.audit.dashboard(user);}
+ @Get('attention') @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER, Role.COMMUNITY_MODERATOR) @Header('Cache-Control','private, no-store')
+ attention(@CurrentUser() user:AuthenticatedUser){return this.audit.attention(user);}
  @Get('integrity') @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN)
  integrity(){return this.records.verifyIntegrity();}
 }

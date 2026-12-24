@@ -5,6 +5,7 @@ import { chatManagement as labels } from '../../lib/chat-labels';
 import { ApiClient } from '../../lib/api-client';
 import { formatEnumLabel } from '../../lib/format';
 import { Alert, Button, Field, Input, Textarea } from '../../components/ui';
+import { useAsk } from '../../components/confirm';
 
 type Call = (path: string, method?: string, body?: unknown) => Promise<any>;
 
@@ -151,6 +152,7 @@ export function GroupManager({
   const [query, setQuery] = useState('');
   const [people, setPeople] = useState<Array<{ id: string; primaryNameNepali?: string; primaryNameEnglish?: string }>>([]);
   const [error, setError] = useState('');
+  const ask = useAsk();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -332,8 +334,8 @@ export function GroupManager({
                           size="sm"
                           variant="outline"
                           disabled={busy}
-                          onClick={() => {
-                            if (confirm(labels.transfer)) {
+                          onClick={async () => {
+                            if ((await ask({ title: labels.transfer, confirmLabel: labels.transfer })) !== null) {
                               void action(() =>
                                 call(`/conversations/${id}/owner`, 'POST', {
                                   version: info.version,
@@ -352,8 +354,8 @@ export function GroupManager({
                         size="sm"
                         variant="danger"
                         disabled={busy}
-                        onClick={() => {
-                          if (confirm(labels.remove)) {
+                        onClick={async () => {
+                          if ((await ask({ title: labels.remove, confirmLabel: labels.remove, danger: true })) !== null) {
                             void action(() =>
                               call(`/conversations/${id}/members/${m.userId}`, 'DELETE', {
                                 version: info.version,

@@ -46,6 +46,8 @@ import {
   JWT_ACCESS_EXPIRY,
 } from './auth.constants';
 import { JwtPayload } from './guards/jwt.strategy';
+import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
+import { lockSuperAdminRoster } from '../../common/authority/super-admin-roster';
 
 @Injectable()
 export class AuthService {
@@ -1196,6 +1198,10 @@ export class AuthService {
     };
 
     return await runInTx(async (txClient) => {
+      if (role === Role.SUPER_ADMIN && txClient) {
+        await lockSuperAdminRoster(txClient);
+        await requireCurrentSuperAdmin(txClient, operatorId);
+      }
       const revoked = await this.userRepo.revokeRole(targetUserId, role, branchId, txClient);
 
       if (revoked) {

@@ -28,6 +28,8 @@ import {
   Textarea,
   type TabItem,
 } from '../../components/ui';
+import { apiFetch, latestToken, renewSession } from '../../lib/session';
+import { useAsk } from '../../components/confirm';
 
 interface Conversation {
   id: string;
@@ -58,7 +60,8 @@ const SOCKET_ORIGIN = process.env.NEXT_PUBLIC_SOCKET_ORIGIN || API;
 type ChatTab = 'conversations' | 'reports';
 
 export default function ChatPage() {
-  const { accessToken, user, isLoading, refreshSession } = useAuth();
+  const ask = useAsk();
+  const { accessToken, user, isLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<ChatTab>('conversations');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -93,8 +96,6 @@ export default function ChatPage() {
   const lastTyping = useRef(0);
   const outbox = useRef<BrowserChatOutbox | null>(null);
   const [pending, setPending] = useState<QueuedChatMessage[]>([]);
-  const refreshRef = useRef(refreshSession);
-  refreshRef.current = refreshSession;
 
   const canModerateReports = Boolean(
     user?.roles.some((r) => ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMMUNITY_MODERATOR'].includes(r)),
@@ -124,7 +125,7 @@ export default function ChatPage() {
         owner: user.id,
         api: API,
         getToken: () => localStorage.getItem('kashyap_admin_access_token'),
-        refresh: () => refreshRef.current(),
+        refresh: () => renewSession(),
       });
       outbox.current = queue;
     } catch {
@@ -167,7 +168,7 @@ export default function ChatPage() {
 
   const call = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const response = await fetch(`${API}${path.startsWith('/chat') ? path : `/chat${path}`}`, {
+      const response = await apiFetch(`${API}${path.startsWith('/chat') ? path : `/chat${path}`}`, {
         method,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -217,7 +218,7 @@ export default function ChatPage() {
     function connect() {
       const ws = new WebSocket(`${SOCKET_ORIGIN.replace(/^http/, 'ws')}/chat/socket`);
       socket.current = ws;
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: accessToken }));
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: latestToken() ?? accessToken }));
       ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
         if (data.type === 'authenticated') {
@@ -248,7 +249,9 @@ export default function ChatPage() {
         setLive(false);
         if (stopped) return;
         if (event.code === 4401) {
-          void refreshSession();
+          void renewSession().then((token) => {
+            if (token && !stopped) timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempt++));
+          });
           return;
         }
         if (event.code === 4403) {
@@ -267,7 +270,7 @@ export default function ChatPage() {
       socket.current?.close();
       socket.current = null;
     };
-  }, [selected?.id, accessToken, isLoading, refreshSession]);
+  }, [selected?.id, accessToken, isLoading]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true);
@@ -345,7 +348,7 @@ export default function ChatPage() {
     if (!selected) return;
     const context = composeContext.current;
     await action(async () => {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API}/chat/conversations/${selected.id}/messages/${m.id}/attachment`,
         { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' },
       );
@@ -362,7 +365,7 @@ export default function ChatPage() {
   }
 
   async function queuedAction(row: QueuedChatMessage, discard: boolean) {
-    if (discard && !confirm(chatOutboxLabels.discardNote)) return;
+    if (discard && (await ask({ title: chatOutboxLabels.discardNote, confirmLabel: 'Discard', danger: true })) === null) return;
     try {
       await outbox.current?.change(row.id, discard);
       void outbox.current?.pump().catch(() => setError(chatOutboxLabels.storage));
@@ -436,7 +439,7 @@ export default function ChatPage() {
             call={call}
             roles={user?.roles || []}
             download={async (id) => {
-              const response = await fetch(`${API}/chat/reports/${id}/attachment`, {
+              const response = await apiFetch(`${API}/chat/reports/${id}/attachment`, {
                 headers: { Authorization: `Bearer ${accessToken}` },
                 cache: 'no-store',
               });
@@ -625,8 +628,8 @@ export default function ChatPage() {
                       <Button
                         size="sm"
                         variant="danger"
-                        onClick={() => {
-                          if (confirm('Block direct messages from this person?')) {
+                        onClick={async () => {
+                          if ((await ask({ title: 'Block direct messages from this person?', confirmLabel: 'Block', danger: true })) !== null) {
                             void action(async () => {
                               await call(`/conversations/${selected.id}/block`, 'POST');
                               setSelected(null);

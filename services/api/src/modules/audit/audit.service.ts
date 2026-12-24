@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
-import { Role } from '@kashyap/contracts';
+import { AttentionDto, AttentionKey, Role } from '@kashyap/contracts';
+import { canModerate } from '../auth';
 import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
@@ -44,5 +45,36 @@ export class AuditService {
    count("SELECT count(*)::int AS count FROM household_locations WHERE status='PENDING' AND ($1 OR branch_id=ANY($2::uuid[]))"),
   ]);
   return {scope:global?'GLOBAL':'ASSIGNED_BRANCHES',persons,pendingClaims,pendingChanges,pendingLocations,generatedAt:new Date().toISOString()};
+ }
+
+ /** What is waiting for this administrator. A queue their role may not open is left out altogether. */
+ async attention(user:AuthenticatedUser):Promise<AttentionDto>{
+  const branchesOf=(...roles:Role[])=>user.roleAssignments.filter(a=>roles.includes(a.role)&&a.branchId).map(a=>a.branchId as string);
+  const superAdmin=user.roles.includes(Role.SUPER_ADMIN),central=this.central(user);
+  const reviewer=branchesOf(Role.BRANCH_ADMIN,Role.BRANCH_VERIFIER),branchAdmin=branchesOf(Role.BRANCH_ADMIN);
+  const moderatorAll=canModerate(user,undefined),moderator=branchesOf(Role.BRANCH_ADMIN,Role.COMMUNITY_MODERATOR);
+  const items:AttentionDto['items']=[];
+  // Every query takes $1 = sees all branches and $2 = the branches otherwise in reach.
+  const add=async(key:AttentionKey,all:boolean,branches:string[],sql:string)=>{
+   if(!all&&!branches.length)return;
+   const result=await this.db.query(`SELECT count(*)::int AS count ${sql}`,[all,branches]);
+   items.push({key,count:result.rows[0].count});
+  };
+  await add('claims',superAdmin,reviewer,`FROM profile_claims c JOIN persons p ON p.id=c.target_person_id
+    WHERE c.status IN('PENDING_TIER1','PENDING_TIER2','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[]))`);
+  await add('changes',superAdmin,reviewer,`FROM genealogy_change_requests c LEFT JOIN persons p ON p.id=c.target_person_id
+    WHERE c.status IN('PENDING','RESUBMITTED','ESCALATED') AND ($1 OR p.branch_id=ANY($2::uuid[]))`);
+  await add('duplicates',central,reviewer,`FROM duplicate_candidates d JOIN persons a ON a.id=d.person_a_id JOIN persons b ON b.id=d.person_b_id
+    WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR a.branch_id=ANY($2::uuid[]) OR b.branch_id=ANY($2::uuid[]))`);
+  await add('disputes',superAdmin,[],`FROM profile_claims WHERE status='DISPUTED' AND ($1 OR id=ANY($2::uuid[]))`);
+  await add('posts',moderatorAll,moderator,`FROM community_posts p WHERE p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[]))
+    AND (p.status='PENDING' OR EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id=p.id AND r.status='OPEN'))`);
+  await add('comments',moderatorAll,moderator,`FROM (SELECT DISTINCT r.comment_id FROM community_comment_reports r
+    JOIN community_comments c ON c.id=r.comment_id JOIN community_posts p ON p.id=c.post_id
+    WHERE r.status='OPEN' AND p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[]))) reported`);
+  await add('messages',moderatorAll,[],`FROM chat_message_reports WHERE status='OPEN' AND ($1 OR id=ANY($2::uuid[]))`);
+  await add('removals',central,[],`FROM person_removal_requests WHERE status IN('received','first_approved') AND ($1 OR id=ANY($2::uuid[]))`);
+  await add('locations',central,branchAdmin,`FROM household_locations WHERE status='PENDING' AND ($1 OR branch_id=ANY($2::uuid[]))`);
+  return {items,generatedAt:new Date().toISOString()};
  }
 }

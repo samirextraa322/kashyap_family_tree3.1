@@ -38,12 +38,25 @@ export interface ClaimEvidenceAttachmentDto {
   createdAt: string;
 }
 
+export type ClaimReviewBlock =
+  | 'OWN_CLAIM'
+  | 'CLOSE_FAMILY'
+  | 'FIRST_REVIEWER'
+  | 'SUPER_ADMIN_ONLY'
+  | 'OTHER_BRANCH';
+
 export interface ClaimDetailDto {
   id: string;
   targetPersonId: string;
   targetPerson: PersonSummaryDto;
   claimantUserId: string;
   claimantPhoneNumber: string;
+  /** Sent only to someone allowed to review this claim. */
+  claimantName?: string;
+  claimantEmail?: string;
+  tier1ReviewerName?: string;
+  /** Why this viewer may not take the next decision; absent when they may. */
+  reviewBlock?: ClaimReviewBlock;
   status: ClaimStatus;
   relationshipDescription: string;
   knownFamilyMembers?: any;

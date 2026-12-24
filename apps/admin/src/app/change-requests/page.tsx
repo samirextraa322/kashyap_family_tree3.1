@@ -3,9 +3,13 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ChevronRight, FileCheck2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
-import { ApiClient } from '../../lib/api-client';
-import { ChangeRequestDetailDto } from '@kashyap/contracts';
-import { formatEnumLabel } from '../../lib/format';
+import { ApiClient, ApiError } from '../../lib/api-client';
+import { useAsk } from '../../components/confirm';
+import { useReveal } from '../../components/useReveal';
+import { useProposedNames } from './names';
+import { fieldLabel, plainValue, reviewError, showField } from './words';
+import { ChangeRequestDetailDto, Role } from '@kashyap/contracts';
+import { formatDateOnly, formatEnumLabel } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -16,26 +20,12 @@ import {
   CardTitle,
   EmptyState,
   ErrorState,
-  IdWithCopy,
   PageContainer,
   PageHeader,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeaderCell,
-  TableRow,
-  TableWrapper,
   Textarea,
 } from '../../components/ui';
 import { ReviewEvidence } from './review-evidence';
-
-const relationshipLabels = {
-  PARENT: 'Parent',
-  CHILD: 'Child',
-  SPOUSE: 'Spouse',
-};
 
 function RelationshipPreview({ token, id, version }: { token: string; id: string; version: number }) {
   const [preview, setPreview] = useState<{ before: boolean; after: boolean } | null>();
@@ -74,14 +64,11 @@ function RelationshipPreview({ token, id, version }: { token: string; id: string
   );
 }
 
-function formatDiffValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return 'Empty';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
-}
+const relativeWords = { PARENT: 'parent', CHILD: 'child', SPOUSE: 'spouse' };
 
 export default function ChangeRequestsAdminPage() {
-  const { accessToken, user } = useAuth();
+  const { accessToken, user, hasRole } = useAuth();
+  const ask = useAsk();
   const identity = JSON.stringify([user?.id, user?.roles?.slice().sort()]);
   const scope = JSON.stringify([identity, accessToken]);
   const identityRef = useRef(identity);
@@ -147,6 +134,12 @@ export default function ChangeRequestsAdminPage() {
 
   async function handleReview(status: 'APPROVED' | 'REJECTED') {
     if (!activeRequest || !accessToken) return;
+    const answer = await ask(
+      status === 'APPROVED'
+        ? { title: 'Approve this change?', message: 'The family record is changed as soon as you approve.', confirmLabel: 'Yes, approve' }
+        : { title: 'Reject this change?', message: 'The family record stays as it is.', confirmLabel: 'Yes, reject', danger: true },
+    );
+    if (answer === null || identityRef.current !== identity) return;
     setActionLoading(true);
     setMessage(null);
     try {
@@ -157,13 +150,20 @@ export default function ChangeRequestsAdminPage() {
       await loadRequests();
     } catch (err: unknown) {
       if (identityRef.current !== identity) return;
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Review failed' });
+      setMessage({ type: 'error', text: reviewError(err instanceof ApiError ? err : undefined) });
     } finally {
       if (identityRef.current === identity) setActionLoading(false);
     }
   }
 
   const proposedRelationship = activeRequest?.visualDiff?.graphImpact?.proposedRelationship;
+  const names = useProposedNames(accessToken, activeRequest, hasRole(Role.SUPER_ADMIN));
+  const detailsRef = useReveal(activeRequest?.id);
+  const targetName =
+    activeRequest?.currentSnapshot?.primaryNameNepali ||
+    activeRequest?.currentSnapshot?.primaryNameEnglish ||
+    (activeRequest?.targetPersonId ? 'This person' : 'A new person');
+  const changes = (activeRequest?.visualDiff?.fields ?? []).filter(showField);
   const activeIndex = activeRequest ? requests.findIndex((r) => r.id === activeRequest.id) : -1;
   const nextRequest =
     activeIndex >= 0 && activeIndex + 1 < requests.length ? requests[activeIndex + 1] : null;
@@ -173,16 +173,16 @@ export default function ChangeRequestsAdminPage() {
       ? 'success'
       : status === 'CONFLICT_DETECTED'
       ? 'danger'
-      : status === 'REJECTED'
-      ? 'neutral'
-      : 'warning';
+      : status === 'PENDING'
+      ? 'warning'
+      : 'neutral';
 
   return (
     <PageContainer>
       <PageHeader
         eyebrow="Family records"
         title="Change requests"
-        description="Compare current and proposed record values side by side, check version conflicts, and approve or reject."
+        description="Changes family members have asked for. Check what changes, then approve or reject."
         actions={
           <Button variant="outline" size="sm" onClick={() => void loadRequests()}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -270,16 +270,14 @@ export default function ChangeRequestsAdminPage() {
                         {formatEnumLabel(req.status)}
                       </Badge>
                     </div>
-                    <p className="mt-1 truncate text-sm font-medium text-slate-900">
-                      {req.currentSnapshot?.primaryNameNepali ? (
-                        <span lang="ne">{req.currentSnapshot.primaryNameNepali}</span>
-                      ) : (
-                        req.currentSnapshot?.primaryNameEnglish || 'New person entry'
-                      )}
+                    <p className="mt-1 break-words text-sm font-medium text-slate-900">
+                      {[req.currentSnapshot?.primaryNameNepali, req.currentSnapshot?.primaryNameEnglish]
+                        .filter(Boolean)
+                        .join(' · ') || (req.targetPersonId ? 'Name not shown' : 'A new person')}
                     </p>
                     <p className="mt-1 truncate text-xs text-slate-600">{req.reason}</p>
-                    <p className="mt-1.5 font-mono text-[11px] text-slate-500">
-                      Base v{req.baseVersion}
+                    <p className="mt-1.5 text-[11px] text-slate-500">
+                      Asked on {formatDateOnly(req.createdAt)}
                     </p>
                   </button>
                 );
@@ -289,6 +287,7 @@ export default function ChangeRequestsAdminPage() {
 
           {/* Right review workspace */}
           {activeRequest ? (
+            <div ref={detailsRef} className="min-w-0 scroll-mt-20">
             <Card className="flex flex-col overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
@@ -301,15 +300,11 @@ export default function ChangeRequestsAdminPage() {
                     </Badge>
                   </div>
                   <p className="text-sm text-slate-600">
-                    Target:{' '}
-                    {activeRequest.currentSnapshot?.primaryNameNepali ? (
-                      <span lang="ne">{activeRequest.currentSnapshot.primaryNameNepali}</span>
-                    ) : (
-                      activeRequest.currentSnapshot?.primaryNameEnglish || 'New person entry'
-                    )}{' '}
-                    · <span className="font-mono text-xs">Base v{activeRequest.baseVersion}</span>
+                    About <span className="font-semibold">{targetName}</span>
                   </p>
-                  <IdWithCopy id={activeRequest.id} label="Request ID" />
+                  <p className="text-sm text-slate-600">
+                    Asked by {names.requester ?? 'a family member'} on {formatDateOnly(activeRequest.createdAt)}
+                  </p>
                 </div>
                 {nextRequest && (
                   <Button
@@ -328,75 +323,39 @@ export default function ChangeRequestsAdminPage() {
 
               <CardContent className="flex-1 space-y-6">
                 <div className="rounded-xl bg-slate-50 p-4 text-sm">
-                  <p className="text-xs font-medium text-slate-500">Requester reason</p>
+                  <p className="text-xs font-medium text-slate-500">Their reason</p>
                   <p className="mt-1 text-slate-900">{activeRequest.reason || 'Not provided'}</p>
                 </div>
 
                 {activeRequest.status === 'CONFLICT_DETECTED' && (
-                  <Alert variant="error" title="Version conflict">
-                    This request was submitted against base version v{activeRequest.baseVersion},
-                    but the underlying record has since changed. Review carefully before deciding.
+                  <Alert variant="error" title="The record changed after this was asked">
+                    Someone edited this person since the request was sent. Ask them to send it again.
                   </Alert>
                 )}
 
-                {/* Side-by-side comparison */}
                 <div>
                   <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Field changes
+                    What changes
                   </h3>
-                  {!activeRequest.visualDiff?.fields ||
-                  activeRequest.visualDiff.fields.length === 0 ? (
-                    <p className="text-xs italic text-slate-500">No direct field diff available.</p>
+                  {changes.length === 0 ? (
+                    <p className="text-xs italic text-slate-500">
+                      {proposedRelationship ? 'Only a family link changes (see below).' : 'No details to show.'}
+                    </p>
                   ) : (
-                    <TableWrapper>
-                      <Table className="text-xs">
-                        <TableHead>
-                          <TableRow>
-                            <TableHeaderCell>Field</TableHeaderCell>
-                            <TableHeaderCell className="bg-red-50 text-red-900">
-                              Current value
-                            </TableHeaderCell>
-                            <TableHeaderCell className="bg-green-50 text-green-900">
-                              Proposed value
-                            </TableHeaderCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {activeRequest.visualDiff.fields.map(
-                            (f: { field: string; oldValue: unknown; newValue: unknown }, idx: number) => {
-                              const oldText = formatDiffValue(f.oldValue);
-                              const newText = formatDiffValue(f.newValue);
-                              const changed = oldText !== newText;
-                              return (
-                                <TableRow key={idx} className={changed ? 'bg-amber-50/30' : ''}>
-                                  <TableCell className="font-semibold text-slate-800">
-                                    {f.field}
-                                  </TableCell>
-                                  <TableCell
-                                    className={
-                                      changed
-                                        ? 'break-words bg-red-50/60 font-mono text-red-900'
-                                        : 'break-words font-mono text-slate-600'
-                                    }
-                                  >
-                                    {oldText}
-                                  </TableCell>
-                                  <TableCell
-                                    className={
-                                      changed
-                                        ? 'break-words bg-green-50/60 font-mono font-semibold text-green-900'
-                                        : 'break-words font-mono text-slate-600'
-                                    }
-                                  >
-                                    {newText}
-                                  </TableCell>
-                                </TableRow>
-                              );
-                            },
-                          )}
-                        </TableBody>
-                      </Table>
-                    </TableWrapper>
+                    <dl className="space-y-3 text-sm">
+                      {changes.map((f) => (
+                        <div key={f.field} className="rounded-lg border border-slate-200 p-3">
+                          <dt className="font-semibold text-slate-800">{fieldLabel(f)}</dt>
+                          <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
+                            <span className="sr-only">Now:</span>
+                            <span className="min-w-0 break-words text-slate-600">{plainValue(f.oldValue)}</span>
+                            <span aria-hidden="true">→</span>
+                            <span className="sr-only">Change to:</span>
+                            <span className="min-w-0 break-words font-semibold text-green-900">{plainValue(f.newValue)}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
                   )}
                 </div>
 
@@ -414,39 +373,11 @@ export default function ChangeRequestsAdminPage() {
                     className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"
                   >
                     <h3 className="font-semibold text-slate-900">Proposed relationship change</h3>
-                    <dl className="mt-2 space-y-1">
-                      <div>
-                        <dt className="inline font-medium text-slate-700">Action · </dt>
-                        <dd className="inline">
-                          {proposedRelationship.action === 'ADD' ? 'Add link' : 'Remove link'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="inline font-medium text-slate-700">Target · </dt>
-                        <dd className="inline">
-                          {activeRequest.currentSnapshot?.primaryNameNepali ? (
-                            <span lang="ne">{activeRequest.currentSnapshot.primaryNameNepali}</span>
-                          ) : (
-                            activeRequest.currentSnapshot?.primaryNameEnglish ||
-                            activeRequest.targetPersonId
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="inline font-medium text-slate-700">
-                          {relationshipLabels[proposedRelationship.relationship]} ·{' '}
-                        </dt>
-                        <dd className="inline break-all">
-                          {'personId' in proposedRelationship.relative
-                            ? proposedRelationship.relative.personId
-                            : `New person${
-                                proposedRelationship.relative.proposedName
-                                  ? ` · ${proposedRelationship.relative.proposedName}`
-                                  : ''
-                              }`}
-                        </dd>
-                      </div>
-                    </dl>
+                    <p className="mt-2 break-words">
+                      {proposedRelationship.action === 'ADD' ? 'Add' : 'Remove'}{' '}
+                      <strong>{names.relative ?? 'a family member (name not available)'}</strong> as{' '}
+                      {relativeWords[proposedRelationship.relationship]} of <strong>{targetName}</strong>.
+                    </p>
                     {accessToken && (
                       <RelationshipPreview
                         key={JSON.stringify([scope, activeRequest.id, activeRequest.version])}
@@ -500,13 +431,14 @@ export default function ChangeRequestsAdminPage() {
                     </>
                   ) : (
                     <p className="text-xs text-slate-600">
-                      This request is already{' '}
+                      No decision needed here. Status:{' '}
                       <strong>{formatEnumLabel(activeRequest.status)}</strong>.
                     </p>
                   )}
                 </div>
               </div>
             </Card>
+            </div>
           ) : (
             <EmptyState
               icon={FileCheck2}

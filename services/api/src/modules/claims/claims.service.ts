@@ -1326,6 +1326,7 @@ export class ClaimsService {
 
     // Phone and evidence redaction if viewer is not claimant and not reviewer
     let canViewEvidence = true;
+    let reviewerFacts: Pick<ClaimDetailDto, 'claimantName' | 'claimantEmail' | 'tier1ReviewerName'> = {};
     if (viewer && viewer.id !== claim.claimant_user_id) {
       const isReviewer = await canReviewEvidenceContext(this.db, {kind: 'CLAIM',
         target_person_id: claim.target_person_id, requester_user_id: claim.claimant_user_id,
@@ -1333,6 +1334,15 @@ export class ClaimsService {
       if (!isReviewer) {
         claimantPhone = claimantPhone.substring(0, 4) + '****' + claimantPhone.slice(-2);
         canViewEvidence = false;
+      } else {
+        reviewerFacts = {
+          claimantEmail: (await this.db.query(
+            'SELECT email FROM account_email_identities WHERE user_id = $1', [claim.claimant_user_id], client,
+          )).rows[0]?.email,
+          claimantName: await this.accountName(claim.claimant_user_id, client),
+          tier1ReviewerName: claim.tier1_reviewed_by
+            ? await this.accountName(claim.tier1_reviewed_by, client) : undefined,
+        };
       }
     }
 
@@ -1364,6 +1374,8 @@ export class ClaimsService {
       },
       claimantUserId: claim.claimant_user_id,
       claimantPhoneNumber: claimantPhone,
+      ...reviewerFacts,
+      reviewBlock: viewer ? await this.reviewBlock(claim, person?.branch_id, viewer) : undefined,
       status: claim.status,
       relationshipDescription: claim.relationship_description,
       knownFamilyMembers: claim.known_family_members,
@@ -1383,6 +1395,40 @@ export class ClaimsService {
       createdAt: claim.created_at,
       updatedAt: claim.updated_at,
     };
+  }
+
+  /** The name an account gave itself, or else the name on the family record it is linked to. */
+  private async accountName(userId: string, client?: PoolClient): Promise<string | undefined> {
+    const row = (await this.db.query(
+      `SELECT COALESCE(
+         NULLIF(BTRIM(u.unlinked_profile->'personalProfile'->>'fullName'), ''),
+         (SELECT n.full_name FROM person_names n WHERE n.person_id = u.person_id
+          ORDER BY (n.language = 'en') DESC, n.full_name LIMIT 1)) AS name
+       FROM user_accounts u WHERE u.id = $1`,
+      [userId], client,
+    )).rows[0];
+    return row?.name || undefined;
+  }
+
+  /** Says in advance what tier1Review and tier2Review would refuse. Those two still enforce it. */
+  private async reviewBlock(
+    claim: ClaimRecord, branchId: unknown, viewer: AuthenticatedUser,
+  ): Promise<ClaimDetailDto['reviewBlock']> {
+    const final = claim.status === ClaimStatus.PENDING_TIER2;
+    if (!final && claim.status !== ClaimStatus.PENDING_TIER1 && claim.status !== ClaimStatus.RESUBMITTED) return undefined;
+    const isSuper = viewer.roles?.includes(Role.SUPER_ADMIN);
+    const isReviewer = isSuper || viewer.roles?.some(r => r === Role.BRANCH_ADMIN || r === Role.BRANCH_VERIFIER);
+    if (!isReviewer) return undefined;
+    if (claim.claimant_user_id === viewer.id) return 'OWN_CLAIM';
+    if (final && !isSuper) return 'SUPER_ADMIN_ONLY';
+    if (!isSuper && !this.hasBranchAuthority(viewer, branchId)) return 'OTHER_BRANCH';
+    try {
+      await this.validateFamilyRecusal(this.db as unknown as PoolClient, viewer, claim);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'CLOSE_FAMILY';
+      throw error;
+    }
+    return final && claim.tier1_reviewed_by === viewer.id ? 'FIRST_REVIEWER' : undefined;
   }
 
   private hasBranchAuthority(actor: AuthenticatedUser, branchId: unknown): boolean {

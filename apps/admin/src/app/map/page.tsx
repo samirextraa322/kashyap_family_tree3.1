@@ -24,6 +24,7 @@ import {
   Tabs,
   type TabItem,
 } from '../../components/ui';
+import { apiFetch } from '../../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 const empty = {
@@ -58,7 +59,7 @@ export default function HouseholdMapPage() {
 
   const request = useCallback(
     async (path: string, method = 'GET', body?: unknown) => {
-      const r = await fetch(`${API}/map${path}`, {
+      const r = await apiFetch(`${API}/map${path}`, {
         method,
         headers: {
           'Content-Type': 'application/json',

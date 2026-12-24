@@ -2,6 +2,18 @@ import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { API, login, headers } from './helpers/auth';
 
+/** Fill and confirm the portal's own dialog. */
+async function answer(page: import('@playwright/test').Page, reason: string) {
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByRole('textbox').fill(reason);
+  await dialog.getByRole('button').last().click();
+}
+async function answerReport(page: import('@playwright/test').Page, category: string, reason: string) {
+  await page.getByRole('dialog').last().getByRole('combobox').selectOption(category);
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Next' }).click();
+  await answer(page, reason);
+}
+
 test('Community publication, likes, comments and reports persist through authenticated browser workflows',async({page,browser})=>{
  test.setTimeout(120000);
  const reviewerContext=await browser.newContext({ extraHTTPHeaders: { Origin: `http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}` } });
@@ -84,25 +96,25 @@ test('Community publication, likes, comments and reports persist through authent
   await authorCard.getByRole('button',{name:/Send comment/}).click();
   await expect(authorCard.getByText('A fictional nested reply.',{exact:true})).toBeVisible();
   await expect(authorCard.getByText('Reply to: Persist this fictional reply.',{exact:true})).toBeVisible();
-  page.once('dialog',async dialog=>{page.once('dialog',d=>d.accept('Fictional comment case review request'));await dialog.accept('SPAM');});
   await authorCard.getByRole('button',{name:'Report comment: A fictional nested reply.',exact:true}).click();
+  await answerReport(page,'SPAM','Fictional comment case review request');
   await expect(page.getByRole('status')).toContainText('Comment report submitted');
   await reviewer.getByRole('tab',{name:/Feed/}).click();
   await reviewCard.getByText('Comment report cases',{exact:true}).click();
   await reviewCard.getByRole('button',{name:'Load latest comment cases'}).click();
   await expect(reviewCard).toContainText('Fictional comment case review request');
-  reviewer.once('dialog',d=>d.accept('Keep comment after independent review'));
   await reviewCard.getByRole('button',{name:'Keep comment',exact:true}).click();
+  await answer(reviewer,'Keep comment after independent review');
   await expect(reviewCard).toContainText('Kept');
-  page.once('dialog',async dialog=>{page.once('dialog',d=>d.accept('Fictional restoration review request'));await dialog.accept('OTHER');});
   await authorCard.getByRole('button',{name:'Report comment: A fictional nested reply.',exact:true}).click();
+  await answerReport(page,'OTHER','Fictional restoration review request');
   await expect(page.getByRole('status')).toContainText('Comment report submitted');
   await reviewCard.getByRole('button',{name:'Load latest comment cases'}).click();
-  reviewer.once('dialog',d=>d.accept('Remove before restoration review'));
   await reviewCard.getByRole('button',{name:'Remove reported comment',exact:true}).click();
+  await answer(reviewer,'Remove before restoration review');
   await expect(reviewCard.getByRole('button',{name:'Restore comment',exact:true})).toHaveCount(2);
-  reviewer.once('dialog',d=>d.accept('Correct removal after renewed review'));
   await reviewCard.getByRole('button',{name:'Restore comment',exact:true}).first().click();
+  await answer(reviewer,'Correct removal after renewed review');
   await expect(reviewCard.getByRole('button',{name:'Restore comment',exact:true})).toHaveCount(0);
 
 
@@ -115,8 +127,8 @@ test('Community publication, likes, comments and reports persist through authent
   await expect(authorCard).toContainText('50 loaded');
   await authorCard.getByRole('button',{name:'Older comments',exact:true}).click();
   await expect(authorCard).toContainText('53 loaded');
-  page.once('dialog',dialog=>dialog.accept('Remove the original fictional parent'));
   await authorCard.getByRole('button',{name:'Remove comment: Persist this fictional reply.',exact:true}).click();
+  await answer(page,'Remove the original fictional parent');
   await expect(page.getByRole('status')).toContainText('Comment removed.');
   await authorCard.getByRole('button',{name:'Older comments',exact:true}).click();
   await expect(authorCard).toContainText('52 loaded');
@@ -141,8 +153,8 @@ test('Community publication, likes, comments and reports persist through authent
   await expect(evidence).toContainText('Fictional report for a second moderation review.');
   await expect(evidence.getByRole('button',{name:'Older reports'})).toBeDisabled();
   await evidence.getByRole('button',{name:'Close report evidence'}).click();
-  reviewer.once('dialog',dialog=>dialog.accept('Escalate fictional case for central review.'));
   await reviewCard.getByRole('button',{name:/Escalate to central/}).click();
+  await answer(reviewer,'Escalate fictional case for central review.');
   await expect(reviewCard).toContainText('Escalated: awaiting independent central review.');
   await reviewCard.getByRole('button',{name:/Report evidence/}).click();
   await expect(evidence).toContainText('Escalate fictional case for central review.');

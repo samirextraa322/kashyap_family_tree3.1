@@ -29,17 +29,19 @@ import {
   type TabItem,
 } from '../../../components/ui';
 import { PersonInvitationPanel } from '../../../components/person-invitation-panel';
+import { useAsk } from '../../../components/confirm';
+import { RelativeDialog, type RelativeKind } from '../../../components/RelativeDialog';
 import {
   PersonDetailDto,
-  PersonSearchItemDto,
   Gender,
   LivingStatus,
-  ParentType,
-  SpouseStatus,
   Role,
 } from '@kashyap/contracts';
 
 const DEFAULT_LAST_NAME_NE = 'अधिकारी';
+
+const genderWord = (gender: Gender | undefined, male: string, female: string, neutral: string) =>
+  gender === Gender.MALE ? male : gender === Gender.FEMALE ? female : neutral;
 
 type PersonTab = 'overview' | 'family' | 'invitation' | 'history';
 
@@ -77,22 +79,9 @@ export default function PersonProfilePage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  const [showParentModal, setShowParentModal] = useState(false);
-  const [parentSearchQuery, setParentSearchQuery] = useState('');
-  const [parentSearchResults, setParentSearchResults] = useState<PersonSearchItemDto[]>([]);
-  const [selectedParentId, setSelectedParentId] = useState('');
-  const [parentType] = useState<ParentType>(ParentType.BIOLOGICAL);
-
-  const [showSpouseModal, setShowSpouseModal] = useState(false);
-  const [spouseSearchQuery, setSpouseSearchQuery] = useState('');
-  const [spouseSearchResults, setSpouseSearchResults] = useState<PersonSearchItemDto[]>([]);
-  const [selectedSpouseId, setSelectedSpouseId] = useState('');
-  const [spouseMarriageDateBs, setSpouseMarriageDateBs] = useState('');
-
-  const [showChildModal, setShowChildModal] = useState(false);
-  const [childSearchQuery, setChildSearchQuery] = useState('');
-  const [childSearchResults, setChildSearchResults] = useState<PersonSearchItemDto[]>([]);
-  const [selectedChildId, setSelectedChildId] = useState('');
+  const [addingRelative, setAddingRelative] = useState<RelativeKind | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const ask = useAsk();
 
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [archiveReason, setArchiveReason] = useState('');
@@ -136,8 +125,8 @@ export default function PersonProfilePage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !person) return;
-    if (!editForm.justificationReason.trim()) {
-      setEditError('Justification reason is required.');
+    if (editForm.justificationReason.trim().length < 10) {
+      setEditError('Say why you are making this change (at least 10 characters).');
       return;
     }
 
@@ -169,10 +158,19 @@ export default function PersonProfilePage() {
           ],
           gender: editForm.gender,
           livingStatus: editForm.livingStatus,
-          birthDateBs: editForm.birthDateBs || undefined,
-          deathDateBs: editForm.deathDateBs || undefined,
-          birthPlace: editForm.birthPlace || undefined,
-          moolGhar: editForm.moolGhar || undefined,
+          // A date is kept in BS, AD and year form; clearing the box clears all three.
+          ...(editForm.birthDateBs
+            ? { birthDateBs: editForm.birthDateBs }
+            : person.birthDateBs
+              ? { birthDateBs: null, birthDateAd: null, birthYearBs: null }
+              : {}),
+          ...(editForm.deathDateBs
+            ? { deathDateBs: editForm.deathDateBs }
+            : person.deathDateBs
+              ? { deathDateBs: null, deathDateAd: null, deathYearBs: null }
+              : {}),
+          birthPlace: editForm.birthPlace || (person.birthPlace ? '' : undefined),
+          moolGhar: editForm.moolGhar || (person.moolGhar ? '' : undefined),
           justificationReason: editForm.justificationReason.trim(),
           version: person.version || 1,
         },
@@ -190,111 +188,32 @@ export default function PersonProfilePage() {
   const handleArchive = async () => {
     if (!token || !person || !archiveReason.trim()) return;
     setArchiving(true);
-    setActionError(null);
+    setArchiveError(null);
     try {
       await ApiClient.archivePerson(person.id, { reason: archiveReason.trim() }, token);
       router.push('/people');
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Archive failed');
+      setArchiveError(err instanceof Error ? err.message : 'Archive failed');
       setArchiving(false);
     }
   };
 
-  const searchCandidateParents = async (q: string) => {
-    setParentSearchQuery(q);
-    if (q.trim().length >= 2) {
-      const res = await ApiClient.searchPersons({ query: q.trim(), limit: 5 }, token || undefined);
-      setParentSearchResults(res.items.filter((p) => p.id !== id));
-    }
-  };
-
-  const handleAddParent = async () => {
-    if (!token || !selectedParentId) return;
+  const handleRemoveLink = async (kind: 'parent' | 'spouse', otherId: string) => {
+    if (!token) return;
+    const sure = await ask({
+      title: `Remove this ${kind} link?`,
+      message: 'Both people stay in the records. Only the link between them is removed.',
+      confirmLabel: 'Remove link',
+      danger: true,
+    });
+    if (sure === null) return;
     setActionError(null);
     try {
-      await ApiClient.addParentLink(id, selectedParentId, parentType, token);
-      setShowParentModal(false);
-      setSelectedParentId('');
-      setParentSearchQuery('');
-      setParentSearchResults([]);
+      if (kind === 'parent') await ApiClient.removeParentLink(id, otherId, token);
+      else await ApiClient.removeSpouseLink(id, otherId, token);
       void fetchPerson();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Parent link failed');
-    }
-  };
-
-  const handleRemoveParent = async (parentId: string) => {
-    if (!token || !confirm('Are you sure you want to remove this parent relationship?')) return;
-    setActionError(null);
-    try {
-      await ApiClient.removeParentLink(id, parentId, token);
-      void fetchPerson();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Remove parent failed');
-    }
-  };
-
-  const searchCandidateSpouses = async (q: string) => {
-    setSpouseSearchQuery(q);
-    if (q.trim().length >= 2) {
-      const res = await ApiClient.searchPersons({ query: q.trim(), limit: 5 }, token || undefined);
-      setSpouseSearchResults(res.items.filter((p) => p.id !== id));
-    }
-  };
-
-  const handleAddSpouse = async () => {
-    if (!token || !selectedSpouseId) return;
-    setActionError(null);
-    try {
-      await ApiClient.addSpouseLink(
-        id,
-        selectedSpouseId,
-        SpouseStatus.CURRENT,
-        spouseMarriageDateBs || undefined,
-        token,
-      );
-      setShowSpouseModal(false);
-      setSelectedSpouseId('');
-      setSpouseSearchQuery('');
-      setSpouseSearchResults([]);
-      setSpouseMarriageDateBs('');
-      void fetchPerson();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Spouse link failed');
-    }
-  };
-
-  const handleRemoveSpouse = async (spouseId: string) => {
-    if (!token || !confirm('Are you sure you want to remove this spouse relationship?')) return;
-    setActionError(null);
-    try {
-      await ApiClient.removeSpouseLink(id, spouseId, token);
-      void fetchPerson();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Remove spouse failed');
-    }
-  };
-
-  const searchCandidateChildren = async (q: string) => {
-    setChildSearchQuery(q);
-    if (q.trim().length >= 2) {
-      const res = await ApiClient.searchPersons({ query: q.trim(), limit: 5 }, token || undefined);
-      setChildSearchResults(res.items.filter((p) => p.id !== id));
-    }
-  };
-
-  const handleAddChild = async () => {
-    if (!token || !selectedChildId) return;
-    setActionError(null);
-    try {
-      await ApiClient.addParentLink(selectedChildId, id, ParentType.BIOLOGICAL, token);
-      setShowChildModal(false);
-      setSelectedChildId('');
-      setChildSearchQuery('');
-      setChildSearchResults([]);
-      void fetchPerson();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Child link failed');
+      setActionError(err instanceof Error ? err.message : `Could not remove the ${kind}`);
     }
   };
 
@@ -513,7 +432,7 @@ export default function PersonProfilePage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <CardTitle>Parents ({person.parents.length})</CardTitle>
-              <Button variant="outline" size="sm" onClick={() => setShowParentModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => setAddingRelative('parent')}>
                 Add parent
               </Button>
             </CardHeader>
@@ -539,13 +458,13 @@ export default function PersonProfilePage() {
                           {p.person?.primaryNameNepali || 'Linked person'}
                         </Link>
                         <p className="text-xs text-slate-600">
-                          {p.person?.gender === Gender.MALE ? 'Father' : 'Mother'} ·{' '}
+                          {genderWord(p.person?.gender, 'Father', 'Mother', 'Parent')} ·{' '}
                           {formatEnumLabel(p.parentType)}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleRemoveParent(p.personId)}
+                        onClick={() => void handleRemoveLink('parent', p.personId)}
                         className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
                       >
                         Remove
@@ -560,7 +479,7 @@ export default function PersonProfilePage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <CardTitle>Spouses ({person.spouses.length})</CardTitle>
-              <Button variant="outline" size="sm" onClick={() => setShowSpouseModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => setAddingRelative('spouse')}>
                 Add spouse
               </Button>
             </CardHeader>
@@ -591,7 +510,7 @@ export default function PersonProfilePage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleRemoveSpouse(s.spousePersonId)}
+                        onClick={() => void handleRemoveLink('spouse', s.spousePersonId)}
                         className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
                       >
                         Remove
@@ -606,7 +525,7 @@ export default function PersonProfilePage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <CardTitle>Children ({person.children.length})</CardTitle>
-              <Button variant="outline" size="sm" onClick={() => setShowChildModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => setAddingRelative('child')}>
                 Add child
               </Button>
             </CardHeader>
@@ -632,7 +551,7 @@ export default function PersonProfilePage() {
                           {c.person?.primaryNameNepali || 'Linked child'}
                         </Link>
                         <p className="text-xs text-slate-600">
-                          {c.person?.gender === Gender.MALE ? 'Son' : 'Daughter'} ·{' '}
+                          {genderWord(c.person?.gender, 'Son', 'Daughter', 'Child')} ·{' '}
                           {formatEnumLabel(c.person?.livingStatus)}
                         </p>
                       </div>
@@ -822,7 +741,7 @@ export default function PersonProfilePage() {
           </div>
 
           <div className="border-t border-slate-100 pt-3">
-            <Field label="Justification reason" htmlFor="edit-justification" required>
+            <Field label="Why are you making this change?" htmlFor="edit-justification" required>
               <Textarea
                 id="edit-justification"
                 required
@@ -847,199 +766,18 @@ export default function PersonProfilePage() {
         </form>
       </Dialog>
 
-      {/* Parent Dialog */}
-      <Dialog
-        open={showParentModal}
-        onClose={() => setShowParentModal(false)}
-        title="Add parent"
-        variant="dialog"
-        size="sm"
-        isDirty={Boolean(parentSearchQuery.trim() || selectedParentId)}
-        footer={
-          <>
-            <Button size="sm" variant="outline" onClick={() => setShowParentModal(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => void handleAddParent()}
-              disabled={!selectedParentId}
-            >
-              Add parent
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label="Search by name" htmlFor="parent-search">
-            <Input
-              id="parent-search"
-              type="text"
-              placeholder="Search parent by name..."
-              value={parentSearchQuery}
-              onChange={(e) => void searchCandidateParents(e.target.value)}
-            />
-          </Field>
-          <div className="max-h-56 space-y-2 overflow-y-auto">
-            {parentSearchResults.map((p) => (
-              <label
-                key={p.id}
-                className={`block cursor-pointer rounded-lg border p-2.5 text-xs ${
-                  selectedParentId === p.id
-                    ? 'border-maroon-600 bg-maroon-50'
-                    : 'border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="parent"
-                  value={p.id}
-                  checked={selectedParentId === p.id}
-                  onChange={() => setSelectedParentId(p.id)}
-                  className="mr-2"
-                />
-                <span lang="ne" className="font-bold">
-                  {p.primaryNameNepali}
-                </span>{' '}
-                {p.primaryNameEnglish ? `(${p.primaryNameEnglish})` : ''}
-              </label>
-            ))}
-          </div>
-        </div>
-      </Dialog>
-
-      {/* Spouse Dialog */}
-      <Dialog
-        open={showSpouseModal}
-        onClose={() => setShowSpouseModal(false)}
-        title="Add spouse"
-        variant="dialog"
-        size="sm"
-        isDirty={Boolean(spouseSearchQuery.trim() || selectedSpouseId || spouseMarriageDateBs.trim())}
-        footer={
-          <>
-            <Button size="sm" variant="outline" onClick={() => setShowSpouseModal(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => void handleAddSpouse()}
-              disabled={!selectedSpouseId}
-            >
-              Add spouse
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label="Search by name" htmlFor="spouse-search">
-            <Input
-              id="spouse-search"
-              type="text"
-              placeholder="Search spouse by name..."
-              value={spouseSearchQuery}
-              onChange={(e) => void searchCandidateSpouses(e.target.value)}
-            />
-          </Field>
-          <div className="max-h-44 space-y-2 overflow-y-auto">
-            {spouseSearchResults.map((s) => (
-              <label
-                key={s.id}
-                className={`block cursor-pointer rounded-lg border p-2.5 text-xs ${
-                  selectedSpouseId === s.id
-                    ? 'border-maroon-600 bg-maroon-50'
-                    : 'border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="spouse"
-                  value={s.id}
-                  checked={selectedSpouseId === s.id}
-                  onChange={() => setSelectedSpouseId(s.id)}
-                  className="mr-2"
-                />
-                <span lang="ne" className="font-bold">
-                  {s.primaryNameNepali}
-                </span>
-              </label>
-            ))}
-          </div>
-          <Field label="Marriage date (BS)" htmlFor="spouse-marriage-bs">
-            <Input
-              id="spouse-marriage-bs"
-              type="text"
-              placeholder="YYYY-MM-DD"
-              value={spouseMarriageDateBs}
-              onChange={(e) => setSpouseMarriageDateBs(e.target.value)}
-            />
-          </Field>
-        </div>
-      </Dialog>
-
-      {/* Child Dialog */}
-      <Dialog
-        open={showChildModal}
-        onClose={() => setShowChildModal(false)}
-        title="Add child"
-        variant="dialog"
-        size="sm"
-        isDirty={Boolean(childSearchQuery.trim() || selectedChildId)}
-        footer={
-          <>
-            <Button size="sm" variant="outline" onClick={() => setShowChildModal(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => void handleAddChild()}
-              disabled={!selectedChildId}
-            >
-              Add child
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label="Search by name" htmlFor="child-search">
-            <Input
-              id="child-search"
-              type="text"
-              placeholder="Search child by name..."
-              value={childSearchQuery}
-              onChange={(e) => void searchCandidateChildren(e.target.value)}
-            />
-          </Field>
-          <div className="max-h-56 space-y-2 overflow-y-auto">
-            {childSearchResults.map((c) => (
-              <label
-                key={c.id}
-                className={`block cursor-pointer rounded-lg border p-2.5 text-xs ${
-                  selectedChildId === c.id
-                    ? 'border-maroon-600 bg-maroon-50'
-                    : 'border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="child"
-                  value={c.id}
-                  checked={selectedChildId === c.id}
-                  onChange={() => setSelectedChildId(c.id)}
-                  className="mr-2"
-                />
-                <span lang="ne" className="font-bold">
-                  {c.primaryNameNepali}
-                </span>{' '}
-                {c.primaryNameEnglish ? `(${c.primaryNameEnglish})` : ''}
-              </label>
-            ))}
-          </div>
-        </div>
-      </Dialog>
+      {addingRelative && token && (
+        <RelativeDialog
+          kind={addingRelative}
+          person={person}
+          token={token}
+          onClose={() => setAddingRelative(null)}
+          onDone={() => {
+            setAddingRelative(null);
+            void fetchPerson();
+          }}
+        />
+      )}
 
       {/* Archive Dialog */}
       <Dialog
@@ -1066,6 +804,11 @@ export default function PersonProfilePage() {
           </>
         }
       >
+        {archiveError && (
+          <Alert variant="error" className="mb-3">
+            {archiveError}
+          </Alert>
+        )}
         <Field label="Reason for archiving" htmlFor="archive-reason" required>
           <Textarea
             id="archive-reason"
