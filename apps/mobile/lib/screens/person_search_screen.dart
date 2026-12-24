@@ -68,7 +68,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   String? _error;
   int _searchVersion = 0;
   AppTab _tab = AppTab.home;
-  bool _menuOpen = false;
+  final _menuOpen = ValueNotifier(false);
   final _scaffold = GlobalKey<ScaffoldState>();
   int _unread = 0;
   int _unreadSession = -1;
@@ -242,6 +242,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   @override
   void dispose() {
+    _menuOpen.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     _searchController.dispose();
@@ -392,9 +393,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     final chooser = _tab == AppTab.tree && _treeId == null;
     // Back closes the menu, then returns to Home, and leaves the app only from
     // there.
-    return PopScope(
+    return ValueListenableBuilder(
+      valueListenable: _menuOpen,
+      builder: (context, menuOpen, page) => PopScope(
       // Android asks beforehand whether Back may leave, so an open menu counts.
-      canPop: !_menuOpen && (_tab == AppTab.home || !_shows(AppTab.home)),
+      canPop: !menuOpen && (_tab == AppTab.home || !_shows(AppTab.home)),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final scaffold = _scaffold.currentState;
@@ -404,6 +407,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           _selectTab(AppTab.home);
         }
       },
+      child: page!,
+      ),
       child: Scaffold(
       key: _scaffold,
       appBar: chooser
@@ -417,7 +422,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           : null,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
-      onDrawerChanged: (open) => setState(() => _menuOpen = open),
+      onDrawerChanged: (open) => _menuOpen.value = open,
       drawer: AppMenu(
           api: widget.apiService,
           selectedPerson: _selectedPerson,
