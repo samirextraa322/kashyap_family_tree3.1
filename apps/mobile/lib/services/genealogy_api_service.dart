@@ -923,6 +923,36 @@ class GenealogyApiService {
     }
   }
 
+  Future<Map<String, dynamic>?> getNotificationDeliveryTarget(
+    String deliveryId, {
+    int? boundSessionGeneration,
+    String? boundAccountId,
+  }) async {
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      caseSensitive: false,
+    ).hasMatch(deliveryId)) {
+      return null;
+    }
+    final response = await _send(
+      'GET',
+      Uri.parse('$baseUrl/notifications/deliveries/$deliveryId/target'),
+      boundAccountId: boundAccountId,
+      boundSessionGeneration: boundSessionGeneration,
+    );
+    if (boundSessionGeneration != null &&
+        boundSessionGeneration != _sessionGeneration) {
+      throw StateError('Session changed during request');
+    }
+    if (boundAccountId != null && chatAccountId != boundAccountId) {
+      throw StateError('Request session changed');
+    }
+    final decoded = _decodeJson(response);
+    return decoded is Map<String, dynamic>
+        ? decoded
+        : (decoded is Map ? Map<String, dynamic>.from(decoded) : null);
+  }
+
   Future<dynamic> registerPushToken(String token, {String? platform}) {
     final resolved = platform ?? (defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID');
     if (!RegExp(r'^[A-Za-z0-9_:.-]{16,500}$').hasMatch(token) || !['ANDROID', 'IOS'].contains(resolved)) {

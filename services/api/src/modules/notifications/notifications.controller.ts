@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -25,6 +25,12 @@ export class NotificationsController {
   }
   @Post(':id/unread') unread(@CurrentUser() user:AuthenticatedUser,@Param('id') id:string) {
     return this.inbox.markUnread(user.id,id);
+  }
+  /** Exact in-app destination for a push delivery owned by this account; never exposes names or text. */
+  @Get('deliveries/:deliveryId/target')
+  @Header('Cache-Control', 'private, no-store')
+  target(@CurrentUser() user:AuthenticatedUser,@Param('deliveryId') deliveryId:string) {
+    return this.inbox.resolveDeliveryTarget(user.id,deliveryId);
   }
   /** NTF-09: `:intentId` is the opaque deliveryId carried in the push data payload. Body is optional. */
   @Post(':intentId/received')

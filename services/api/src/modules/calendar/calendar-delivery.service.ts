@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
@@ -108,14 +109,16 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       newValue:{eventVersion:event.version,response,invitedPersonId,proxyBy:actorId}},client);
   }
 
-  async reschedule(event:any,client:any,publicationOutboxId?:string,now?:Date){
-    await client.query("UPDATE calendar_event_reminders SET status='CANCELLED' WHERE event_id=$1 AND status='PENDING'",[event.id]);
-    await client.query("UPDATE calendar_event_day_reminders SET status='CANCELLED' WHERE event_id=$1 AND status='PENDING'",[event.id]);
+  async reschedule(event:any,client:any,publicationOutboxId?:string,now?:Date,isNewEvent=false){
+    if(!isNewEvent){
+      await client.query("UPDATE calendar_event_reminders SET status='CANCELLED' WHERE event_id=$1 AND status='PENDING'",[event.id]);
+      await client.query("UPDATE calendar_event_day_reminders SET status='CANCELLED' WHERE event_id=$1 AND status='PENDING'",[event.id]);
+    }
     if(event.lifecycle_state==='ACTIVE'&&event.starts_at){
-      await this.scheduleEventDay(event,client,undefined,now,Boolean(publicationOutboxId));
+      const scheduled=await this.scheduleEventDay(event,client,undefined,now,Boolean(publicationOutboxId));
       // Same-day publication (including 07:30 NPT before 08:00) emits both inbox intents
       // together and coalesces the reminder push into the publication push.
-      if(publicationOutboxId)await this.emitEventDayForEvent(event,client,publicationOutboxId,now);
+      if(publicationOutboxId&&(!isNewEvent||scheduled.dueNow))await this.emitEventDayForEvent(event,client,publicationOutboxId,now);
     }
     if(event.lifecycle_state!=='ACTIVE'||!event.starts_at||!event.reminder_offsets?.length)return;
     await client.query(`INSERT INTO calendar_event_reminders(event_id,event_version,recipient_user_id,offset_minutes,due_at)
@@ -129,11 +132,11 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       ON CONFLICT(event_id,event_version,recipient_user_id,offset_minutes) DO NOTHING`,[event.id,this.nowParam(now)]);
   }
 
-  async scheduleEventDay(event:any,client:any,onlyUser?:string,now?:Date,allowSameDayPublication=false){
-    if(event.lifecycle_state!=='ACTIVE'||!event.starts_at||event.recurrence_rule_id)return;
+  async scheduleEventDay(event:any,client:any,onlyUser?:string,now?:Date,allowSameDayPublication=false):Promise<{dueNow:boolean}>{
+    if(event.lifecycle_state!=='ACTIVE'||!event.starts_at||event.recurrence_rule_id)return {dueNow:false};
     const edges=this.reminderEdgesEnabled;
     const ref=this.nowParam(now);
-    await client.query(`INSERT INTO calendar_event_day_reminders(event_id,event_version,recipient_user_id,local_date,due_at,reminder_kind)
+    const res=await client.query(`INSERT INTO calendar_event_day_reminders(event_id,event_version,recipient_user_id,local_date,due_at,reminder_kind)
       SELECT
         e.id,
         e.version,
@@ -176,39 +179,101 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         due_at=EXCLUDED.due_at,
         reminder_kind=EXCLUDED.reminder_kind,
         status='PENDING'
-        WHERE calendar_event_day_reminders.status='CANCELLED'`,[event.id,onlyUser??null,edges,ref,allowSameDayPublication]);
+        WHERE calendar_event_day_reminders.status='CANCELLED'
+      RETURNING (
+        due_at<=COALESCE($4::timestamptz,NOW())
+        OR ($5::boolean=TRUE AND reminder_kind='EVENT_DAY' AND local_date=(COALESCE($4::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date)
+      ) AS due_now`,[event.id,onlyUser??null,edges,ref,allowSameDayPublication]);
+    return {dueNow:res.rows.some((r:{due_now:boolean})=>r.due_now)};
   }
 
   private async emitEventDayForEvent(event:any,client:any,publicationOutboxId?:string,now?:Date):Promise<number>{
     if(event.audience_stale_since)return 0;
     const ref=this.nowParam(now);
-    const jobs=(await client.query(`SELECT *,local_date::text AS local_date FROM calendar_event_day_reminders
+    interface EventDayJobRow { id: string; recipient_user_id: string; event_version: number; local_date: string; reminder_kind: string | null; due_at: Date | string }
+    interface EligibleEventDayRow { id: string; recipient_user_id: string; reminder_kind: string }
+    const jobs: EventDayJobRow[]=(await client.query(`SELECT *,local_date::text AS local_date FROM calendar_event_day_reminders
       WHERE event_id=$1 AND status='PENDING'
         AND (due_at<=COALESCE($2::timestamptz,NOW())
           OR ($3::boolean=TRUE AND reminder_kind='EVENT_DAY' AND local_date=(COALESCE($2::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date))
       ORDER BY id FOR UPDATE`,[event.id,ref,Boolean(publicationOutboxId)])).rows;
-    let emitted=0;
-    for(const job of jobs){
-      const eligible=(await client.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=$2
-        WHERE e.id=$1 AND e.version=$3 AND e.lifecycle_state='ACTIVE' AND ${eventVisibility()}
-          AND (
-            ($6::text='EVENING_BEFORE' AND e.starts_at>COALESCE($5::timestamptz,NOW())
-              AND (COALESCE($5::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date>=($7::timestamptz AT TIME ZONE 'Asia/Kathmandu')::date)
-            OR ($6::text<>'EVENING_BEFORE' AND (COALESCE($5::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date=$4::date
-              AND (COALESCE(e.provenance->>'source','')='SOLAR_BS' OR e.starts_at>COALESCE($5::timestamptz,NOW())))
-          )
-          AND (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id
-            AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED'
-            AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))`,
-        [event.id,job.recipient_user_id,job.event_version,job.local_date,ref,job.reminder_kind??'EVENT_DAY',job.due_at])).rows.length;
-      if(!eligible){await client.query("UPDATE calendar_event_day_reminders SET status='SKIPPED' WHERE id=$1",[job.id]);continue;}
-      const outbox=await this.recordNotice(event,'CALENDAR_EVENT_DAY_REMINDER',event.host_user_id,client,job.recipient_user_id,
-        {reminderKind:job.reminder_kind??'EVENT_DAY'});
-      if(publicationOutboxId)await client.query(`UPDATE calendar_notification_recipients nr SET suppress_push=TRUE WHERE nr.outbox_id=$1
-        AND EXISTS(SELECT 1 FROM calendar_notification_recipients publication WHERE publication.outbox_id=$2 AND publication.user_id=nr.user_id)`,[outbox,publicationOutboxId]);
-      await client.query("UPDATE calendar_event_day_reminders SET status='EMITTED',outbox_id=$2 WHERE id=$1",[job.id,outbox]);emitted++;
+    if(!jobs.length)return 0;
+    // Check eligibility for all locked jobs in one query, then emit in batched statements.
+    const eligibleRows: EligibleEventDayRow[]=(await client.query(`WITH j AS (
+      SELECT * FROM UNNEST($2::uuid[],$3::uuid[],$4::int[],$5::date[],$6::text[],$7::timestamptz[])
+        AS t(job_id,recipient_user_id,event_version,local_date,reminder_kind,due_at)
+    )
+    SELECT j.job_id AS id,j.recipient_user_id,j.reminder_kind
+    FROM j
+    JOIN calendar_events e ON e.id=$1 AND e.version=j.event_version AND e.lifecycle_state='ACTIVE'
+    JOIN user_accounts u ON u.id=j.recipient_user_id
+    WHERE ${eventVisibility()}
+      AND (
+        (j.reminder_kind='EVENING_BEFORE' AND e.starts_at>COALESCE($8::timestamptz,NOW())
+          AND (COALESCE($8::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date>=(j.due_at AT TIME ZONE 'Asia/Kathmandu')::date)
+        OR (j.reminder_kind<>'EVENING_BEFORE' AND (COALESCE($8::timestamptz,NOW()) AT TIME ZONE 'Asia/Kathmandu')::date=j.local_date
+          AND (COALESCE(e.provenance->>'source','')='SOLAR_BS' OR e.starts_at>COALESCE($8::timestamptz,NOW())))
+      )
+      AND (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id
+        AND i.revoked_at IS NULL AND i.rsvp_status<>'DECLINED'
+        AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))`,
+      [event.id,
+        jobs.map(j=>j.id),
+        jobs.map(j=>j.recipient_user_id),
+        jobs.map(j=>j.event_version),
+        jobs.map(j=>j.local_date),
+        jobs.map(j=>j.reminder_kind??'EVENT_DAY'),
+        jobs.map(j=>j.due_at),
+        ref])).rows;
+    const eligibleIds=new Set(eligibleRows.map(r=>r.id));
+    const skippedIds=jobs.filter(j=>!eligibleIds.has(j.id)).map(j=>j.id);
+    if(skippedIds.length){
+      await client.query("UPDATE calendar_event_day_reminders SET status='SKIPPED' WHERE id=ANY($1::uuid[])",[skippedIds]);
     }
-    return emitted;
+    if(!eligibleRows.length)return 0;
+    const jobIds=eligibleRows.map(r=>r.id);
+    const recipientIds=eligibleRows.map(r=>r.recipient_user_id);
+    let outboxIds:string[];
+    if(eligibleRows.length===1){
+      const single=eligibleRows[0];
+      const outbox=await this.recordNotice(event,'CALENDAR_EVENT_DAY_REMINDER',event.host_user_id,client,single.recipient_user_id,
+        {reminderKind:single.reminder_kind});
+      outboxIds=[outbox];
+      if(publicationOutboxId){
+        await client.query(`UPDATE calendar_notification_recipients nr SET suppress_push=TRUE WHERE nr.outbox_id=$1
+          AND EXISTS(SELECT 1 FROM calendar_notification_recipients publication WHERE publication.outbox_id=$2 AND publication.user_id=nr.user_id)`,[outbox,publicationOutboxId]);
+      }
+    }else{
+      outboxIds=eligibleRows.map(()=>randomUUID());
+      const payloads=eligibleRows.map(r=>JSON.stringify({eventVersion:event.version,lifecycleState:event.lifecycle_state,reminderKind:r.reminder_kind}));
+      await client.query(
+        `INSERT INTO audit_outbox(id,action,entity_type,entity_id,actor_id,new_value,status)
+         SELECT t.outbox_id,'CALENDAR_EVENT_DAY_REMINDER','CALENDAR_EVENT',$2,$3,t.new_value::jsonb,'PENDING'
+         FROM UNNEST($1::uuid[],$4::text[]) AS t(outbox_id,new_value)`,
+        [outboxIds,event.id,event.host_user_id,payloads],
+      );
+      await client.query(
+        `INSERT INTO calendar_notification_recipients(outbox_id,user_id,event_id,event_version,suppress_push)
+         SELECT t.outbox_id,u.id,e.id,e.version,
+           ($4::uuid IS NOT NULL AND EXISTS(
+             SELECT 1 FROM calendar_notification_recipients pub
+             WHERE pub.outbox_id=$4 AND pub.user_id=u.id
+           ))
+         FROM UNNEST($1::uuid[],$2::uuid[]) AS t(outbox_id,user_id)
+         JOIN calendar_events e ON e.id=$3
+         JOIN user_accounts u ON u.id=t.user_id
+         WHERE ${eventVisibility()}
+         ON CONFLICT DO NOTHING`,
+        [outboxIds,recipientIds,event.id,publicationOutboxId??null],
+      );
+    }
+    await client.query(
+      `UPDATE calendar_event_day_reminders r SET status='EMITTED',outbox_id=v.outbox_id
+       FROM UNNEST($1::uuid[],$2::uuid[]) AS v(job_id,outbox_id)
+       WHERE r.id=v.job_id`,
+      [jobIds,outboxIds],
+    );
+    return eligibleRows.length;
   }
 
   /** E4-6: late-claimer reminder rows are created in their own short transaction, never inside the
