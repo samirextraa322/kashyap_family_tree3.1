@@ -266,8 +266,8 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     Widget choice(String key, String label, bool picked, VoidCallback pick) =>
         ChoiceChip(
             key: Key(key),
-            // A chip keeps one line by default, which cuts long words off.
-            label: Text(label, softWrap: true, maxLines: 3),
+            // A chip keeps one line; long words shrink a little instead of being cut.
+            label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
             selected: picked,
             onSelected: _busy ? null : (_) => setState(pick));
     return Scaffold(
