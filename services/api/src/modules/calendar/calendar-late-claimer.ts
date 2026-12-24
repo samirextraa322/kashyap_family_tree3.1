@@ -118,7 +118,11 @@ export async function syncLateClaimerCalendarInboxWithVisibility(
          AND NOT EXISTS (
            SELECT 1
            FROM calendar_notification_recipients existing_nr
-           WHERE existing_nr.outbox_id = o.id AND existing_nr.user_id = a.id
+           JOIN audit_outbox told ON told.id = existing_nr.outbox_id
+           -- Told of this version already, by any announcement (a guest added later has their own).
+           WHERE existing_nr.event_id = e.id AND existing_nr.event_version = e.version
+             AND existing_nr.user_id = a.id
+             AND told.action IN ('CALENDAR_EVENT_CREATED', 'CALENDAR_EVENT_UPDATED')
          )
        ORDER BY e.id, (o.action = 'CALENDAR_EVENT_CREATED') DESC, o.created_at DESC, o.id DESC
      ),
