@@ -119,6 +119,14 @@ export class ApiClient {
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Cultural content request failed');return data;
   }
 
+  /** A story picture. Null while the server is still preparing it. */
+  static async culturalPicture(documentId:string,token:string):Promise<Blob|null>{
+    const response=await apiFetch(`${API_BASE}/cultural/content/documents/${documentId}/picture`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
+    if(response.status===503)return null;
+    if(!response.ok)throw new Error('The picture could not be loaded');
+    return response.blob();
+  }
+
   static async profilePhoto(path:string,token:string,method='GET',body?:unknown):Promise<any> {
     const response=await apiFetch(`${API_BASE}/profile${path}`,{method,headers:this.getHeaders(token),credentials:'include',cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Photo request failed');return data;

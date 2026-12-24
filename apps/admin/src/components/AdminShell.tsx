@@ -90,7 +90,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Messages', href: '/chat', icon: MessageSquare },
       { label: 'Notices', href: '/broadcasts', icon: Megaphone },
       { label: 'Calendar', href: '/calendar', icon: Calendar },
-      { label: 'Culture', href: '/cultural', icon: BookOpen },
+      { label: 'Culture stories', href: '/cultural', icon: BookOpen },
       { label: 'Household map', href: '/map', icon: MapPin, countKey: 'locations' },
       { label: 'Following', href: '/follows', icon: HeartHandshake },
     ],

@@ -318,12 +318,9 @@ export class CulturalContentService {
       const writer = !!me?.ready && isWriter(me.roles);
       const waiting = WAITING.includes(latest.state);
       const refusal = waiting ? await this.checkRefusal(c, d, latest, u) : null;
-      const note = (await c.query<{ reason: string }>(
-        `SELECT reason FROM cultural_revision_events WHERE document_id=$1 AND action IN ('RETURN','SUBMIT')
+      const lastMove = (await c.query<{ action: string; reason: string }>(
+        `SELECT action, reason FROM cultural_revision_events WHERE document_id=$1 AND action IN ('RETURN','SUBMIT')
          ORDER BY sequence DESC LIMIT 1`, [id])).rows[0];
-      const returned = latest.state === 'DRAFT' && (await c.query<{ action: string }>(
-        `SELECT action FROM cultural_revision_events WHERE document_id=$1 AND action IN ('RETURN','SUBMIT')
-         ORDER BY sequence DESC LIMIT 1`, [id])).rows[0]?.action === 'RETURN';
       const chosen = d.designated_approver_id ? (await c.query<{ name: string | null }>(
         `SELECT p.primary_name_nepali AS name FROM user_accounts u LEFT JOIN persons p ON p.id=u.person_id WHERE u.id=$1`,
         [d.designated_approver_id])).rows[0] : undefined;
@@ -332,7 +329,7 @@ export class CulturalContentService {
         version: d.version,
         publishedRevision: d.published_revision,
         revision: latest,
-        sentBackNote: returned ? note?.reason ?? null : null,
+        sentBackNote: latest.state === 'DRAFT' && lastMove?.action === 'RETURN' ? lastMove.reason : null,
         chosenChecker: d.designated_approver_id ? chosen?.name ?? 'A chosen member' : null,
         can: {
           edit: writer && !waiting,

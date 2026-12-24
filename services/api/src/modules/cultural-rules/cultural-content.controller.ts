@@ -7,7 +7,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 
 const PRIVATE = 'private, no-store';
-type Body_ = Record<string, unknown>;
+type Fields = Record<string, unknown>;
 
 function send(res: Response, file: { buffer: Buffer; mimeType: string }) {
   res.setHeader('Content-Type', file.mimeType);
@@ -35,25 +35,25 @@ export class CulturalContentController {
   @Get('documents') @Header('Cache-Control', PRIVATE) list(@CurrentUser() u: AuthenticatedUser, @Query('tab') tab?: string, @Query('page') page?: string) {
     return this.service.list(u, tab, page);
   }
-  @Post('documents') create(@CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.service.create(u, b); }
+  @Post('documents') create(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.create(u, b); }
   @Get('documents/:id') @Header('Cache-Control', PRIVATE) detail(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser) { return this.service.detail(id, u); }
-  @Post('documents/:id/revisions') revise(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.service.revise(id, u, b); }
-  @Post('documents/:id/approver') designate(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.service.designate(id, u, b); }
-  @Post('documents/:id/transition') transition(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.service.transition(id, u, b); }
+  @Post('documents/:id/revisions') revise(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.revise(id, u, b); }
+  @Post('documents/:id/approver') designate(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.designate(id, u, b); }
+  @Post('documents/:id/transition') transition(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.transition(id, u, b); }
   @Get('documents/:id/history') @Header('Cache-Control', PRIVATE) history(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Query('before') before?: string) {
     return this.service.history(id, u, before);
   }
   @Get('documents/:id/events') @Header('Cache-Control', PRIVATE) events(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Query('before') before?: string) {
     return this.service.events(id, u, before);
   }
-  @Post('pictures') upload(@CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.pictures.upload(u, b); }
+  @Post('pictures') upload(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.pictures.upload(u, b); }
   @Get('documents/:id/picture') async draftPicture(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Query('variant') variant: string, @Res() res: Response) {
     send(res, await this.pictures.draftPicture(id, u, variant));
   }
 
   @Get('questions/this-week') @Header('Cache-Control', PRIVATE) thisWeek() { return this.questions.thisWeek(); }
   @Get('questions') @Header('Cache-Control', PRIVATE) allQuestions(@CurrentUser() u: AuthenticatedUser) { return this.questions.list(u); }
-  @Post('questions') addQuestion(@CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.questions.add(u, b); }
-  @Post('questions/:id') editQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.questions.edit(id, u, b); }
-  @Post('questions/:id/move') moveQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Body_) { return this.questions.move(id, u, b); }
+  @Post('questions') addQuestion(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.add(u, b); }
+  @Post('questions/:id') editQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.edit(id, u, b); }
+  @Post('questions/:id/move') moveQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.move(id, u, b); }
 }
