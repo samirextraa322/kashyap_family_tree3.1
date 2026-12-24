@@ -48,9 +48,12 @@ class QueuedChatMessage {
     }
     return row;
   }
+  /// A server that keeps refusing to take one message (not just being away,
+  /// which answers 502 or 504 or nothing) will not get better by itself.
+  static const maxServerFailures = 5;
   QueuedChatMessage failed(int attempts, int next, int? status, bool retryable) => QueuedChatMessage(
     id:id,conversationId:conversationId,content:content,createdAt:createdAt,attempts:attempts,
-    nextAttemptAt:next,state:retryable?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId);
+    nextAttemptAt:next,state:retryable&&!(status!=null&&status>=500&&status!=502&&status!=504&&attempts>=maxServerFailures)?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId);
   QueuedChatMessage retry() => QueuedChatMessage(id:id,conversationId:conversationId,content:content,createdAt:createdAt,attachment:attachment,replyToMessageId:replyToMessageId);
 }
 bool _validAttachment(Map<String,String>? value){
@@ -130,6 +133,10 @@ class ChatOutbox {
     final rows=await _read(owner);
     if(id==_inFlight){throw StateError('Message is sending');}
     final index=rows.indexWhere((r)=>r.id==id);if(index<0){throw StateError('Queued message not found');}
+    // A message waiting behind another can only go once that one does.
+    for(var i=0;i<index;i++){
+      if(rows[i].conversationId==rows[index].conversationId&&rows[i].state=='queued'&&rows[i].id!=_inFlight){rows[i]=rows[i].retry();}
+    }
     rows[index]=rows[index].retry();await _save(owner,rows,generation);_notify();
   });
   Future<void> discard(String id) => _locked(() async {
@@ -164,7 +171,9 @@ class ChatOutbox {
         final rows=await _read(owner),blocked=<String>{};
         for(final item in rows){
           if(blocked.contains(item.conversationId)){continue;}
-          if(item.state=='failed'||item.nextAttemptAt>now()){blocked.add(item.conversationId);continue;}
+          // One that needs the member is stepped over; one still waiting keeps its place.
+          if(item.state=='failed'){continue;}
+          if(item.nextAttemptAt>now()){blocked.add(item.conversationId);continue;}
           _inFlight=item.id;return item;
         }
         return null;

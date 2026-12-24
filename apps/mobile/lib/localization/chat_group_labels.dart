@@ -58,7 +58,14 @@ Map<String, String> chatReceiptLabels({bool nepali = false}) =>
 
 const _chatOutboxLabelsNe = <String, String>{
   'queued': 'पठाउन बाँकी',
-  'failed': 'पठाउन सकिएन; जाँच गर्नुहोस्',
+  'waiting': 'अझै पठाइएको छैन। फेरि प्रयास हुँदैछ।',
+  'behind': 'माथिको सन्देश पछि जान्छ।',
+  'failed': 'पठाउन सकिएन।',
+  'refused': 'सर्भरले यो सन्देश स्वीकार गरेन।',
+  'notAllowed': 'यहाँ अब सन्देश पठाउन मिल्दैन।',
+  'server': 'सर्भरले यो सन्देश लिन सकेन।',
+  'again': 'फेरि पठाउनुहोस्',
+  'removeShort': 'हटाउनुहोस्',
   'retry': 'पुनः प्रयास',
   'discard': 'हटाउनुहोस्',
   'confirmDiscard': 'पठाउन बाँकी सन्देश हटाउने?',
@@ -68,7 +75,14 @@ const _chatOutboxLabelsNe = <String, String>{
 
 const _chatOutboxLabelsEn = <String, String>{
   'queued': 'Queued for sending',
-  'failed': 'Sending stopped; review or discard',
+  'waiting': 'Not sent yet. Trying again.',
+  'behind': 'Waiting for the message above.',
+  'failed': 'Not sent.',
+  'refused': 'Not sent. This message was not accepted.',
+  'notAllowed': 'Not sent. You can no longer send messages here.',
+  'server': 'Not sent. The server could not take this message.',
+  'again': 'Retry',
+  'removeShort': 'Remove',
   'retry': 'Retry queued message',
   'discard': 'Discard queued message',
   'confirmDiscard': 'Discard queued message?',

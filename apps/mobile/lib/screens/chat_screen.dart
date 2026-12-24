@@ -1761,8 +1761,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     Map<String, String> outboxLabels,
   ) {
     final failed = row.state == 'failed';
-    final statusText =
-        failed ? outboxLabels['failed']! : outboxLabels['queued']!;
+    final behind = !failed && _pending
+        .takeWhile((other) => other.id != row.id)
+        .any((other) => other.state != 'failed' && other.attempts > 0);
+    final status = row.failureStatus;
+    final statusText = outboxLabels[failed
+        ? switch (status) {
+            400 || 409 || 413 => 'refused',
+            403 || 404 => 'notAllowed',
+            _ => status != null && status >= 500 ? 'server' : 'failed',
+          }
+        : behind
+            ? 'behind'
+            : row.attempts > 0
+                ? 'waiting'
+                : 'queued']!;
     return Padding(
       key: ValueKey('queued-${row.id}'),
       padding: const EdgeInsets.only(bottom: 8),
@@ -1840,24 +1853,44 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                           ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: outboxLabels['retry'],
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => _queuedAction(row, false),
-                    icon: Icon(Icons.refresh,
-                        size: 20, color: context.colors.text),
-                  ),
-                  IconButton(
-                    tooltip: outboxLabels['discard'],
-                    constraints:
-                        const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => _queuedAction(row, true),
-                    icon: Icon(Icons.close,
-                        size: 20, color: context.colors.muted),
-                  ),
+                  if (!failed) ...[
+                    IconButton(
+                      tooltip: outboxLabels['retry'],
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => _queuedAction(row, false),
+                      icon: Icon(Icons.refresh,
+                          size: 20, color: context.colors.text),
+                    ),
+                    IconButton(
+                      tooltip: outboxLabels['discard'],
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => _queuedAction(row, true),
+                      icon: Icon(Icons.close,
+                          size: 20, color: context.colors.muted),
+                    ),
+                  ],
                 ],
               ),
+              if (failed)
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      key: ValueKey('queued-retry-${row.id}'),
+                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                      onPressed: () => _queuedAction(row, false),
+                      child: Text(outboxLabels['again']!),
+                    ),
+                    TextButton(
+                      key: ValueKey('queued-remove-${row.id}'),
+                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                      onPressed: () => _queuedAction(row, true),
+                      child: Text(outboxLabels['removeShort']!),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),

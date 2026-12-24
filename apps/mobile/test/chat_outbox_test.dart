@@ -55,6 +55,28 @@ void main(){
    await queue.retry(row.id);await queue.pump();expect(sent,2);expect((await queue.list()).single.id,row.id);queue.dispose();
   }
  });
+ test('a message the server keeps refusing is stepped over and later ones go in order',() async {
+  var clock=1000;final sent=<String>[];
+  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fixture-api',currentOwner:()=> 'owner',now:()=>clock,send:(row,owner)async{if(row.content=='Voice'){throw const ChatSendFailure(503);}sent.add(row.content);});addTearDown(queue.dispose);
+  await queue.enqueue(conversation,'Voice');await queue.enqueue(conversation,'Second');await queue.enqueue(conversation,'Third');
+  for(var i=0;i<QueuedChatMessage.maxServerFailures;i++){await queue.pump();clock+=61000;}
+  await queue.pump();
+  expect(sent,['Second','Third']);expect((await queue.list()).single.state,'failed');
+ });
+ test('a failed message does not hold back the next one, and a server that is away keeps every message waiting',() async {
+  var clock=1000;final sent=<String>[];var away=true;
+  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fixture-api',currentOwner:()=> 'owner',now:()=>clock,send:(row,owner)async{if(row.content=='Refused'){throw const ChatSendFailure(403);}if(away){throw const ChatSendFailure(502);}sent.add(row.content);});addTearDown(queue.dispose);
+  await queue.enqueue(conversation,'Refused');await queue.enqueue(conversation,'First');await queue.enqueue(conversation,'Second');
+  for(var i=0;i<8;i++){await queue.pump();clock+=61000;}
+  expect(sent,isEmpty);expect((await queue.list()).map((r)=>r.state),['failed','queued','queued']);
+  away=false;await queue.pump();expect(sent,['First','Second']);
+ });
+ test('retrying a message that waits behind another sends both now',() async {
+  var fail=true;final sent=<String>[];
+  final queue=ChatOutbox(store:MemoryChatOutboxStore(),server:'fixture-api',currentOwner:()=> 'owner',now:()=>1000,send:(row,owner)async{if(fail){throw const ChatSendFailure(503);}sent.add(row.content);});addTearDown(queue.dispose);
+  await queue.enqueue(conversation,'First');final second=await queue.enqueue(conversation,'Second');await queue.pump();
+  fail=false;await queue.retry(second.id);await queue.pump();expect(sent,['First','Second']);
+ });
  test('account and API-server changes cannot replay another scope even if deletion fails',() async {
   final store=MemoryChatOutboxStore();var owner='first';var sent=0;
   final queue=ChatOutbox(store:store,server:'one-api',currentOwner:()=>owner,send:(row,owner)async{sent++;});addTearDown(queue.dispose);
