@@ -161,7 +161,11 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     try {
       final events = await widget.apiService.getCalendarEvents();
       if (epoch == _epoch && checkCalendarSession()) { setState(() {
-        _events = events;
+        // What is still to come first; finished events after it.
+        _events = [
+          ...events.where((e) => e is! Map || !calendarEventIsOver(e)),
+          ...events.where((e) => e is Map && calendarEventIsOver(e)),
+        ];
         _blockedEdits.clear();
       }); }
     } catch (_) {

@@ -475,12 +475,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             Text(
                               personId == null
                                   ? copy(
-                                      ne: 'परिवारसँग जोड्न बाँकी',
-                                      en: 'Family link incomplete',
+                                      ne: 'वंशावलीमा जोडिन बाँकी',
+                                      en: 'Not in the family tree yet',
                                     )
                                   : copy(
                                       ne: 'वंशावलीसँग जोडिएको',
-                                      en: 'Linked to genealogy',
+                                      en: 'In the family tree',
                                     ),
                               textAlign: TextAlign.center,
                               style: Theme.of(context)

@@ -4,6 +4,7 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
+import '../services/calendar_time.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
@@ -51,6 +52,20 @@ String calendarEventDateLine(
   return copy(
       ne: 'तिथिमा आधारित · मिति रूपान्तरण उपलब्ध छैन',
       en: 'Tithi date');
+}
+
+/// True once the event's Nepal day is over. Unknown dates are never "over".
+bool calendarEventIsOver(Map<dynamic, dynamic> event, {DateTime? now}) {
+  final start = event['startsAt'];
+  final instant = start is String ? DateTime.tryParse(start) : null;
+  final solar = event['solarDate'];
+  // The event's own BS day comes first; a Tithi-only event has no day to judge.
+  final day = (solar is String ? BsDay.parse(solar)?.ad : null) ??
+      (instant != null && instant.isUtc ? nepalWallClock(instant) : null);
+  if (day == null) return false;
+  final today = nepalWallClock(now ?? DateTime.now());
+  return DateTime.utc(day.year, day.month, day.day)
+      .isBefore(DateTime.utc(today.year, today.month, today.day));
 }
 
 class CalendarRsvpChoices extends StatelessWidget {
@@ -111,6 +126,7 @@ class CalendarEventCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cancelled = event['lifecycleState'] == 'CANCELLED';
     final private = event['audienceScope'] == 'PRIVATE';
+    final over = calendarEventIsOver(event);
     final ordinary =
         ['GENERAL_EVENT', 'COMMUNITY_MEETING'].contains(event['eventType']);
     final manage = event['canManage'] == true && !cancelled;
@@ -198,7 +214,10 @@ class CalendarEventCard extends StatelessWidget {
                             maxLines: 3, overflow: TextOverflow.ellipsis),
                       ),
                     if (blocked) Text(labels['reloadRequired']!),
-                    if (showReplies && !private) ...[
+                    if (over && !cancelled)
+                      Text(copy(ne: 'यो कार्यक्रम सकियो', en: 'This event is over'),
+                          style: theme.textTheme.bodySmall),
+                    if (showReplies && !private && !over) ...[
                       const SizedBox(height: 8),
                       CalendarRsvpChoices(
                           keyPrefix: 'rsvp-${event['id']}',

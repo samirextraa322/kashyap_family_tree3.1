@@ -346,7 +346,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   List<Widget> _topActions() {
     final account = _accountButton();
-    return [if (account != null) account, _messagesButton()];
+    return [
+      if (account != null) ...[account, const SizedBox(width: 8)],
+      _messagesButton(),
+      const SizedBox(width: 12),
+    ];
   }
 
   /// Home has no app bar: the border sits at the very top and the greeting
@@ -369,6 +373,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     return Scaffold(
       appBar: chooser
           ? AppBar(
+              toolbarHeight: ribbonBarHeight,
               flexibleSpace: const SafeArea(
                   child: Align(
                       alignment: Alignment.topCenter, child: DhakaRibbon())),
@@ -399,7 +404,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   Widget _treeWithMessages(String rootPersonId) => ReadOnlyTreeScreen(
       rootPersonId: rootPersonId,
       apiService: widget.apiService,
-      actions: [_messagesButton()]);
+      actions: [_messagesButton(), const SizedBox(width: 12)]);
 
   void _openPerson(PersonSummary person) {
     setState(() => _selectedPerson = person);
@@ -546,8 +551,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
               context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'),
               icon: Icons.account_tree_outlined,
               subtitle: context.launchText(
-                ne: 'आफ्नो वा चिनेको आफन्तको नामबाट खोज सुरु गर्नुहोस्। शाखा र पुस्ता जाँचेर मात्र आफ्नो अभिलेखको समीक्षा माग्नुहोस्।',
-                en: 'Search for yourself or a relative. Compare branch and generation before requesting review of your own record.',
+                ne: 'आफ्नो नाम खोज्नुहोस्। भेटिएपछि "यो म हुँ" भन्नुहोस्। परिवारले पक्का गरेपछि तपाईं जोडिनुहुन्छ।',
+                en: 'Search for your name. When you find yourself, say “this is me”. You join once your family confirms it.',
               ),
             ),
             OutlinedButton.icon(
@@ -561,7 +566,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             TextButton(
               onPressed: _openVerification,
               child: Text(context.launchText(
-                  ne: 'समीक्षा स्थिति हेर्नुहोस्', en: 'Check review status')),
+                  ne: 'मेरो अनुरोध कहाँ पुग्यो?', en: 'Check my request')),
             ),
             const SizedBox(height: 8),
           ],

@@ -9,6 +9,7 @@ import 'calendar_session_guard.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
+import '../widgets/messages_icon_button.dart';
 
 class NepaliCalendarScreen extends StatefulWidget {
   const NepaliCalendarScreen({
@@ -163,6 +164,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final today = BsDay.today();
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: widget.header == null ? null : ribbonBarHeight,
         automaticallyImplyLeading: widget.showBackButton,
         // The border marks the main tab; the calendar opened by itself has none.
         flexibleSpace: widget.header == null

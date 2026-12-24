@@ -8,6 +8,7 @@ import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
+import '../widgets/messages_icon_button.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
@@ -185,6 +186,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final canCreate = signedIn && dates != null && !dates.eventsFailed;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: ribbonBarHeight,
         automaticallyImplyLeading: widget.showBackButton,
         flexibleSpace: const SafeArea(
             child:
@@ -193,7 +195,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             style: Theme.of(context).textTheme.headlineSmall),
         actions: [
           if (widget.messagesAction != null) widget.messagesAction!,
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
         ],
       ),
       // Outside the scroll area, so the button never covers a row.

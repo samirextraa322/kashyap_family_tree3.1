@@ -113,7 +113,8 @@ void main() {
                 onFindFamily: () => findFamily++),
       ));
       await tester.pumpAndSettle();
-      expect(requested.first, endsWith(path));
+      expect(requested.firstWhere((p) => !p.endsWith('/profile/me')),
+          endsWith(path));
       expect(find.text('Link your family record'), findsOneWidget);
       await capture(tester, '$screenshotName-unlinked');
       expect(find.byType(FloatingActionButton), findsNothing);

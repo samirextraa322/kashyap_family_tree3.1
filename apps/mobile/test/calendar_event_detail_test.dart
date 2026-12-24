@@ -84,7 +84,7 @@ void main() {
         'canManage': true,
         'myRsvp': rsvp,
         'lifecycleState': 'ACTIVE',
-        'startsAt': '2026-11-10T04:15:00Z'
+        'startsAt': '2999-11-10T04:15:00Z'
       });
     }))
       ..setAuthToken('mock');

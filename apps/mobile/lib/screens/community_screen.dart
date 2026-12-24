@@ -46,7 +46,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   String? _error;
   String? _noticeKey;
   bool _canCompose = false;
-  bool _canModerate = true;
+  bool _canModerate = false;
   SocialAccess _access = SocialAccess.checking;
   int _loadRevision = 0;
   late final int _session;
@@ -61,6 +61,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
     widget.apiService.sessionChanges.addListener(_sessionChanged);
     _reels = widget.reelsOnly;
     unawaited(_loadCapabilities());
+    if (!widget.reelsOnly) unawaited(_loadRoles());
     _load();
   }
 
@@ -68,6 +69,24 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final caps = await widget.apiService.capabilities();
     if (_current && caps.communityReels != _reelsEnabled) {
       setState(() => _reelsEnabled = caps.communityReels);
+    }
+  }
+
+  /// The moderation filter is only for moderators; the server decides again.
+  Future<void> _loadRoles() async {
+    if (widget.apiService.authToken == null) return;
+    try {
+      final roles = (await widget.apiService.getMyProfile())['roles'];
+      final allowed = roles is List &&
+          roles.any(const {
+            'SUPER_ADMIN',
+            'CENTRAL_ADMIN',
+            'COMMUNITY_MODERATOR',
+            'BRANCH_ADMIN',
+          }.contains);
+      if (_current && allowed) setState(() => _canModerate = true);
+    } catch (_) {
+      // Without the roles the everyday feed still works.
     }
   }
 
@@ -663,6 +682,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               ),
                             ),
                           if (!widget.reelsOnly &&
+                              // One choice alone is no choice.
+                              (_reelsEnabled || _canModerate) &&
                               (admitted || (_reels && !showMembership)))
                             Padding(
                               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),

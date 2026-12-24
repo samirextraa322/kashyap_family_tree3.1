@@ -403,7 +403,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_busy) const LinearProgressIndicator(),
       EventSummary(event: event),
-      if (!cancelled && scope != 'PRIVATE') ...[
+      if (!cancelled && scope != 'PRIVATE' && !calendarEventIsOver(event)) ...[
         const SizedBox(height: 18),
         EventReplyButtons(
             selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),

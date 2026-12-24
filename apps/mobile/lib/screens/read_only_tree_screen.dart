@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/dhaka.dart';
+import '../widgets/messages_icon_button.dart';
 import 'change_request_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
@@ -323,6 +324,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final tab = !(ModalRoute.of(context)?.canPop ?? false);
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: tab ? ribbonBarHeight : null,
         flexibleSpace: tab
             ? const SafeArea(
                 child: Align(

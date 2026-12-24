@@ -473,7 +473,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         message: _conversations.isEmpty
                             ? context.launchText(
                                 ne: 'अहिलेसम्म कुनै कुराकानी छैन। परिवारका सदस्यलाई पहिलो सन्देश पठाउनुहोस्।',
-                                en: 'No conversations yet. Start with a message to an eligible family member.',
+                                en: 'No conversations yet. Send the first message to someone in your family.',
                               )
                             : context.launchText(
                                 ne: 'मिल्दो कुराकानी भेटिएन।',

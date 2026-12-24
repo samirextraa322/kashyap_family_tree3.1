@@ -534,8 +534,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     final (title, button) = profile != null && profile['avatarAssetId'] == null
         ? (
             copy(
-                ne: 'तपाईंको फोटो थपिएको छैन',
-                en: 'Your photo is not added yet'),
+                ne: 'आफन्तले चिन्ने गरी फोटो राख्नुहोस्',
+                en: 'Add a photo so relatives know you'),
             _cardButton(
                 key: const ValueKey('home-add-photo'),
                 linked: linked,
@@ -603,7 +603,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       HomeSectionTitle(
           linked
               ? copy(ne: 'मेरो परिवार', en: 'My family')
-              : copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'Explore the lineage'),
+              : copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'Family tree'),
           action: TextButton(
               onPressed: () => widget.onTree(_profile?['personId'] as String?),
               child: Text(copy(ne: 'वंशवृक्ष', en: 'View tree')))),
@@ -612,8 +612,8 @@ class _HomeDashboardState extends State<HomeDashboard>
         HeritageEmpty(
             icon: Icons.account_tree_outlined,
             message: copy(
-                ne: 'प्रमाणित पारिवारिक सम्बन्ध यहाँ देखिनेछन्।',
-                en: 'Verified family connections appear here.')),
+                ne: 'वंशावलीमा जोडिएपछि तपाईंका आफन्त यहाँ देखिनेछन्।',
+                en: 'Your relatives appear here once you join the tree.')),
       if (people.isNotEmpty || linked)
         // No fixed height: long names and large text make the row taller.
         SingleChildScrollView(

@@ -71,6 +71,7 @@ class HomeHeroCard extends StatelessWidget {
           Text(label,
               style: theme.textTheme.titleMedium
                   ?.copyWith(color: AppTheme.sindoor)),
+          const SizedBox(height: 6),
           Text(title, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 4),
           for (final line in lines)

@@ -5,6 +5,9 @@ import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import 'look/app_icon.dart';
 
+/// Tall enough that the round buttons stay clear of the Dhaka border.
+const double ribbonBarHeight = 76;
+
 /// The round grey button behind the icons at the top of a main tab.
 ButtonStyle roundIconStyle([Color background = AppTheme.stone]) =>
     IconButton.styleFrom(

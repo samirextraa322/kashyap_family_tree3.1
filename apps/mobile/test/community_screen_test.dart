@@ -49,6 +49,31 @@ void main() {
     expect(find.byTooltip('Create post'), findsOneWidget);
   });
 
+  for (final (role, shown) in [
+    ('VERIFIED_FAMILY_MEMBER', false),
+    ('COMMUNITY_MODERATOR', true),
+  ]) {
+    testWidgets('Moderation filter for $role: $shown', (tester) async {
+      final service = GenealogyApiService(
+        sessionStore: MemorySessionStore(),
+        client: MockClient((request) async => http.Response(
+            request.url.path.endsWith('/profile/me')
+                ? '{"id":"fictional-member","roles":["$role"]}'
+                : request.url.path.endsWith('/capabilities')
+                    ? '{}'
+                    : '[]',
+            200)),
+      );
+      service.setAuthToken('member-session');
+      addTearDown(service.dispose);
+      await tester
+          .pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
+      await tester.pumpAndSettle();
+      expect(find.text('Feed'), shown ? findsOneWidget : findsNothing);
+      expect(find.text('Moderation'), shown ? findsOneWidget : findsNothing);
+    });
+  }
+
   for (final serverOn in [true, false]) {
     testWidgets('Reels chip follows the server capability, not a build define (server ${serverOn ? 'on' : 'off'})',
         (tester) async {
