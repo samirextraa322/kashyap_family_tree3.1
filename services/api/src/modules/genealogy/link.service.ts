@@ -40,6 +40,7 @@ import { AnalyticsService, daysSince } from '../analytics';
 import { ApplicationSettingsService } from '../application-settings';
 import { AuthenticatedUser } from '../auth';
 import { MinorPolicyService, minorNotAllowed } from '../profile';
+import { accountMinorSql, livingMinorSql } from '../../common/privacy/known-minor';
 import { familyInviterPersonId } from './family-inviter';
 import { FAMILY_SUGGESTIONS_MAX_DISTANCE, nptDayWindow } from './family-suggestions.service';
 import {
@@ -482,6 +483,7 @@ export class LinkService {
     tx: PoolClient,
     callerAccount: AccountEligibilityRow,
     targetPerson: PersonRow,
+    options: { byFamilyCode?: boolean } = {},
   ): Promise<boolean> {
     if (targetPerson.is_archived) return false;
 
@@ -531,11 +533,20 @@ export class LinkService {
       return true;
     }
 
-    // The inviter's family is only for an account that has no place in the tree yet.
-    if (viewer.personId) return false;
+    // The inviter's family is for an account that has no place in the tree yet. A member reaches it only to
+    // ask for a link, and only with a relative's family code.
+    if (viewer.personId) {
+      if (!options.byFamilyCode) return false;
+      // Whom the search leaves out is answered like an id nobody has.
+      const searchable = await tx.query(
+        `SELECT 1 FROM persons p LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
+          WHERE p.id = $1 AND p.living_status = 'LIVING' AND p.privacy_redacted_at IS NULL
+            AND NOT ${livingMinorSql('p')} AND NOT ${accountMinorSql('a')}`, [targetPerson.id]);
+      if (!searchable.rows.length) return false;
+    }
     // E3-2 Find-my-family scope: inviter (access invite or family code) neighbourhood <= 6 hops for PUBLIC / VERIFIED_COMMUNITY.
     if (targetPerson.profile_visibility === PrivacyVisibility.PUBLIC || targetPerson.profile_visibility === PrivacyVisibility.VERIFIED_COMMUNITY) {
-      const issuerPersonId = await familyInviterPersonId(tx, callerAccount.id);
+      const issuerPersonId = await familyInviterPersonId(tx, callerAccount.id, { codeWhenLinked: true });
       if (issuerPersonId) {
         const dist = await this.kinship.distance(issuerPersonId, targetPerson.id, FAMILY_SUGGESTIONS_MAX_DISTANCE, tx);
         if (dist !== null && dist <= FAMILY_SUGGESTIONS_MAX_DISTANCE) {
@@ -852,7 +863,7 @@ export class LinkService {
 
       // Visibility check MUST happen before parent-linked / eligibility checks to prevent enumeration (Invariant 6).
       const targetPerson = await this.loadPerson(tx, targetPersonId);
-      if (!targetPerson || !(await this.canProposerSeeTarget(tx, callerAccount, targetPerson))) {
+      if (!targetPerson || !(await this.canProposerSeeTarget(tx, callerAccount, targetPerson, { byFamilyCode: true }))) {
         throw new NotFoundException({
           statusCode: 404,
           code: ErrorCode.PERSON_NOT_FOUND,

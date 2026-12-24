@@ -50,15 +50,16 @@ export class SearchService {
   }
 
   /**
-   * The inviter's family (6 hops), only for a signed-in account that is not yet in the tree and only when
-   * it searches for a name of at least two letters, so the family cannot simply be listed.
+   * The inviter's family (6 hops), for a signed-in account that is not yet in the tree or a member who used a
+   * relative's family code, and only when it searches for a name of at least two letters, so the family
+   * cannot simply be listed.
    */
   private async familyScope(filter: PersonSearchQueryDto, viewer?: ViewerContext): Promise<string[] | undefined> {
-    if (!this.db || !this.kinship || !viewer?.userId || viewer.personId || !filter.query) return undefined;
+    if (!this.db || !this.kinship || !viewer?.userId || !filter.query) return undefined;
     // A home-village filter could probe a value the result itself hides.
     if (filter.moolGhar) return undefined;
     if ([...normalizeSearchQuery(filter.query).replace(/[%_\\\s]/g, '')].length < 2) return undefined;
-    const inviter = await familyInviterPersonId(this.db, viewer.userId);
+    const inviter = await familyInviterPersonId(this.db, viewer.userId, { codeWhenLinked: true });
     if (!inviter) return undefined;
     return [...(await this.kinship.distancesFrom(inviter, FAMILY_SUGGESTIONS_MAX_DISTANCE)).keys()];
   }

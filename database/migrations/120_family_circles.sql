@@ -58,6 +58,10 @@ SELECT setting_key, version, value, reason, updated_at
 FROM application_settings
 WHERE setting_key IN ('visibility.relatives_generations', 'visibility.family_line_generations');
 
+-- A member who is already in a tree may use a relative's family code too. A use counts only while the account
+-- stands where it stood then: NULL is outside the tree, as in every row written before and by the previous version.
+ALTER TABLE family_code_uses ADD COLUMN account_person_id UUID REFERENCES persons(id) ON DELETE CASCADE;
+
 -- Marriages. A marriage now opens each family to the other, so it counts only when it is verified. Until this
 -- version a marriage an admin added directly was left UNVERIFIED by mistake. Verify exactly those: the adding is
 -- on the audit record, the row names an admin, or it is the sample couple of the seed. Any other row waits in

@@ -57,6 +57,10 @@ ALTER TABLE application_settings ADD CONSTRAINT application_settings_value_check
 
 ALTER TABLE persons DROP COLUMN show_in_family_line;
 
+-- Uses by members in a tree mean nothing to the previous version.
+DELETE FROM family_code_uses WHERE account_person_id IS NOT NULL;
+ALTER TABLE family_code_uses DROP COLUMN account_person_id;
+
 -- Only the marriages this migration verified go back; what an admin verified afterwards stays.
 UPDATE spouse_links SET confidence = 'UNVERIFIED', provenance = NULLIF(provenance - 'verifiedByMigration', '{}'::jsonb)
   WHERE provenance ? 'verifiedByMigration' AND confidence = 'VERIFIED';
