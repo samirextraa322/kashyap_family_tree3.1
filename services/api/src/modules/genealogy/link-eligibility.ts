@@ -1,5 +1,5 @@
 import { bsToAdApproved } from '@kashyap/localization';
-import { selfReportedAdBirthDate, todayInNepal } from '../profile/minor-policy';
+import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 
 export type ClearMatchFailureReason =
   | 'MATCH_SCORE_BELOW_THRESHOLD'
