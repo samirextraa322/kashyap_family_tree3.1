@@ -259,10 +259,11 @@ void main(){
         .getSemanticsData()
         .customSemanticsActionIds!
         .map((id) => CustomSemanticsAction.getAction(id)!.label);
-    expect(labels, unorderedEquals(['Copy', 'Report message']));
+    expect(labels, unorderedEquals(['Reply', 'Copy', 'Report message']));
 
     await tester.longPress(find.text('Words from Asha'));
     await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
     expect(find.text('Report message'), findsOneWidget);
     expect(find.text('Remove message'), findsNothing);
