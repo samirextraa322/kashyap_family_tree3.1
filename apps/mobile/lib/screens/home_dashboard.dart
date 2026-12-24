@@ -406,8 +406,11 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
-    final saved = await _feed.answerEvent(item.id, response);
-    if (!saved || !_current) return;
+    final saved = await _feed.answerEvent(item.id, response,
+        seenVersion: item.rawEvent?['version'] as int?);
+    if (!_current) return;
+    // Refused, perhaps because the event moved or was cancelled: read it again.
+    if (!saved) return _loadDates();
     final current = _dates;
     if (current != null) {
       setState(() {

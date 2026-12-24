@@ -498,13 +498,14 @@ class HomeFeedController extends ChangeNotifier {
 
   /// Answers an event directly inside the feed. Returns true when saved so
   /// the caller can update its upcomingDates list (and the item leaves).
-  Future<bool> answerEvent(String eventId, String response) async {
+  Future<bool> answerEvent(String eventId, String response,
+      {int? seenVersion}) async {
     if (!_current || _busyEventRsvps.contains(eventId)) return false;
     _busyEventRsvps.add(eventId);
     _inlineError = null;
     _notify();
     try {
-      await api.rsvpEvent(eventId, response);
+      await api.rsvpEvent(eventId, response, seenVersion: seenVersion);
       return true;
     } catch (_) {
       if (_current) _inlineError = 'rsvp_failed';
