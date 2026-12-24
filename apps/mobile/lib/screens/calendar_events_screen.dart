@@ -10,7 +10,6 @@ import 'calendar_session_guard.dart';
 import 'package:flutter/material.dart';
 import 'calendar_period_screen.dart';
 import 'calendar_event_detail_screen.dart';
-import 'calendar_recurrence_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
 import '../widgets/family_date_picker.dart';
@@ -947,8 +946,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             api: widget.apiService, loadCurrentMonth: true));
       case 'browse':
         _openPage(CalendarBrowseScreen(api: widget.apiService));
-      case 'recurrence':
-        _openPage(CalendarRecurrenceScreen(api: widget.apiService));
       case 'recover':
         _resolvePendingCreate();
       case 'refresh':
@@ -976,10 +973,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
         _manage(event);
       case CalendarEventAction.cancel:
         _manage(event, cancel: true);
-      case CalendarEventAction.recurrence:
-        _openPage(CalendarRecurrenceScreen(
-            api: widget.apiService,
-            source: Map<String, dynamic>.from(event)));
     }
   }
 
@@ -1016,10 +1009,6 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                   child: Text(copy(
                       ne: 'सबै कार्यक्रम खोज्नुहोस्',
                       en: 'Browse all events'))),
-              PopupMenuItem(
-                  value: 'recurrence',
-                  child: Text(
-                      copy(ne: 'वार्षिक सम्झना', en: 'Annual reminders'))),
               if (widget.apiService.hasPendingCalendarCreate &&
                   !_resolvingCreate)
                 PopupMenuItem(

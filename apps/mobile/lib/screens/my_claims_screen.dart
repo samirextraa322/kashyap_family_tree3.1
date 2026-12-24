@@ -361,7 +361,8 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                           child: SoftPill(statuses[claim.status]!,
                               background: AppTheme.stone)),
                       subtitle:
-                          Text('${labels['reference']} ${claim.id}'),
+                          Text(
+                          '${labels['reference']} ${claim.id.split('-').first}'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap:
                           _opening || _recovering ? null : () => _open(claim)),

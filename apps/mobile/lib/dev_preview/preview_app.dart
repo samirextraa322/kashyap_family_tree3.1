@@ -90,12 +90,12 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
               apiService: api,
               personId: 'preview-parent',
               personName: 'Synthetic Parent'),
-          'My claims': MyClaimsScreen(api: api),
+          'Profile requests': MyClaimsScreen(api: api),
           'Change proposal form': ChangeRequestScreen(
               apiService: api,
               personId: 'preview-member',
               personName: 'Synthetic Member'),
-          'My change requests': MyChangeRequestsScreen(api: api),
+          'My corrections': MyChangeRequestsScreen(api: api),
           'Approved cultural content': CulturalContentScreen(apiService: api),
         }.entries)
           ListTile(

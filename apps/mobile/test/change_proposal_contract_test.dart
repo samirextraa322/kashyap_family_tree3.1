@@ -78,7 +78,7 @@ void main() {
     expect(tester.widget<OutlinedButton>(upload).onPressed, isNull);
     await tapVisible(find.byKey(const ValueKey('proposal-evidence-notice')));
     await tapVisible(upload);
-    expect(find.textContaining('Evidence upload unconfirmed'), findsOneWidget);
+    expect(find.textContaining('The photo could not be sent'), findsOneWidget);
     expect(find.text('Proof, if you have any · 0/5'), findsOneWidget);
     await tapVisible(upload);
     expect(find.text('Proof, if you have any · 1/5'), findsOneWidget);

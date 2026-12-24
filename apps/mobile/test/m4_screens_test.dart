@@ -11,7 +11,7 @@ void main() {
   final apiService = GenealogyApiService(client: MockClient((_) async => jsonResponse({'person': {}, 'privacy': {}})));
   apiService.setAuthToken('test_jwt_bearer_token_12345');
 
-  testWidgets('ClaimProfileScreen renders form fields and validates Statement of Truth', (WidgetTester tester) async {
+  testWidgets('ClaimProfileScreen renders form fields and the truth statement', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: ClaimProfileScreen(
@@ -23,17 +23,17 @@ void main() {
     );
 
     expect(find.text('रामचन्द्र अधिकारी'), findsOneWidget);
-    expect(find.text('Statement of Truth'), findsOneWidget);
-    expect(find.text('Possible match'), findsOneWidget);
-    expect(find.text('Back to search'), findsOneWidget);
+    expect(find.text('This is me, and what I wrote is true.'), findsOneWidget);
+    expect(find.text('Is this you?'), findsOneWidget);
+    expect(find.text('Not me, search again'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Submit Claim'), 200,
+      find.text('Send request'), 200,
       scrollable: find.descendant(
         of: find.byType(ListView),
         matching: find.byType(Scrollable),
       ).first,
     );
-    expect(find.text('Submit Claim'), findsOneWidget);
+    expect(find.text('Send request'), findsOneWidget);
   });
 
   testWidgets('ChangeRequestScreen renders change request controls', (WidgetTester tester) async {

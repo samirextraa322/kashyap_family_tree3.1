@@ -69,6 +69,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
       appBar: AppBar(title: Text(labels['title']!)),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text(labels['explanation']!),
+        const SizedBox(height: 20),
         if (_errorKey != null) Semantics(liveRegion: true, child: Text(labels[_errorKey]!)),
         if (_busy) const Center(child: CircularProgressIndicator()),
         if (_completed) ...[

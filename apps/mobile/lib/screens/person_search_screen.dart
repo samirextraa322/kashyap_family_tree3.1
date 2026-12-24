@@ -456,6 +456,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => ClaimProfileScreen(
         personId: person.id,
+        photoVersion: person.photoVersion,
         personName: person.displayName(context.usesNepali),
         apiService: widget.apiService,
       ),

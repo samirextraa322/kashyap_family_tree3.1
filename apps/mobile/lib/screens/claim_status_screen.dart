@@ -94,9 +94,9 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-                title: Text(copy(ne: 'दाबी फिर्ता लिने?', en: 'Withdraw claim?')),
+                title: Text(copy(ne: 'अनुरोध फिर्ता लिने?', en: 'Take back this request?')),
                 content: Text(copy(
-                    ne: 'यो कार्यले दाबी फिर्ता लिन्छ; वंशावलीको व्यक्ति वा पारिवारिक सम्बन्ध हटाउँदैन।',
+                    ne: 'यो कार्यले अनुरोध फिर्ता लिन्छ; वंशावलीको व्यक्ति वा पारिवारिक सम्बन्ध हटाउँदैन।',
                     en: 'This withdraws your claim without deleting the person or family relationships.')),
                 actions: [
                   TextButton(
@@ -482,7 +482,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                   OutlinedButton(
                       key: const ValueKey('claim-withdraw'),
                       onPressed: _withdraw,
-                      child: Text(copy(ne: 'दाबी फिर्ता लिनुहोस्', en: 'Withdraw claim'))),
+                      child: Text(copy(ne: 'अनुरोध फिर्ता लिनुहोस्', en: 'Take back request'))),
                 OutlinedButton(
                     onPressed: _loading || _saving || _uploading ? null : _load,
                     child: Text(labels['statusRefresh']!)),

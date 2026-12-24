@@ -565,7 +565,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             _link(
                               const AppIcon(AppGlyph.user,
                                   size: 23, color: AppTheme.textDark),
-                              copy(ne: 'मेरा संशोधनहरू', en: 'My change requests'),
+                              copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
                               () => _open(
                                   MyChangeRequestsScreen(api: widget.api)),
                             ),
@@ -600,7 +600,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               _link(
                                 const Icon(Icons.assignment_ind_outlined,
                                     size: 23, color: AppTheme.textDark),
-                                copy(ne: 'मेरा दाबीहरू', en: 'My claims'),
+                                copy(ne: 'प्रोफाइल अनुरोधहरू', en: 'Profile requests'),
                                 () => _open(MyClaimsScreen(api: widget.api)),
                               ),
                             _link(

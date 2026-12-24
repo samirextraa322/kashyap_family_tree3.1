@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/friendly_error.dart';
+import '../services/friendly_time.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
 import '../services/genealogy_api_service.dart';
@@ -8,6 +9,7 @@ import '../localization/chat_group_labels.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/person_finder.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
   final preferred = nepali ? p.primaryNameNepali : p.primaryNameEnglish;
@@ -28,37 +30,118 @@ class PrivateChatGroupDialog extends StatefulWidget {
   State<PrivateChatGroupDialog> createState() => _PrivateChatGroupDialogState();
 }
 class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
-  final _title=TextEditingController(), _description=TextEditingController(), _query=TextEditingController();
-  List<PersonSummary> _people=[];
-  final Map<String,PersonSummary> _selected={};
-  bool _busy=false;
-  String? _error;
+  static const _limit = 49;
+  final _title = TextEditingController();
+  final Map<String, PersonSummary> _selected = {};
+
   @override
-  void dispose(){_title.dispose();_description.dispose();_query.dispose();super.dispose();}
-  Future<void> _search() async {
-    setState((){_busy=true;_error=null;});
-    try{final people=await widget.api.searchPersons(query:_query.text);if(mounted){setState(()=>_people=people);}}
-    catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
-    finally{if(mounted){setState(()=>_busy=false);}}
+  void dispose() {
+    _title.dispose();
+    super.dispose();
   }
+
+  void _toggle(PersonSummary person) => setState(() {
+        if (_selected.remove(person.id) == null && _selected.length < _limit) {
+          _selected[person.id] = person;
+        }
+      });
+
   @override
-  Widget build(BuildContext context){
-    final usesNepali = context.usesNepali;
-    final labels = chatGroupLabels(nepali: usesNepali);
-    return AlertDialog(title:Text(labels['create']!),
-    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      if(_error!=null)Text(_error!),
-      TextField(controller:_title,maxLength:150,decoration:InputDecoration(labelText:labels['title']),onChanged:(_)=>setState((){})),
-      TextField(controller:_description,maxLength:1000,decoration:InputDecoration(labelText:labels['description'])),
-      TextField(controller:_query,decoration:InputDecoration(labelText:labels['search']),onChanged:(_)=>setState((){})),
-      TextButton(onPressed:_busy||_query.text.trim().length<2?null:_search,child:Text(labels['search']!)),
-      ..._people.map((p)=>CheckboxListTile(title:Text(_name(p, nepali: usesNepali)),value:_selected.containsKey(p.id),
-        onChanged:_busy||_selected.length>=49&&!_selected.containsKey(p.id)?null:(checked)=>setState((){if(checked==true){_selected[p.id]=p;}else{_selected.remove(p.id);}}))),
-      Text('${labels['selected']}: ${_selected.length}/49'),Text(labels['historyNote']!),
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(labels['close']!)),
-      FilledButton(onPressed:_busy||_title.text.trim().isEmpty||_selected.isEmpty?null:()=>Navigator.pop(context,{
-        'type':'GROUP','title':_title.text.trim(),'description':_description.text.trim(),'memberPersonIds':_selected.keys.toList(),
-      }),child:Text(labels['create']!))]);
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final ready = _title.text.trim().isNotEmpty && _selected.isNotEmpty;
+    final count = localDigits('${_selected.length}', nepali: nepali);
+    return Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: chatGroupLabels(nepali: nepali)['close'],
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.pop(context),
+          ),
+          title: Text(copy(ne: 'नयाँ समूह', en: 'New group')),
+        ),
+        body: SafeArea(
+          child: Column(children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                children: [
+                  TextField(
+                    key: const Key('group-name'),
+                    controller: _title,
+                    maxLength: 150,
+                    buildCounter: (_,
+                            {required currentLength,
+                            required isFocused,
+                            maxLength}) =>
+                        null,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: copy(ne: 'समूहको नाम', en: 'Group name'),
+                      hintText: copy(
+                          ne: 'जस्तै: दसैंको तयारी', en: 'Like: Dashain plans'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Always one child, so the search below keeps its results.
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    for (final person in _selected.values)
+                      InputChip(
+                        label: Text(_name(person, nepali: nepali)),
+                        deleteButtonTooltipMessage:
+                            copy(ne: 'हटाउनुहोस्', en: 'Remove'),
+                        onDeleted: () => _toggle(person),
+                      ),
+                  ]),
+                  SizedBox(height: _selected.isEmpty ? 0 : 12),
+                  PersonFinder(
+                    api: widget.api,
+                    label: copy(
+                        ne: 'नामबाट आफन्त थप्नुहोस्',
+                        en: 'Add relatives by name'),
+                    onTap: _toggle,
+                    trailing: (person) => _selected.containsKey(person.id)
+                        ? const Icon(Icons.check_circle)
+                        : const Icon(Icons.add_circle_outline),
+                  ),
+                  if (_selected.length >= _limit) ...[
+                    const SizedBox(height: 12),
+                    Text(copy(
+                        ne: 'एउटा समूहमा ५० जनासम्म हुन सक्छन्।',
+                        en: 'A group can have up to 50 people.')),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('group-create'),
+                  onPressed: !ready
+                      ? null
+                      : () => Navigator.pop(context, {
+                            'type': 'GROUP',
+                            'title': _title.text.trim(),
+                            'description': '',
+                            'memberPersonIds': _selected.keys.toList(),
+                          }),
+                  child: Text(_selected.isEmpty
+                      ? copy(ne: 'समूह बनाउनुहोस्', en: 'Create group')
+                      : copy(
+                          ne: 'समूह बनाउनुहोस् ($count जना)',
+                          en: 'Create group ($count added)')),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

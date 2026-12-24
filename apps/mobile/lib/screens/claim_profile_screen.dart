@@ -4,14 +4,17 @@ import '../services/genealogy_api_service.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/heritage.dart';
+import '../widgets/person_avatar.dart';
 import 'claim_status_screen.dart';
 import 'my_claims_screen.dart';
 
 class ClaimProfileScreen extends StatefulWidget {
   final String personId, personName;
+  final String? photoVersion;
   final GenealogyApiService apiService;
   const ClaimProfileScreen(
       {super.key,
+      this.photoVersion,
       required this.personId,
       required this.personName,
       required this.apiService});
@@ -26,7 +29,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   bool truth = false, notice = false, busy = false, expired = false;
-  bool _openingClaims = false, _recoveryFinished = false;
+  bool _openingClaims = false, _recoveryFinished = false, _proofOpen = false;
   String type = 'family_photo';
   String? messageKey;
   String? submittedClaimId;
@@ -203,6 +206,16 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     }
   }
 
+  String _proofName(Object? kind) {
+    final copy = context.launchText;
+    return switch (kind) {
+      'event_invitation' =>
+        copy(ne: 'कार्यक्रम निमन्त्रणा', en: 'Event invitation'),
+      'clan_record' => copy(ne: 'पारिवारिक अभिलेख', en: 'Family record'),
+      _ => copy(ne: 'पारिवारिक फोटो', en: 'Family photo'),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -214,8 +227,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(
-                ne: 'आफ्नो अभिलेख पुष्टि गर्नुहोस्',
-                en: 'Confirm your family record'))),
+                ne: 'के यो तपाईं हो?', en: 'Is this you?'))),
         body: !current
             ? Center(child: Text(labels['session']!))
             : ListView(padding: const EdgeInsets.all(20), children: [
@@ -247,48 +259,44 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                 ] else if (_recoveryFinished) ...[
                   HeritageHeading(
                     copy(
-                        ne: 'मेरा दाबीहरू हेर्नुहोस्', en: 'Check My claims'),
+                        ne: 'आफ्नो अनुरोध हेर्नुहोस्', en: 'Check your requests'),
                     icon: Icons.fact_check_outlined,
                     subtitle: copy(
-                        ne: 'पहिलेको प्रयास जाँचिएको छ। अर्को अनुरोध पठाउनुअघि मेरा दाबीमा स्थिति हेर्नुहोस्।',
+                        ne: 'पहिलेको प्रयास जाँचिएको छ। अर्को अनुरोध पठाउनुअघि त्यसको अवस्था हेर्नुहोस्।',
                         en: 'Your earlier attempt was checked. Review its outcome before making another request.'),
                   ),
                 ] else ...[
-                  HeritageHeading(
-                    copy(
-                        ne: 'सम्भावित मिलान', en: 'Possible match'),
-                    icon: Icons.person_search_outlined,
-                    subtitle: copy(
-                        ne: 'आफू र आफ्नो परिवारसँग विवरण मिल्छ कि हेर्नुहोस्।',
-                        en: 'Check whether this record matches you and your family.'),
+                  Center(
+                    child: PersonAvatar(
+                      api: _api,
+                      personId: widget.personId,
+                      name: widget.personName,
+                      photoVersion: widget.photoVersion,
+                      size: 88,
+                    ),
                   ),
-                  Card(
-                      child: ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(widget.personName),
-                  )),
+                  const SizedBox(height: 12),
+                  Text(widget.personName,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall),
+                  const SizedBox(height: 8),
                   if (!hasUnconfirmed) ...[
-                    Text(copy(
-                        ne: 'मिलानबारे निश्चित हुनुहुन्न भने खोजमा फर्कनुहोस् वा निमन्त्रणा पठाउने व्यक्तिसँग सहयोग माग्नुहोस्।',
-                        en: 'If you are unsure, return to search or ask the person who invited you for help.')),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
+                    Text(
+                      copy(
+                          ne: 'यो तपाईं नै हो भने आफ्नो नाता लेख्नुहोस्। दुई जनाले जाँचेपछि तपाईं परिवारमा जोडिनुहुन्छ। नजिकका आफन्तले आफैँ स्वीकृत गर्न मिल्दैन।',
+                          en: 'If this is you, tell us how you are related. Two people check your request before you are connected. Close relatives cannot approve it themselves.'),
+                      textAlign: TextAlign.center,
+                    ),
+                    Center(
+                      child: TextButton(
                         onPressed:
                             busy ? null : () => Navigator.maybePop(context),
-                        icon: const Icon(Icons.search),
-                        label: Text(copy(
-                            ne: 'खोजमा फर्कनुहोस्', en: 'Back to search')),
+                        child: Text(copy(
+                            ne: 'होइन, फेरि खोज्छु',
+                            en: 'Not me, search again')),
                       ),
                     ),
-                    HeritageHeading(
-                      context.launchText(
-                          ne: 'निजी समीक्षा', en: 'Private review'),
-                      icon: Icons.lock_outline,
-                      subtitle: context.launchText(
-                          ne: 'समीक्षकले तपाईंको विवरण जाँच्छन्। नजिकका परिवारका सदस्यले यो अनुरोध समीक्षा गर्न पाउँदैनन्।',
-                          en: 'Reviewers check the details you send. Immediate family members cannot review this request.'),
-                    ),
+                    const SizedBox(height: 12),
                   ],
                   if (hasUnconfirmed)
                     Text(otherUnconfirmed
@@ -307,21 +315,33 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       onPressed:
                           busy || _openingClaims ? null : _openEarlierClaims,
                       child: Text(copy(
-                          ne: 'मेरा दाबी खोल्नुहोस्', en: 'Open my claims')),
+                          ne: 'मेरा अनुरोध खोल्नुहोस्', en: 'Open my requests')),
                     ),
                   TextField(
                       key: const ValueKey('claim-description'),
                       controller: description,
                       enabled: editable,
-                      maxLines: 3,
+                      minLines: 3,
+                      maxLines: 6,
                       maxLength: 2000,
+                      buildCounter: (_,
+                              {required currentLength,
+                              required isFocused,
+                              maxLength}) =>
+                          currentLength < 1800
+                              ? null
+                              : Text('$currentLength/$maxLength'),
                       decoration: InputDecoration(
                         labelText: labels['description'],
+                        alignLabelWithHint: true,
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
                         hintText: copy(
-                            ne: 'परिवारको शाखा वा अभिलेखमा भएको आफन्तको नाम',
-                            en: 'Family branch or a relative named in the record'),
+                            ne: 'जस्तै: हरि अधिकारी मेरो बुबा हुनुहुन्छ।',
+                            en: 'Like: Hari Adhikari is my father.'),
                       )),
                   CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
                       value: truth,
                       onChanged: editable
                           ? (value) {
@@ -331,13 +351,27 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                             }
                           : null,
                       title: Text(labels['truth']!)),
-                  HeritageHeading(
-                    copy(
-                        ne: 'वैकल्पिक प्रमाण', en: 'Optional evidence'),
-                    subtitle: labels['notice']!,
-                  ),
+                  if (!_proofOpen && attachments.isEmpty)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const Key('claim-add-proof'),
+                        onPressed: editable
+                            ? () => setState(() => _proofOpen = true)
+                            : null,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(copy(
+                            ne: 'फोटो थप्नुहोस् (ऐच्छिक)',
+                            en: 'Add a photo (optional)')),
+                      ),
+                    )
+                  else ...[
+                    const SizedBox(height: 8),
+                    Text(labels['notice']!),
                   CheckboxListTile(
                       key: const ValueKey('claim-evidence-notice'),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
                       value: notice,
                       onChanged: editable
                           ? (value) {
@@ -379,9 +413,10 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                           ? choose
                           : null,
                       child: Text(labels['upload']!)),
+                  ],
                   for (final a in attachments)
                     ListTile(
-                        title: Text(a['documentType'] as String),
+                        title: Text(_proofName(a['documentType'])),
                         trailing: IconButton(
                             tooltip: labels['remove'],
                             icon: const Icon(Icons.remove_circle_outline),
@@ -392,6 +427,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                                     }
                                   }
                                 : null)),
+                  const SizedBox(height: 12),
                   if (busy) const Center(child: CircularProgressIndicator()),
                   ElevatedButton(
                       onPressed: !current ||

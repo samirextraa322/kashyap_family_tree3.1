@@ -6,7 +6,6 @@ import '../screens/access_invite_screen.dart';
 import '../screens/calendar_events_screen.dart';
 import '../screens/cultural_content_screen.dart';
 import '../screens/follow_manager_screen.dart';
-import '../screens/household_map_screen.dart';
 import '../screens/link_requests_screen.dart';
 import '../screens/my_requests_screen.dart';
 import '../screens/notification_inbox_screen.dart';
@@ -157,10 +156,6 @@ class AppMenu extends StatelessWidget {
             page(Icons.menu_book_outlined, copy(ne: 'संस्कृति', en: 'Culture'),
                 () => CulturalContentScreen(apiService: api)),
           ],
-          page(
-              Icons.map_outlined,
-              copy(ne: 'परिवारको स्थान', en: 'Localities'),
-              () => HouseholdMapScreen(apiService: api)),
           if (signedIn)
             page(
                 Icons.settings_outlined,

@@ -26,6 +26,8 @@ Future<void> tap(WidgetTester t,Finder finder)async{
  await t.tap(finder);
  await t.pumpAndSettle();
 }
+// Proof is optional, so its controls stay folded until asked for.
+Future<void> openProof(WidgetTester t)=>tap(t,find.byKey(const Key('claim-add-proof')));
 Finder submit()=>find.widgetWithText(ElevatedButton,claimLabels()['submit']!);
 Future<void> form(WidgetTester t,GenealogyApiService api)async{await t.pumpWidget(MaterialApp(home:ClaimProfileScreen(personId:'fictional-person',personName:'Private fictional person',apiService:api)));await t.pumpAndSettle();}
 // The multiline input also owns a vertical Scrollable; select its page ancestor.
@@ -40,6 +42,8 @@ void main(){
    if(request.url.path=='/me/claim-evidence'){uploads.add(jsonDecode(request.body));return jsonResponse({'mediaAssetId':asset,'documentType':'family_photo','quarantineStatus':'CLEAN'});}
    claims.add(jsonDecode(request.body));return claims.length==1?http.Response('{"message":"Private diagnostic"}',503):jsonResponse({'id':'claim','status':'PENDING_TIER1'});
   }))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
+  expect(find.byKey(const ValueKey('claim-evidence-notice')),findsNothing);
+  await openProof(t);
   final choose=find.widgetWithText(OutlinedButton,claimLabels()['upload']!);
   await t.scrollUntilVisible(choose,200,scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
   expect(t.widget<OutlinedButton>(choose).onPressed,isNull);
@@ -67,7 +71,7 @@ void main(){
   }), throwsException);
   await form(t, api);
 
-  await tap(t, find.text('Open my claims'));
+  await tap(t, find.text('Open my requests'));
   expect(find.byType(MyClaimsScreen), findsOneWidget);
   expect(find.text('Submission unconfirmed'), findsOneWidget);
   expect(find.textContaining('private-duplicate-detail'), findsNothing);
@@ -116,7 +120,7 @@ void main(){
   final picker=Completer<Map<String,dynamic>?>();var requests=0;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_)=>picker.future);
   final api=GenealogyApiService(client:MockClient((_)async{requests++;return jsonResponse({});}))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
-  await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));
+  await openProof(t);await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));
   await t.ensureVisible(find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await t.tap(find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await t.pump();
   api.setAuthToken('replacement');picker.complete({'mimeType':'image/png','dataBase64':'fixture'});await t.pumpAndSettle();expect(requests,0);expect(find.text('Private fictional person'),findsNothing);expect(find.byType(TextField),findsNothing);
  });
@@ -131,6 +135,6 @@ void main(){
   final claims=<dynamic>[];
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_)async=>{'mimeType':'image/png','dataBase64':'fixture'});
   final api=GenealogyApiService(client:MockClient((r)async{if(r.url.path=='/me/claim-evidence'){return http.Response('{"message":"private scan diagnostic"}',503);}claims.add(jsonDecode(r.body));return jsonResponse({'id':'claim'});}))..setAuthToken('old');addTearDown(api.dispose);await form(t,api);
-  await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await fill(t);await tap(t,submit());expect(claims.single['evidenceAttachments'],isEmpty);expect(find.text('private scan diagnostic'),findsNothing);
+  await openProof(t);await tap(t,find.byKey(const ValueKey('claim-evidence-notice')));await tap(t,find.widgetWithText(OutlinedButton,claimLabels()['upload']!));await fill(t);await tap(t,submit());expect(claims.single['evidenceAttachments'],isEmpty);expect(find.text('private scan diagnostic'),findsNothing);
  });
 }

@@ -221,9 +221,9 @@ void main() {
       'Account and settings',
       'Privacy form',
       'Claim form',
-      'My claims',
+      'Profile requests',
       'Change proposal form',
-      'My change requests',
+      'My corrections',
       'Approved cultural content',
       'Administration / role inspection',
       'Locations and maps'

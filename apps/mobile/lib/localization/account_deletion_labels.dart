@@ -1,10 +1,10 @@
 const _accountDeletionLabelsNe = <String, String>{
   'title': 'खाता हटाउने',
   'explanation':
-      'खाताको पहुँच हटाइन्छ र सबै सत्र बन्द हुन्छन्। वंशवृक्ष तथा आवश्यक प्रमाण स्वीकृत नीतिअनुसार रहन सक्छन्।',
-  'request': 'प्रमाणीकरण कोड माग्नुहोस्',
+      'तपाईं सबै फोनबाट साइन आउट हुनुहुनेछ र यो खाता फेरि चलाउन सक्नुहुन्न। वंशवृक्षमा तपाईंको नाम रहन्छ, त्यसैले आफन्तले गुमाउँदैनन्। विगतका स्वीकृति जस्ता राख्नैपर्ने अभिलेख पनि रहन्छन्।',
+  'request': 'कोड पठाउनुहोस्',
   'code': '६ अङ्कको कोड',
-  'confirm': 'खाता हटाउने अनुरोध पुष्टि गर्छु',
+  'confirm': 'हो, मेरो खाता हटाउनुहोस्',
   'delete': 'खाता हटाउनुहोस्',
   'unconfirmed': 'नतिजा पुष्टि भएन। आफ्नो खाता स्थिति जाँच्नुहोस्।',
   'session': 'सत्र परिवर्तन भयो। फेरि साइन इन गर्नुहोस्।',
@@ -13,17 +13,17 @@ const _accountDeletionLabelsNe = <String, String>{
 };
 
 const _accountDeletionLabelsEn = <String, String>{
-  'title': 'Account deletion',
+  'title': 'Delete my account',
   'explanation':
-      'Account access and all sessions will end. Genealogy and required evidence may remain under approved policy.',
-  'request': 'Request deletion code',
-  'code': 'Deletion code',
-  'confirm': 'I confirm account deletion',
+      'You will be signed out everywhere and cannot use this account again. Your place in the family tree stays, so your relatives do not lose it. Records we must keep, such as past approvals, also stay.',
+  'request': 'Send me a code',
+  'code': 'Six-digit code',
+  'confirm': 'Yes, delete my account',
   'delete': 'Delete account',
   'unconfirmed':
       'Outcome unconfirmed. Check your account status before trying again.',
   'session': 'Session changed. Sign in again.',
-  'done': 'Account deleted; genealogy preserved.',
+  'done': 'Your account is deleted. The family tree is safe.',
   'return': 'Return to sign in',
 };
 

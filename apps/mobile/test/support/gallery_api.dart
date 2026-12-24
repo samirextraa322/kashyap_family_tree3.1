@@ -1154,7 +1154,62 @@ class GalleryApi extends GenealogyApiService {
       return _json(fixture.personDetail(personId));
     }
     if (path == '/claims/mine') {
-      return _json({'items': const <Map<String, dynamic>>[], 'nextCursor': null});
+      return _json({
+        'items': [
+          {'id': '6f0c3b1e-1111-4222-8333-444455556666', 'status': 'PENDING_TIER1', 'targetPersonName': 'Maya Adhikari'},
+        ],
+        'nextCursor': null,
+      });
+    }
+    if (path == '/auth/sessions') {
+      return _json({
+        'items': [
+          for (final current in [true, false])
+            {
+              'id': 'session-$current',
+              'isCurrent': current,
+              'platform': 'android',
+              'deviceInfo': {'platform': 'android', 'deviceId': 'x'},
+              'authenticatedAt': '2026-12-20T04:15:00Z',
+              'expiresAt': '2027-01-20T04:15:00Z',
+            },
+        ],
+        'nextCursor': null,
+      });
+    }
+    if (path == '/notifications/follows') {
+      return _json([
+        {'id': 'f1', 'targetType': 'PERSON', 'personId': 'p-hari'},
+        {'id': 'f2', 'targetType': 'IMMEDIATE_FAMILY'},
+      ]);
+    }
+    if (path == '/map/households') {
+      return _json({
+        'data': [
+          {'title': 'Bhaktapur', 'district': 'Bhaktapur', 'municipality': 'Bhaktapur', 'approxLatitude': 27.7, 'approxLongitude': 85.4, 'totalHouseholds': 4},
+          {'title': 'Kaski', 'district': 'Kaski', 'municipality': 'Pokhara', 'approxLatitude': 28.2, 'approxLongitude': 84.0, 'totalHouseholds': 2},
+        ],
+      });
+    }
+    if (path == '/map/mine') {
+      return http.Response('null', 200, headers: {'content-type': 'application/json'});
+    }
+    if (path == '/change-requests') {
+      return _json([
+        for (final status in ['PENDING_REVIEW', 'APPROVED'])
+          {
+            'id': '7a0c3b1e-1111-4222-8333-44445555$status',
+            'requesterUserId': GalleryFixture.meUserId,
+            'requestType': 'ADD_CHILD',
+            'status': status,
+            'createdAt': '2026-12-20T04:15:00Z',
+            'targetPersonId': 'p-hari',
+            'proposedChanges': <String, dynamic>{},
+          },
+      ]);
+    }
+    if (path == '/me/policies') {
+      return _json(const <Map<String, dynamic>>[]);
     }
     if (path == '/life/birthdays/upcoming') {
       return _json(fixture.birthdaysResponse);

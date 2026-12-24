@@ -313,7 +313,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         {'CORRECTION_REQUESTED', 'CONFLICT_DETECTED'}.contains(row['status']);
     return Scaffold(
         appBar: AppBar(
-            title: Text(copy(ne: 'मेरा संशोधनहरू', en: 'My change requests')),
+            title: Text(copy(ne: 'मेरा संशोधनहरू', en: 'My corrections')),
             actions: [
               if (_id != null)
                 IconButton(

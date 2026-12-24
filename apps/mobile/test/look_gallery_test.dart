@@ -7,26 +7,43 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
-import 'package:kashyap_mobile/screens/settings_screen.dart';
-import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
-import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
-import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
-import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
-import 'package:kashyap_mobile/screens/change_request_screen.dart';
+import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_period_screen.dart';
+import 'package:kashyap_mobile/screens/calendar_recurrence_screen.dart';
+import 'package:kashyap_mobile/screens/change_request_screen.dart';
+import 'package:kashyap_mobile/screens/chat_group_management_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
+import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
+import 'package:kashyap_mobile/screens/community/community_editors.dart';
+import 'package:kashyap_mobile/screens/cultural_content_screen.dart';
+import 'package:kashyap_mobile/screens/device_sessions_screen.dart';
 import 'package:kashyap_mobile/screens/event_card_preview_sheet.dart';
+import 'package:kashyap_mobile/screens/follow_manager_screen.dart';
+import 'package:kashyap_mobile/screens/household_map_screen.dart';
+import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_form.dart';
 import 'package:kashyap_mobile/screens/memorial/memorial_page.dart';
+import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
+import 'package:kashyap_mobile/screens/my_claims_screen.dart';
+import 'package:kashyap_mobile/screens/my_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
+import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
+import 'package:kashyap_mobile/screens/official_notices_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
+import 'package:kashyap_mobile/screens/person_invitation_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
+import 'package:kashyap_mobile/screens/policy_acknowledgements_screen.dart';
 import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
+import 'package:kashyap_mobile/screens/settings_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
+import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
@@ -522,6 +539,40 @@ void main() {
         await tester.pumpWidget(_galleryShell(LinkRequestCreateScreen(api: api, ownPersonId: GalleryFixture.mePersonId), locale: locale));
       },
     );
+
+    // Screens reached from the menu, a profile or Settings.
+    final more = <String, Widget Function(GalleryFixture, GalleryApi)>{
+      '40-claim-profile': (_, api) => ClaimProfileScreen(
+          personId: GalleryFixture.hariPersonId,
+          personName: _tabLabel(code, 'Hari Adhikari', 'हरि अधिकारी'),
+          apiService: api),
+      '41-my-requests': (_, api) => MyRequestsScreen(api: api),
+      '42-my-claims': (_, api) => MyClaimsScreen(api: api),
+      '43-my-changes': (_, api) => MyChangeRequestsScreen(api: api),
+      '44-devices': (_, api) => DeviceSessionsScreen(apiService: api),
+      '45-delete-account': (_, api) => AccountDeletionScreen(api: api),
+      '46-following': (_, api) => FollowManagerScreen(apiService: api),
+      '47-notices': (_, api) => OfficialNoticesScreen(apiService: api),
+      '48-localities': (_, api) => HouseholdMapScreen(apiService: api),
+      '49-new-group': (_, api) => PrivateChatGroupDialog(api: api),
+      '50-calendar-period': (_, api) =>
+          CalendarPeriodScreen(api: api, loadCurrentMonth: true),
+      '51-repeating-events': (_, api) => CalendarRecurrenceScreen(api: api),
+      '53-person-invitation': (_, api) => PersonInvitationScreen(api: api),
+      '54-culture': (_, api) => CulturalContentScreen(apiService: api),
+      '55-new-post': (_, __) => const CommunityPostEditor(),
+      '56-family-step': (_, api) =>
+          FamilyStep(api: api, canAddChild: true, onDone: () {}),
+      '57-policies': (_, api) => PolicyAcknowledgementsScreen(api: api),
+    };
+    for (final entry in more.entries) {
+      _registerShot(
+        name: entry.key,
+        code: code,
+        draw: (tester, fixture, api) async => tester.pumpWidget(
+            _galleryShell(entry.value(fixture, api), locale: locale)),
+      );
+    }
 
     for (final open in [false, true]) {
       _registerShot(

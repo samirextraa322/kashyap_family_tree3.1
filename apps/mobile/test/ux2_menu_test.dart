@@ -78,13 +78,15 @@ void main() {
       await tester.tap(find.text('My requests'));
       await tester.pumpAndSettle();
       for (final label in [
-        'My claims',
-        'My change requests',
-        'Claim a profile record',
-        'Request a correction',
+        'Profile requests',
+        'My corrections',
       ]) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
+      // Without a chosen person these cannot work, so they are explained instead.
+      expect(find.text('This is me'), findsNothing);
+      expect(find.textContaining('open the person in the family tree'),
+          findsOneWidget);
     });
   }
 

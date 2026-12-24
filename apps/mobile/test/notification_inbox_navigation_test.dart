@@ -189,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(readRequests,1);
     expect(find.byType(MyChangeRequestsScreen),findsOneWidget);
-    expect(find.text('My change requests'),findsOneWidget);
+    expect(find.text('My corrections'),findsOneWidget);
   });
 
   testWidgets('Mocked follow manager saves an authorized branch choice and removes it', (tester) async {
@@ -214,27 +214,16 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:FollowManagerScreen(apiService:service)));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Branch'),250,
-      scrollable:find.byType(Scrollable).first);
-    final branchField=find.ancestor(of:find.text('Branch'),
-      matching:find.byType(DropdownButtonFormField<String>));
-    await tester.tap(branchField);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('काल्पनिक शाखा').last);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Follow branch'),200,
-      scrollable:find.byType(Scrollable).first);
-    await tester.tap(find.text('Follow branch'));
-    await tester.pumpAndSettle();
+    final branch=find.widgetWithText(FilterChip,'काल्पनिक शाखा');
+    expect(tester.widget<FilterChip>(branch).selected,isFalse);
+    await tester.ensureVisible(branch);await tester.pumpAndSettle();
+    await tester.tap(branch);await tester.pumpAndSettle();
     expect(saved?['branchId'],branchId);
-    await tester.scrollUntilVisible(find.textContaining('Branch: काल्पनिक शाखा'),300,scrollable:find.byType(Scrollable).first);
-    expect(find.textContaining('Branch: काल्पनिक शाखा'),findsOneWidget);
-    final unfollow=find.byTooltip('Unfollow');
-    await Scrollable.ensureVisible(tester.element(unfollow),alignment:0.3);
+    expect(tester.widget<FilterChip>(branch).selected,isTrue);
+    final unfollow=find.byKey(const ValueKey('unfollow-follow-1'));
+    await tester.scrollUntilVisible(unfollow,200,scrollable:find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    expect(unfollow.hitTestable(),findsOneWidget);
-    await tester.tap(unfollow.hitTestable());
-    await tester.pumpAndSettle();
+    await tester.tap(unfollow);await tester.pumpAndSettle();
     expect(saved,isNull);
   });
 }

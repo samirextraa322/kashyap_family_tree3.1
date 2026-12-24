@@ -85,7 +85,7 @@ class CalendarRsvpChoices extends StatelessWidget {
   }
 }
 
-enum CalendarEventAction { edit, cancel, recurrence }
+enum CalendarEventAction { edit, cancel }
 
 class CalendarEventCard extends StatelessWidget {
   const CalendarEventCard({
@@ -154,14 +154,6 @@ class CalendarEventCard extends StatelessWidget {
                           value: CalendarEventAction.cancel,
                           enabled: !blocked,
                           child: Text(labels['cancel']!)),
-                      if (ordinary &&
-                          event['startsAt'] != null &&
-                          event['recurrenceRuleId'] == null)
-                        PopupMenuItem(
-                            value: CalendarEventAction.recurrence,
-                            child: Text(copy(
-                                ne: 'वार्षिक सम्झना प्रस्ताव',
-                                en: 'Propose annual reminder'))),
                     ],
                   ),
               ]),

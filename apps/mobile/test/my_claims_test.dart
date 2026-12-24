@@ -284,7 +284,7 @@ void main() {
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home:MyClaimsScreen(api:api)));
     await tester.pumpAndSettle();
-    expect(find.text('${myClaimLabels()['reference']} owned-claim'),findsOneWidget);
+    expect(find.text('${myClaimLabels()['reference']} owned'),findsOneWidget);
     expect(find.textContaining('private-'),findsNothing);
     await tester.tap(find.byKey(const ValueKey('my-claim-owned-claim')));
     await tester.pumpAndSettle();

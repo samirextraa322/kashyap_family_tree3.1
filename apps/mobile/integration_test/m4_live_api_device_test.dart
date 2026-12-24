@@ -345,11 +345,11 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Non-first search selection, relative IDs and rendered three-generation tree passed');
 
-    await menuPage(tester, 'My requests', 'Claim a profile record');
+    await menuPage(tester, 'My requests', 'This is me');
     expect(tester.widget<ClaimProfileScreen>(find.byType(ClaimProfileScreen)).personId, rootId);
     await tester.enterText(find.byType(TextField), 'Fictional Android claimant with independently reviewed lineage.');
     await press(tester, find.widgetWithText(CheckboxListTile, claimLabels()['truth']!));
-    await press(tester, find.text('Submit Claim'));
+    await press(tester, find.text(claimLabels()['submit']!));
     await until(tester, find.widgetWithText(OutlinedButton, claimLabels()['check']!));
     final claims = await api('/claims', token: service.authToken) as List;
     final claim = claims.singleWhere((c) => c['targetPersonId'] == rootId);
@@ -394,7 +394,7 @@ void main() {
     await back(tester);
     debugPrint('[M4 DEVICE] Mobile claim submitted and two distinct API reviewers approved persisted ownership');
 
-    await menuPage(tester, 'My requests', 'Request a correction');
+    await menuPage(tester, 'My requests', 'Correct a detail');
     await tester.enterText(find.byType(TextField).at(0), 'Fictional Android birthplace');
     await tester.enterText(find.byType(TextField).at(1), 'Fictional Android occupation');
     await tester.enterText(find.byType(TextField).at(2), 'Independent review required for this fictional correction.');

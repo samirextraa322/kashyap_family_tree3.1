@@ -105,7 +105,7 @@ void main() {
     await openEventActions(tester);
     expect(find.text('Edit event'), findsOneWidget);
     expect(find.text('Cancel event'), findsOneWidget);
-    expect(find.text('Propose annual reminder'), findsOneWidget);
+    expect(find.text('Propose annual reminder'), findsNothing);
   });
 
   testWidgets('recover entry appears only with a pending creation',

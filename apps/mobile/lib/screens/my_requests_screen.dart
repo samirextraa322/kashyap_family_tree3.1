@@ -21,20 +21,9 @@ class MyRequestsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
+    final person = selectedPerson;
     void open(Widget page) => Navigator.push(
         context, MaterialPageRoute<void>(builder: (_) => page));
-    void forPerson(Widget Function(PersonSummary) page) {
-      final person = selectedPerson;
-      if (person == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(copy(
-                ne: 'कृपया पहिले व्यक्ति चयन गर्नुहोस्',
-                en: 'Please select a person first'))));
-        return;
-      }
-      open(page(person));
-    }
-
     Widget link(IconData icon, String title, VoidCallback onTap) => ListTile(
         leading: Icon(icon),
         title: Text(title),
@@ -50,27 +39,33 @@ class MyRequestsScreen extends StatelessWidget {
               () => open(MyClaimsScreen(api: api))),
           link(
               Icons.edit_note,
-              copy(ne: 'मेरा संशोधनहरू', en: 'My change requests'),
+              copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
               () => open(MyChangeRequestsScreen(api: api))),
           const Divider(),
         ],
-        Text(copy(
-            ne: 'यी दुई कामका लागि पहिले खोजीबाट व्यक्ति छान्नुहोस्।',
-            en: 'For the two actions below, first choose a person from search.')),
-        link(
-            Icons.verified_user_outlined,
-            copy(ne: 'प्रोफाइल अभिलेखमा दाबी', en: 'Claim a profile record'),
-            () => forPerson((person) => ClaimProfileScreen(
-                personId: person.id,
-                personName: person.displayName(nepali),
-                apiService: api))),
-        link(
-            Icons.edit_document,
-            copy(ne: 'संशोधन अनुरोध', en: 'Request a correction'),
-            () => forPerson((person) => ChangeRequestScreen(
-                personId: person.id,
-                personName: person.displayName(nepali),
-                apiService: api))),
+        if (person == null)
+          Text(copy(
+              ne: 'विवरण सच्याउन वा "यो म हुँ" भन्न वंशवृक्षमा त्यो व्यक्ति खोल्नुहोस्।',
+              en: 'To correct a detail or say “this is me”, open the person in the family tree.'))
+        else ...[
+          Text(person.displayName(nepali),
+              style: Theme.of(context).textTheme.titleMedium),
+          link(
+              Icons.verified_user_outlined,
+              copy(ne: 'यो म हुँ', en: 'This is me'),
+              () => open(ClaimProfileScreen(
+                  personId: person.id,
+                  photoVersion: person.photoVersion,
+                  personName: person.displayName(nepali),
+                  apiService: api))),
+          link(
+              Icons.edit_document,
+              copy(ne: 'विवरण सच्याउनुहोस्', en: 'Correct a detail'),
+              () => open(ChangeRequestScreen(
+                  personId: person.id,
+                  personName: person.displayName(nepali),
+                  apiService: api))),
+        ],
       ]),
     );
   }
