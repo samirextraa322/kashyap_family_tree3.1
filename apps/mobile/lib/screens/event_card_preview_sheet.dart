@@ -34,7 +34,7 @@ Future<void> showEventCardPreview(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: context.colors.sheet,
     builder: (_) => EventCardPreviewSheet(
       event: event,
       justSaved: justSaved,
@@ -282,7 +282,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
           tooltip: copy(ne: 'बन्द गर्नुहोस्', en: 'Close'),
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          icon: const Icon(Icons.close, color: AppTheme.textDark),
+          icon: Icon(Icons.close, color: context.colors.text),
         ),
       ],
     );
@@ -295,10 +295,10 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.outline),
+          border: Border.all(color: context.colors.outline),
           boxShadow: [
             BoxShadow(
-              color: AppTheme.textDark.withValues(alpha: 0.08),
+              color: context.colors.text.withValues(alpha: 0.08),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),
@@ -346,9 +346,9 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppTheme.stone,
+            color: context.colors.stone,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.outline),
+            border: Border.all(color: context.colors.outline),
           ),
           child: Text(
             shareText,
@@ -380,13 +380,13 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
       key: const ValueKey('event-card-status'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isFallback ? AppTheme.marigoldSoft : AppTheme.softPeach,
+        color: isFallback ? context.colors.marigoldSoft : context.colors.softPeach,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Text(
         message,
         style: theme.textTheme.bodySmall?.copyWith(
-          color: isFallback ? AppTheme.marigoldInk : AppTheme.sindoor,
+          color: isFallback ? context.colors.marigoldInk : context.colors.accent,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -442,7 +442,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
           key: const ValueKey('event-card-share-text-only'),
           onPressed: _busy ? null : _shareTextOnly,
           style: TextButton.styleFrom(
-            foregroundColor: AppTheme.textMuted,
+            foregroundColor: context.colors.muted,
           ),
           child: Text(
             copy(

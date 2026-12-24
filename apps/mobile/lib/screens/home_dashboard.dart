@@ -307,7 +307,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       key: const ValueKey('home-guidance'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-          color: AppTheme.softPeach, borderRadius: BorderRadius.circular(26)),
+          color: context.colors.softPeach, borderRadius: BorderRadius.circular(26)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
             switch ((authenticated, linked, pending)) {
@@ -646,11 +646,11 @@ class _HomeDashboardState extends State<HomeDashboard>
                     key: const ValueKey('home-add-family'),
                     onTap: _openLinkRequests,
                     child: Column(children: [
-                      const CircleAvatar(
+                      CircleAvatar(
                           radius: 33,
-                          backgroundColor: AppTheme.stone,
+                          backgroundColor: context.colors.stone,
                           child: AppIcon(AppGlyph.plus,
-                              size: 28, color: AppTheme.textDark)),
+                              size: 28, color: context.colors.text)),
                       const SizedBox(height: 8),
                       Text(copy(ne: 'परिवार थप्नुहोस्', en: 'Add family'),
                           textAlign: TextAlign.center, style: nameStyle),
@@ -680,8 +680,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(children: [
-                            const AppIcon(AppGlyph.pin,
-                                size: 18, color: AppTheme.sindoor),
+                            AppIcon(AppGlyph.pin,
+                                size: 18, color: context.colors.accent),
                             const SizedBox(width: 8),
                             Expanded(
                                 child: Text(
@@ -691,7 +691,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
-                                        ?.copyWith(color: AppTheme.sindoor)))
+                                        ?.copyWith(color: context.colors.accent)))
                           ]),
                           const SizedBox(height: 10),
                           Text(
@@ -706,7 +706,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
-                                  ?.copyWith(color: AppTheme.sindoor)),
+                                  ?.copyWith(color: context.colors.accent)),
                         ])))),
     ]);
   }
@@ -740,7 +740,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
-                                  ?.copyWith(color: AppTheme.sindoor)),
+                                  ?.copyWith(color: context.colors.accent)),
                           const SizedBox(height: 8),
                           Text(
                               copy(

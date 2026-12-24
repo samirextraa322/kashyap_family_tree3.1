@@ -15,7 +15,9 @@ class DhakaRibbon extends StatelessWidget {
           child: SizedBox(
             height: height,
             width: double.infinity,
-            child: const CustomPaint(painter: DhakaPainter()),
+            child: CustomPaint(
+                painter: DhakaPainter(
+                    dim: Theme.of(context).brightness == Brightness.dark)),
           ),
         ),
       );
@@ -23,7 +25,10 @@ class DhakaRibbon extends StatelessWidget {
 
 /// The ribbon itself, for pages drawn outside the widget tree.
 class DhakaPainter extends CustomPainter {
-  const DhakaPainter();
+  const DhakaPainter({this.dim = false});
+
+  /// A light veil so the cloth does not glare on a dark page.
+  final bool dim;
 
   /// One whole diamond from top to bottom.
   static const _repeat = 16;
@@ -71,8 +76,12 @@ class DhakaPainter extends CustomPainter {
         start = x;
       }
     }
+    if (dim) {
+      canvas.drawRect(
+          Offset.zero & size, Paint()..color = const Color(0x40151110));
+    }
   }
 
   @override
-  bool shouldRepaint(DhakaPainter oldDelegate) => false;
+  bool shouldRepaint(DhakaPainter oldDelegate) => oldDelegate.dim != dim;
 }

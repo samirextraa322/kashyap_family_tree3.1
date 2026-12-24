@@ -11,20 +11,21 @@ import 'look/dhaka.dart';
 /// 200 dots per inch on A4.
 const bookPixelWidth = 1654, bookPixelHeight = 2339;
 
+/// Always the light colours: the book is made to be printed.
 TextStyle bookTextStyle(BookStyle style) {
   TextStyle of(double size,
           [FontWeight weight = FontWeight.w400,
-          Color color = AppTheme.textDark]) =>
+          Color? color]) =>
       TextStyle(
           fontFamily: 'Mukta',
           fontFamilyFallback: const ['NotoSansDevanagari'],
           fontSize: size,
           fontWeight: weight,
-          color: color,
+          color: color ?? AppColors.light.text,
           height: 1.35,
           decoration: TextDecoration.none);
   return switch (style) {
-    BookStyle.coverKicker => of(15, FontWeight.w600, AppTheme.marigoldInk),
+    BookStyle.coverKicker => of(15, FontWeight.w600, AppColors.light.marigoldInk),
     BookStyle.coverTitle => of(44, FontWeight.w700, AppTheme.sindoor),
     BookStyle.coverFamily => of(24, FontWeight.w700),
     BookStyle.coverNote => of(15, FontWeight.w500),
@@ -32,12 +33,12 @@ TextStyle bookTextStyle(BookStyle style) {
     BookStyle.section => of(20, FontWeight.w700, AppTheme.sindoor),
     BookStyle.familyName => of(16, FontWeight.w700),
     BookStyle.body => of(12.5, FontWeight.w500),
-    BookStyle.meta => of(10, FontWeight.w400, AppTheme.textMuted),
+    BookStyle.meta => of(10, FontWeight.w400, AppColors.light.muted),
     BookStyle.label => of(11, FontWeight.w700, AppTheme.sindoor),
     BookStyle.statNumber => of(30, FontWeight.w700, AppTheme.sindoor),
     BookStyle.indexLetter => of(14, FontWeight.w700, AppTheme.sindoor),
     BookStyle.indexName => of(11.5),
-    BookStyle.footer => of(9.5, FontWeight.w400, AppTheme.textMuted),
+    BookStyle.footer => of(9.5, FontWeight.w400, AppColors.light.muted),
   };
 }
 
@@ -95,18 +96,18 @@ void _paintShape(Canvas canvas, BookShape shape) {
   switch (shape.kind) {
     case BookShapeKind.card:
       final card = RRect.fromRectAndRadius(rect, const Radius.circular(12));
-      canvas.drawRRect(card, line(AppTheme.branch, .8));
+      canvas.drawRRect(card, line(AppColors.light.branch, .8));
     case BookShapeKind.tint:
       canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(14)),
-          fill(AppTheme.softPeach));
+          fill(AppColors.light.softPeach));
     case BookShapeKind.rule:
       canvas.drawLine(
-          rect.topLeft, rect.topRight, line(AppTheme.outline, .8));
+          rect.topLeft, rect.topRight, line(AppColors.light.outline, .8));
     case BookShapeKind.goldRule:
       canvas.drawLine(rect.topLeft, rect.topRight, line(AppTheme.gold, 1));
     case BookShapeKind.dots:
-      final paint = fill(AppTheme.branch);
+      final paint = fill(AppColors.light.branch);
       for (var x = rect.left; x <= rect.right; x += 5) {
         canvas.drawCircle(Offset(x, rect.top), .6, paint);
       }
@@ -141,7 +142,7 @@ void _paintShape(Canvas canvas, BookShape shape) {
           ..close();
       }
       canvas.drawPath(arch(rect), line(AppTheme.gold, 1.6));
-      canvas.drawPath(arch(rect.deflate(7)), line(AppTheme.branch, .7));
+      canvas.drawPath(arch(rect.deflate(7)), line(AppColors.light.branch, .7));
     case BookShapeKind.tree:
       _paintTree(canvas, rect);
     case BookShapeKind.ribbon:

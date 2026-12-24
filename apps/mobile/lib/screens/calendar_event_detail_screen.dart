@@ -331,9 +331,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final event = _event;
     final cancelled = event?['lifecycleState'] == 'CANCELLED';
     final overPhoto = hero && !_pastPhoto;
-    final round = roundIconStyle(overPhoto ? Colors.white : AppTheme.stone);
+    final round = roundIconStyle(context, overPhoto ? context.colors.background : context.colors.stone);
     return AppBar(
-        backgroundColor: overPhoto ? Colors.transparent : Colors.white,
+        backgroundColor: overPhoto ? Colors.transparent : context.colors.background,
         leading: Navigator.canPop(context)
             ? Center(child: BackButton(style: round))
             : null,
@@ -351,7 +351,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             PopupMenuButton<String>(
               key: const ValueKey('detail-menu'),
               tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
-              icon: const AppIcon(AppGlyph.more, color: AppTheme.textDark),
+              icon: AppIcon(AppGlyph.more, color: context.colors.text),
               style: round,
               enabled: !_busy,
               onSelected: _menu,
@@ -411,7 +411,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 tooltip: shareLabel,
                 style: IconButton.styleFrom(
                     minimumSize: const Size(52, 52),
-                    side: const BorderSide(color: AppTheme.outline, width: 1.5)),
+                    side: BorderSide(color: context.colors.outline, width: 1.5)),
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],
@@ -507,7 +507,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(scope == 'PRIVATE' ? Icons.lock_outline : Icons.visibility_outlined,
-            size: 20, color: AppTheme.textMuted),
+            size: 20, color: context.colors.muted),
         const SizedBox(width: 12),
         Expanded(
             child: Text(calendarAudienceText(context, scope),
@@ -537,15 +537,15 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               alignment: const Alignment(0, -.3),
               excludeFromSemantics: true,
               errorBuilder: (_, __, ___) =>
-                  Container(height: photo, color: AppTheme.stone)),
+                  Container(height: photo, color: context.colors.stone)),
           Container(
             margin: EdgeInsets.only(top: photo - 28),
             padding: EdgeInsets.fromLTRB(
                 20, 22, 20, 20 + MediaQuery.paddingOf(context).bottom),
-            decoration: const BoxDecoration(
-                color: Colors.white,
+            decoration: BoxDecoration(
+                color: context.colors.background,
                 borderRadius:
-                    BorderRadius.vertical(top: Radius.circular(28))),
+                    const BorderRadius.vertical(top: Radius.circular(28))),
             child: _details(context, event),
           ),
         ]),

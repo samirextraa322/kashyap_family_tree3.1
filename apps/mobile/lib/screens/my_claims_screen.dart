@@ -356,11 +356,11 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                   ListTile(
                       key: ValueKey('my-claim-${claim.id}'),
                       leading: Icon(claimStatusIcon(claim.status),
-                          color: AppTheme.sindoor),
+                          color: context.colors.accent),
                       title: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SoftPill(statuses[claim.status]!,
-                              background: AppTheme.stone)),
+                              background: context.colors.stone)),
                       subtitle:
                           Text(
                           '${labels['reference']} ${claim.id.split('-').first}'),

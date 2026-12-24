@@ -198,7 +198,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   _obscureCurrent
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  color: AppTheme.textMuted,
+                  color: context.colors.muted,
                 ),
               ),
             ),
@@ -234,7 +234,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   _obscureNext
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  color: AppTheme.textMuted,
+                  color: context.colors.muted,
                 ),
               ),
             ),
@@ -258,7 +258,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
-                    ?.copyWith(color: AppTheme.sindoor),
+                    ?.copyWith(color: context.colors.accent),
               ),
             ),
           ],
@@ -274,7 +274,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
-                    ?.copyWith(color: AppTheme.textDark),
+                    ?.copyWith(color: context.colors.text),
               ),
             ),
           ],

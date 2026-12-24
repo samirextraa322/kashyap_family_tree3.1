@@ -129,12 +129,13 @@ class _DevelopmentPreviewAppState extends State<DevelopmentPreviewApp> {
     return MaterialApp(
       key: ValueKey(revision),
       navigatorKey: navigator,
-      theme: AppTheme.theme,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
       debugShowCheckedModeBanner: false,
       title: 'Nepali Bansawali — Offline Preview',
       builder: (context, child) => Column(children: [
         Material(
-            color: AppTheme.warmCream,
+            color: context.colors.surface,
             child: SafeArea(
                 bottom: false,
                 child: Padding(

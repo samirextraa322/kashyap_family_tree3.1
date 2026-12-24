@@ -413,13 +413,13 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                   key: const ValueKey('event-photos-add'),
                   style: TextButton.styleFrom(
                     minimumSize: const Size(48, 48),
-                    foregroundColor: AppTheme.sindoor,
+                    foregroundColor: context.colors.accent,
                   ),
                   onPressed: _uploadingCount > 0 ? null : _addPhotos,
-                  icon: const AppIcon(
+                  icon: AppIcon(
                     AppGlyph.plus,
                     size: 20,
-                    color: AppTheme.sindoor,
+                    color: context.colors.accent,
                   ),
                   label: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photos')),
                 ),
@@ -429,7 +429,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
             const SizedBox(height: 6),
             Text(
               _error!,
-              style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.sindoor),
+              style: theme.textTheme.bodySmall?.copyWith(color: context.colors.accent),
             ),
           ],
           const SizedBox(height: 8),
@@ -463,15 +463,15 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                       return ClipRRect(
                         key: ValueKey('event-photo-uploading-$index'),
                         borderRadius: BorderRadius.circular(12),
-                        child: const ColoredBox(
-                          color: AppTheme.stone,
+                        child: ColoredBox(
+                          color: context.colors.stone,
                           child: Center(
                             child: SizedBox(
                               width: 24,
                               height: 24,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: AppTheme.textMuted,
+                                color: context.colors.muted,
                               ),
                             ),
                           ),
@@ -502,7 +502,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
               child: TextButton(
                 style: TextButton.styleFrom(
                   minimumSize: const Size(48, 48),
-                  foregroundColor: AppTheme.textDark,
+                  foregroundColor: context.colors.text,
                 ),
                 onPressed: _loadingMore ? null : _loadMore,
                 child: Text(copy(ne: 'थप देखाउनुहोस्', en: 'Show more')),
@@ -596,27 +596,27 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
     if (widget.status == 'PROCESSING') {
       contentKey = const ValueKey('processing');
       content = ColoredBox(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         child: Center(
           child: Semantics(
             label: copy(ne: 'तस्बिर तयार हुँदैछ', en: 'Photo processing'),
-            child: const Icon(
+            child: Icon(
               Icons.hourglass_empty_rounded,
               size: 22,
-              color: AppTheme.textMuted,
+              color: context.colors.muted,
             ),
           ),
         ),
       );
     } else if (widget.status == 'FAILED' || _failed) {
       contentKey = const ValueKey('failed');
-      content = const ColoredBox(
-        color: AppTheme.stone,
+      content = ColoredBox(
+        color: context.colors.stone,
         child: Center(
           child: Icon(
             Icons.broken_image_outlined,
             size: 22,
-            color: AppTheme.textMuted,
+            color: context.colors.muted,
           ),
         ),
       );
@@ -631,8 +631,8 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
       );
     } else {
       contentKey = const ValueKey('loading');
-      content = const ColoredBox(
-        color: AppTheme.stone,
+      content = ColoredBox(
+        color: context.colors.stone,
       );
     }
 
@@ -640,7 +640,7 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
       button: true,
       label: copy(ne: 'तस्बिर खोल्नुहोस्', en: 'Open photo'),
       child: Material(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

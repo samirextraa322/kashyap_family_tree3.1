@@ -92,7 +92,7 @@ class FamilyDateTile extends StatelessWidget {
     return DateTile(
         day: parts[0],
         month: parts[1],
-        color: item.daysAway <= 1 ? AppTheme.softPeach : AppTheme.marigoldSoft);
+        color: item.daysAway <= 1 ? context.colors.softPeach : context.colors.marigoldSoft);
   }
 
   Widget? _trailing(BuildContext context) {
@@ -105,8 +105,8 @@ class FamilyDateTile extends StatelessWidget {
       return OutlinedButton(
         key: ValueKey('send-wishes-${item.id}'),
         style: OutlinedButton.styleFrom(
-            foregroundColor: AppTheme.sindoor,
-            side: const BorderSide(color: AppTheme.sindoor, width: 1.5),
+            foregroundColor: context.colors.accent,
+            side: BorderSide(color: context.colors.accent, width: 1.5),
             minimumSize: const Size(48, 48)),
         onPressed: onSendWishes,
         child:
@@ -116,12 +116,12 @@ class FamilyDateTile extends StatelessWidget {
     if (!showReply || item.isPrivate) return null;
     final reply = rsvpStatusLabel(context, item.myRsvp);
     final (text, background, foreground) = switch (item.myRsvp) {
-      'GOING' => (reply, AppTheme.softPeach, AppTheme.sindoor),
-      'MAYBE' || 'DECLINED' => (reply, AppTheme.stone, AppTheme.textMuted),
+      'GOING' => (reply, context.colors.softPeach, context.colors.accent),
+      'MAYBE' || 'DECLINED' => (reply, context.colors.stone, context.colors.muted),
       _ => (
           copy(ne: 'जवाफ दिनुहोस्', en: 'Reply'),
-          AppTheme.marigoldSoft,
-          AppTheme.marigoldInk
+          context.colors.marigoldSoft,
+          context.colors.marigoldInk
         ),
     };
     return Semantics(

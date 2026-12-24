@@ -98,7 +98,7 @@ class AppMenu extends StatelessWidget {
       child: SafeArea(
         child: ListView(padding: EdgeInsets.zero, children: [
           Container(
-            color: AppTheme.stone,
+            color: context.colors.stone,
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

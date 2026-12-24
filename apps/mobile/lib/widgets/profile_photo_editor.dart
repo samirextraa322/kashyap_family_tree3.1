@@ -170,7 +170,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -211,12 +211,12 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
-                            ?.copyWith(color: AppTheme.sindoor),
+                            ?.copyWith(color: context.colors.accent),
                       ),
                     OutlinedButton(
                       key: const Key('choose-profile-photo'),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.white,
+                        backgroundColor: context.colors.surface,
                       ),
                       onPressed: _busy ? null : _choose,
                       child: Text(
@@ -265,7 +265,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
@@ -305,8 +305,8 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: _status == 'FAILED'
-                        ? AppTheme.sindoor
-                        : AppTheme.textMuted,
+                        ? context.colors.accent
+                        : context.colors.muted,
                     fontWeight: FontWeight.w600,
                   ),
             ),
@@ -319,15 +319,15 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
-                  ?.copyWith(color: AppTheme.sindoor),
+                  ?.copyWith(color: context.colors.accent),
             ),
           ],
           const SizedBox(height: 14),
           FilledButton(
             key: const Key('choose-profile-photo'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.softPeach,
-              foregroundColor: AppTheme.sindoor,
+              backgroundColor: context.colors.softPeach,
+              foregroundColor: context.colors.accent,
               minimumSize: const Size.fromHeight(50),
             ),
             onPressed: _busy ? null : _choose,
@@ -339,7 +339,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
             const SizedBox(height: 4),
             TextButton(
               style: TextButton.styleFrom(
-                foregroundColor: AppTheme.textMuted,
+                foregroundColor: context.colors.muted,
                 minimumSize: const Size.fromHeight(48),
               ),
               onPressed: _busy ? null : widget.onLater,

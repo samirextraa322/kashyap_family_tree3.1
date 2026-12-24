@@ -96,9 +96,9 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: item['isCurrent'] == true ? AppTheme.stone : Colors.white,
+        color: item['isCurrent'] == true ? context.colors.stone : context.colors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.outline),
+        border: Border.all(color: context.colors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,7 +164,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppTheme.softPeach,
+                  color: context.colors.softPeach,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Semantics(
@@ -174,7 +174,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
-                        ?.copyWith(color: AppTheme.sindoor),
+                        ?.copyWith(color: context.colors.accent),
                   ),
                 ),
               ),

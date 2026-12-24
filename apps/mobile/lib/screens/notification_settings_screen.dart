@@ -224,9 +224,9 @@ class _NotificationSettingsScreenState
             ListTile(
               key: const ValueKey('oem-battery-checklist-tile'),
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
+              leading: Icon(
                 Icons.battery_saver_outlined,
-                color: AppTheme.textDark,
+                color: context.colors.text,
               ),
               title: Text(copy(
                 ne: 'सूचना ढिलो आउँछ?',
@@ -240,10 +240,10 @@ class _NotificationSettingsScreenState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               trailing:
-                  const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+                  Icon(Icons.chevron_right, color: context.colors.muted),
               onTap: _busy ? null : _openOemChecklist,
             ),
-          const Divider(color: AppTheme.outline),
+          Divider(color: context.colors.outline),
           Text(
             copy(ne: 'केको सूचना पाउने?', en: 'What to notify me about'),
             style: Theme.of(context).textTheme.titleMedium,
@@ -258,7 +258,7 @@ class _NotificationSettingsScreenState
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
-                  ?.copyWith(color: AppTheme.sindoor),
+                  ?.copyWith(color: context.colors.accent),
             ),
             Align(
               alignment: Alignment.centerLeft,

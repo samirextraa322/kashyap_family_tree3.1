@@ -64,7 +64,7 @@ class CalendarAudienceOption extends StatelessWidget {
               selected
                   ? Icons.radio_button_checked
                   : Icons.radio_button_unchecked,
-              color: selected && onTap != null ? AppTheme.sindoor : null),
+              color: selected && onTap != null ? context.colors.accent : null),
           title: Text(title,
               style: selected
                   ? const TextStyle(fontWeight: FontWeight.w600)

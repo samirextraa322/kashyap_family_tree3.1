@@ -457,14 +457,14 @@ class _MemorialFormState extends State<MemorialForm> {
     final copy = context.launchText;
     if (!_current || _api.authToken == null) {
       return Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: context.colors.background,
         appBar: AppBar(
           leading: IconButton(
             tooltip: copy(ne: 'पछाडि', en: 'Back'),
-            icon: const AppIcon(
+            icon: AppIcon(
               AppGlyph.back,
               size: 24,
-              color: AppTheme.textDark,
+              color: context.colors.text,
             ),
             onPressed: () => Navigator.of(context).maybePop(false),
           ),
@@ -480,7 +480,7 @@ class _MemorialFormState extends State<MemorialForm> {
               ),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textMuted,
+                    color: context.colors.muted,
                   ),
             ),
           ),
@@ -490,14 +490,14 @@ class _MemorialFormState extends State<MemorialForm> {
 
     final disableMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.colors.background,
       appBar: AppBar(
         leading: IconButton(
           tooltip: copy(ne: 'पछाडि', en: 'Back'),
-          icon: const AppIcon(
+          icon: AppIcon(
             AppGlyph.back,
             size: 24,
-            color: AppTheme.textDark,
+            color: context.colors.text,
           ),
           onPressed: _submitting ? null : _goBack,
         ),
@@ -662,7 +662,7 @@ class _StepProgress extends StatelessWidget {
                 child: Container(
                   height: 4,
                   decoration: BoxDecoration(
-                    color: index <= step ? AppTheme.sindoor : AppTheme.outline,
+                    color: index <= step ? context.colors.accent : context.colors.outline,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -974,7 +974,7 @@ class _ReviewStep extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppTheme.stone,
+            color: context.colors.stone,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Text(
@@ -983,7 +983,7 @@ class _ReviewStep extends StatelessWidget {
               en: 'Family reviewers will check this before it appears.',
             ),
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppTheme.textDark,
+                  color: context.colors.text,
                 ),
           ),
         ),
@@ -1019,8 +1019,8 @@ class _ReviewStep extends StatelessWidget {
               ),
               SoftPill(
                 copy(ne: 'अपुष्ट', en: 'Not yet verified'),
-                background: AppTheme.marigoldSoft,
-                foreground: AppTheme.marigoldInk,
+                background: context.colors.marigoldSoft,
+                foreground: context.colors.marigoldInk,
               ),
             ],
           ),
@@ -1114,13 +1114,13 @@ class _FormErrorBanner extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppTheme.softPeach,
+          color: context.colors.softPeach,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Text(
           message,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppTheme.sindoor,
+                color: context.colors.accent,
                 fontWeight: FontWeight.w600,
               ),
         ),

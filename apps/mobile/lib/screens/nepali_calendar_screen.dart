@@ -260,8 +260,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               for (final event in _events)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const AppIcon(AppGlyph.event,
-                      color: AppTheme.sindoor),
+                  leading: AppIcon(AppGlyph.event,
+                      color: context.colors.accent),
                   title: Text(event.title),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _open(CalendarEventDetailScreen(
@@ -283,7 +283,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final next = BsDay.fromAd(last.add(const Duration(days: 1)));
     final offset = first.weekday % 7;
     return Card(
-      color: Colors.white,
+      color: context.colors.surface,
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(children: [
@@ -436,7 +436,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                                   height: 1.2,
                                   color: selected
                                       ? colors.onPrimaryContainer
-                                      : AppTheme.textMuted,
+                                      : context.colors.muted,
                                 )),
                           ),
                         ],

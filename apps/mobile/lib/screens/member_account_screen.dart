@@ -125,17 +125,17 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right,
                       size: 20,
-                      color: AppTheme.textMuted,
+                      color: context.colors.muted,
                     ),
                   ],
                 ),
               ),
             ),
           ),
-          if (divider) const Divider(height: 1, color: AppTheme.outline),
+          if (divider) Divider(height: 1, color: context.colors.outline),
         ],
       );
 
@@ -167,7 +167,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                         height: 1.3,
                         fontWeight:
                             selected ? FontWeight.w600 : FontWeight.w400,
-                        color: selected ? Colors.white : AppTheme.textMuted,
+                        color: selected ? Colors.white : context.colors.muted,
                       ),
                     ),
                   ),
@@ -179,7 +179,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppTheme.stone,
+        color: context.colors.stone,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Wrap(
@@ -197,7 +197,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.colors.surface,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Wrap(
@@ -275,8 +275,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final editButton = Expanded(
       child: FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: AppTheme.stone,
-          foregroundColor: AppTheme.textDark,
+          backgroundColor: context.colors.stone,
+          foregroundColor: context.colors.text,
           minimumSize: const Size(48, 52),
         ),
         onPressed: () => _open(ProfilePrivacyScreen(apiService: widget.api)),
@@ -315,8 +315,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             children: [
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.stone,
-                  foregroundColor: AppTheme.textDark,
+                  backgroundColor: context.colors.stone,
+                  foregroundColor: context.colors.text,
                   minimumSize: const Size.fromHeight(52),
                 ),
                 onPressed: () =>
@@ -486,7 +486,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               style: Theme.of(context)
                                   .textTheme
                                   .bodyMedium
-                                  ?.copyWith(color: AppTheme.textMuted),
+                                  ?.copyWith(color: context.colors.muted),
                             ),
                             if (person['generation'] != null)
                               Padding(
@@ -497,8 +497,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                       ne: 'पुस्ता ${localDigits('${person['generation']}', nepali: true)}',
                                       en: 'Generation ${person['generation']}',
                                     ),
-                                    background: AppTheme.marigoldSoft,
-                                    foreground: AppTheme.marigoldInk,
+                                    background: context.colors.marigoldSoft,
+                                    foreground: context.colors.marigoldInk,
                                   ),
                                 ),
                               ),
@@ -509,7 +509,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.stone,
+                                  color: context.colors.stone,
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Column(
@@ -536,8 +536,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                     ),
                                     const SizedBox(height: 8),
                                     _link(
-                                      const Icon(Icons.link,
-                                          size: 22, color: AppTheme.textDark),
+                                      Icon(Icons.link,
+                                          size: 22, color: context.colors.text),
                                       copy(
                                         ne: 'परिवारको निमन्त्रणा स्वीकार गर्नुहोस्',
                                         en: 'Accept family invitation',
@@ -547,8 +547,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                       )),
                                     ),
                                     _link(
-                                      const Icon(Icons.assignment_ind_outlined,
-                                          size: 22, color: AppTheme.textDark),
+                                      Icon(Icons.assignment_ind_outlined,
+                                          size: 22, color: context.colors.text),
                                       copy(
                                         ne: 'जोडिने अनुरोधको स्थिति',
                                         en: 'Check family link requests',
@@ -563,15 +563,15 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ],
                             const SizedBox(height: 14),
                             _link(
-                              const AppIcon(AppGlyph.user,
-                                  size: 23, color: AppTheme.textDark),
+                              AppIcon(AppGlyph.user,
+                                  size: 23, color: context.colors.text),
                               copy(ne: 'मेरा संशोधनहरू', en: 'My corrections'),
                               () => _open(
                                   MyChangeRequestsScreen(api: widget.api)),
                             ),
                             _link(
-                              const AppIcon(AppGlyph.people,
-                                  size: 23, color: AppTheme.textDark),
+                              AppIcon(AppGlyph.people,
+                                  size: 23, color: context.colors.text),
                               copy(
                                 ne: 'पारिवारिक सम्बन्ध',
                                 en: 'Family connections',
@@ -580,8 +580,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ),
                             if (personId != null)
                               _link(
-                                const AppIcon(AppGlyph.tree,
-                                    size: 23, color: AppTheme.textDark),
+                                AppIcon(AppGlyph.tree,
+                                    size: 23, color: context.colors.text),
                                 copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
                                 () => _open(ReadOnlyTreeScreen(
                                   rootPersonId: personId,
@@ -589,8 +589,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                 )),
                               ),
                             _link(
-                              const Icon(Icons.people_outline,
-                                  size: 23, color: AppTheme.textDark),
+                              Icon(Icons.people_outline,
+                                  size: 23, color: context.colors.text),
                               copy(ne: 'पछ्याउने सूची', en: 'Following'),
                               () => _open(
                                 FollowManagerScreen(apiService: widget.api),
@@ -598,14 +598,14 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ),
                             if (personId != null)
                               _link(
-                                const Icon(Icons.assignment_ind_outlined,
-                                    size: 23, color: AppTheme.textDark),
+                                Icon(Icons.assignment_ind_outlined,
+                                    size: 23, color: context.colors.text),
                                 copy(ne: 'प्रोफाइल अनुरोधहरू', en: 'Profile requests'),
                                 () => _open(MyClaimsScreen(api: widget.api)),
                               ),
                             _link(
-                              const Icon(Icons.lock_outline,
-                                  size: 23, color: AppTheme.textDark),
+                              Icon(Icons.lock_outline,
+                                  size: 23, color: context.colors.text),
                               copy(
                                 ne: 'प्रोफाइल र गोपनीयता',
                                 en: 'Profile privacy',
@@ -615,16 +615,16 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ),
                             ),
                             _link(
-                              const Icon(Icons.devices_outlined,
-                                  size: 23, color: AppTheme.textDark),
+                              Icon(Icons.devices_outlined,
+                                  size: 23, color: context.colors.text),
                               copy(ne: 'मेरा उपकरणहरू', en: 'My devices'),
                               () => _open(
                                 DeviceSessionsScreen(apiService: widget.api),
                               ),
                             ),
                             _link(
-                              const Icon(Icons.security_outlined,
-                                  size: 23, color: AppTheme.textDark),
+                              Icon(Icons.security_outlined,
+                                  size: 23, color: context.colors.text),
                               copy(
                                 ne: 'सुरक्षा प्रमाणीकरण',
                                 en: 'Extra sign-in check',
@@ -645,8 +645,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ),
                             if (_profile?['isPhoneVerified'] == true)
                               _link(
-                                const Icon(Icons.mail_outline,
-                                    size: 23, color: AppTheme.textDark),
+                                Icon(Icons.mail_outline,
+                                    size: 23, color: context.colors.text),
                                 copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
                                 () => _open(SignInScreen(
                                   apiService: widget.api,
@@ -656,8 +656,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                 )),
                               ),
                             _link(
-                              const Icon(Icons.policy_outlined,
-                                  size: 23, color: AppTheme.textDark),
+                              Icon(Icons.policy_outlined,
+                                  size: 23, color: context.colors.text),
                               copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
                               () => _open(
                                 PolicyAcknowledgementsScreen(api: widget.api),
@@ -698,8 +698,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ListTile(
                                 contentPadding:
                                     const EdgeInsets.symmetric(horizontal: 2),
-                                leading: const Icon(Icons.phone_outlined,
-                                    size: 23, color: AppTheme.textDark),
+                                leading: Icon(Icons.phone_outlined,
+                                    size: 23, color: context.colors.text),
                                 title: Text(
                                   copy(ne: 'फोन नम्बर', en: 'Phone number'),
                                   style: Theme.of(context).textTheme.bodySmall,
@@ -753,7 +753,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
 
   Widget _detail(IconData icon, String title, String? value) => ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 2),
-        leading: Icon(icon, size: 23, color: AppTheme.textDark),
+        leading: Icon(icon, size: 23, color: context.colors.text),
         title: Text(title, style: Theme.of(context).textTheme.bodySmall),
         subtitle: Text(
           value?.isNotEmpty == true

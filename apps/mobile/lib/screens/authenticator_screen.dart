@@ -111,7 +111,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: AppTheme.softPeach,
+              color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(
@@ -119,7 +119,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
-                  ?.copyWith(color: AppTheme.sindoor),
+                  ?.copyWith(color: context.colors.accent),
             ),
           ),
         if (_status == null) ElevatedButton(onPressed: _busy ? null : _load, child: Text(copy(ne: 'सुरक्षा जाँच पुनः प्रयास गर्नुहोस्', en: 'Retry security check'))),

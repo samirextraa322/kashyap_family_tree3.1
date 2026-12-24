@@ -30,13 +30,15 @@ class TreeLink {
 
 /// Draws the lines behind the faces, from where the people were laid out.
 class TreeLinesPainter extends CustomPainter {
-  const TreeLinesPainter(this.links, this.areaKey);
+  const TreeLinesPainter(this.links, this.areaKey,
+      {this.branch = const Color(0xFFCDB583)});
 
   static const ownWidth = 4.0;
   static const otherWidth = 1.6;
 
   final List<TreeLink> links;
   final GlobalKey areaKey;
+  final Color branch;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -49,7 +51,7 @@ class TreeLinesPainter extends CustomPainter {
     }
 
     final other = Paint()
-      ..color = AppTheme.branch
+      ..color = branch
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = otherWidth;
@@ -139,14 +141,14 @@ class TreePerson extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _face(),
+                  _face(context),
                   const SizedBox(height: 6),
-                  _text(name, 16, AppTheme.textDark,
+                  _text(context, name, 16, context.colors.text,
                       weight: focus ? FontWeight.w700 : FontWeight.w600,
                       maxLines: 3),
                   for (final line in lines)
-                    _text(line, 14,
-                        focus ? AppTheme.sindoor : AppTheme.textMuted),
+                    _text(context, line, 14,
+                        focus ? context.colors.accent : context.colors.muted),
                 ],
               ),
             ),
@@ -156,18 +158,19 @@ class TreePerson extends StatelessWidget {
     );
   }
 
-  Widget _face() => Container(
+  Widget _face(BuildContext context) => Container(
         width: face,
         height: face,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white,
+          color: context.colors.background,
           border: Border.all(
-              color: focus ? AppTheme.sindoor : Colors.white, width: 3),
+              color: focus ? context.colors.accent : context.colors.background,
+              width: 3),
           boxShadow: [
             BoxShadow(
-              color: AppTheme.textDark.withValues(alpha: .16),
+              color: context.colors.shadow.withValues(alpha: .16),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -176,11 +179,13 @@ class TreePerson extends StatelessWidget {
         child: avatar,
       );
 
-  Widget _text(String value, double size, Color color,
+  Widget _text(
+          BuildContext context, String value, double size, Color color,
           {FontWeight weight = FontWeight.w400, int? maxLines}) =>
-      // A white backing keeps the words readable where a line passes.
+      // A backing in the page's colour keeps the words readable where a line
+      // passes.
       ColoredBox(
-        color: Colors.white,
+        color: context.colors.background,
         child: Text(
           value,
           textAlign: TextAlign.center,

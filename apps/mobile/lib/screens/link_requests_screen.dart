@@ -322,10 +322,10 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   Widget _statusPill(LinkRequest request) {
     final yourTurn = request.actionable && !request.viewerAccepted;
     final (background, foreground) = yourTurn
-        ? (AppTheme.marigoldSoft, AppTheme.marigoldInk)
+        ? (context.colors.marigoldSoft, context.colors.marigoldInk)
         : request.status == 'committed'
-            ? (AppTheme.livingGreen.withValues(alpha: .12), AppTheme.livingGreen)
-            : (AppTheme.stone, AppTheme.textDark);
+            ? (context.colors.green.withValues(alpha: .12), context.colors.green)
+            : (context.colors.stone, context.colors.text);
     return SoftPill(_statusLabel(request),
         background: background, foreground: foreground);
   }

@@ -222,7 +222,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.softPeach,
+                      color: context.colors.softPeach,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
@@ -230,12 +230,12 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
-                          ?.copyWith(color: AppTheme.sindoor),
+                          ?.copyWith(color: context.colors.accent),
                     ),
                   ),
                 for (var i = 0; i < _comments.length; i++) ...[
                   if (i > 0)
-                    const Divider(height: 1, color: AppTheme.outline),
+                    Divider(height: 1, color: context.colors.outline),
                   _buildCommentRow(context, _comments[i] as Map),
                 ],
                 Padding(
@@ -274,9 +274,9 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
             ),
           ),
           DecoratedBox(
-            decoration: const BoxDecoration(
-              color: AppTheme.cardBg,
-              border: Border(top: BorderSide(color: AppTheme.outline)),
+            decoration: BoxDecoration(
+              color: context.colors.surface,
+              border: Border(top: BorderSide(color: context.colors.outline)),
             ),
             child: SafeArea(
               top: false,
@@ -322,7 +322,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                             onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
                               filled: true,
-                              fillColor: AppTheme.stone,
+                              fillColor: context.colors.stone,
                               counterText: '',
                               hintText: copy(
                                   ne: 'टिप्पणी लेख्नुहोस्',
@@ -332,8 +332,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                               border: _composerBorder,
                               enabledBorder: _composerBorder,
                               focusedBorder: _composerBorder.copyWith(
-                                  borderSide: const BorderSide(
-                                      color: AppTheme.sindoor, width: 1.5)),
+                                  borderSide: BorderSide(
+                                      color: context.colors.accent, width: 1.5)),
                             ),
                           ),
                         ),
@@ -347,9 +347,9 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                               : _send,
                           style: IconButton.styleFrom(
                             backgroundColor: AppTheme.sindoor,
-                            disabledBackgroundColor: AppTheme.stone,
+                            disabledBackgroundColor: context.colors.stone,
                             foregroundColor: Colors.white,
-                            disabledForegroundColor: AppTheme.textMuted,
+                            disabledForegroundColor: context.colors.muted,
                             minimumSize: const Size(50, 50),
                           ),
                           icon: const Icon(Icons.send_rounded, size: 22),
@@ -398,7 +398,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                 Text(
                   authorTime,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppTheme.textMuted,
+                        color: context.colors.muted,
                         fontWeight: FontWeight.w500,
                       ),
                 ),
@@ -421,7 +421,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                   children: [
                     TextButton(
                       style: TextButton.styleFrom(
-                        foregroundColor: AppTheme.textMuted,
+                        foregroundColor: context.colors.muted,
                         minimumSize: const Size(48, 48),
                       ),
                       onPressed: _busy || _loading
@@ -439,10 +439,10 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                       onPressed: _busy || _loading
                           ? null
                           : () => _report(comment),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.flag_outlined,
                         size: 20,
-                        color: AppTheme.textMuted,
+                        color: context.colors.muted,
                       ),
                     ),
                     if (comment['canRemove'] == true)
@@ -456,10 +456,10 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                         onPressed: _busy || _loading
                             ? null
                             : () => _remove(comment),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.delete_outline,
                           size: 20,
-                          color: AppTheme.textMuted,
+                          color: context.colors.muted,
                         ),
                       ),
                   ],

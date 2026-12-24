@@ -304,7 +304,7 @@ class _SignInScreenState extends State<SignInScreen> {
       height: showPhoto ? height : (hasLanguage ? topPad + 64 : 0),
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(color: Colors.white),
+      decoration: BoxDecoration(color: context.colors.background),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -321,7 +321,7 @@ class _SignInScreenState extends State<SignInScreen> {
               right: 12,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.92),
+                  color: context.colors.background.withValues(alpha: 0.92),
                   shape: BoxShape.circle,
                 ),
                 child: LanguageMenu(onSelected: widget.onLanguageSelected!),
@@ -354,7 +354,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     label,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color:
-                              selected ? AppTheme.textDark : AppTheme.textMuted,
+                              selected ? context.colors.text : context.colors.muted,
                           fontWeight:
                               selected ? FontWeight.w600 : FontWeight.w400,
                         ),
@@ -374,7 +374,7 @@ class _SignInScreenState extends State<SignInScreen> {
           style: Theme.of(context)
               .textTheme
               .bodyMedium
-              ?.copyWith(color: AppTheme.textMuted),
+              ?.copyWith(color: context.colors.muted),
         ),
         item('en', 'English', !nepali),
       ],
@@ -400,7 +400,7 @@ class _SignInScreenState extends State<SignInScreen> {
         hintText: _email ? 'you@example.com' : '+97798XXXXXXXX',
         prefixIcon: Icon(
           _email ? Icons.mail_outline : Icons.phone_outlined,
-          color: AppTheme.textMuted,
+          color: context.colors.muted,
         ),
       ),
       validator: (value) => (_email
@@ -424,7 +424,7 @@ class _SignInScreenState extends State<SignInScreen> {
     final copy = context.launchText;
     final isPasswordStep = _step == _SignInStep.password;
     final fieldLabelStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: AppTheme.textDark,
+          color: context.colors.text,
           fontWeight: FontWeight.w600,
         );
     final emailField = _buildEmailField(context, isPasswordStep: isPasswordStep);
@@ -438,7 +438,7 @@ class _SignInScreenState extends State<SignInScreen> {
             style: Theme.of(context)
                 .textTheme
                 .titleMedium
-                ?.copyWith(color: AppTheme.sindoor),
+                ?.copyWith(color: context.colors.accent),
           ),
         Text(
           widget.linkEmail
@@ -476,7 +476,7 @@ class _SignInScreenState extends State<SignInScreen> {
                       en: 'Your family tree, birthdays and events in one private place.',
                     ),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: AppTheme.textMuted,
+                color: context.colors.muted,
               ),
         ),
         if (kDebugMode &&
@@ -564,9 +564,9 @@ class _SignInScreenState extends State<SignInScreen> {
                   textInputAction: TextInputAction.go,
                   onFieldSubmitted: (_) => _submit(),
                   decoration: InputDecoration(
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppTheme.textMuted,
+                      color: context.colors.muted,
                     ),
                     suffixIcon: IconButton(
                       tooltip: _obscurePassword
@@ -578,7 +578,7 @@ class _SignInScreenState extends State<SignInScreen> {
                         _obscurePassword
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
-                        color: AppTheme.textMuted,
+                        color: context.colors.muted,
                       ),
                     ),
                   ),
@@ -618,13 +618,13 @@ class _SignInScreenState extends State<SignInScreen> {
             width: 84,
             height: 84,
             decoration: BoxDecoration(
-              color: AppTheme.softPeach,
+              color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(22),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.lock_outline_rounded,
               size: 40,
-              color: AppTheme.sindoor,
+              color: context.colors.accent,
             ),
           ),
         ),
@@ -648,9 +648,9 @@ class _SignInScreenState extends State<SignInScreen> {
           decoration: InputDecoration(
             labelText: copy(ne: 'नयाँ पासवर्ड', en: 'New password'),
             helperText: copy(ne: 'कम्तीमा ८ अक्षर', en: 'At least 8 characters'),
-            prefixIcon: const Icon(
+            prefixIcon: Icon(
               Icons.lock_outline_rounded,
-              color: AppTheme.textMuted,
+              color: context.colors.muted,
             ),
             suffixIcon: IconButton(
               tooltip: _obscureNewPassword
@@ -662,7 +662,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 _obscureNewPassword
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
-                color: AppTheme.textMuted,
+                color: context.colors.muted,
               ),
             ),
           ),
@@ -692,13 +692,13 @@ class _SignInScreenState extends State<SignInScreen> {
             width: 84,
             height: 84,
             decoration: BoxDecoration(
-              color: AppTheme.softPeach,
+              color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(22),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.lock_outline_rounded,
               size: 40,
-              color: AppTheme.sindoor,
+              color: context.colors.accent,
             ),
           ),
         ),
@@ -727,10 +727,10 @@ class _SignInScreenState extends State<SignInScreen> {
           maxLength: 6,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submit(),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 24,
             letterSpacing: 12,
-            color: AppTheme.textDark,
+            color: context.colors.text,
           ),
           decoration: InputDecoration(
             labelText: copy(ne: 'पुष्टि कोड', en: 'Verification code'),
@@ -876,7 +876,7 @@ class _SignInScreenState extends State<SignInScreen> {
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.softPeach,
+                              color: context.colors.softPeach,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Semantics(
@@ -884,10 +884,10 @@ class _SignInScreenState extends State<SignInScreen> {
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.error_outline,
                                     size: 18,
-                                    color: AppTheme.sindoor,
+                                    color: context.colors.accent,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
@@ -897,7 +897,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall
-                                          ?.copyWith(color: AppTheme.textDark),
+                                          ?.copyWith(color: context.colors.text),
                                     ),
                                   ),
                                 ],

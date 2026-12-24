@@ -17,11 +17,11 @@ void main() {
     for (final (text, ground) in [
       (Colors.white, AppTheme.sindoor),
       (AppTheme.sindoor, Colors.white),
-      (AppTheme.sindoor, AppTheme.softPeach),
-      (AppTheme.textDark, AppTheme.softPeach),
-      (AppTheme.textMuted, Colors.white),
-      (AppTheme.textMuted, AppTheme.stone),
-      (AppTheme.marigoldInk, AppTheme.marigoldSoft),
+      (AppTheme.sindoor, AppColors.light.softPeach),
+      (AppColors.light.text, AppColors.light.softPeach),
+      (AppColors.light.muted, Colors.white),
+      (AppColors.light.muted, AppColors.light.stone),
+      (AppColors.light.marigoldInk, AppColors.light.marigoldSoft),
     ]) {
       expect(_contrast(text, ground), greaterThanOrEqualTo(4.5),
           reason: '$text on $ground');

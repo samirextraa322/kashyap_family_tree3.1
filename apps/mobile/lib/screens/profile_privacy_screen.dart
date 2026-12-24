@@ -416,8 +416,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: notice == _Notice.saved
-                    ? AppTheme.dhakaGreen.withValues(alpha: 0.1)
-                    : AppTheme.softPeach,
+                    ? context.colors.green.withValues(alpha: 0.1)
+                    : context.colors.softPeach,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Semantics(
@@ -429,8 +429,8 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   _noticeText(context, notice),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: notice == _Notice.saved
-                            ? AppTheme.dhakaGreen
-                            : AppTheme.sindoor,
+                            ? context.colors.green
+                            : context.colors.accent,
                         fontWeight: FontWeight.w600,
                       ),
                 ),

@@ -128,7 +128,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: AppTheme.stone,
+                    color: context.colors.stone,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Column(
@@ -157,9 +157,9 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
                   key: ValueKey('oem-vendor-${guide.vendor.name}'),
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.colors.surface,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppTheme.outline),
+                    border: Border.all(color: context.colors.outline),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

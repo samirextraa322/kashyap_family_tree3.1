@@ -456,7 +456,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
                         liveRegion: true,
                         child: Text(error,
                             key: const Key('audience-error'),
-                            style: const TextStyle(color: AppTheme.sindoor)),
+                            style: TextStyle(color: context.colors.accent)),
                       ),
                     ),
                   if (_preview == null)

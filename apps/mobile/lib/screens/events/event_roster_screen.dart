@@ -236,7 +236,7 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             child: Text(
                 '${group.label(context, over: over)} · ${rosterNumber(context, people.length)}',
                 style: theme.textTheme.titleMedium
-                    ?.copyWith(color: AppTheme.sindoor)),
+                    ?.copyWith(color: context.colors.accent)),
           ),
           for (final person in people) _person(context, person),
         ],

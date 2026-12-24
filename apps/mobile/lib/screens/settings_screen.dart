@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/appearance.dart';
 import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
@@ -39,16 +40,17 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              leading: Icon(icon, color: AppTheme.textDark),
+              leading: Icon(icon, color: context.colors.text),
               title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
               trailing:
-                  const Icon(Icons.chevron_right, color: AppTheme.textMuted),
+                  Icon(Icons.chevron_right, color: context.colors.muted),
               onTap: onTap,
             ),
-            if (divider) const Divider(height: 1, color: AppTheme.outline),
+            if (divider) Divider(height: 1, color: context.colors.outline),
           ],
         );
     final select = onLanguageSelected;
+    final appearance = AppearanceScope.maybeOf(context);
     return Scaffold(
       appBar: AppBar(
         leading: Navigator.maybeOf(context)?.canPop() == true
@@ -67,7 +69,7 @@ class SettingsScreen extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppTheme.stone,
+                color: context.colors.stone,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(
@@ -79,6 +81,27 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   LanguageChoice(onSelected: select, keyPrefix: 'settings'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (appearance != null) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: context.colors.stone,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    copy(ne: 'रूप', en: 'Appearance'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  AppearanceChoice(scope: appearance),
                 ],
               ),
             ),

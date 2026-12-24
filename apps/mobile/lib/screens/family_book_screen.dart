@@ -398,7 +398,7 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
                     child: DecoratedBox(
                       position: DecorationPosition.foreground,
                       decoration: BoxDecoration(
-                          border: Border.all(color: AppTheme.outline)),
+                          border: Border.all(color: context.colors.outline)),
                       child: ExcludeSemantics(
                           child: BookPagePreview(layout.pages[index])),
                     ),
@@ -435,7 +435,7 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
                 textAlign: TextAlign.center,
                 style: text.bodyMedium?.copyWith(
                     color:
-                        _failed ? AppTheme.sindoor : AppTheme.dhakaGreen)),
+                        _failed ? context.colors.accent : context.colors.green)),
           ),
         ],
         const SizedBox(height: 16),
@@ -479,8 +479,8 @@ class _FamilyBookScreenState extends State<FamilyBookScreen> {
   Widget _note(String text) => Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-            color: AppTheme.marigoldSoft,
+            color: context.colors.marigoldSoft,
             borderRadius: BorderRadius.circular(16)),
-        child: Text(text, style: const TextStyle(color: AppTheme.marigoldInk)),
+        child: Text(text, style: TextStyle(color: context.colors.marigoldInk)),
       );
 }

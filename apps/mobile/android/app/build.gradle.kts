@@ -84,8 +84,15 @@ android {
                 manifestPlaceholders["appLabel"] = "@string/dev_preview_name"
             }
             if (usbTest) {
-                applicationIdSuffix = ".usbtest"
-                resValue("string", "usb_test_name", "Nepali Bansawali — USB Test")
+                // KASHYAP_USB_TEST_PERSON=maya makes one more copy, so several test
+                // accounts can be signed in side by side on one phone.
+                val person = providers.environmentVariable("KASHYAP_USB_TEST_PERSON").orNull.orEmpty()
+                if (!person.matches(Regex("([a-z]{2,12})?"))) {
+                    throw GradleException("KASHYAP_USB_TEST_PERSON must be 2 to 12 small letters.")
+                }
+                applicationIdSuffix = if (person.isEmpty()) ".usbtest" else ".usbtest.$person"
+                resValue("string", "usb_test_name",
+                    if (person.isEmpty()) "Nepali Bansawali — USB Test" else "Test ${person.replaceFirstChar { it.uppercase() }}")
                 manifestPlaceholders["appLabel"] = "@string/usb_test_name"
             }
         }

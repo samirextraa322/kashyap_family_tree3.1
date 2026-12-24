@@ -68,17 +68,17 @@ class VoiceBubble extends StatelessWidget {
                   if (state == PlayState.failed)
                     Text(
                       copy(ne: 'बजाउन सकिएन', en: 'Could not play'),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.sindoor),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
                     )
                   else ...[
-                    Text(copy(ne: 'आवाज सन्देश', en: 'Voice message'), style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.textDark)),
+                    Text(copy(ne: 'आवाज सन्देश', en: 'Voice message'), style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: context.colors.text)),
                     const SizedBox(height: 4),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(3),
                       child: LinearProgressIndicator(
                         minHeight: 5,
-                        color: AppTheme.sindoor,
-                        backgroundColor: AppTheme.outline,
+                        color: context.colors.accent,
+                        backgroundColor: context.colors.outline,
                         value: !active || total == null || total == 0 ? 0 : (at.inMilliseconds / (total * 1000)).clamp(0.0, 1.0),
                       ),
                     ),
@@ -119,7 +119,7 @@ class VoiceRecorderBar extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 10,
           children: [
-            Icon(recording ? Icons.fiber_manual_record : Icons.mic, size: 18, color: AppTheme.sindoor),
+            Icon(recording ? Icons.fiber_manual_record : Icons.mic, size: 18, color: context.colors.accent),
             ExcludeSemantics(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
             Text(time, style: Theme.of(context).textTheme.titleLarge),
           ],
@@ -130,7 +130,7 @@ class VoiceRecorderBar extends StatelessWidget {
         Expanded(
           child: OutlinedButton(
             key: const Key('voice-delete'),
-            style: OutlinedButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), foregroundColor: AppTheme.textDark),
+            style: OutlinedButton.styleFrom(minimumSize: size, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), foregroundColor: context.colors.text),
             onPressed: sending ? null : voice.discard,
             child: _label(Icons.delete_outline, copy(ne: 'हटाउनुहोस्', en: 'Delete')),
           ),

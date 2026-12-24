@@ -208,11 +208,11 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                 en: 'Refresh group',
               ),
               style: IconButton.styleFrom(
-                backgroundColor: AppTheme.stone,
+                backgroundColor: context.colors.stone,
                 minimumSize: const Size(48, 48),
               ),
               onPressed: _busy ? null : _reload,
-              icon: const Icon(Icons.refresh, color: AppTheme.textDark),
+              icon: Icon(Icons.refresh, color: context.colors.text),
             ),
           ),
         ],
@@ -225,16 +225,16 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppTheme.softPeach,
+                color: context.colors.softPeach,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.error_outline,
                     size: 20,
-                    color: AppTheme.sindoor,
+                    color: context.colors.accent,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -243,7 +243,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
-                          ?.copyWith(color: AppTheme.textDark),
+                          ?.copyWith(color: context.colors.text),
                     ),
                   ),
                 ],
@@ -386,7 +386,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                   ],
                 ),
               ),
-              const Divider(height: 1, color: AppTheme.outline),
+              Divider(height: 1, color: context.colors.outline),
             ],
             const SizedBox(height: 16),
             Text(

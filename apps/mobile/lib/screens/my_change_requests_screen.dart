@@ -380,7 +380,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                           Text(item['reason'].toString()),
                         const SizedBox(height: 8),
                         SoftPill(changeStatusLabel(context, item['status']),
-                            background: AppTheme.stone),
+                            background: context.colors.stone),
                       ],
                     ),
                     trailing: const Icon(Icons.chevron_right),

@@ -47,14 +47,14 @@ class FamilyStep extends StatelessWidget {
                     width: 80,
                     height: 80,
                     decoration: BoxDecoration(
-                      color: AppTheme.softPeach,
+                      color: context.colors.softPeach,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     alignment: Alignment.center,
-                    child: const AppIcon(
+                    child: AppIcon(
                       AppGlyph.people,
                       size: 38,
-                      color: AppTheme.sindoor,
+                      color: context.colors.accent,
                     ),
                   ),
                 ),
@@ -72,7 +72,7 @@ class FamilyStep extends StatelessWidget {
                   ),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: AppTheme.textMuted,
+                        color: context.colors.muted,
                       ),
                 ),
                 const SizedBox(height: 28),
@@ -93,8 +93,8 @@ class FamilyStep extends StatelessWidget {
                 OutlinedButton.icon(
                   key: const Key('family-step-child'),
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: AppTheme.stone,
-                    foregroundColor: AppTheme.textDark,
+                    backgroundColor: context.colors.stone,
+                    foregroundColor: context.colors.text,
                     side: BorderSide.none,
                     minimumSize: size,
                   ),
@@ -120,7 +120,7 @@ class FamilyStep extends StatelessWidget {
                 TextButton.icon(
                   key: const Key('family-step-skip'),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppTheme.textMuted,
+                    foregroundColor: context.colors.muted,
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: onDone,

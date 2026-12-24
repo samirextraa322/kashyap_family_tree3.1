@@ -54,43 +54,47 @@ class EventShareCard extends StatelessWidget {
     final cleanBrand = brandName.trim();
     final cleanLink = _trimmedOrNull(link);
 
-    return MediaQuery(
-      data: mediaQuery.copyWith(textScaler: TextScaler.noScaling),
-      child: SizedBox(
-        width: cardWidth,
-        height: cardHeight,
-        child: ColoredBox(
-          color: Colors.white,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const DhakaRibbon(height: 10),
-              const SizedBox(height: 14),
-              Center(child: _buildPhotoArch()),
-              const SizedBox(height: 10),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  // Long names shrink a little instead of running out.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: SizedBox(
-                      width: cardWidth - 48,
-                      child: _buildDetails(
-                        title: cleanTitle,
-                        dateLine: cleanDate,
-                        timeLine: cleanTime,
-                        venue: cleanVenue,
+    // The picture leaves the phone, so it is light whatever the app's mode.
+    return Theme(
+      data: AppTheme.light,
+      child: MediaQuery(
+        data: mediaQuery.copyWith(textScaler: TextScaler.noScaling),
+        child: SizedBox(
+          width: cardWidth,
+          height: cardHeight,
+          child: ColoredBox(
+            color: Colors.white,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const DhakaRibbon(height: 10),
+                const SizedBox(height: 14),
+                Center(child: _buildPhotoArch()),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    // Long names shrink a little instead of running out.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: cardWidth - 48,
+                        child: _buildDetails(
+                          title: cleanTitle,
+                          dateLine: cleanDate,
+                          timeLine: cleanTime,
+                          venue: cleanVenue,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                child: _buildFooter(brand: cleanBrand, link: cleanLink),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                  child: _buildFooter(brand: cleanBrand, link: cleanLink),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -108,7 +112,7 @@ class EventShareCard extends StatelessWidget {
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.32),
         excludeFromSemantics: true,
-        errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.stone),
+        errorBuilder: (_, __, ___) => ColoredBox(color: AppColors.light.stone),
       ),
     );
   }
@@ -122,19 +126,19 @@ class EventShareCard extends StatelessWidget {
     final titleStyle = AppTheme.editorial.copyWith(
       fontSize: 26,
       height: 1.2,
-      color: AppTheme.textDark,
+      color: AppColors.light.text,
     );
     final rowStyle = AppTheme.editorial.copyWith(
       fontSize: 17,
       fontWeight: FontWeight.w600,
       height: 1.3,
-      color: AppTheme.textDark,
+      color: AppColors.light.text,
     );
     final secondaryStyle = AppTheme.editorial.copyWith(
       fontSize: 14,
       fontWeight: FontWeight.w500,
       height: 1.3,
-      color: AppTheme.textMuted,
+      color: AppColors.light.muted,
     );
 
     return Column(
@@ -187,10 +191,10 @@ class EventShareCard extends StatelessWidget {
           height: 32,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppTheme.stone,
+            color: AppColors.light.stone,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: AppIcon(glyph, size: 18, color: AppTheme.sindoor),
+          child: AppIcon(glyph, size: 18, color: AppColors.light.accent),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -223,19 +227,19 @@ class EventShareCard extends StatelessWidget {
       fontSize: 14,
       fontWeight: FontWeight.w600,
       height: 1.25,
-      color: AppTheme.textMuted,
+      color: AppColors.light.muted,
     );
     final linkStyle = AppTheme.editorial.copyWith(
       fontSize: 14,
       fontWeight: FontWeight.w500,
       height: 1.25,
-      color: AppTheme.textMuted,
+      color: AppColors.light.muted,
     );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Divider(height: 1, thickness: 1, color: AppTheme.outline),
+        Divider(height: 1, thickness: 1, color: AppColors.light.outline),
         const SizedBox(height: 8),
         if (link != null) ...[
           Text(
@@ -256,8 +260,8 @@ class EventShareCard extends StatelessWidget {
               child: Container(
                 width: 6,
                 height: 6,
-                decoration: const BoxDecoration(
-                  color: AppTheme.sindoor,
+                decoration: BoxDecoration(
+                  color: AppColors.light.accent,
                   shape: BoxShape.circle,
                 ),
               ),

@@ -129,7 +129,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-            color: AppTheme.stone, borderRadius: BorderRadius.circular(32)),
+            color: context.colors.stone, borderRadius: BorderRadius.circular(32)),
         child: SegmentedButton<bool>(
           key: const ValueKey('events-view-switch'),
           showSelectedIcon: false,
@@ -140,12 +140,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             shape: const WidgetStatePropertyAll(StadiumBorder()),
             backgroundColor: WidgetStateProperty.resolveWith((states) =>
                 states.contains(WidgetState.selected)
-                    ? Colors.white
-                    : AppTheme.stone),
+                    ? context.colors.raised
+                    : context.colors.stone),
             foregroundColor: WidgetStateProperty.resolveWith((states) =>
                 states.contains(WidgetState.selected)
-                    ? AppTheme.textDark
-                    : AppTheme.textMuted),
+                    ? context.colors.text
+                    : context.colors.muted),
             textStyle: WidgetStateProperty.resolveWith((states) =>
                 states.contains(WidgetState.selected)
                     ? style?.copyWith(fontWeight: FontWeight.w700)
@@ -290,7 +290,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
-                    ?.copyWith(color: AppTheme.textMuted)),
+                    ?.copyWith(color: context.colors.muted)),
           ),
         ));
       }
