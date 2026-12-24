@@ -114,6 +114,6 @@ void main() {
     await tester.tap(find.byKey(const Key('person-finder-a')));
     await tester.pumpAndSettle();
     expect(posts.single, contains('"personId":"a"'));
-    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
   });
 }

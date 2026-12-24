@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
@@ -10,6 +11,8 @@ import '../../widgets/look/app_icon.dart';
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
 import '../../widgets/look/quiet_loading.dart';
+import '../../widgets/heritage.dart';
+import '../../widgets/look/look_parts.dart';
 
 class CommunityCommentsScreen extends StatefulWidget {
   const CommunityCommentsScreen({
@@ -89,6 +92,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   }
 
   Future<void> _send() async {
+    HapticFeedback.lightImpact();
     setState(() => _busy = true);
     try {
       await widget.api.requestJson(
@@ -223,7 +227,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Text(
                       _error!,
@@ -233,10 +237,16 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                           ?.copyWith(color: context.colors.accent),
                     ),
                   ),
-                for (var i = 0; i < _comments.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: context.colors.outline),
-                  _buildCommentRow(context, _comments[i] as Map),
-                ],
+                _postAbove(context),
+                if (_comments.isEmpty && !_loading && _error == null)
+                  HeritageEmpty(
+                    message: copy(
+                      ne: 'अहिलेसम्म टिप्पणी छैन। पहिलो टिप्पणी लेख्नुहोस्।',
+                      en: 'No comments yet. Write the first one.',
+                    ),
+                  ),
+                for (final comment in _comments)
+                  _buildCommentRow(context, comment as Map),
                 if (_before != null)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -344,6 +354,57 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// What the comments are about.
+  Widget _postAbove(BuildContext context) {
+    final nepali = context.usesNepali;
+    final text = Theme.of(context).textTheme;
+    final name = communityAuthorName(
+        memberName(widget.post, 'authorName', nepali: nepali),
+        nepali: nepali);
+    final time =
+        communityRelativeTime(widget.post['createdAt'], nepali: nepali);
+    final content = widget.post['content']?.toString().trim() ?? '';
+    return SoftCard(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              MemberAvatar(
+                  api: widget.api,
+                  photo: widget.post['authorPhoto'],
+                  name: name,
+                  size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: text.titleMedium),
+                    if (time.isNotEmpty)
+                      Text(time,
+                          style: text.bodySmall
+                              ?.copyWith(color: context.colors.muted)),
+                  ],
+                ),
+              ),
+            ]),
+            if (communityShowsTitle(widget.post)) ...[
+              const SizedBox(height: 8),
+              Text(widget.post['title'].toString(), style: text.titleMedium),
+            ],
+            if (content.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(content, style: text.bodyLarge),
+            ],
+          ],
+        ),
       ),
     );
   }

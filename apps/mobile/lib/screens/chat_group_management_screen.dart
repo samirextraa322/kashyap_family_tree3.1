@@ -12,6 +12,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/look_parts.dart';
 
 String _name(PersonSummary p, {required bool nepali}) {
   final preferred = nepali ? p.primaryNameNepali : p.primaryNameEnglish;
@@ -87,7 +88,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
           child: Column(children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 20)),
                 children: [
                   TextField(
                     key: const Key('group-name'),
@@ -127,7 +128,7 @@ class _PrivateChatGroupDialogState extends State<PrivateChatGroupDialog> {
                     clearOnTap: true,
                     note: (person) => _cannotJoin(person, nepali: nepali),
                     trailing: (person) => _selected.containsKey(person.id)
-                        ? const Icon(Icons.check_circle)
+                        ? const Icon(Icons.check_circle_outline)
                         : const Icon(Icons.add_circle_outline),
                   ),
                   if (_selected.length >= _limit) ...[
@@ -230,7 +231,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
         onRefresh: () async { if (!_busy) await _reload(); },
         label: context.launchText(ne: 'समूह पुनः लोड गर्नुहोस्', en: 'Refresh group'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         children: [
           if (_error != null)
             Container(
@@ -421,7 +422,6 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
                   ],
                 ),
               ),
-              Divider(height: 1, color: context.colors.outline),
             ],
             const SizedBox(height: 16),
             Text(

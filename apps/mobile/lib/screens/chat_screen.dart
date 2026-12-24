@@ -436,8 +436,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   PopupMenuItem(
                     value: 'branch',
                     child: Text(context.launchText(
-                      ne: 'शाखाको समूह बनाउनुहोस्',
-                      en: 'Create branch group',
+                      ne: 'परिवारको समूह बनाउनुहोस्',
+                      en: 'Create family group',
                     )),
                   ),
                 ],
@@ -512,11 +512,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ),
                     if (matching.isEmpty)
                       HeritageEmpty(
-                        icon: Icons.chat_bubble_outline,
+                        icon: _conversations.isEmpty
+                            ? Icons.chat_bubble_outline
+                            : null,
                         message: _conversations.isEmpty
                             ? context.launchText(
-                                ne: 'अहिलेसम्म कुनै कुराकानी छैन। परिवारका सदस्यलाई पहिलो सन्देश पठाउनुहोस्।',
-                                en: 'No conversations yet. Send the first message to someone in your family.',
+                                ne: 'अहिलेसम्म सन्देश छैन। कसैलाई नमस्ते भन्नुहोस्।',
+                                en: 'No messages yet. Say namaste to someone.',
                               )
                             : context.launchText(
                                 ne: 'मिल्दो कुराकानी भेटिएन।',
@@ -598,8 +600,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final today = date != null && DateUtils.isSameDay(date, DateTime.now());
     final subtitle = join
         ? context.launchText(
-            ne: 'शाखाको कुराकानीमा सामेल हुनुहोस्',
-            en: 'Join branch conversation',
+            ne: 'परिवारको कुराकानीमा सामेल हुनुहोस्',
+            en: 'Join the family conversation',
           )
         : last != null
             ? _lastMessage(last, group: group)
@@ -838,7 +840,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_scrollController.hasClients)return;
       final target=_scrollController.position.maxScrollExtent;
       if(animate){
-        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds:220),curve:Curves.easeOut));
+        unawaited(_scrollController.animateTo(target,duration:const Duration(milliseconds: 200),curve:Curves.easeOut));
       }else{
         _scrollController.jumpTo(target);
       }
@@ -866,7 +868,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if(!mounted||!_scrollController.hasClients)return false;
       final target=_messageKeys[id]?.currentContext;
       if(target!=null&&target.mounted){
-        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds:240),curve:Curves.easeOut);
+        await Scrollable.ensureVisible(target,alignment:0.35,duration:const Duration(milliseconds: 200),curve:Curves.easeOut);
         _highlightMessage(id);
         return true;
       }
@@ -1185,6 +1187,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   }
   Future<void> _send() async {
     final content=_text.text.trim();if(content.isEmpty&&_attachment==null){return;}
+    HapticFeedback.lightImpact();
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
     final replyToId=_replyTo?['id'] as String?;
     setState(()=>_sending=true);
@@ -1384,7 +1387,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                         color: context.colors.softPeach,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(20),
-                          bottom: Radius.circular(10),
+                          bottom: Radius.circular(12),
                         ),
                       ),
                       alignment: Alignment.center,
@@ -1737,7 +1740,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               onLongPress: actions.isEmpty ? null : openActions,
               child: AnimatedContainer(
                 key: _keyFor(m['id'] as String),
-                duration: const Duration(milliseconds: 220),
+                duration: const Duration(milliseconds: 200),
                 padding: cardOnly
                     ? EdgeInsets.zero
                     : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -2233,7 +2236,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: context.colors.softPeach,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 children: [

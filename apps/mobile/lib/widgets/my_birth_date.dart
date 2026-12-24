@@ -139,6 +139,9 @@ class _MyBirthDateCardState extends State<MyBirthDateCard> {
         builder: (_) => ChangeRequestScreen(
             personId: widget.profile['personId'] as String,
             personName: name,
+            recordedBirth: _recorded == null
+                ? null
+                : (value: _recorded!, bs: _recordedBs),
             apiService: widget.api)));
   }
 

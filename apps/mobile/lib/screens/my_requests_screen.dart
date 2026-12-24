@@ -10,6 +10,7 @@ import 'change_request_screen.dart';
 import 'claim_profile_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'my_claims_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 /// One menu entry for claims and corrections. Every destination keeps its own
 /// server-side authorization.
@@ -49,7 +50,7 @@ class MyRequestsScreen extends StatelessWidget {
             : null,
         title: Text(copy(ne: 'मेरा अनुरोधहरू', en: 'My requests')),
       ),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
         if (api.authToken != null) ...[
           link(
               Icons.assignment_ind_outlined,
@@ -72,7 +73,7 @@ class MyRequestsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: context.colors.stone,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,

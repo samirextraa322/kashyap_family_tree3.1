@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key, required this.api});
@@ -128,7 +129,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       body: _loading
           ? const LoadingRows.page()
           : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+              padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 20, 24, 28)),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 400),

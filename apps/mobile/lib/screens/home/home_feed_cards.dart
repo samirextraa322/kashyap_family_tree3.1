@@ -421,7 +421,7 @@ class HomeNewEventCard extends StatelessWidget {
           children: [
             InkWell(
               onTap: onOpen,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               child: LayoutBuilder(
                 builder: (context, box) {
                   final tile = DateTile(
@@ -555,7 +555,7 @@ class HomeNoticeCard extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: AppIcon(
                   AppGlyph.bell,
@@ -677,7 +677,7 @@ class HomeTreeGapCard extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: context.colors.marigoldSoft,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: AppIcon(
                     AppGlyph.tree,

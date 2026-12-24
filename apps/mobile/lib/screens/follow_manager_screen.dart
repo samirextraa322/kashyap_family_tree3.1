@@ -9,6 +9,7 @@ import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 
 /// Whose news the member wants to hear about.
 class FollowManagerScreen extends StatefulWidget {
@@ -207,7 +208,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
                 children: [
                   Text(copy(
                       ne: 'जसलाई अनुसरण गर्नुहुन्छ, उहाँको विवरण बदलिँदा तपाईंलाई सूचना आउँछ।',
@@ -242,7 +243,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
                       'personId': person.id
                     }) !=
                             null
-                        ? const Icon(Icons.check_circle)
+                        ? const Icon(Icons.check_circle_outline)
                         : const Icon(Icons.add_circle_outline),
                   ),
                   const SizedBox(height: 24),

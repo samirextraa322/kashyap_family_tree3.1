@@ -159,7 +159,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(groups);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Create branch group'));
+        await tester.tap(find.text('Create family group'));
         await tester.pumpAndSettle();
         expect(find.text('Branch group'), findsOneWidget);
         await capture(tester, '10-branch-group-verified');

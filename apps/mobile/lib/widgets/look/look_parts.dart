@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import 'app_icon.dart';
 
+/// The margin of a page that scrolls to the very bottom: its last line ends
+/// above the phone's own gesture bar.
+EdgeInsets pageInsets(BuildContext context, EdgeInsets base) =>
+    base + EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
+
 /// Day over month in a soft tile, for a list of dates. The caller passes words
 /// already in the chosen language; nothing is converted here.
 class DateTile extends StatelessWidget {
@@ -61,7 +66,7 @@ class InfoLine extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
               color: context.colors.softPeach,
-              borderRadius: BorderRadius.circular(15)),
+              borderRadius: BorderRadius.circular(12)),
           child: AppIcon(glyph, size: 24, color: context.colors.accent),
         ),
         const SizedBox(width: 14),

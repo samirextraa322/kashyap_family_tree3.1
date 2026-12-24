@@ -5,6 +5,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class DeviceSessionsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -153,7 +154,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
         onRefresh: () => _load(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
           children: [
             Text(
               copy(
@@ -169,7 +170,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: context.colors.softPeach,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Semantics(
                   liveRegion: true,

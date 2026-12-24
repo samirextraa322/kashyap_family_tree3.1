@@ -390,7 +390,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
       decoration: BoxDecoration(
         color: failed ? context.colors.softPeach : context.colors.stone,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -400,7 +400,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             children: [
               if (photo != null) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   child: Image.memory(
                     photo.bytes,
                     width: 56,
@@ -915,7 +915,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                       color: context.colors.green.withValues(
                                         alpha: 0.1,
                                       ),
-                                      borderRadius: BorderRadius.circular(14),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                     child: Text(
                                       noticeText,

@@ -8,6 +8,9 @@ import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/connected_sheet.dart';
+import '../widgets/own_profile_avatar.dart';
+import '../widgets/person_avatar.dart';
 
 /// One parent-child link request as the server describes it to the viewer.
 class LinkRequest {
@@ -191,6 +194,9 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   List<Map<String, dynamic>> _toConfirm = [];
   Map<String, Map<String, String>> _names = {};
   String? _personId;
+  String? _myPhoto;
+  String _myName = '';
+  final Map<String?, String> _photos = {};
   String? _error;
   String? _sent;
   bool _loading = true;
@@ -270,6 +276,17 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         }
       } catch (_) {}
       if (!_current || serial != _loadSerial) return;
+      final own = profile['person'], about = profile['personalProfile'];
+      _myPhoto = profile['avatarAssetId'] as String?;
+      _myName = (mounted && own is Map
+                  ? own[context.usesNepali
+                          ? 'primaryNameNepali'
+                          : 'primaryNameEnglish'] ??
+                      own['primaryNameNepali']
+                  : null)
+              ?.toString() ??
+          (about is Map ? about['fullName']?.toString() : null) ??
+          '';
       final ids = <String>{
         for (final request in [...incoming, ...outgoing])
           if (request.otherPersonId != null) request.otherPersonId!,
@@ -310,6 +327,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       final result = await widget.api
           .requestJson('/genealogy/people/${Uri.encodeComponent(id)}');
       if (result is! Map) return const {};
+      if (result['photoVersion'] case final String version) _photos[id] = version;
       final ne = result['primaryNameNepali'];
       final en = result['primaryNameEnglish'];
       return {
@@ -445,10 +463,14 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
       setState(() => _busy = false);
       return;
     }
+    var connected = false;
     try {
-      await widget.api.requestJson(
+      final result = await widget.api.requestJson(
           '/genealogy/link-requests/${Uri.encodeComponent(request.id)}/$action',
           method: 'POST');
+      connected = action == 'accept' &&
+          result is Map &&
+          result['status'] == 'committed';
     } catch (error) {
       if (mounted && _current) {
         setState(() => _error = linkRequestFailure(context, error));
@@ -456,7 +478,25 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     }
     if (!_current) return;
     setState(() => _busy = false);
-    await _load();
+    final loaded = _load();
+    final name = _name(request);
+    if (connected && mounted && name != null) {
+      await showConnected(context,
+          name: name,
+          me: OwnProfileAvatar(
+              api: widget.api,
+              assetId: _myPhoto,
+              colorKey: _personId,
+              name: _myName,
+              size: 80),
+          other: PersonAvatar(
+              api: widget.api,
+              personId: request.otherPersonId ?? request.id,
+              photoVersion: _photos[request.otherPersonId],
+              name: name,
+              size: 80));
+    }
+    await loaded;
   }
 
   String? _pick(Object? names) {
@@ -684,7 +724,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 Text(copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'))),
         body: SafeArea(
             child: ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                    padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 12, 24, 24)),
                     children: [
               if (_loaded && _personId == null)
                 Padding(

@@ -68,7 +68,7 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: BoxDecoration(
       color: context.colors.softPeach,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
     ),
     child: Semantics(liveRegion:true,child:Text(labels[_errorKey]!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent))),
   ),

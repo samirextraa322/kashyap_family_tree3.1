@@ -338,6 +338,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     }
   }
 
+  /// Taken back or replaced: nothing more happens with these.
+  static const _closed = {'WITHDRAWN', 'SUPERSEDED', 'CANCELLED'};
+  bool _showClosed = false;
+
   static const _withdrawable = {
     'SUBMITTED',
     'PENDING',
@@ -406,6 +410,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
           person.displayName(context.usesNepali)
         ),
       (copy(ne: 'लिङ्ग', en: 'Gender'), gender),
+      (
+        copy(ne: 'जीवित हुनुहुन्छ?', en: 'Living?'),
+        switch (value('livingStatus')) {
+          'LIVING' => copy(ne: 'जीवित', en: 'Living'),
+          'DECEASED' => copy(ne: 'दिवंगत', en: 'Passed away'),
+          'UNKNOWN' => copy(ne: 'थाहा छैन', en: 'Not sure'),
+          _ => '',
+        }
+      ),
       (
         copy(ne: 'जन्म (वि.सं.)', en: 'Born (BS)'),
         first(['birthDateBs', 'birthYearBs'])
@@ -481,6 +494,33 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     if (failed && _current) setState(() => _errorKey = 'withdrawFailed');
   }
 
+  Widget _card(BuildContext context, Map<String, dynamic> item) =>
+      SoftCard(
+                child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    title: Text(_title(context, item)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text([
+                          if (_names[item['targetPersonId']] case final person?)
+                            person.displayName(context.usesNepali),
+                          friendlyDateTime(item['createdAt'],
+                              nepali: context.usesNepali),
+                        ].join(' · ')),
+                        if (_hasNote(item))
+                          Text(item['reason'].toString()),
+                        const SizedBox(height: 8),
+                        SoftPill(_status(context, item),
+                            background: context.colors.raised),
+                      ],
+                    ),
+                    trailing: const AppIcon(AppGlyph.next),
+                    onTap: () {
+                      _id = item['id'] as String;
+                      _load();
+                    }));
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
@@ -518,7 +558,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             },
             child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(20), children: [
+                padding: pageInsets(context, const EdgeInsets.all(20)), children: [
           if (_busy) const BusyLine(),
           if (errorMessage != null)
             Container(
@@ -526,7 +566,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: context.colors.softPeach,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Text(
                 errorMessage,
@@ -552,31 +592,22 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
               ),
             ),
           for (final item in _items)
-            SoftCard(
-                child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    title: Text(_title(context, item)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text([
-                          if (_names[item['targetPersonId']] case final person?)
-                            person.displayName(context.usesNepali),
-                          friendlyDateTime(item['createdAt'],
-                              nepali: context.usesNepali),
-                        ].join(' · ')),
-                        if (_hasNote(item))
-                          Text(item['reason'].toString()),
-                        const SizedBox(height: 8),
-                        SoftPill(_status(context, item),
-                            background: context.colors.raised),
-                      ],
-                    ),
-                    trailing: const AppIcon(AppGlyph.next),
-                    onTap: () {
-                      _id = item['id'] as String;
-                      _load();
-                    })),
+            if (!_closed.contains(item['status'])) _card(context, item),
+          if (_items.any((item) => _closed.contains(item['status']))) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const ValueKey('requests-closed'),
+                onPressed: () => setState(() => _showClosed = !_showClosed),
+                child: Text(_showClosed
+                    ? copy(ne: 'फिर्ता लिएका लुकाउनुहोस्', en: 'Hide withdrawn requests')
+                    : copy(ne: 'फिर्ता लिएका हेर्नुहोस्', en: 'Show withdrawn requests')),
+              ),
+            ),
+            if (_showClosed)
+              for (final item in _items)
+                if (_closed.contains(item['status'])) _card(context, item),
+          ],
           if (row != null) ...[
             Align(
                 alignment: AlignmentDirectional.centerStart,

@@ -19,6 +19,8 @@ import '../widgets/family_date_picker.dart';
 import 'my_change_requests_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
+import '../localization/birth_date_words.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
   final String personId;
@@ -32,7 +34,12 @@ class ChangeRequestScreen extends StatefulWidget {
     required this.apiService,
     this.initialType = 'EDIT_PERSON',
     this.existingRelative = false,
+    this.recordedBirth,
   });
+
+  /// Set when the member came only to change their birth date: the recorded
+  /// one, so nothing else is asked.
+  final ({String value, bool bs})? recordedBirth;
 
   /// Start on "they are already in the tree".
   final bool existingRelative;
@@ -132,6 +139,13 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     _api.sessionChanges.addListener(_sessionChanged);
     _parentSelection.existing = widget.existingRelative;
     _spouseSelection.existing = widget.existingRelative;
+    final birth = widget.recordedBirth;
+    if (birth != null) {
+      _editCalendar = birth.bs ? 'BS' : 'AD';
+      if (birth.value.length >= 10) {
+        _editBirth.text = birth.value.substring(0, 10);
+      }
+    }
     // Only once a correction is being written: it is what "now → new" needs.
     for (final c in [
       _editNepali,
@@ -285,6 +299,20 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     });
   }
 
+  final _messageKey = GlobalKey();
+
+  /// What went wrong stands above the button, never under the edge.
+  void _showMessage() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = _messageKey.currentContext;
+        if (!mounted || box == null) return;
+        Scrollable.ensureVisible(box,
+            alignment: .5,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeOut);
+      });
+
   Future<void> _submitChangeRequest() async {
     if (!_current || _submitting || _isSuccess || _uploadingEvidence) {
       return;
@@ -394,6 +422,16 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             en: 'Write the whole birth date: year, month and day.',
           ));
         }
+        final recorded = widget.recordedBirth;
+        if (recorded != null &&
+            (birth.isEmpty ||
+                birth == recorded.value &&
+                    (_editCalendar == 'BS') == recorded.bs)) {
+          throw FormatException(copy(
+            ne: 'सही जन्म मिति लेख्नुहोस्।',
+            en: 'Write the right birth date.',
+          ));
+        }
         final nepali = _editNepali.text.trim(),
             english = _editEnglish.text.trim();
         if (_birthPlaceController.text.trim().isEmpty &&
@@ -456,6 +494,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             ? e.message
             : friendlyError(e, nepali: context.usesNepali);
       });
+      _showMessage();
     } finally {
       if (mounted) {
         setState(() {
@@ -698,7 +737,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       if (draft.selected != null)
         ListTile(
           key: ValueKey('$_relativeKey-person-selected'),
-          leading: const Icon(Icons.check_circle),
+          leading: const Icon(Icons.check_circle_outline),
           title: Text(
             '${copy(ne: 'छानिएको व्यक्ति', en: 'Selected')}: ${draft.selected!.displayName(usesNepali)}',
           ),
@@ -781,7 +820,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 48, 24, 24)),
       children: [
         Icon(Icons.check_circle_outline,
             size: 64, color: context.colors.green),
@@ -883,13 +922,15 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         copy(ne: 'अंग्रेजीमा नाम (ऐच्छिक)', en: 'Name in English (optional)');
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')),
+        title: Text(widget.recordedBirth == null
+            ? copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')
+            : copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')),
         actions: [
           if (!_expired)
             IconButton(
               tooltip: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
               onPressed: _openRequests,
-              icon: const Icon(Icons.history),
+              icon: const Icon(Icons.assignment_outlined),
             ),
         ],
       ),
@@ -898,7 +939,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           : _isSuccess
               ? _sent(context)
               : SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                  padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -912,7 +953,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                         style: theme.headlineSmall,
                       ),
                       const SizedBox(height: 14),
-                      FamilyChoice<String>(
+                      if (widget.recordedBirth case final birth?)
+                        ..._birthOnly(context, enabled, birth)
+                      else
+                        FamilyChoice<String>(
                         key: const ValueKey('proposal-request-type'),
                         label: copy(
                             ne: 'के गर्न चाहनुहुन्छ?',
@@ -939,7 +983,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                                 })
                             : null,
                       ),
-                      if (_changeType == 'EDIT_PERSON') ...[
+                      if (_changeType == 'EDIT_PERSON' &&
+                          widget.recordedBirth == null) ...[
                         _field(null, _birthPlaceController,
                             copy(ne: 'जन्मस्थान', en: 'Birthplace')),
                         _field(null, _occupationController,
@@ -1022,6 +1067,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       if (message != null) ...[
                         const SizedBox(height: 14),
                         Semantics(
+                          key: _messageKey,
                           liveRegion: true,
                           child: Container(
                             padding: const EdgeInsets.all(14),
@@ -1035,7 +1081,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           ),
                         ),
                       ],
-                      if (_changeType == 'EDIT_PERSON') _changeSummary(context),
+                      if (_changeType == 'EDIT_PERSON' &&
+                          widget.recordedBirth == null)
+                        _changeSummary(context),
                       const SizedBox(height: 20),
                       FilledButton(
                         key: const ValueKey('new-proposal-submit'),
@@ -1069,26 +1117,45 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     return date.month == month && date.day == day;
   }
 
-  List<Widget> _personFields(BuildContext context, bool enabled) {
+  Future<void> _pickBirthDate() async {
+    final bs = _editCalendar == 'BS';
+    final typed = _editBirth.text.trim();
+    final day = await showFamilyDatePicker(context,
+        initial: bs ? BsDay.parse(typed)?.ad : DateTime.tryParse('${typed}T00:00:00Z'),
+        first: DateTime.utc(1913),
+        last: DateTime.now().toUtc(),
+        startInBs: bs,
+        startWithYear: true,
+        title: context.launchText(ne: 'जन्म मिति', en: 'Birth date'));
+    if (day == null || !_current || _submitting) return;
+    setState(() {
+      final picked = day.bs;
+      _editCalendar = picked == null ? 'AD' : 'BS';
+      _editBirth.text = picked?.iso ?? day.ad.toIso8601String().substring(0, 10);
+    });
+  }
+
+  /// The birth date and nothing else, starting from what is recorded.
+  List<Widget> _birthOnly(BuildContext context, bool enabled,
+      ({String value, bool bs}) recorded) {
+    final copy = context.launchText;
+    final words = birthDateWords(context,
+            bs: recorded.bs ? recorded.value : null,
+            ad: recorded.bs ? null : recorded.value) ??
+        recorded.value;
+    return [
+      Text(copy(ne: 'अहिले: $words', en: 'Now: $words'),
+          key: const ValueKey('birth-date-now'),
+          style: Theme.of(context).textTheme.bodyLarge),
+      const SizedBox(height: 16),
+      ..._birthFields(context, enabled),
+    ];
+  }
+
+  List<Widget> _birthFields(BuildContext context, bool enabled) {
     final copy = context.launchText;
     final bs = _editCalendar == 'BS';
     return [
-      _field('edit-nepali-name', _editNepali,
-          copy(ne: 'नेपालीमा सही नाम', en: 'Correct name in Nepali')),
-      _field('edit-english-name', _editEnglish,
-          copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
-      FamilyChoice<String>(
-        key: const ValueKey('edit-gender'),
-        label: copy(ne: 'लिङ्ग', en: 'Gender'),
-        options: _genders(context, unknown: false),
-        value: _editGender,
-        onChanged: enabled
-            ? (value) {
-                setState(() => _editGender = value);
-                _loadPerson();
-              }
-            : null,
-      ),
       FamilyChoice<String>(
         key: const ValueKey('edit-calendar'),
         label: copy(ne: 'जन्म मिति कुन पात्रोमा?', en: 'Birth date in which calendar?'),
@@ -1111,7 +1178,36 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         keyboard: TextInputType.number,
         formatters: dateTyping,
         bs: bs,
+        suffix: IconButton(
+          key: const ValueKey('edit-birth-date-pick'),
+          tooltip: copy(ne: 'पात्रोबाट छान्नुहोस्', en: 'Pick from calendar'),
+          icon: const AppIcon(AppGlyph.event),
+          onPressed: enabled ? _pickBirthDate : null,
+        ),
       ),
+    ];
+  }
+
+  List<Widget> _personFields(BuildContext context, bool enabled) {
+    final copy = context.launchText;
+    return [
+      _field('edit-nepali-name', _editNepali,
+          copy(ne: 'नेपालीमा सही नाम', en: 'Correct name in Nepali')),
+      _field('edit-english-name', _editEnglish,
+          copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
+      FamilyChoice<String>(
+        key: const ValueKey('edit-gender'),
+        label: copy(ne: 'लिङ्ग', en: 'Gender'),
+        options: _genders(context, unknown: false),
+        value: _editGender,
+        onChanged: enabled
+            ? (value) {
+                setState(() => _editGender = value);
+                _loadPerson();
+              }
+            : null,
+      ),
+      ..._birthFields(context, enabled),
     ];
   }
 

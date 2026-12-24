@@ -181,7 +181,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -266,7 +266,6 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
                     ),
                     onTap: _busy ? null : () => _openId(notice.id),
                   ),
-                  Divider(height: 1, color: context.colors.outline),
                 ],
               ],
             )),

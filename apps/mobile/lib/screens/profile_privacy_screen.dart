@@ -11,6 +11,7 @@ import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 import 'change_request_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class ProfilePrivacyScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -607,13 +608,12 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
 
     final sections = [_visibilitySection(context), _detailsSection(context)];
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 4, 20, 28)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...widget.editDetails ? sections.reversed : sections,
           const SizedBox(height: 28),
-          Divider(height: 1, color: context.colors.outline),
           const SizedBox(height: 8),
           // Last and in words, so nobody presses it by mistake.
           Align(
@@ -626,7 +626,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   builder: (_) => AccountDeletionScreen(api: _api),
                 ));
               },
-              icon: const Icon(Icons.person_remove_outlined),
+              icon: const Icon(Icons.delete_outline),
               label: Text(
                   copy(ne: 'मेरो खाता मेटाउनुहोस्', en: 'Delete my account')),
             ),
@@ -733,7 +733,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               color: notice == _Notice.saved
                   ? context.colors.green.withValues(alpha: 0.1)
                   : context.colors.softPeach,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Semantics(
               liveRegion: true,

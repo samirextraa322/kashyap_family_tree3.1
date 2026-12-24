@@ -97,7 +97,7 @@ class SettingsScreen extends StatelessWidget {
         title: Text(copy(ne: 'सेटिङ', en: 'Settings')),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
           RowsCard(title: copy(ne: 'एप', en: 'App'), children: [
             if (select != null)

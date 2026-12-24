@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../config/app_layout.dart';
 import '../models/person.dart';
@@ -449,6 +450,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
+    HapticFeedback.lightImpact();
     final saved = await _feed.answerEvent(item.id, response);
     if (!saved || !_current) return;
     final current = _dates;
@@ -1143,7 +1145,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             child: InkWell(
                 key: key,
                 onTap: onTap,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(12),
                 child: child));
     final nameStyle =
         theme.textTheme.titleSmall;

@@ -7,6 +7,7 @@ import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import 'claim_status_screen.dart';
 import 'my_claims_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 class ClaimProfileScreen extends StatefulWidget {
   final String personId, personName;
@@ -230,7 +231,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                 ne: 'के यो तपाईं हो?', en: 'Is this you?'))),
         body: !current
             ? Center(child: Text(labels['session']!))
-            : ListView(padding: const EdgeInsets.all(20), children: [
+            : ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
                 if (success) ...[
                   Semantics(
                     liveRegion: true,

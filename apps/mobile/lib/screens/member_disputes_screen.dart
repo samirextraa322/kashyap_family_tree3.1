@@ -184,8 +184,8 @@ class _MemberDisputesScreenState extends State<MemberDisputesScreen> {
     ),
     body:!_current?Center(child:Text(cLabels['session']!)):SingleChildScrollView(controller:_scroll,padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(_loading||_saving||_uploading)const Padding(padding:EdgeInsets.only(bottom:12),child:BusyLine()),
-      if(errorMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(14)),child:Semantics(liveRegion:true,child:Text(errorMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent)))),
-      if(noticeMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.green.withValues(alpha:0.1),borderRadius:BorderRadius.circular(14)),child:Semantics(liveRegion:true,child:Text(noticeMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.green)))),
+      if(errorMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(16)),child:Semantics(liveRegion:true,child:Text(errorMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent)))),
+      if(noticeMessage!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.green.withValues(alpha:0.1),borderRadius:BorderRadius.circular(16)),child:Semantics(liveRegion:true,child:Text(noticeMessage,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.green)))),
       if(_api.hasPendingDispute)...[
         FilledButton(onPressed:_saving||_loading||_uploading?null:_submit,child:Text(labels['retry']!)),
         const SizedBox(height: 8),

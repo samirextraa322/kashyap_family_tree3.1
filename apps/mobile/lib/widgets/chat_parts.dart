@@ -43,7 +43,7 @@ class ChatDaySeparator extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: context.colors.stone,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Text(label, style: Theme.of(context).textTheme.bodySmall),
           ),
@@ -156,7 +156,7 @@ class ChatNewMessagesLine extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
                   decoration: BoxDecoration(
                     color: context.colors.softPeach,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
                     label,
@@ -238,7 +238,7 @@ class ChatReplyQuoteCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: context.colors.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: available ? onTap : null,
@@ -436,7 +436,7 @@ class _ChatSwipeToReplyState extends State<ChatSwipeToReply> {
             ),
           AnimatedContainer(
             duration:
-                _offset == 0 ? const Duration(milliseconds: 140) : Duration.zero,
+                _offset == 0 ? const Duration(milliseconds: 120) : Duration.zero,
             curve: Curves.easeOut,
             transform: Matrix4.translationValues(_offset, 0, 0),
             child: widget.child,

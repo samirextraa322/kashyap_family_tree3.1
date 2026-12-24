@@ -326,7 +326,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                 label: labels['reload']!,
                 child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(20),
+                    padding: pageInsets(context, const EdgeInsets.all(20)),
                     children: [
                 if (_loading || (_recovering && !_confirming))
                   const Padding(
@@ -340,7 +340,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -360,7 +360,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: context.colors.green.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,

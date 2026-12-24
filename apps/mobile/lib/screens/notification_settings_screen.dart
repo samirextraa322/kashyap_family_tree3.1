@@ -7,6 +7,7 @@ import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import 'oem_battery_checklist_screen.dart';
+import '../widgets/look/look_parts.dart';
 
 /// Device notifications, the background checklist and inbox preferences.
 class NotificationSettingsScreen extends StatefulWidget {
@@ -185,7 +186,7 @@ class _NotificationSettingsScreenState
         title: Text(copy(ne: 'सूचना सेटिङ', en: 'Notification settings')),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
           if (widget.onEnablePush != null) ...[
             SwitchListTile(
@@ -243,7 +244,7 @@ class _NotificationSettingsScreenState
                   AppIcon(AppGlyph.next, color: context.colors.muted),
               onTap: _busy ? null : _openOemChecklist,
             ),
-          Divider(color: context.colors.outline),
+          const SizedBox(height: 24),
           Text(
             copy(ne: 'केको सूचना पाउने?', en: 'What to notify me about'),
             style: Theme.of(context).textTheme.titleMedium,

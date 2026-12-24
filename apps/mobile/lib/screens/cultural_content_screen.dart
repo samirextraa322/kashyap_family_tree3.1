@@ -8,6 +8,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 class CulturalContentScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -71,7 +72,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
         onRefresh: _load,
         label: copy(ne: 'सांस्कृतिक सामग्री पुनः लोड गर्नुहोस्', en: 'Refresh cultural content'),
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
           // Nothing to search until something has been published.
           if (_searched || _loading || _error != null || _articles.isNotEmpty)
@@ -108,7 +109,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: context.colors.softPeach,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Semantics(
                 liveRegion: true,

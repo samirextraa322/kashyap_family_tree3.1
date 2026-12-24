@@ -517,7 +517,7 @@ class _MemorialFormState extends State<MemorialForm> {
                   AnimatedSwitcher(
                     duration: disableMotion
                         ? Duration.zero
-                        : const Duration(milliseconds: 180),
+                        : const Duration(milliseconds: 200),
                     child: KeyedSubtree(
                       key: ValueKey<int>(_step),
                       child: _buildCurrentStep(context),

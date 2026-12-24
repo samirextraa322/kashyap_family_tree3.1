@@ -263,10 +263,8 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                                     itemCount:
                                         _results.length + (_hasMore ? 1 : 0),
-                                    separatorBuilder: (_, __) => Divider(
-                                      height: 1,
-                                      color: context.colors.outline,
-                                    ),
+                                    separatorBuilder: (_, __) =>
+                                        const SizedBox(height: 4),
                                     itemBuilder: (context, index) {
                                       if (index == _results.length) {
                                         return Padding(

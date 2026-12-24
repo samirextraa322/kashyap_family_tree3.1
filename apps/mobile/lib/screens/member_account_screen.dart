@@ -181,7 +181,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
               _buildHeader(context, headerTitle),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
+                  padding: pageInsets(context, const EdgeInsets.all(20)),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -268,7 +268,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                   : _profile == null
                       ? const LoadingPerson()
                       : ListView(
-                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+                          padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 6, 20, 32)),
                           children: [
                             Center(
                               child: ArchFrame(

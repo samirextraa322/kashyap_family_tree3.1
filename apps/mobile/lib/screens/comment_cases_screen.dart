@@ -63,7 +63,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
         ),
       ],
     ),
-    body: ListView(padding: const EdgeInsets.all(20), children: [
+    body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
       if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
       if (_error != null)
         Container(
@@ -71,7 +71,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: context.colors.softPeach,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Text(
             _error!,
@@ -183,7 +183,7 @@ class _CommentReportEditorState extends State<CommentReportEditor>{
               ? copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')
               : copy(ne: 'टिप्पणी रिपोर्ट गर्नुहोस्', en: 'Report comment')),
     ),
-    body: ListView(padding: const EdgeInsets.all(20), children: [
+    body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
       if (!widget.review && !widget.restoration) ...[
         DropdownButtonFormField<String>(
           isExpanded: true,

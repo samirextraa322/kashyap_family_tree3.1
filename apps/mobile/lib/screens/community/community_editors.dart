@@ -97,7 +97,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       children: [
         if (photo != null) ...[
           ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
               aspectRatio: 4 / 3,
               child: Image.memory(
@@ -192,7 +192,21 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 10),
+            if (!editing) ...[
+              const SizedBox(height: 4),
+              Text(
+                key: const ValueKey('new-post-audience'),
+                copy(
+                  ne: 'एपका सबै सदस्यले यो देख्नेछन्।',
+                  en: 'All members of the app will see this.',
+                ),
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: context.colors.muted),
+              ),
+            ],
+            const SizedBox(height: 12),
             TextFormField(
               key: const ValueKey('new-post-content'),
               controller: _content,

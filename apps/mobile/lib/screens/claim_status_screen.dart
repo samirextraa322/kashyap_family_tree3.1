@@ -7,6 +7,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 IconData claimStatusIcon(String status) => switch (status) {
       'APPROVED' => Icons.verified_outlined,
@@ -365,7 +366,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
         ),
         body: _expired || !_current
             ? Center(child: Text(labels['session']!))
-            : ListView(padding: const EdgeInsets.all(20), children: [
+            : ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
                 if (_loading || _saving || _uploading)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
@@ -378,7 +379,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: context.colors.softPeach,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Semantics(
                       liveRegion: true,
@@ -434,7 +435,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: context.colors.stone,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                         child: Text(_correction!),
                       ),
