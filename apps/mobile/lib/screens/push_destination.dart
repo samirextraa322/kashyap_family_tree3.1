@@ -6,6 +6,7 @@ import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'family_events_screen.dart';
 import 'link_requests_screen.dart';
+import 'my_change_requests_screen.dart';
 import 'official_notices_screen.dart';
 
 /// The page a tapped notification is about, or null for the inbox.
@@ -38,6 +39,9 @@ Future<WidgetBuilder?> pushDestination(
         if (targetKind == 'inbox') return null;
         if (targetKind == 'familyConnections') {
           return (_) => LinkRequestsScreen(api: api);
+        }
+        if (targetKind == 'myRequests') {
+          return (_) => MyChangeRequestsScreen(api: api);
         }
         if (targetKind == 'event' && targetId != null) {
           return (_) => CalendarEventDetailScreen(api: api, eventId: targetId);
@@ -89,6 +93,8 @@ Future<WidgetBuilder?> pushDestination(
         return null;
       case PushKind.linkRequest:
         return (_) => LinkRequestsScreen(api: api);
+      case PushKind.requestConfirmed:
+        return (_) => MyChangeRequestsScreen(api: api);
       case PushKind.notice:
         return (_) => OfficialNoticesScreen(apiService: api);
       case PushKind.birthday:

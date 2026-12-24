@@ -91,6 +91,7 @@ export type DeliveryTarget =
   | { kind: 'chat'; id: string }
   | { kind: 'event'; id: string }
   | { kind: 'familyConnections' }
+  | { kind: 'myRequests' }
   | { kind: 'inbox' };
 
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -353,9 +354,10 @@ export class NotificationInboxService {
       const event = eventRes.rows[0];
       return event ? { kind: 'event', id: event.event_id } : { kind: 'inbox' };
     }
-    if (action.startsWith('LINK_REQUEST_')) {
+    if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM') {
       return { kind: 'familyConnections' };
     }
+    if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return { kind: 'myRequests' };
     return { kind: 'inbox' };
   }
 

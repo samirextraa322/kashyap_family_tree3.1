@@ -220,6 +220,12 @@ describe('GET /notifications/deliveries/:deliveryId/target (real PostgreSQL and 
       .set('Authorization', auth(owner))
       .expect(200);
     expect(linkRes.body).toEqual({ kind: 'familyConnections' });
+    for (const [action, kind] of [['FAMILY_ADD_TO_CONFIRM', 'familyConnections'], ['CHANGE_REQUEST_CONFIRMED_BY_RELATIVE', 'myRequests']]) {
+      const added = await createPushDelivery(action, owner.id, 'CHANGE_REQUEST', randomUUID(), other.id);
+      const res = await request(app.getHttpServer()).get(`/notifications/deliveries/${added.deliveryId}/target`)
+        .set('Authorization', auth(owner)).expect(200);
+      expect(res.body).toEqual({ kind });
+    }
 
     const claim = await createPushDelivery('CLAIM_SUBMIT', owner.id, 'PROFILE_CLAIM', randomUUID(), owner.id);
     const claimRes = await request(app.getHttpServer())

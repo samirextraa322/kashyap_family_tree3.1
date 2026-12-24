@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
+import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
 import 'package:kashyap_mobile/screens/native_push_inbox_entry.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/push_destination.dart';
@@ -119,6 +120,7 @@ void main() {
       (PushKind.chat, ChatConversationScreen),
       (PushKind.newEvent, CalendarEventDetailScreen),
       (PushKind.linkRequest, LinkRequestsScreen),
+      (PushKind.requestConfirmed, MyChangeRequestsScreen),
     ]) {
       testWidgets('${kind.name} from $state opens its page', (tester) async {
         events.openedKind = kind;
