@@ -223,9 +223,15 @@ void _registerShot({
     );
     final api = GalleryApi(fixture: fixture, signedIn: signedIn);
     addTearDown(api.dispose);
-    await draw(tester, fixture, api);
-    await _capture(tester, fileName);
-    await _unmount(tester);
+    // Tests paint every shadow as a solid black outline; a phone does not.
+    debugDisableShadows = false;
+    try {
+      await draw(tester, fixture, api);
+      await _capture(tester, fileName);
+      await _unmount(tester);
+    } finally {
+      debugDisableShadows = true;
+    }
   });
 }
 
