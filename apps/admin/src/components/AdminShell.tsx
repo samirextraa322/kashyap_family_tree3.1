@@ -381,7 +381,8 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
     menuButtonRef.current?.focus();
   };
 
-  if (pathname === '/login') {
+  const publicPages = ['/login', '/delete-account', '/privacy', '/rules'];
+  if (publicPages.includes(pathname)) {
     return (
       <main id="main-content" tabIndex={-1} className="min-h-screen bg-slate-50">
         {children}

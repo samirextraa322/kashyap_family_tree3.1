@@ -1,0 +1,184 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '../../context/auth-context';
+import { ApiClient } from '../../lib/api-client';
+import { formatDateTimeNepal } from '../../lib/format';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  ErrorState,
+  PageContainer,
+  PageHeader,
+  Skeleton,
+} from '../../components/ui';
+
+interface ContentReportItem {
+  id: string;
+  targetType: 'EVENT' | 'EVENT_PHOTO';
+  targetId: string;
+  eventId: string;
+  eventTitle: string;
+  reason: string;
+  status: 'OPEN' | 'DISMISSED' | 'ACTIONED';
+  reviewNotes: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export default function ContentReportsPage() {
+  const router = useRouter();
+  const { user, accessToken, isLoading } = useAuth();
+  const [status, setStatus] = useState<'OPEN' | 'ALL'>('OPEN');
+  const [items, setItems] = useState<ContentReportItem[] | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoading && (!user || !accessToken)) router.replace('/login');
+  }, [isLoading, user, accessToken, router]);
+
+  const load = useCallback(async () => {
+    if (!accessToken) return;
+    setError('');
+    try {
+      const result = await ApiClient.json<{ items: ContentReportItem[] }>(
+        `/calendar/content-reports?status=${status}`,
+        accessToken,
+      );
+      setItems(result.items);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Reports could not load');
+    }
+  }, [accessToken, status]);
+
+  useEffect(() => {
+    if (isLoading || !accessToken) return;
+    void load();
+  }, [isLoading, accessToken, load]);
+
+  async function resolve(id: string, decision: 'DISMISSED' | 'ACTIONED') {
+    if (!accessToken) return;
+    setBusyId(id);
+    setError('');
+    setNotice('');
+    try {
+      await ApiClient.json(`/calendar/content-reports/${id}/resolve`, accessToken, 'POST', {
+        decision,
+      });
+      setNotice(decision === 'ACTIONED' ? 'Report handled.' : 'Report dismissed.');
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Could not update report');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (isLoading || !user || !accessToken) {
+    return (
+      <PageContainer>
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </PageContainer>
+    );
+  }
+
+  return (
+    <PageContainer className="space-y-6">
+      <PageHeader
+        eyebrow="Safety"
+        title="Event and photo reports"
+        description="Reports submitted by family members about events or event photos. Reporter names are kept private."
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant={status === 'OPEN' ? 'primary' : 'secondary'}
+          size="sm"
+          onClick={() => setStatus('OPEN')}
+        >
+          Open
+        </Button>
+        <Button
+          variant={status === 'ALL' ? 'primary' : 'secondary'}
+          size="sm"
+          onClick={() => setStatus('ALL')}
+        >
+          All
+        </Button>
+      </div>
+
+      {notice && <Alert variant="success">{notice}</Alert>}
+      {error && <ErrorState title="Could not load reports" message={error} onRetry={() => void load()} />}
+
+      {!items && !error && <Skeleton className="h-40 w-full rounded-xl" />}
+
+      {items && items.length === 0 && (
+        <EmptyState
+          title="No reports here"
+          description={status === 'OPEN' ? 'No open event or photo reports right now.' : 'No event or photo reports recorded yet.'}
+        />
+      )}
+
+      {items && items.length > 0 && (
+        <ul className="space-y-4">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Card>
+                <CardContent className="space-y-3 py-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-semibold text-slate-900">
+                        {item.targetType === 'EVENT_PHOTO' ? 'Event photo' : 'Event'}: {item.eventTitle}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Reported {formatDateTimeNepal(item.createdAt)}
+                      </p>
+                    </div>
+                    <Badge variant={item.status === 'OPEN' ? 'warning' : item.status === 'ACTIONED' ? 'success' : 'neutral'}>
+                      {item.status === 'OPEN' ? 'Open' : item.status === 'ACTIONED' ? 'Handled' : 'Dismissed'}
+                    </Badge>
+                  </div>
+                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
+                    {item.reason}
+                  </p>
+                  {item.reviewedAt && (
+                    <p className="text-xs text-slate-600">
+                      Reviewed {formatDateTimeNepal(item.reviewedAt)}
+                      {item.reviewNotes ? ` · ${item.reviewNotes}` : ''}
+                    </p>
+                  )}
+                  {item.status === 'OPEN' && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        disabled={busyId === item.id}
+                        onClick={() => void resolve(item.id, 'ACTIONED')}
+                      >
+                        {item.targetType === 'EVENT_PHOTO' ? 'Remove photo' : 'Mark handled'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busyId === item.id}
+                        onClick={() => void resolve(item.id, 'DISMISSED')}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageContainer>
+  );
+}
