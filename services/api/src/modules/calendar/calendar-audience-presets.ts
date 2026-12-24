@@ -157,11 +157,20 @@ export function stripClaimedUserForBasis(node: PresetPersonRow): PresetBasisNode
 
 /**
  * The organizer's circles as SQL, so a row limit counts only people they may see and never cuts one off.
- * People known by name only are left out.
+ * People known by name only are left out. Close-family-only records are restricted to close family (no admin bypass).
  */
 export function organizerSeesSql(viewer: ViewerContext, params: unknown[]): string {
   const conditions: string[] = [];
   appendPersonVisibilityConditions(viewer, params, conditions, { nameOnlyMatch: () => 'FALSE' });
+  const closeIds = [...(viewer.circles?.seen ?? [])]
+    .filter(([, circle]) => circle === 'CLOSE')
+    .map(([id]) => id);
+  if (viewer.personId && !closeIds.includes(viewer.personId)) closeIds.push(viewer.personId);
+  if (closeIds.length > 0) {
+    conditions.push(`(p.profile_visibility <> 'IMMEDIATE_FAMILY' OR p.id = ANY($${params.push(closeIds)}::uuid[]))`);
+  } else {
+    conditions.push(`p.profile_visibility <> 'IMMEDIATE_FAMILY'`);
+  }
   return conditions.join(' AND ');
 }
 
@@ -170,7 +179,11 @@ function visibleNodes(
   privacy: PrivacyEngineService,
   viewer: ViewerContext,
 ): PresetPersonRow[] {
-  return rows.filter((row) => privacy.isRecordVisible({ ...row, claimed_user_id: row.claimed_user_id ?? undefined }, viewer) && !privacy.isNameOnly(viewer, row.id, row.branch_id));
+  return rows.filter((row) =>
+    row.profile_visibility === 'IMMEDIATE_FAMILY'
+      ? privacy.circleOf(viewer, row.id) === 'CLOSE'
+      : privacy.isRecordVisible({ ...row, claimed_user_id: row.claimed_user_id ?? undefined }, viewer) && !privacy.isNameOnly(viewer, row.id, row.branch_id),
+  );
 }
 
 export interface DefaultSubgraphResult {

@@ -152,7 +152,7 @@ export class CalendarService {
         WHERE u.id=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
           AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
-          AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES') OR u.id=$2)
+          AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES','IMMEDIATE_FAMILY') OR u.id=$2)
           AND ($3::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$4 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
         ORDER BY u.id`,[ids,userId,body.audienceScope??'PRIVATE',body.branchId??null,eventId??null])).rows;
       // Someone already invited to this event stays on its list when the organizer edits it.
@@ -179,7 +179,7 @@ export class CalendarService {
       const candidates=(await client.query(`SELECT DISTINCT u.id FROM user_accounts u JOIN persons p ON p.id=u.person_id
         JOIN person_names n ON n.person_id=p.id WHERE n.full_name ILIKE $1
         AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
-        AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') AND ${seen}
+        AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','IMMEDIATE_FAMILY') AND ${seen}
         AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
         AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
         ORDER BY u.id LIMIT $4`,params)).rows;
