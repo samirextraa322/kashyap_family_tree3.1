@@ -645,7 +645,11 @@ export class ChatService {
     SELECT m.id,$2 FROM chat_messages m JOIN chat_participants p ON p.conversation_id=m.conversation_id AND p.user_id=$2
     WHERE m.conversation_id=$1 AND m.sequence<=$3 AND m.sequence>p.history_from_sequence
     ON CONFLICT(message_id,user_id) DO NOTHING`,[id,user.id,sequence]);
-   await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,sequence]);return {success:true};
+   await client.query('UPDATE chat_participants SET last_read_sequence=greatest(last_read_sequence,$3),last_read_at=now() WHERE conversation_id=$1 AND user_id=$2',[id,user.id,sequence]);
+   // Reading the chat also reads its notices.
+   await client.query(`UPDATE notification_inbox SET read_at=now() WHERE recipient_user_id=$2 AND read_at IS NULL AND category='CHAT'
+    AND chat_message_id IN (SELECT id FROM chat_messages WHERE conversation_id=$1 AND sequence<=$3)`,[id,user.id,sequence]);
+   return {success:true};
   });
  }
  async removeMessage(id:string,messageId:string,user:AuthenticatedUser){
