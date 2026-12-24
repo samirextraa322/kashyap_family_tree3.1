@@ -7,16 +7,23 @@ import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
 import 'device_sessions_screen.dart';
+import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen(
-      {super.key, required this.api, this.onLanguageSelected});
+      {super.key,
+      required this.api,
+      this.onLanguageSelected,
+      this.onEnablePush,
+      this.onDisablePush});
 
   final GenealogyApiService api;
   final ValueChanged<Locale>? onLanguageSelected;
+  final Future<bool> Function()? onEnablePush;
+  final Future<void> Function()? onDisablePush;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +83,14 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          link(
+            Icons.notifications_outlined,
+            copy(ne: 'सूचनाहरू', en: 'Notifications'),
+            () => open(NotificationSettingsScreen(
+                apiService: api,
+                onEnablePush: onEnablePush,
+                onDisablePush: onDisablePush)),
+          ),
           link(
             Icons.lock_outline,
             copy(ne: 'प्रोफाइल र गोपनीयता', en: 'Profile privacy'),

@@ -11,6 +11,7 @@ import '../services/chat_outbox.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
 import 'chat_group_management_screen.dart';
+import 'new_message_screen.dart';
 import 'social_membership.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
@@ -276,9 +277,10 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _newMessage() => _run(() async {
-    final person = await showDialog<PersonSummary>(
-      context: context,
-      builder: (_) => _MessageRecipientDialog(api: widget.apiService),
+    final person = await Navigator.push<PersonSummary>(
+      context,
+      MaterialPageRoute(
+          builder: (_) => NewMessageScreen(api: widget.apiService)),
     );
     if (person == null || !_current) return;
     await _create({'type': 'DIRECT', 'personId': person.id});
@@ -649,106 +651,6 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
-}
-
-class _MessageRecipientDialog extends StatefulWidget {
-  const _MessageRecipientDialog({required this.api});
-  final GenealogyApiService api;
-
-  @override
-  State<_MessageRecipientDialog> createState() => _MessageRecipientDialogState();
-}
-
-class _MessageRecipientDialogState extends State<_MessageRecipientDialog> {
-  late final int _session;
-  final _query = TextEditingController();
-  List<PersonSummary>? _results;
-  bool _loading = false, _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Capture the session before the dialog can receive any interaction.
-    _session = widget.api.pushSessionGeneration;
-    widget.api.sessionChanges.addListener(_sessionChanged);
-  }
-
-  void _sessionChanged() {
-    if (mounted && widget.api.pushSessionGeneration != _session) {
-      Navigator.of(context).pop();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.api.sessionChanges.removeListener(_sessionChanged);
-    _query.dispose();
-    super.dispose();
-  }
-
-  Future<void> _search() async {
-    final query = _query.text.trim();
-    if (_loading || query.isEmpty || widget.api.pushSessionGeneration != _session) return;
-    setState(() { _loading = true; _failed = false; _results = null; });
-    try {
-      final results = await widget.api.searchPersons(query: query);
-      if (mounted && widget.api.pushSessionGeneration == _session) {
-        setState(() => _results = results);
-      }
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text(context.launchText(ne: 'नयाँ सन्देश', en: 'New message')),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(context.launchText(
-          ne: 'नामबाट खोज्नुहोस्। गोपनीयता र सदस्यता अनुसार मात्र सन्देश पठाउन मिल्छ।',
-          en: 'Search by name. Messaging availability depends on privacy and membership.',
-        )),
-        TextField(
-          controller: _query,
-          enabled: !_loading,
-          onSubmitted: (_) => _search(),
-          decoration: InputDecoration(
-            labelText: context.launchText(ne: 'सदस्यको नाम', en: 'Member name'),
-          ),
-        ),
-        TextButton(onPressed: _loading ? null : _search, child: Text(
-          context.launchText(ne: 'खोज्नुहोस्', en: 'Search people'),
-        )),
-        if (_loading) const LinearProgressIndicator(),
-        if (_failed) Text(context.launchText(
-          ne: 'खोज लोड भएन। फेरि प्रयास गर्नुहोस्।',
-          en: 'Search could not load. Please try again.',
-        )),
-        if (_results?.isEmpty == true) Text(context.launchText(
-          ne: 'मिल्दो नाम भेटिएन।',
-          en: 'No matching names.',
-        )),
-        for (final person in _results ?? const <PersonSummary>[])
-          ListTile(
-            title: Text(context.usesNepali || person.primaryNameEnglish == null
-                ? person.primaryNameNepali : person.primaryNameEnglish!),
-            onTap: () => Navigator.of(context).pop(person),
-          ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-      ),
-    ],
-  );
 }
 
 class ChatConversationScreen extends StatefulWidget {

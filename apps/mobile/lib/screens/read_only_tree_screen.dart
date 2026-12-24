@@ -311,12 +311,12 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final copy = context.launchText;
     final errorMessage = _errorKey == 'sessionChanged'
         ? copy(
-            ne: 'तपाईंको साइन इन बदलियो। रुख फेरि खोल्नुहोस्',
+            ne: 'तपाईंको साइन इन बदलियो। वंशवृक्ष फेरि खोल्नुहोस्',
             en: 'Your sign-in changed. Open the tree again.',
           )
         : _errorKey == 'unavailable'
             ? copy(
-                ne: 'रुख उपलब्ध छैन वा हेर्न अनुमति छैन। फेरि प्रयास गर्नुहोस्',
+                ne: 'वंशवृक्ष उपलब्ध छैन वा हेर्न अनुमति छैन। फेरि प्रयास गर्नुहोस्',
                 en: 'Tree unavailable or access denied; retry',
               )
             : null;
@@ -333,7 +333,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 ),
               )
             : null,
-        title: Text(copy(ne: 'वंशावली रुख', en: 'Family Tree')),
+        title: Text(copy(ne: 'वंशवृक्ष', en: 'Family Tree')),
         actions: [
           IconButton(
             tooltip: copy(ne: 'अघिल्लो केन्द्र', en: 'Previous focus'),
@@ -344,7 +344,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ),
           IconButton(
             tooltip: _listView
-                ? copy(ne: 'रुख दृश्य', en: 'Tree view')
+                ? copy(ne: 'वंशवृक्ष दृश्य', en: 'Tree view')
                 : copy(ne: 'सूची दृश्य', en: 'List view'),
             onPressed: _expired
                 ? null
@@ -526,7 +526,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           const Icon(Icons.remove),
         ),
         button(
-          copy(ne: 'वंशावली रुख केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
+          copy(ne: 'वंशवृक्ष केन्द्रमा ल्याउनुहोस्', en: 'Center family tree'),
           () => _fit(whole: true),
           const AppIcon(AppGlyph.target),
         ),

@@ -147,6 +147,67 @@ void main() {
       await press(tester, tab('Home'));
       await press(tester, find.byTooltip('Messages'));
     });
+    // The same app in Nepali, one level deeper.
+    await step('60-ne-settings', () async {
+      await home();
+      await press(tester, tab('Home'));
+      await drawer(tester, 'Settings');
+      await press(tester, find.byKey(const ValueKey('settings-language-ne')));
+    });
+    Finder nth(int index) => find
+        .descendant(
+            of: find.byType(NavigationBar),
+            matching: find.byType(NavigationDestination))
+        .at(index);
+    Future<void> ne(int index) async {
+      await home();
+      await press(tester, nth(index));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await step('61-ne-notification-settings', () async {
+      await press(tester, find.byIcon(Icons.notifications_outlined).last);
+    });
+    for (final (index, name) in const [
+      (0, 'home'),
+      (1, 'events'),
+      (2, 'tree'),
+      (3, 'community'),
+      (4, 'profile'),
+    ]) {
+      await step('62-ne-$name', () => ne(index));
+    }
+    await step('63-ne-add-event', () async {
+      await ne(1);
+      await press(tester, find.byKey(const ValueKey('events-add')));
+    });
+    await step('64-ne-add-event-more', () async {
+      await press(tester, find.byKey(const ValueKey('calendar-more-options')));
+    });
+    await step('65-ne-audience', () async {
+      await press(
+          tester, find.byKey(const ValueKey('calendar-audience-invited')));
+    });
+    await step('66-ne-person', () async {
+      await ne(0);
+      await tester.scrollUntilVisible(find.byType(TextField).first, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.enterText(find.byType(TextField).first, search);
+      await tester.pump(const Duration(seconds: 2));
+      await press(tester, find.textContaining('पितामह').first);
+    });
+    await step('67-ne-add-relative', () async {
+      await ne(0);
+      await press(tester, find.byKey(const ValueKey('home-add-family')));
+      await until(tester, find.byKey(const Key('link-add')));
+      await press(tester, find.byKey(const Key('link-add')));
+    });
+    await step('68-ne-new-message', () async {
+      await ne(0);
+      await press(
+          tester, find.byKey(const ValueKey('appbar-messages-button')));
+      await press(tester, find.byType(FloatingActionButton));
+    });
     expect(parentId, isNotEmpty);
     debugPrint('[TOUR DONE]');
   }, timeout: const Timeout(Duration(minutes: 9)));

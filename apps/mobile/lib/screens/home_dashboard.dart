@@ -3,6 +3,7 @@ import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/close_family.dart';
 import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
@@ -142,16 +143,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       widget.onMyPersonId?.call(id is String && id.isNotEmpty ? id : null);
       if (id is String && id.isNotEmpty) {
         setState(() => _claimStatus = null);
-        final person = await widget.api.getPerson(id);
+        final family = await loadCloseFamily(widget.api, id);
         if (!_current) return;
-        final family = <PersonSummary>[
-          ...person.parents.map((p) => p.person).whereType<PersonSummary>(),
-          ...person.spouses.map((p) => p.person).whereType<PersonSummary>(),
-          ...person.children.map((p) => p.person).whereType<PersonSummary>(),
-        ];
-        final unique = <String, PersonSummary>{for (final p in family) p.id: p};
         setState(() {
-          _family = unique.values.toList();
+          _family = family;
           _familyLoaded = true;
         });
       } else {

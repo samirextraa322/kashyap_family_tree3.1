@@ -582,7 +582,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               _link(
                                 const AppIcon(AppGlyph.tree,
                                     size: 23, color: AppTheme.textDark),
-                                copy(ne: 'मेरो रुख', en: 'My tree'),
+                                copy(ne: 'मेरो वंशवृक्ष', en: 'My tree'),
                                 () => _open(ReadOnlyTreeScreen(
                                   rootPersonId: personId,
                                   apiService: widget.api,

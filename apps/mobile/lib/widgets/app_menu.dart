@@ -161,7 +161,10 @@ class AppMenu extends StatelessWidget {
                 Icons.settings_outlined,
                 copy(ne: 'सेटिङ', en: 'Settings'),
                 () => SettingsScreen(
-                    api: api, onLanguageSelected: onLanguageSelected)),
+                    api: api,
+                    onLanguageSelected: onLanguageSelected,
+                    onEnablePush: onEnablePush,
+                    onDisablePush: onDisablePush)),
           if (signedIn && onSignOut != null)
             entry(Icons.logout, copy(ne: 'साइन आउट', en: 'Log out'),
                 () => _logOut(context),

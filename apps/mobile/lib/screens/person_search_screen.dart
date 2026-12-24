@@ -271,7 +271,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       return;
     }
     setState(() {
-      if (_tab == AppTab.tree && _canFindFamily && tab == AppTab.home) {
+      // Home always opens as Home, not as an old search.
+      if (tab == AppTab.home) {
         _searchController.clear();
         ++_searchVersion;
         _isLoading = false;
@@ -573,10 +574,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           if (_tab == AppTab.tree && !_canFindFamily)
             HeritageHeading(
                 context.launchText(
-                    ne: 'आफ्नो वंशावली रुख हेर्नुहोस्',
+                    ne: 'आफ्नो वंशवृक्ष हेर्नुहोस्',
                     en: 'Explore your family tree'),
                 subtitle: context.launchText(
-                    ne: 'रुख सुरु गर्न व्यक्ति छान्नुहोस्।',
+                    ne: 'वंशवृक्ष हेर्न व्यक्ति छान्नुहोस्।',
                     en: 'Choose a person to start.'),
                 icon: Icons.account_tree_outlined),
           if (home)

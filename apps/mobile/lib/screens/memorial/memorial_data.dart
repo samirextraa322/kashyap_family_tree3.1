@@ -270,7 +270,7 @@ String memorialErrorMessage(BuildContext context, Object error) {
         );
       case 'DUPLICATE_CANDIDATE_DETECTED':
         return copy(
-          ne: 'मिल्दो व्यक्ति पहिले नै रुखमा देखिन्छ। कृपया सोही व्यक्ति छान्नुहोस्।',
+          ne: 'मिल्दो व्यक्ति पहिले नै वंशवृक्षमा देखिन्छ। कृपया सोही व्यक्ति छान्नुहोस्।',
           en: 'A matching person already exists in the tree. Please select that person.',
         );
       case 'MFA_REQUIRED':
