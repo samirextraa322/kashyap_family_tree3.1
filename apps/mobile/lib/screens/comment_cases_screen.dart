@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class CommentCasesScreen extends StatefulWidget {
  final GenealogyApiService api; final String postId;
@@ -63,7 +64,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
       ],
     ),
     body: ListView(padding: const EdgeInsets.all(20), children: [
-      if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+      if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
       if (_error != null)
         Container(
           margin: const EdgeInsets.only(bottom: 12),

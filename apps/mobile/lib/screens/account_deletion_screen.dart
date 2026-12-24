@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class AccountDeletionScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -136,7 +137,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
               ),
             ),
           ),
-        if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: Center(child: CircularProgressIndicator())),
+        if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
         if (_completed) ...[
           Semantics(liveRegion: true, child: Text(labels['done']!, style: theme.textTheme.bodyLarge)),
           const SizedBox(height: 12),

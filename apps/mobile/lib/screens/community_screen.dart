@@ -17,6 +17,7 @@ import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
 import 'social_membership.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class CommunityScreen extends StatefulWidget {
   const CommunityScreen({
@@ -459,7 +460,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           else
             const Padding(
               padding: EdgeInsets.only(top: 8, bottom: 6),
-              child: LinearProgressIndicator(),
+              child: BusyLine(),
             ),
         ],
       ),
@@ -851,7 +852,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 _buildHeader(context),
                 Expanded(
                   child: _loading
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const LoadingRows.page()
                       : PullToRefresh(
                           onRefresh: _busy ? () async {} : _load,
                           child: ListView(

@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/genealogy_api_service.dart';
+import '../widgets/look/quiet_loading.dart';
 
 IconData claimStatusIcon(String status) => switch (status) {
       'APPROVED' => Icons.verified_outlined,
@@ -368,7 +369,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                 if (_loading || _saving || _uploading)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: LoadingRows(count: 2),
                   ),
                 if (errorMessage != null)
                   Container(

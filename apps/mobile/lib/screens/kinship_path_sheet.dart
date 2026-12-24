@@ -6,6 +6,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/look/quiet_loading.dart';
 
 const _allowedKinshipSteps = {'parent', 'child', 'spouse'};
 
@@ -253,7 +254,7 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator()),
+                child: LoadingRows(count: 2),
               )
             else if (_notFound) ...[
               HeritageEmpty(

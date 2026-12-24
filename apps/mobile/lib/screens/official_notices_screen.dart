@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class OfficialNoticesScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -170,7 +171,7 @@ class _OfficialNoticesScreenState extends State<OfficialNoticesScreen> {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
-                if (_busy) const LinearProgressIndicator(),
+                if (_busy) const BusyLine(),
                 if (errorMessage != null)
                   Container(
                     margin: const EdgeInsets.only(top: 8, bottom: 12),

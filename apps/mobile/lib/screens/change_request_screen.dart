@@ -17,6 +17,7 @@ import '../models/person.dart';
 import '../widgets/family_choice.dart';
 import '../widgets/family_date_picker.dart';
 import 'my_change_requests_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
   final String personId;
@@ -558,7 +559,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             : null,
         child: Text(labels['upload']!),
       ),
-      if (_uploadingEvidence) const LinearProgressIndicator(),
+      if (_uploadingEvidence) const BusyLine(),
       if (_evidenceErrorKey != null)
         Semantics(liveRegion: true, child: Text(labels[_evidenceErrorKey]!)),
       for (final entry in _evidence.entries)

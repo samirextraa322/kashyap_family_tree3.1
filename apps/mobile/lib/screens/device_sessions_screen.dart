@@ -4,6 +4,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class DeviceSessionsScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -184,7 +185,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
             if (_busy)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
+                child: LoadingRows(count: 2),
               ),
             for (final item in _items) _device(context, item),
             if (_next != null)

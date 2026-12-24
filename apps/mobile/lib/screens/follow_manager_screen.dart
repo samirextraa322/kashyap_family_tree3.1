@@ -7,6 +7,7 @@ import '../services/genealogy_api_service.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/person_finder.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Whose news the member wants to hear about.
 class FollowManagerScreen extends StatefulWidget {
@@ -200,7 +201,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(copy(ne: 'अनुसरण', en: 'Following'))),
       body: !_loaded
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(

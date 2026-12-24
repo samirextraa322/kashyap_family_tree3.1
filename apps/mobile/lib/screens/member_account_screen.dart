@@ -15,6 +15,7 @@ import 'person_invitation_screen.dart';
 import 'my_family_screen.dart';
 import 'my_requests_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class MemberAccountScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -452,7 +453,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                       ),
                     )
                   : _profile == null
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const LoadingPerson()
                       : ListView(
                           padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
                           children: [

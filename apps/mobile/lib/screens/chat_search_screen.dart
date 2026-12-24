@@ -8,6 +8,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chat_parts.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Server-backed search inside a single conversation.
 /// Never logs search words or message text.
@@ -218,7 +219,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
           ),
           Expanded(
             child: _loading && _results.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const LoadingRows.page()
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(24),

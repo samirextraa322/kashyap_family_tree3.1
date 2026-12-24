@@ -32,6 +32,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/heritage/tree.png
+    - assets/heritage/app_icon.png
     - assets/heritage/temple.jpg
     - assets/heritage/window.jpg
     - assets/heritage/family.jpg

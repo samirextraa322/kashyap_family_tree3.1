@@ -8,6 +8,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class PolicyAcknowledgementsScreen extends StatefulWidget {
  final GenealogyApiService api;
@@ -71,7 +72,7 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
     ),
     child: Semantics(liveRegion:true,child:Text(labels[_errorKey]!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent))),
   ),
-  if(_busy)const Center(child:CircularProgressIndicator()),
+  if(_busy)const BusyLine(),
   if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)
     HeritageEmpty(icon: Icons.policy_outlined, message: labels['noApprovedPolicy']!),
   for(final d in _documents)SoftCard(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

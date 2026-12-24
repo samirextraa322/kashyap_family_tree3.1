@@ -12,6 +12,7 @@ import '../../theme/app_theme.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/quiet_loading.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
@@ -556,7 +557,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           if (_loading)
-            const Center(child: CircularProgressIndicator())
+            const LoadingRows.page()
           else
             ..._rows.map(
               (r) => SoftCard(
@@ -695,7 +696,7 @@ class _CommunityModerationHistoryScreenState
         title: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history')),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -1144,7 +1145,7 @@ class _CommunityReportEvidenceScreenState
         title: Text(copy(ne: 'रिपोर्ट प्रमाण', en: 'Report evidence')),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [

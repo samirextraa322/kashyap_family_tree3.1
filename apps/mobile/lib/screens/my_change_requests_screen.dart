@@ -12,6 +12,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 const _correctableTypes = {
   'EDIT_PERSON',
@@ -518,7 +519,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
             child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(20), children: [
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy) const BusyLine(),
           if (errorMessage != null)
             Container(
               margin: const EdgeInsets.only(top: 8, bottom: 12),

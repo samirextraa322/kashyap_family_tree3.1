@@ -13,6 +13,7 @@ import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import 'start/family_step.dart';
 import 'member_account_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Runs after authentication/MFA. Self-reported details grant no family access.
 class PersonalProfileGate extends StatefulWidget {
@@ -149,13 +150,12 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
           onLanguageSelected: widget.onLanguageSelected,
           onSignOut: widget.onSignOut);
     }
+    if (_error == null) return const StartPage();
     return Scaffold(
         body: Center(
             child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: _error == null
-                    ? const CircularProgressIndicator()
-                    : Column(mainAxisSize: MainAxisSize.min, children: [
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Text(_error!),
                         TextButton(
                             onPressed: _load,

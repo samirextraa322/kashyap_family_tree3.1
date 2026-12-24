@@ -6,6 +6,7 @@ import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class CalendarRecurrenceScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -152,7 +153,7 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent),
           ),
         ),
-      if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+      if (_busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: BusyLine()),
       if (!_expired) ...[
         if (widget.source != null) ...[
           Text('${widget.source!['title']} · v${widget.source!['version']}'),

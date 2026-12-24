@@ -7,6 +7,7 @@ import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
 import 'link_request_create_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// One parent-child link request as the server describes it to the viewer.
 class LinkRequest {
@@ -740,7 +741,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               if (_loading)
                 const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()))
+                    child: LoadingRows(count: 2))
               else if (_loadFailed) ...[
                 Text(copy(
                     ne: 'अनुरोधहरू देखाउन सकिएन।',

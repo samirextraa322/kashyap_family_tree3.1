@@ -29,6 +29,7 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/app_menu.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class PersonSearchScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -675,7 +676,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             liveRegion: true,
             label: context.launchText(
                 ne: 'खोज हुँदैछ', en: 'Searching the family tree'),
-            child: const LinearProgressIndicator()),
+            child: const LoadingRows(count: 2)),
       // Home has its own line for a lost signal.
       if (_error != null && (!home || searching))
         HeritageEmpty(

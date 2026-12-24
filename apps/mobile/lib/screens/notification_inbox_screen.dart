@@ -19,6 +19,7 @@ import 'person_detail_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -216,7 +217,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         message:copy(ne:'अहिलेसम्म सूचना छैन।',en:'No notifications yet.'))),
       ..._grouped(context),
       if(_cursor!=null)TextButton(onPressed:_loading||_busy?null:()=>_load(older:true),child:Text(copy(ne:'पुराना सूचनाहरू',en:'Load older'))),
-      if(_loading)const Center(child:CircularProgressIndicator()),
+      if(_loading)const LoadingRows(count: 5),
     ])));
   }
 }

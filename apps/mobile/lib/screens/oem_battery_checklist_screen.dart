@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/oem_battery_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class OemBatteryChecklistScreen extends StatefulWidget {
   final OemBatteryService? service;
@@ -121,7 +122,7 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
         )),
       ),
       body: guide == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [

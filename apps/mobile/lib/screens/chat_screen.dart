@@ -31,6 +31,7 @@ import '../localization/chat_group_labels.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Opens (or creates) a direct conversation with [personId] and pushes
 /// [ChatConversationScreen] with an optional [initialDraft] placed in the
@@ -454,7 +455,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               child: const Icon(Icons.edit_outlined),
             ),
       body: _access == SocialAccess.checking
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingRows.page()
           : PullToRefresh(
               onRefresh: _busy ? () async {} : _load,
               child: ListView(

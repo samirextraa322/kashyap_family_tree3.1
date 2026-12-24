@@ -10,6 +10,7 @@ import '../localization/my_claim_labels.dart';
 import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
 import 'member_disputes_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class MyClaimsScreen extends StatefulWidget {
   final GenealogyApiService api;
@@ -330,7 +331,7 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                 if (_loading || (_recovering && !_confirming))
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: LoadingRows(count: 2),
                   ),
                 if (_errorKey != null)
                   Container(

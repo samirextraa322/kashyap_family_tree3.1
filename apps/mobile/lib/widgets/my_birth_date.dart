@@ -7,6 +7,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'date_typing.dart';
 import 'family_date_picker.dart';
+import 'look/quiet_loading.dart';
 
 /// The member's own birth date. The first one is saved at once; a recorded one
 /// is changed only by asking, like every other family record.
@@ -289,7 +290,7 @@ class _MyBirthDateScreenState extends State<MyBirthDateScreen> {
           future: _profile,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
+              return const LoadingRows.page();
             }
             final profile = snapshot.data;
             return ListView(padding: const EdgeInsets.all(20), children: [

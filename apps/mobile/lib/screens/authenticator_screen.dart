@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/quiet_loading.dart';
 
 /// Keeps authenticator material in this route's memory only.
 class AuthenticatorScreen extends StatefulWidget {
@@ -108,7 +109,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
     if (_complete) { return widget.child(); }
     // The first check runs at every sign-in; most people never need the rest.
     if (_status == null && _busy && !widget.manageCredentials) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const StartPage();
     }
     final setup = _status?['enrolled'] == false;
     final management = widget.manageCredentials && _status?['verified'] == true && _status?['enrolled'] == true && _secret == null;
@@ -125,7 +126,7 @@ class _AuthenticatorScreenState extends State<AuthenticatorScreen> {
         }, icon: const Icon(Icons.logout)),
       ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy) const BusyLine(),
         if (errorMessage != null)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

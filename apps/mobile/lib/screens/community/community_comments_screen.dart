@@ -9,6 +9,7 @@ import '../../widgets/person_avatar.dart';
 import '../../widgets/look/app_icon.dart';
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
+import '../../widgets/look/quiet_loading.dart';
 
 class CommunityCommentsScreen extends StatefulWidget {
   const CommunityCommentsScreen({
@@ -208,7 +209,7 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
       ),
       body: Column(
         children: [
-          if (_loading) const LinearProgressIndicator(),
+          if (_loading) const BusyLine(),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),

@@ -10,6 +10,7 @@ import '../widgets/my_birth_date.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 import 'change_request_screen.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class ProfilePrivacyScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -582,7 +583,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         ),
       );
     }
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingRows.page();
     if (!_loaded) {
       return Padding(
         padding: const EdgeInsets.all(16),

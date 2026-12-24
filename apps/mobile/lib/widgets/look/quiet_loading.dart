@@ -207,3 +207,22 @@ class BusyLine extends StatelessWidget {
           borderRadius: BorderRadius.circular(2),
           child: const LinearProgressIndicator()));
 }
+
+/// The app's own mark while it opens, where the phone's start screen had it.
+/// It stays until there is something to show, so nothing flashes in between.
+class StartPage extends StatelessWidget {
+  const StartPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Semantics(
+            label: context.launchText(ne: 'खुल्दै छ…', en: 'Opening…'),
+            child: ClipOval(
+              child: Image.asset('assets/heritage/app_icon.png',
+                  width: 112, height: 112, excludeFromSemantics: true),
+            ),
+          ),
+        ),
+      );
+}

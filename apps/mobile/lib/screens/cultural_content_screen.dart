@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/look/quiet_loading.dart';
 
 class CulturalContentScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -98,7 +99,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+              child: LoadingRows(count: 2),
             ),
           if (_error != null)
             Container(
