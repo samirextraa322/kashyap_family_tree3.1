@@ -10,6 +10,7 @@ import 'event_card_preview_sheet.dart';
 import 'calendar_event_form_widgets.dart';
 import 'calendar_audience_picker.dart';
 import 'calendar_session_guard.dart';
+import 'event_guests_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1062,6 +1063,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
             ],
           ],
+          if(!cancel && event['audienceScope'] == 'INVITED_ONLY' && event['recurrenceRuleId'] == null)
+            EventGuestsRow(api: widget.apiService, eventId: event['id'] as String, enabled: !busy && !needsReload),
           if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if(needsReload) ...[
             Text(copy(

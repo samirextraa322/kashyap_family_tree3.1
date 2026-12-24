@@ -30,10 +30,15 @@ class AudienceChoice {
 /// Who should come? The organizer chooses a group or names people, sees exactly
 /// who is invited, and only then uses that list for the event.
 class CalendarAudiencePicker extends StatefulWidget {
-  const CalendarAudiencePicker({super.key, required this.api, this.initial});
+  const CalendarAudiencePicker(
+      {super.key, required this.api, this.initial, this.editingGuests = false});
 
   final GenealogyApiService api;
   final AudienceChoice? initial;
+
+  /// The guests of an event that exists: people only, and the result is the
+  /// chosen list of person ids.
+  final bool editingGuests;
 
   @override
   State<CalendarAudiencePicker> createState() => _CalendarAudiencePickerState();
@@ -428,6 +433,33 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
       _ => null,
     };
     final total = _withApp + _withoutApp;
+    if (widget.editingGuests) {
+      return Scaffold(
+        appBar: AppBar(title: Text(copy(ne: 'पाहुनाहरू', en: 'Guests'))),
+        body: SafeArea(
+          child: Column(children: [
+            Expanded(
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    children: [_peopleFields(context)])),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('guests-save'),
+                  onPressed: () {
+                    if (!checkCalendarSession()) return;
+                    Navigator.pop(context, {'personIds': _people.keys.toList()});
+                  },
+                  child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
           title: Text(copy(ne: 'कसलाई बोलाउने?', en: 'Who should come?'))),
