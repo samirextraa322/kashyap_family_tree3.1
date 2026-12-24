@@ -33,10 +33,10 @@ import {
   loadProxyViewerContext,
   notDeceasedSql,
 } from './calendar-proxy';
-import { buildCalendarEventRoster, CalendarRosterRow } from './calendar-roster';
+import { buildCalendarEventRoster, CalendarRosterRow, detectPossibleDoubleCount } from './calendar-roster';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
-const keys=['title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId'];
+const keys=['title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId','askPartySize'];
 
 interface InviteeRow {id:string;userId:string;personId:string;name:string;invited:boolean;branch_id:string|null;claimed_user_id:string|null}
 
@@ -291,6 +291,7 @@ export class CalendarService {
     const {creationKey,...payload}=dto;
     if(creationKey!==undefined)uuid(creationKey,'creation key');
     allowedFields(payload,keys);
+    if(payload.askPartySize!==undefined&&typeof payload.askPartySize!=='boolean')throw new BadRequestException('askPartySize must be true or false');
     const fingerprint=calendarCreateFingerprint(payload);
     // A unique receipt participates in the SAME transaction as all effects.
     // Under repeatable read a concurrent winner can cause 40001; retry the
@@ -321,10 +322,10 @@ export class CalendarService {
       const confirmed=dto.audienceSelection!==undefined?await this.audiences.confirm(userId,dto,client):null;
       const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client,authorizedActor);
       const e=(await client.query(`INSERT INTO calendar_events(host_user_id,title,description,event_type,audience_scope,branch_id,location,
-        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
         [userId,dto.title.trim(),dto.description??null,dto.eventType,dto.audienceScope,dto.branchId??null,dto.location??null,date.dateBs,
-          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null])).rows[0];
+          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null,Boolean(dto.askPartySize)])).rows[0];
       const unclaimedPersonIds=confirmed?.unclaimedPersonIds??[];
       await this.saveInvitations(e.id,preview.recipients,client,unclaimedPersonIds,true);
       if(confirmed){
@@ -353,6 +354,7 @@ export class CalendarService {
         startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,
         lifecycleState:e.lifecycle_state,invitedUserIds,rsvpProxies:[],canManage:true,canMessageOrganizer:false,
         rsvpCounts:{going:0,maybe:0,declined:0,awaiting:totalRecipients},
+        askPartySize:Boolean(e.ask_party_size),
         myRsvp:invitedUserIds.includes(userId)?'INVITED':undefined,createdAt:e.created_at,updatedAt:e.updated_at,
       };
     });
@@ -415,6 +417,7 @@ export class CalendarService {
   }
   async updateEvent(eventId:string,actor:AuthenticatedUser,dto:Partial<CreateCalendarEventDto>):Promise<CalendarEventDetailDto>{
     allowedFields(dto,keys);
+    if(dto.askPartySize!==undefined&&typeof dto.askPartySize!=='boolean')throw new BadRequestException('askPartySize must be true or false');
     return this.selectionTransaction(async client=>{
       const e=await this.locked(eventId,actor,client,dto.version);
       if(e.recurrence_rule_id)throw new ConflictException('Annual occurrences cannot be edited or shared; withdraw the recurring rule');
@@ -432,11 +435,12 @@ export class CalendarService {
         const preview=await this.previewInvitations(actor.id,{invitedUserIds:dto.invitedUserIds,audienceScope:next.audienceScope,branchId:next.branchId},client,undefined,e.id);
         await this.saveInvitations(e.id,preview.recipients,client,[]);
       }
+      const nextAskPartySize=dto.askPartySize!==undefined?dto.askPartySize:Boolean(e.ask_party_size);
       const updated=(await client.query(`UPDATE calendar_events SET title=$2,description=$3,event_type=$4,audience_scope=$5,branch_id=$6,location=$7,
         date_bs=$8,tithi_year_bs=$9,tithi_month_bs=$10,tithi_paksha=$11,tithi_number=$12,is_public=$13,provenance=$14,starts_at=$15,reminder_offsets=$16,
-        version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *`,
+        ask_party_size=$17,version=version+1,updated_at=NOW() WHERE id=$1 RETURNING *`,
         [e.id,next.title.trim(),next.description??null,next.eventType,next.audienceScope,next.branchId??null,next.location??null,date.dateBs,
-          next.tithiYearBs??null,next.tithiMonthBs??null,next.tithiPaksha?.toUpperCase()??null,next.tithiNumber??null,next.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets])).rows[0];
+          next.tithiYearBs??null,next.tithiMonthBs??null,next.tithiPaksha?.toUpperCase()??null,next.tithiNumber??null,next.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,nextAskPartySize])).rows[0];
       if(confirmed||dto.invitedUserIds!==undefined){
         updated.audience_preview_id=confirmed?.id??null;
         await client.query('UPDATE calendar_events SET audience_preview_id=$2,audience_stale_since=NULL,audience_stale_alerted_at=NULL WHERE id=$1',[e.id,updated.audience_preview_id]);
@@ -520,6 +524,7 @@ export class CalendarService {
              ELSE 'Member'
            END AS "displayName",
            i.rsvp_status AS "response",
+           i.party_size AS "partySize",
            (au.id IS NOT NULL) AS "hasApp",
            i.proxy_by AS "proxyBy",
            pu.person_id AS "proxyByPersonId",
@@ -650,9 +655,36 @@ export class CalendarService {
           answeredByMe: Boolean(r.proxyBy && r.proxyBy === actor.id),
           canAnswerFor,
           respondedAt: r.respondedAt,
+          partySize: typeof r.partySize === 'number' ? r.partySize : null,
         };
       });
-      return buildCalendarEventRoster(e.id, enrichedRows);
+      const countedGoing = enrichedRows.filter(
+        (r) => r.response === 'GOING' && typeof r.partySize === 'number' && r.partySize >= 1 && r.partySize <= 20,
+      );
+      let sharedHousePairs: Array<[string, string]> = [];
+      if (countedGoing.length >= 2 && countedGoing.some((r) => (r.partySize ?? 0) > 1)) {
+        const personIds = [...new Set(countedGoing.map((r) => r.personId).filter((v): v is string => !!v))];
+        if (personIds.length >= 2) {
+          const links = await client.query<{ a: string; b: string }>(
+            `SELECT person_id AS a, spouse_id AS b
+               FROM spouse_links
+              WHERE confidence = 'VERIFIED' AND status = 'CURRENT'
+                AND person_id = ANY($1::uuid[]) AND spouse_id = ANY($1::uuid[])
+             UNION
+             SELECT parent_id AS a, child_id AS b
+               FROM parent_links
+              WHERE confidence = 'VERIFIED' AND parent_type IN ('BIOLOGICAL','ADOPTIVE')
+                AND parent_id = ANY($1::uuid[]) AND child_id = ANY($1::uuid[])`,
+            [personIds],
+          );
+          sharedHousePairs = links.rows.map((l) => [l.a, l.b]);
+        }
+      }
+      const possibleDoubleCount = detectPossibleDoubleCount(enrichedRows, sharedHousePairs);
+      return buildCalendarEventRoster(e.id, enrichedRows, {
+        askPartySize: Boolean(e.ask_party_size),
+        possibleDoubleCount,
+      });
     });
   }
   async listEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;tz?:string}):Promise<CalendarEventDetailDto[]>{
@@ -772,10 +804,12 @@ export class CalendarService {
     return !!(await this.db.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventVisibility()}`,[e.id,actor.id],client)).rows.length;
   }
   async rsvpEvent(id:string,userId:string,dto:CalendarEventRsvpDto):Promise<{success:boolean;myRsvp:string}>{
-    allowedFields(dto,['response','note','onBehalfOfPersonId','seenVersion']);
+    allowedFields(dto,['response','note','onBehalfOfPersonId','seenVersion','partySize']);
     if(dto.seenVersion!==undefined&&!Number.isInteger(dto.seenVersion))throw new BadRequestException('Invalid event version');
     if(!['GOING','MAYBE','DECLINED'].includes(dto.response))throw new BadRequestException('Invalid RSVP');
     if(dto.note!==undefined)textField(dto.note,'RSVP note',1000);
+    if(dto.partySize!==undefined&&dto.partySize!==null&&(!Number.isInteger(dto.partySize)||dto.partySize<1||dto.partySize>20))
+      throw new BadRequestException('Choose a number from 1 to 20');
     const onBehalf=dto.onBehalfOfPersonId===undefined?null:uuid(dto.onBehalfOfPersonId,'person').toLowerCase();
     let rsvpMeta: { via: AnalyticsRsvpVia; first_or_change: AnalyticsRsvpFirstOrChange } | null = null;
     let lateClaimerSyncNeeded = false;
@@ -792,6 +826,11 @@ export class CalendarService {
       if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
       // The app says which edit the person was looking at; a reply to an old time or venue is not kept.
       if(dto.seenVersion!==undefined&&dto.seenVersion!==e.version)throw new ConflictException({errorCode:'EVENT_CHANGED',message:'Event changed; look again before replying'});
+      if(dto.response==='GOING'&&typeof dto.partySize==='number'&&!e.ask_party_size)
+        throw new BadRequestException('This event does not ask for a head count');
+      // Changing away from Going always clears party_size; omitted on Going preserves the previous count for older apps.
+      const keepExistingParty=dto.response==='GOING'&&dto.partySize===undefined;
+      const nextPartySize=dto.response==='GOING'?(dto.partySize??null):null;
       const actor={id:actorRow.id,person_id:actorRow.person_id};
       if(onBehalf){
         await this.assertProxyAllowed(e,actor,onBehalf,client);
@@ -807,7 +846,8 @@ export class CalendarService {
         if(claimed)throw new ConflictException('This person uses the app and answers for themselves');
         await client.query(`UPDATE event_invitations SET rsvp_status=$2,notes=$3,proxy_by=$4,
           invited_person_id=COALESCE(invited_person_id,$5),
-          responded_at=NOW(),updated_at=NOW() WHERE id=$1`,[target.id,dto.response,dto.note??null,userId,onBehalf]);
+          party_size=CASE WHEN $6 THEN party_size ELSE $7::smallint END,
+          responded_at=NOW(),updated_at=NOW() WHERE id=$1`,[target.id,dto.response,dto.note??null,userId,onBehalf,keepExistingParty,nextPartySize]);
         await this.recordRsvpHistory(e.id,client,onBehalf,null,dto.response,dto.note??null,userId);
         if(target.rsvp_status!==dto.response){
           await this.delivery.recordRsvpChange(e,userId,target.rsvp_status??null,dto.response,client);
@@ -832,19 +872,24 @@ export class CalendarService {
         if(target){
           await client.query(`UPDATE event_invitations SET rsvp_status=$2,notes=$3,proxy_by=NULL,responded_at=NOW(),
             invited_person_id=COALESCE(invited_person_id,$4),invited_user_id=COALESCE(invited_user_id,$5),
-            revoked_at=NULL,updated_at=NOW() WHERE id=$1`,[target.id,dto.response,dto.note??null,actor.person_id,userId]);
+            party_size=CASE WHEN $6 THEN party_size ELSE $7::smallint END,
+            revoked_at=NULL,updated_at=NOW() WHERE id=$1`,[target.id,dto.response,dto.note??null,actor.person_id,userId,keepExistingParty,nextPartySize]);
         }else{
-          await client.query(`INSERT INTO event_invitations(event_id,invited_person_id,invited_user_id,rsvp_status,notes,proxy_by,responded_at)
-            VALUES($1,$2,$3,$4,$5,NULL,NOW())
+          await client.query(`INSERT INTO event_invitations(event_id,invited_person_id,invited_user_id,rsvp_status,notes,proxy_by,party_size,responded_at)
+            VALUES($1,$2,$3,$4,$5,NULL,$6::smallint,NOW())
             ON CONFLICT(event_id,invited_user_id) DO UPDATE SET rsvp_status=$4,notes=$5,proxy_by=NULL,
-              invited_person_id=COALESCE(event_invitations.invited_person_id,$2),responded_at=NOW(),revoked_at=NULL,updated_at=NOW()`,
-            [e.id,actor.person_id,userId,dto.response,dto.note??null]);
+              invited_person_id=COALESCE(event_invitations.invited_person_id,$2),
+              party_size=CASE WHEN $7 THEN event_invitations.party_size ELSE $6::smallint END,
+              responded_at=NOW(),revoked_at=NULL,updated_at=NOW()`,
+            [e.id,actor.person_id,userId,dto.response,dto.note??null,nextPartySize,keepExistingParty]);
         }
         await this.recordRsvpHistory(e.id,client,actor.person_id,userId,dto.response,dto.note??null,null);
       }else{
         previous=(await client.query('SELECT rsvp_status FROM event_invitations WHERE event_id=$1 AND invited_user_id=$2 AND revoked_at IS NULL',[e.id,userId])).rows[0];
-        await client.query(`INSERT INTO event_invitations(event_id,invited_user_id,rsvp_status,notes,responded_at) VALUES($1,$2,$3,$4,NOW())
-          ON CONFLICT(event_id,invited_user_id) DO UPDATE SET rsvp_status=$3,notes=$4,revoked_at=NULL,responded_at=NOW(),updated_at=NOW()`,[e.id,userId,dto.response,dto.note??null]);
+        await client.query(`INSERT INTO event_invitations(event_id,invited_user_id,rsvp_status,notes,party_size,responded_at) VALUES($1,$2,$3,$4,$5::smallint,NOW())
+          ON CONFLICT(event_id,invited_user_id) DO UPDATE SET rsvp_status=$3,notes=$4,
+            party_size=CASE WHEN $6 THEN event_invitations.party_size ELSE $5::smallint END,
+            revoked_at=NULL,responded_at=NOW(),updated_at=NOW()`,[e.id,userId,dto.response,dto.note??null,nextPartySize,keepExistingParty]);
       }
       await this.applyRsvpReminders(e,client,userId,dto.response);
       if(previous?.rsvp_status!==dto.response){
@@ -914,7 +959,7 @@ export class CalendarService {
 
   private async detail(e:any,userId:string,client?:any,existingProxyContext?:LoadedEventProxyContext):Promise<CalendarEventDetailDto>{
     const invitation=(await this.db.query(
-      `SELECT i.rsvp_status,i.proxy_by,
+      `SELECT i.rsvp_status,i.party_size,i.proxy_by,
          pu.person_id AS pp_id,pp.branch_id AS pp_branch_id,pp.living_status AS pp_living_status,
          pp.birth_date_ad AS pp_birth_date_ad,pp.birth_date_bs AS pp_birth_date_bs,pp.birth_year_bs AS pp_birth_year_bs,
          pp.is_minor_protected AS pp_is_minor_protected,pp.is_archived AS pp_is_archived,
@@ -973,6 +1018,8 @@ export class CalendarService {
       answerFor:proxySummary?.items??[],
       answerForTotal:proxySummary?.total??0,
       canManage,canMessageOrganizer:e.lifecycle_state==='ACTIVE'&&e.host_user_id!==userId&&!!invitation&&invitation.rsvp_status!=='DECLINED',
+      askPartySize:Boolean(e.ask_party_size),
+      ...(e.ask_party_size||invitation?.party_size!=null?{myPartySize:invitation?.rsvp_status==='GOING'?(invitation?.party_size??null):null}:{}),
       rsvpCounts:counts,myRsvp:invitation?.rsvp_status,createdAt:e.created_at,updatedAt:e.updated_at};
   }
 }
