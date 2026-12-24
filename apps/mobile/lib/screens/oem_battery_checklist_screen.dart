@@ -78,8 +78,8 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
       return Scaffold(
         appBar: AppBar(
           title: Text(copy(
-            ne: 'पृष्ठभूमि सूचना जाँचसूची',
-            en: 'Background delivery checklist',
+            ne: 'सूचना सहयोग',
+            en: 'Notification help',
           )),
         ),
         body: Padding(
@@ -116,8 +116,8 @@ class _OemBatteryChecklistScreenState extends State<OemBatteryChecklistScreen> {
               )
             : null,
         title: Text(copy(
-          ne: 'पृष्ठभूमि सूचना जाँचसूची',
-          en: 'Background delivery checklist',
+          ne: 'सूचना सहयोग',
+          en: 'Notification help',
         )),
       ),
       body: guide == null

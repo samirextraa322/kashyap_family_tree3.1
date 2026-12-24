@@ -189,6 +189,7 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
   @override
   Widget build(BuildContext context){
     final usesNepali = context.usesNepali;
+    final copy = context.launchText;
     final labels = chatGroupLabels(nepali: usesNepali);
     return Scaffold(
       appBar: AppBar(
@@ -238,7 +239,17 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
             ),
           if (_info != null) ...[
             Text(
-              '${_info!['title']} · ${_info!['myRole']} · ${_info!['memberCount']}',
+              [
+                (_info!['title'] ?? '').toString(),
+                if (groupRoleLabel(context, _info!['myRole']) case final role?)
+                  role,
+                copy(
+                  ne: '${localDigits('${_info!['memberCount']}', nepali: true)} जना',
+                  en: _info!['memberCount'] == 1
+                      ? '1 person'
+                      : '${_info!['memberCount']} people',
+                ),
+              ].join(' · '),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             if ((_info!['description'] as String? ?? '').isNotEmpty) ...[
@@ -274,17 +285,20 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: _query,
-                decoration: InputDecoration(labelText: labels['search']),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton(
-                  onPressed:
-                      _busy || _query.text.trim().length < 2 ? null : _search,
-                  child: Text(labels['search']!),
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) {
+                  if (!_busy && _query.text.trim().length >= 2) _search();
+                },
+                decoration: InputDecoration(
+                  labelText: labels['search'],
+                  suffixIcon: IconButton(
+                    tooltip: copy(ne: 'खोज्नुहोस्', en: 'Search'),
+                    onPressed:
+                        _busy || _query.text.trim().length < 2 ? null : _search,
+                    icon: const AppIcon(AppGlyph.search, size: 22),
+                  ),
                 ),
+                onChanged: (_) => setState(() {}),
               ),
               for (final p in _people)
                 Align(

@@ -3,6 +3,7 @@ import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 
 class HouseholdMapScreen extends StatefulWidget {
@@ -49,17 +50,31 @@ class _HouseholdMapState extends State<HouseholdMapScreen> {
   @override
   Widget build(BuildContext context){
     final copy = context.launchText;
-    return Scaffold(appBar:AppBar(title:Text(copy(ne:'परिवारको स्थान',en:'Localities'))),
-    body:_loading?const Center(child:CircularProgressIndicator()):PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा पुनः लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
-      Text(copy(ne:'स्थान अनुमानित छ; घरको ठेगाना होइन। उपकरण स्थान अनुमति आवश्यक छैन।',en:'Generalized localities only. Device location permission is not required.')),
-      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-      TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला छान्नुहोस्',en:'District filter')),onSubmitted:(_)=>_load()),
-      TextButton(onPressed:_load,child:Text(copy(ne:'स्थान छान्नुहोस्',en:'Filter localities'))),
-      if(_points.isNotEmpty)SizedBox(height:260,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points,context.colors),child:const SizedBox.expand()))),
-      if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'कुनै साझा स्थान छैन',en:'No locations shared with you'))),
-      ..._points.map((p)=>ListTile(leading:const Icon(Icons.location_on),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate locality')}'))),
-      if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो स्थान',en:'Your household locality'))),
-      if(_mine!=null)...[Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_statusText(context,_mine!['status'])}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'नक्सा सहमति फिर्ता लिनुहोस्',en:'Withdraw map consent')))],
+    return Scaffold(appBar:AppBar(
+      leading: Navigator.maybeOf(context)?.canPop() == true
+          ? IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.maybeOf(context)?.pop(),
+              icon: const AppIcon(AppGlyph.back, size: 24),
+            )
+          : null,
+      title:Text(copy(ne:'परिवार बस्ने ठाउँ',en:'Family areas')),
+    ),
+    body:_loading?const Center(child:CircularProgressIndicator()):PullToRefresh(onRefresh:_load,label:copy(ne:'नक्सा फेरि लोड गर्नुहोस्',en:'Refresh map'),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[
+      Text(copy(ne:'यहाँ घरको ठेगाना होइन, नजिकको ठाउँ मात्र देखिन्छ। फोनको लोकेसन चाहिँदैन।',en:'Shows general areas only, not home addresses. Your phone location is not used.')),
+      const SizedBox(height: 12),
+      if(_error!=null)Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),decoration:BoxDecoration(color:context.colors.softPeach,borderRadius:BorderRadius.circular(14)),child:Text(_error!,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:context.colors.accent))),
+      TextField(controller:_district,decoration:InputDecoration(labelText:copy(ne:'जिल्ला खोज्नुहोस्',en:'Search district')),onSubmitted:(_)=>_load()),
+      const SizedBox(height: 4),
+      Align(alignment: AlignmentDirectional.centerStart, child: TextButton(onPressed:_load,child:Text(copy(ne:'देखाउनुहोस्',en:'Show areas')))),
+      const SizedBox(height: 8),
+      if(_points.isNotEmpty)ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:240,child:InteractiveViewer(minScale:1,maxScale:4,child:CustomPaint(painter:_LocalityPainter(_points,context.colors),child:const SizedBox.expand())))),
+      if(_points.isEmpty)Padding(padding:const EdgeInsets.all(16),child:Text(copy(ne:'अहिलेसम्म कुनै ठाउँ साझा गरिएको छैन।',en:'No areas shared with you yet.'))),
+      const SizedBox(height: 8),
+      ..._points.map((p)=>ListTile(contentPadding:EdgeInsets.zero,leading:AppIcon(AppGlyph.pin,color:context.colors.accent),title:Text((p['title']??p['district']).toString()),subtitle:Text('${p['municipality']??''} · ${p['district']} · ${p['totalHouseholds']??copy(ne:'अनुमानित स्थान',en:'Approximate area')}'))),
+      const SizedBox(height: 12),
+      if(widget.apiService.authToken!=null)FilledButton(onPressed:_edit,child:Text(copy(ne:'आफ्नो ठाउँ राख्नुहोस्',en:'Choose my area'))),
+      if(_mine!=null)...[const SizedBox(height:12),Text('${copy(ne:'समीक्षा स्थिति',en:'Review status')}: ${_statusText(context,_mine!['status'])}'),if(_mine!['review_reason']!=null)Text(_mine!['review_reason'] as String),if(_mine!['map_consent']==true)TextButton(onPressed:_withdraw,child:Text(copy(ne:'मेरो ठाउँ हटाउनुहोस्',en:'Remove my area')))],
     ])));
   }
 }

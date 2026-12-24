@@ -3,6 +3,9 @@ import '../localization/launch_copy.dart';
 import '../localization/policy_labels.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 
 class PolicyAcknowledgementsScreen extends StatefulWidget {
@@ -47,18 +50,38 @@ class _PolicyAcknowledgementsScreenState extends State<PolicyAcknowledgementsScr
  Widget build(BuildContext context){
   final usesNepali = context.usesNepali;
   final labels = policyLabels(nepali: usesNepali);
-  return Scaffold(appBar:AppBar(title:Text(labels['title']!)),body:PullToRefresh(onRefresh: () async { if (_current && !_busy) await _load(); }, label: labels['reload']!, child: ListView(
- physics: const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
-  if(_errorKey!=null)Semantics(liveRegion:true,child:Text(labels[_errorKey]!)),
+  return Scaffold(appBar:AppBar(
+    leading: Navigator.maybeOf(context)?.canPop() == true
+        ? IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: () => Navigator.maybeOf(context)?.pop(),
+            icon: const AppIcon(AppGlyph.back, size: 24),
+          )
+        : null,
+    title:Text(labels['title']!),
+  ),body:PullToRefresh(onRefresh: () async { if (_current && !_busy) await _load(); }, label: labels['reload']!, child: ListView(
+ physics: const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(20),children:[
+  if(_errorKey!=null)Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: context.colors.softPeach,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Semantics(liveRegion:true,child:Text(labels[_errorKey]!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.colors.accent))),
+  ),
   if(_busy)const Center(child:CircularProgressIndicator()),
-  if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)Text(labels['noApprovedPolicy']!),
-  for(final d in _documents)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  if(_current&&!_busy&&_errorKey==null&&_documents.isEmpty)
+    HeritageEmpty(icon: Icons.policy_outlined, message: labels['noApprovedPolicy']!),
+  for(final d in _documents)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
    Text('${(usesNepali ? d['titleNe'] : d['titleEn']) ?? d['titleEn'] ?? d['titleNe']}',style:Theme.of(context).textTheme.titleMedium),
    const SizedBox(height:8),
    Text(((usesNepali ? d['bodyNe'] : d['bodyEn']) ?? d['bodyEn'] ?? d['bodyNe']) as String),
-   if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${friendlyDateTime(d['acceptedAt'], nepali: usesNepali)}")else ...[
-    CheckboxListTile(value:_checked.contains(d['id']),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(d['id'] as String);}else{_checked.remove(d['id']);}});},title:Text(labels['select']!)),
-    ElevatedButton(onPressed:!_current||_busy||!_checked.contains(d['id'])?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
+   const SizedBox(height:8),
+   if(d['acceptedAt']!=null)Text("${labels['acknowledged']}: ${friendlyDateTime(d['acceptedAt'], nepali: usesNepali)}", style: Theme.of(context).textTheme.bodySmall) else ...[
+    CheckboxListTile(contentPadding:EdgeInsets.zero,value:_checked.contains(d['id']),onChanged:!_current||_busy?null:(value){if(!_current||_busy){return;}setState((){if(value==true){_checked.add(d['id'] as String);}else{_checked.remove(d['id']);}});},title:Text(labels['select']!)),
+    const SizedBox(height:8),
+    FilledButton(onPressed:!_current||_busy||!_checked.contains(d['id'])?null:()=>_accept(d as Map),child:Text(labels['confirm']!)),
    ],
   ]))),
  ]),));
