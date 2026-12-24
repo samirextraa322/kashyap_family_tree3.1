@@ -105,6 +105,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   FamilyDatesLoadResult? _dates;
   List<PersonSummary> _family = [];
 
+  /// True once the server has answered; until then an empty list means nothing.
+  bool _familyKnown = false;
+  bool _onTop = true;
+
   /// Null until the server has said whether a parent is recorded.
   bool? _hasParent;
   bool _profileFailed = false;
@@ -159,6 +163,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _profile = null;
         _dates = null;
         _family = [];
+        _familyKnown = false;
         _hasParent = null;
         _claimStatus = null;
         _profileStale = false;
@@ -184,6 +189,39 @@ class _HomeDashboardState extends State<HomeDashboard>
         _current &&
         widget.api.authToken != null) {
       _loadDates();
+      _reloadFamily();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onTop = ModalRoute.isCurrentOf(context) ?? true;
+    // Back from a person, a request or another page: the family may differ.
+    if (onTop && !_onTop) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_current && widget.api.authToken != null) _reloadFamily();
+      });
+    }
+    _onTop = onTop;
+  }
+
+  /// Reads the relatives again; a failure leaves what is shown.
+  Future<void> _reloadFamily() async {
+    if (_checkingFamily) return;
+    final id = _profile?['personId'];
+    if (_profileFailed || _profileStale) return _loadProfile();
+    if (id is! String || id.isEmpty) return;
+    try {
+      final me = await widget.api.getPerson(id);
+      if (!_current || _profile?['personId'] != id) return;
+      setState(() {
+        _hasParent = me.parents.isNotEmpty;
+        _family = closeFamilyOf(me);
+        _familyKnown = true;
+      });
+    } catch (_) {
+      // Coming back again, or pulling down, asks once more.
     }
   }
 
@@ -235,6 +273,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         setState(() {
           _hasParent = me.parents.isNotEmpty;
           _family = closeFamilyOf(me);
+          _familyKnown = true;
           _profileAt = DateTime.now();
           _profileStale = false;
         });
@@ -1049,13 +1088,27 @@ class _HomeDashboardState extends State<HomeDashboard>
         const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
             child: LinearProgressIndicator(key: Key('home-family-loading')))
+      else if (people.isEmpty && linked && !_familyKnown)
+        // Not answered is not the same as nobody there.
+        Column(children: [
+          HeritageEmpty(
+              icon: Icons.cloud_off_outlined,
+              message: copy(
+                  ne: 'तपाईंको परिवार अहिले देखाउन सकिएन।',
+                  en: 'We could not load your family just now.')),
+          TextButton.icon(
+              key: const ValueKey('home-family-retry'),
+              onPressed: _loadProfile,
+              icon: const Icon(Icons.refresh),
+              label: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+        ])
       else if (people.isEmpty)
         HeritageEmpty(
             icon: Icons.account_tree_outlined,
             message: linked
                 ? copy(
-                    ne: 'तपाईंका आमाबुबा, जीवनसाथी वा सन्तान थप्नुहोस्।',
-                    en: 'Add your parents, spouse or children.')
+                    ne: 'यहाँ देखाउने आफन्त छैनन्। तपाईं आमाबुबा, जीवनसाथी वा सन्तान थप्न सक्नुहुन्छ।',
+                    en: 'No relatives to show here. You can add your parents, spouse or children.')
                 : copy(
                     ne: 'वंशावलीमा जोडिएपछि तपाईंका आफन्त यहाँ देखिनेछन्।',
                     en: 'Your relatives appear here once you join the tree.')),
