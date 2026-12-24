@@ -50,6 +50,23 @@ class FamilyDateItem {
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
 
+  FamilyDateItem _in(int days) => FamilyDateItem(
+        kind: kind,
+        id: id,
+        title: title,
+        titleNe: titleNe,
+        titleEn: titleEn,
+        nepalDateYmd: nepalDateYmd,
+        daysAway: days,
+        startsAt: startsAt,
+        solarDate: solarDate,
+        isAllDay: isAllDay,
+        venue: venue,
+        myRsvp: myRsvp,
+        isPrivate: isPrivate,
+        rawEvent: rawEvent,
+      );
+
   FamilyDateBucket get bucket {
     if (daysAway <= 0) return FamilyDateBucket.today;
     if (daysAway == 1) return FamilyDateBucket.tomorrow;
@@ -132,6 +149,23 @@ class FamilyDatesLoadResult {
   bool get bothFailed => eventsFailed && (birthdaysFailed || !birthdaysEnabled);
 
   bool get isEmpty => items.isEmpty;
+
+  /// The same list on the day it is now: "Tomorrow" becomes "Today", and what
+  /// is over leaves.
+  FamilyDatesLoadResult asOf(DateTime? now) {
+    final today = nepalTodayDate(now);
+    return FamilyDatesLoadResult(
+      items: [
+        for (final item in items)
+          if (parseIsoDateOnly(item.nepalDateYmd)?.difference(today).inDays
+              case final days? when days >= 0)
+            days == item.daysAway ? item : item._in(days),
+      ],
+      birthdaysEnabled: birthdaysEnabled,
+      birthdaysFailed: birthdaysFailed,
+      eventsFailed: eventsFailed,
+    );
+  }
 }
 
 /// Today's calendar date in Nepal Standard Time (UTC+05:45), as UTC midnight.

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/nepal_day.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
@@ -36,7 +37,7 @@ class FamilyEventsScreen extends StatefulWidget {
 }
 
 class _FamilyEventsScreenState extends State<FamilyEventsScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, NepalDayWatcher {
   late int _session;
   FamilyDatesLoadResult? _dates;
 
@@ -61,6 +62,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
+
+  @override
+  DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
+
+  @override
+  void onNewNepalDay(DateTime previous) => _load();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -234,7 +241,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     }
     final copy = context.launchText;
     final signedIn = widget.api.authToken != null;
-    final dates = _dates;
+    final dates = _dates?.asOf(widget.now?.call());
     // Any signed-in member may create an event; hide it until events load.
     final canCreate = signedIn && dates != null && !dates.eventsFailed;
     return Scaffold(

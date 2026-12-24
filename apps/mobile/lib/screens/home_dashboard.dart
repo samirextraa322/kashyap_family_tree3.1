@@ -14,6 +14,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
+import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
@@ -99,11 +100,14 @@ class HomeDashboard extends StatefulWidget {
 }
 
 class _HomeDashboardState extends State<HomeDashboard>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, NepalDayWatcher {
   late final int _session;
   Map<String, dynamic>? _profile;
   FamilyDatesLoadResult? _dates;
   List<PersonSummary> _family = [];
+
+  /// What is coming, counted from today.
+  FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
 
   /// Null until the server has said whether a parent is recorded.
   bool? _hasParent;
@@ -178,6 +182,14 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   @override
+  @override
+  DateTime nepalNow() => widget.now?.call() ?? DateTime.now();
+
+  @override
+  void onNewNepalDay(DateTime previous) {
+    if (_current && widget.api.authToken != null) _loadDates();
+  }
+
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // "Today" may have changed while the app was away.
     if (state == AppLifecycleState.resumed &&
@@ -525,7 +537,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             _profile == null && !_profileFailed && _claimStatus == null);
     final unlinkedReady =
         authenticated && !linked && (_profile != null || _claimStatus != null);
-    final todayOrTomorrowFirst = _dates?.items
+    final todayOrTomorrowFirst = _upcoming?.items
         .where((item) => item.daysAway <= 1)
         .firstOrNull;
     final heroEventId = todayOrTomorrowFirst != null &&
@@ -534,7 +546,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         : null;
     final waiting = authenticated && linked
         ? _feed.needsReply(
-            upcomingDates: _dates?.items ?? const [],
+            upcomingDates: _upcoming?.items ?? const [],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: {if (heroEventId != null) heroEventId},
@@ -547,7 +559,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     };
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
-            upcomingDates: _dates?.items ?? const [],
+            upcomingDates: _upcoming?.items ?? const [],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: shownAboveEventIds,
@@ -915,7 +927,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Widget _nextInFamily(BuildContext context, {required bool linked}) {
     final copy = context.launchText;
-    final dates = _dates;
+    final dates = _upcoming;
     if (dates == null) return const LinearProgressIndicator();
     final todayOrTomorrow =
         dates.items.where((item) => item.daysAway <= 1).toList();
