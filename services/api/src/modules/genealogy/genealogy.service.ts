@@ -1,3 +1,4 @@
+import { isLivingMinor } from '../../common/privacy/known-minor';
 import { assertLifeDates } from './life-dates';
 import {
   Injectable,
@@ -826,6 +827,10 @@ export class GenealogyService {
           throw new BadRequestException('Only the member can choose whether their name is shown in the family line');
         }
 
+        if (dto.showInFamilyLine && updated && isLivingMinor(updated)) {
+          throw new BadRequestException('A name can be shown in the family line only from age 18');
+        }
+
         if (!updated) {
           throw new BadRequestException({
             errorCode: ErrorCode.STALE_UPDATE_DETECTED,
@@ -1031,6 +1036,7 @@ export class GenealogyService {
         isArchived: person.is_archived,
         version: person.version || 1,
         isMinorProtected: person.is_minor_protected,
+        showInFamilyLine: Boolean(person.show_in_family_line),
         canonicalPersonId: canonicalRes.wasRedirected ? canonicalRes.canonicalId : undefined,
         names: names.map((n) => ({
           language: n.language,

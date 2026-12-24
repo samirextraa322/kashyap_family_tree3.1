@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
 import 'package:kashyap_mobile/screens/authenticator_screen.dart';
@@ -56,6 +58,7 @@ import 'package:kashyap_mobile/screens/start/family_step.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/appearance.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
+import 'package:kashyap_mobile/widgets/family_visibility_choice.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 import 'package:kashyap_mobile/widgets/person_finder.dart';
@@ -281,6 +284,48 @@ class _CodeGalleryApi extends GalleryApi {
     }
     return super.requestJson(path,
         method: method, data: data, boundAccountId: boundAccountId);
+  }
+}
+
+/// A big family: parts are folded, and one distant relative is a name only.
+class _FoldedTreeApi extends GalleryApi {
+  _FoldedTreeApi({required super.fixture});
+
+  @override
+  Future<TreeNode> getTree(String personId,
+      {int ancestors = 2, int descendants = 2}) async {
+    TreeNode person(String id, String ne, String en, int generation,
+            {int? up,
+            int? down,
+            bool nameOnly = false,
+            List<TreeNode> ancestors = const [],
+            List<TreeNode> spouses = const [],
+            List<TreeNode> children = const []}) =>
+        TreeNode(
+            id: id,
+            nameNepali: ne,
+            nameEnglish: en,
+            gender: Gender.other,
+            livingStatus: LivingStatus.living,
+            generation: generation,
+            nameOnly: nameOnly,
+            ancestors: ancestors,
+            spouses: spouses,
+            children: children,
+            hasMoreAncestors: (up ?? 0) > 0,
+            hasMoreDescendants: (down ?? 0) > 0,
+            hiddenAncestors: up,
+            hiddenChildren: down);
+    return person('p-maya', 'माया शर्मा', 'Maya Sharma', 6, ancestors: [
+      person('p-hari', 'हरि शर्मा', 'Hari Sharma', 5, up: 2, down: 3),
+      person('p-sita', 'सीता शर्मा', 'Sita Sharma', 5, up: 2),
+    ], spouses: [
+      person('p-anil', 'अनिल अधिकारी', 'Anil Adhikari', 6, up: 2),
+    ], children: [
+      person('p-nisha', 'निशा अधिकारी', 'Nisha Adhikari', 7, down: 12),
+      person('p-far', 'काल्पनिक टाढाको नातेदार', 'Fictional Distant Relative', 7,
+          nameOnly: true),
+    ]);
   }
 }
 
@@ -1373,6 +1418,66 @@ void main() {
             locale: locale,
           ),
         );
+      },
+    );
+
+    for (final (name, myId, list) in const [
+      ('75-tree-folded', 'p-maya', false),
+      ('76-tree-back-to-me', 'p-somebody-else', false),
+      ('77-tree-name-only', 'p-maya', true),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        draw: (tester, fixture, _) async {
+          final api = _FoldedTreeApi(fixture: fixture);
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+              ReadOnlyTreeScreen(
+                  rootPersonId: 'p-maya', myPersonId: myId, apiService: api),
+              locale: locale));
+          await tester.pumpAndSettle();
+          if (!list) return;
+          await tester.tap(find.byIcon(Icons.list));
+          await tester.pumpAndSettle();
+          final far = find.byKey(const ValueKey('tree-node-p-far'));
+          await tester.scrollUntilVisible(far, 150,
+              scrollable: find
+                  .descendant(
+                      of: find.byType(ListView),
+                      matching: find.byType(Scrollable))
+                  .first);
+          await tester.pumpAndSettle();
+          await tester.tap(far);
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+
+    _registerShot(
+      name: '78-privacy-choice',
+      code: code,
+      draw: (tester, _, api) async {
+        await tester.pumpWidget(_galleryShell(
+            ProfilePrivacyScreen(apiService: api),
+            locale: locale));
+        await tester.pumpAndSettle();
+        await Scrollable.ensureVisible(
+            tester.element(find.byType(FamilyVisibilityChoice)));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _registerShot(
+      name: '79-connect-with-code',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = _CodeGalleryApi(fixture: fixture, linked: true);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(_galleryShell(
+            LinkRequestCreateScreen(
+                api: api, ownPersonId: GalleryFixture.mePersonId),
+            locale: locale));
       },
     );
 

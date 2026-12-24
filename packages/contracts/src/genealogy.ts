@@ -85,6 +85,8 @@ export interface PersonDetailDto extends PersonSummaryDto {
     person: PersonSummaryDto;
   }>;
   canonicalPersonId?: string; // Populated if this ID was merged
+  /** Whether distant relatives see the name. Only for those who may edit the record, and only without an account. */
+  showInFamilyLine?: boolean;
 }
 
 export interface TreeNodeDto {

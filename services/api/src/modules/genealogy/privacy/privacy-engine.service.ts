@@ -293,6 +293,7 @@ export class PrivacyEngineService {
       version: detail.version,
       isMinorProtected: isMinor,
       canonicalPersonId: detail.canonicalPersonId,
+      showInFamilyLine: isAdmin && !detail.claimedByUserId ? detail.showInFamilyLine : undefined,
       privacy: { ...detail.privacy },
       names: (detail.names || []).map((n) => ({
         language: n.language,

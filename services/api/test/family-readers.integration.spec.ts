@@ -171,16 +171,36 @@ describe('Family circles on every page (PostgreSQL/HTTP)', () => {
     for (const beyond of ['A1', 'D1', 'GA']) await get('L1', `/genealogy/people/${id[beyond]}`).expect(404);
   });
 
+  it('a member under 18 cannot choose the family line, and may still choose to be seen less', async () => {
+    const userId = await f.account();
+    const young = await f.person('Teen Madeup', { birth: '2012-01-01' });
+    await f.link(userId, young);
+    await f.db.query('UPDATE user_accounts SET unlinked_profile = $2 WHERE id = $1', [userId, JSON.stringify({
+      personalProfile: { fullName: 'Teen Madeup', nameLanguage: 'en', birthDate: { calendar: 'AD', value: '2012-01-01' } } })]);
+    token.teen = await f.token(userId);
+    const choose = (body: object) => http().put('/profile/privacy').set('Authorization', `Bearer ${token.teen}`).send(body);
+    const refused = await choose({ showInFamilyLine: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'MINOR_VISIBILITY_LOCKED', fields: expect.arrayContaining(['showInFamilyLine']) });
+    expect((await f.db.query('SELECT show_in_family_line FROM persons WHERE id = $1', [young])).rows[0].show_in_family_line).toBe(false);
+    expect((await choose({ profileVisibility: 'PRIVATE', showInFamilyLine: false })).status).toBe(200);
+  });
+
   it('someone without an account: those who edit the record decide about the family line; a member decides alone', async () => {
     token.admin = await f.token(await f.account(null, Role.SUPER_ADMIN));
     const version = async (who: string) => (await f.db.query('SELECT version FROM persons WHERE id = $1', [id[who]])).rows[0].version;
     const set = async (who: string, showInFamilyLine: unknown) => http().patch(`/genealogy/people/${id[who]}`)
       .set('Authorization', `Bearer ${token.admin}`).send({ version: await version(who), showInFamilyLine, justificationReason: 'Made-up reason for the test' });
+    // Only those who may edit the record are told the choice, and never a member's own.
+    expect((await get('admin', `/genealogy/people/${id.D3}`)).body.showInFamilyLine).toBe(true);
+    expect((await get('admin', `/genealogy/people/${id.C2}`)).body).not.toHaveProperty('showInFamilyLine');
+    expect((await get('C1', `/genealogy/people/${id.X1}`)).body).not.toHaveProperty('showInFamilyLine');
     expect((await set('D3', false)).status).toBe(200);
     await get('C1', `/genealogy/people/${id.D3}`).expect(404);
     expect((await set('D3', true)).status).toBe(200);
     expect((await get('C1', `/genealogy/people/${id.D3}`).expect(200)).body).toMatchObject({ nameOnly: true });
     expect((await set('D3', 'yes')).status).toBe(400);
+    expect((await set('N', true)).status).toBe(400); // a child
     const before = await version('C2');
     expect((await set('C2', false)).status).toBe(400);
     expect(await version('C2')).toBe(before);

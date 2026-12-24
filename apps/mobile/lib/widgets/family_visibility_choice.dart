@@ -104,6 +104,8 @@ class FamilyVisibilityChoice extends StatelessWidget {
                   value: choice,
                   enabled: change != null,
                   contentPadding: EdgeInsets.zero,
+                  // Beside the title, also when large text makes it tall.
+                  titleAlignment: ListTileTitleAlignment.top,
                   title: Text(title),
                   subtitle: Text(what),
                 ),

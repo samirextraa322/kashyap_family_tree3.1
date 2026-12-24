@@ -980,7 +980,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final more = _folded(context, node);
     if (more.isEmpty) return person;
     // Under the person and outside their key, so the lines still meet the face.
-    return Column(mainAxisSize: MainAxisSize.min, children: [person, ...more]);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      person,
+      for (final chip in more)
+        Padding(padding: const EdgeInsets.only(top: 6), child: chip),
+    ]);
   }
 
   /// "+12 more": parts of the family that are not drawn yet. One opens there.
