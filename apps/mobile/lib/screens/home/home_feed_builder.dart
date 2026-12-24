@@ -197,6 +197,7 @@ List<NeedsReplyItem> buildNeedsReply({
   required List<PersonSummary> closeFamily,
   required bool nepali,
   Set<String> excludeEventIds = const {},
+  Set<String> answeredHereIds = const {},
   String? viewerId,
 }) {
   final familyById = {for (final p in closeFamily) p.id: p};
@@ -210,7 +211,10 @@ List<NeedsReplyItem> buildNeedsReply({
     final own = viewerId != null && item.rawEvent?['createdByUserId'] == viewerId;
     if (!own &&
         !excludeEventIds.contains(item.id) &&
-        (rsvp == null || rsvp == 'INVITED')) {
+        // One answered just now on Home stays, so it can be changed.
+        (rsvp == null ||
+            rsvp == 'INVITED' ||
+            answeredHereIds.contains(item.id))) {
       out.add(
         NeedsReplyItem(
           id: item.id,
@@ -419,6 +423,7 @@ BuiltHomeFeed buildHomeFeed({
   required List<PersonSummary> closeFamily,
   required DateTime now,
   Set<String> excludeEventIds = const {},
+  Set<String> answeredHereIds = const {},
   String? viewerId,
 }) {
   final today = nepalTodayDate(now);

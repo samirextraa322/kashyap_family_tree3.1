@@ -404,6 +404,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   Future<void> _refreshDashboard() async {
     if (!_current || _checkingFamily) return;
+    _answeredOnCard.clear();
     final id = _profile?['personId'];
     final linked = id is String && id.isNotEmpty;
     await Future.wait([
@@ -535,13 +536,25 @@ class _HomeDashboardState extends State<HomeDashboard>
     await _reloadFeed();
   }
 
-  Future<void> _rsvpFromFeed(FamilyDateItem item, String response) async {
+  /// Events answered on the "Needs your reply" card since Home was last
+  /// pulled to refresh.
+  final _answeredOnCard = <String>{};
+
+  Future<bool> _answerOnCard(FamilyDateItem item, String response) {
+    _answeredOnCard.add(item.id);
+    return _rsvpFromFeed(item, response);
+  }
+
+  Future<bool> _rsvpFromFeed(FamilyDateItem item, String response) async {
     HapticFeedback.lightImpact();
     final saved = await _feed.answerEvent(item.id, response,
         seenVersion: item.rawEvent?['version'] as int?);
-    if (!_current) return;
+    if (!_current) return false;
     // Refused, perhaps because the event moved or was cancelled: read it again.
-    if (!saved) return _loadDates();
+    if (!saved) {
+      await _loadDates();
+      return false;
+    }
     final current = _dates;
     if (current != null) {
       setState(() {
@@ -559,6 +572,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         );
       });
     }
+    return true;
   }
 
   void _openNeedsReplyItem(NeedsReplyItem item) {
@@ -582,6 +596,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       builder: (_) => HomeAllNeedsReplySheet(
         items: items,
         onTapItem: _openNeedsReplyItem,
+        onAnswerEvent: _answerOnCard,
         api: widget.api,
         onAnswered: _refreshDashboard,
       ),
@@ -714,6 +729,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: {if (heroEventId != null) heroEventId},
+            answeredHereIds: _answeredOnCard,
           )
         : const <NeedsReplyItem>[];
     final shownAboveEventIds = <String>{
@@ -865,6 +881,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               child: HomeNeedsReplySection(
                 items: waiting,
                 onTapItem: _openNeedsReplyItem,
+                onAnswerEvent: _answerOnCard,
                 onSeeAll: () => _showAllNeedsReply(waiting),
                 api: widget.api,
                 onAnswered: _refreshDashboard,
