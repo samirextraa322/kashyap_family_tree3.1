@@ -150,11 +150,11 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                     child: HeritageHeading(
                       copy(
                           ne: 'परिवारसँग जोडिनुभयो',
-                          en: 'Family record linked'),
+                          en: 'Connected to the family tree'),
                       icon: Icons.verified_outlined,
                       subtitle: copy(
-                          ne: 'तपाईंको खाता प्रमाणित परिवारको अभिलेखसँग जोडिएको छ।',
-                          en: 'Your account is linked to its verified family record.'),
+                          ne: 'तपाईंको खाता वंशवृक्षमा रहेको तपाईंको नामसँग जोडिएको छ।',
+                          en: 'Your account is connected to your name in the family tree.'),
                     )),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
@@ -165,7 +165,7 @@ class _PersonInvitationScreenState extends State<PersonInvitationScreen> {
                 HeritageHeading(
                   copy(
                       ne: 'आफ्नो वंशवृक्षसँग जोडिनुहोस्',
-                      en: 'Link your family record'),
+                      en: 'Connect to your family tree'),
                   icon: Icons.link,
                   subtitle: copy(
                       ne: 'परिवारका समीक्षकले यही खाताका लागि दिएको कोड राख्नुहोस्।',

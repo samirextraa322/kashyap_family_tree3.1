@@ -442,8 +442,10 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       key: ValueKey('my-claim-${claim.id}'),
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 8),
-                      leading: Icon(claimStatusIcon(claim.status),
-                          color: context.colors.accent),
+                      leading: MediaQuery.textScalerOf(context).scale(16) > 21
+                          ? null
+                          : Icon(claimStatusIcon(claim.status),
+                              color: context.colors.accent),
                       title: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SoftPill(statuses[claim.status]!,
@@ -453,7 +455,9 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                         child: Text(
                             '${labels['reference']} ${claim.id.split('-').first}'),
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: MediaQuery.textScalerOf(context).scale(16) > 21
+                          ? null
+                          : const Icon(Icons.chevron_right),
                       onTap:
                           _opening || _recovering ? null : () => _open(claim),
                     ),
