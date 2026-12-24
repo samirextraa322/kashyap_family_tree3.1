@@ -26,6 +26,7 @@ enum CommunityPostMenuAction {
   retryImage,
   addImage,
   sharing,
+  block,
   remove,
 }
 
@@ -145,6 +146,13 @@ class CommunityPostCard extends StatelessWidget {
         PopupMenuItem(
           value: CommunityPostMenuAction.remove,
           child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
+        ),
+      if (post['authorUserId'] is String &&
+          (post['authorUserId'] as String).isNotEmpty &&
+          post['authorUserId'] != api.chatAccountId)
+        PopupMenuItem(
+          value: CommunityPostMenuAction.block,
+          child: Text(copy(ne: 'रोक्नुहोस्', en: 'Block')),
         ),
     ];
   }

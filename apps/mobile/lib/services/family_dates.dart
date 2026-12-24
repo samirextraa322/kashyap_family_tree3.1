@@ -166,12 +166,14 @@ class FamilyDatesLoadResult {
   final bool birthdaysEnabled;
   final bool birthdaysFailed;
   final bool eventsFailed;
+  final DateTime? birthdaysAt;
 
   const FamilyDatesLoadResult({
     required this.items,
     required this.birthdaysEnabled,
     required this.birthdaysFailed,
     required this.eventsFailed,
+    this.birthdaysAt,
   });
 
   bool get bothFailed => eventsFailed && (birthdaysFailed || !birthdaysEnabled);
@@ -179,21 +181,33 @@ class FamilyDatesLoadResult {
   bool get isEmpty => items.isEmpty;
 
   /// The same list on the day it is now: "Tomorrow" becomes "Today", and what
-  /// is over leaves.
+  /// is over leaves. Saved birthdays older than a day are dropped.
   FamilyDatesLoadResult asOf(DateTime? now) {
-    final today = nepalTodayDate(now);
+    final checkNow = (now ?? DateTime.now()).toUtc();
+    final today = nepalTodayDate(checkNow);
+    final staleBirthdays =
+        birthdaysAt != null && !_isFreshBirthdayCopy(birthdaysAt!, checkNow);
     return FamilyDatesLoadResult(
       items: [
         for (final item in items)
-          if (parseIsoDateOnly(item.nepalDateYmd)?.difference(today).inDays
-              case final days? when days >= 0)
-            days == item.daysAway ? item : item._in(days),
+          if (!(item.isBirthday && staleBirthdays))
+            if (parseIsoDateOnly(item.nepalDateYmd)?.difference(today).inDays
+                case final days? when days >= 0)
+              days == item.daysAway ? item : item._in(days),
       ],
-      birthdaysEnabled: birthdaysEnabled,
+      birthdaysEnabled: birthdaysEnabled && !staleBirthdays,
       birthdaysFailed: birthdaysFailed,
       eventsFailed: eventsFailed,
+      birthdaysAt: staleBirthdays ? null : birthdaysAt,
     );
   }
+}
+
+const _maxOfflineBirthdayAge = Duration(days: 1);
+
+bool _isFreshBirthdayCopy(DateTime savedAt, DateTime now) {
+  final age = now.toUtc().difference(savedAt.toUtc());
+  return age <= _maxOfflineBirthdayAge && age >= -_maxOfflineBirthdayAge;
 }
 
 /// Today's calendar date in Nepal Standard Time (UTC+05:45), as UTC midnight.
@@ -384,15 +398,19 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
   var events = <FamilyDateItem>[];
   var eventsFailed = false;
 
+  final birthdayPath = '/life/birthdays/upcoming?days=$days';
   Future<void> fetchBirthdays() async {
     try {
       final raw = await api.requestJson(
-        '/life/birthdays/upcoming?days=$days',
+        birthdayPath,
         boundAccountId: api.chatAccountId,
       );
       final parsed = parseUpcomingBirthdays(raw, days: days, now: now);
       birthdaysEnabled = parsed.enabled;
       birthdays = parsed.items;
+      if (!parsed.enabled) {
+        await api.lastSeen.remove(birthdayPath);
+      }
     } catch (_) {
       birthdaysFailed = true;
     }
@@ -417,6 +435,7 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
 }
 
 /// The upcoming list from the last-seen copy, or null when there is none.
+/// Saved birthdays older than a day are dropped and never shown as today's birthday.
 Future<({FamilyDatesLoadResult result, DateTime at})?> loadSavedFamilyDates(
   GenealogyApiService api, {
   int days = 30,
@@ -424,11 +443,17 @@ Future<({FamilyDatesLoadResult result, DateTime at})?> loadSavedFamilyDates(
 }) async {
   final events = await api.lastSeen.get('/calendar/events');
   if (events == null || events.value is! List) return null;
-  final birthdays =
-      await api.lastSeen.get('/life/birthdays/upcoming?days=$days');
+  final birthdayPath = '/life/birthdays/upcoming?days=$days';
+  final birthdays = await api.lastSeen.get(birthdayPath);
+  final checkNow = (now ?? DateTime.now()).toUtc();
+  final freshBirthdays =
+      birthdays != null && _isFreshBirthdayCopy(birthdays.at, checkNow);
+  if (birthdays != null && !freshBirthdays) {
+    await api.lastSeen.remove(birthdayPath);
+  }
   var people = (items: const <FamilyDateItem>[], enabled: false);
   try {
-    if (birthdays != null) {
+    if (freshBirthdays) {
       people = parseUpcomingBirthdays(birthdays.value, days: days, now: now);
     }
     return (
@@ -438,6 +463,7 @@ Future<({FamilyDatesLoadResult result, DateTime at})?> loadSavedFamilyDates(
         birthdaysEnabled: people.enabled,
         birthdaysFailed: false,
         eventsFailed: false,
+        birthdaysAt: freshBirthdays ? birthdays.at : null,
       ),
       at: events.at,
     );

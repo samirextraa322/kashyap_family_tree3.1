@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { ErrorCode, Gender, Role } from '@kashyap/contracts';
 import type { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import type { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { isMinorProtectedOnCreate } from '../genealogy';
 import type { ChangeRequestRecord } from './change-requests.service';
 
 /**
@@ -45,6 +46,8 @@ export interface AdditionOrigin {
 
 const ADMIN_ORIGIN: AdditionOrigin = { createdVia: 'admin_direct', birthSource: 'verified', trust: 'verifier', minorProtected: false };
 
+const yearOf = (date?: string): number | null => (date ? Number(String(date).slice(0, 4)) : null);
+
 /** Keeps each date in the calendar it was typed in; nothing is converted. */
 function insertRelative(
   client: PoolClient,
@@ -53,7 +56,6 @@ function insertRelative(
   generation: number,
   origin: AdditionOrigin,
 ) {
-  const yearOf = (date?: string) => (date ? Number(String(date).slice(0, 4)) : null);
   return client.query(
     `INSERT INTO persons (gender, living_status, branch_id, generation, version,
        birth_date_bs, birth_year_bs, birth_date_ad, death_date_bs, death_year_bs, created_via, birth_source, is_minor_protected)
@@ -96,8 +98,20 @@ export async function applyAddition(
   if (requestType === 'ADD_CHILD' || (requestType === 'ADD_PARENT_LINK' && changes.isChild)) {
     let childId = changes.childPersonId;
     if (!childId) {
+      // Every route that adds a child applies the same minor-protection default (isMinorProtectedOnCreate).
+      const childOrigin: AdditionOrigin = {
+        ...origin,
+        minorProtected:
+          origin.minorProtected ||
+          isMinorProtectedOnCreate({
+            livingStatus: changes.livingStatus,
+            birthDateAd: changes.birthDateAd,
+            birthDateBs: changes.birthDateBs,
+            birthYearBs: changes.birthYearBs ?? yearOf(changes.birthDateBs),
+          }),
+      };
       // Create child person
-      const newChildRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation + 1, origin);
+      const newChildRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation + 1, childOrigin);
       const newChild = newChildRes.rows[0];
       childId = newChild.id;
 

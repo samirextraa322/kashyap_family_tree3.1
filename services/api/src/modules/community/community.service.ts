@@ -18,6 +18,8 @@ import { branchAccess, canModerate, globalAdmin, member } from '../auth/membersh
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'];
 /** COM-04: money or safety risk, so these are reviewed before publication even with auto-publish on. */
 const REVIEWED_CATEGORIES = ['MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE'];
+const notBlockedSql = (me: string, other: string) =>
+  `NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=${me} AND b.blocked_id=${other}) OR (b.blocker_id=${other} AND b.blocked_id=${me}))`;
 
 @Injectable()
 export class CommunityService {
@@ -81,6 +83,12 @@ export class CommunityService {
     if (row.status !== 'PUBLISHED' && row.author_user_id !== user.id && !canModerate(user, row.branch_id)) {
       throw new NotFoundException('Post not found');
     }
+    if (!globalAdmin(user) && !canModerate(user, row.branch_id) && row.author_user_id && row.author_user_id !== user.id) {
+      const blocked = await this.db.query(
+        'SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1',
+        [user.id, row.author_user_id], client);
+      if (blocked.rows.length) throw new NotFoundException('Post not found');
+    }
     return row;
   }
 
@@ -131,7 +139,8 @@ export class CommunityService {
          to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS cursor_ts,
          (SELECT count(*)::int FROM community_reactions r WHERE r.post_id = p.id) AS reaction_count,
          EXISTS(SELECT 1 FROM community_reactions r WHERE r.post_id = p.id AND r.user_id = $1) AS is_liked,
-         (SELECT count(*)::int FROM community_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count,
+         (SELECT count(*)::int FROM community_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL
+            AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'c.author_user_id')})) AS comment_count,
          EXISTS(SELECT 1 FROM community_escalations e WHERE e.post_id=p.id AND e.status='OPEN') AS escalated,
          (SELECT count(*)::int FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN') AS report_count
        FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=u.person_id WHERE p.deleted_at IS NULL
@@ -139,6 +148,7 @@ export class CommunityService {
          AND ($4::uuid IS NULL OR p.branch_id = $4)
          AND (CASE WHEN $5 THEN p.status = 'PENDING' AND ($6 OR p.branch_id = ANY($7::uuid[]))
               ELSE p.status = 'PUBLISHED' OR p.author_user_id = $1 OR ($6 OR p.branch_id = ANY($7::uuid[])) END)
+         AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'p.author_user_id')})
          AND (CASE WHEN $9 THEN EXISTS (
            SELECT 1 FROM community_post_media m
            JOIN media_assets a ON a.id=m.asset_id
@@ -339,9 +349,12 @@ export class CommunityService {
   }
 
   async comments(id: string, user: AuthenticatedUser) {
-    await this.visiblePost(id, user);
+    const post = await this.visiblePost(id, user);
+    const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
     const rows = (await this.db.query<{ authorUserId: string | null }>(`SELECT id, post_id AS "postId", author_user_id AS "authorUserId", parent_comment_id AS "parentCommentId",
-      content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 200`, [id])).rows;
+      content, created_at AS "createdAt" FROM community_comments WHERE post_id=$1 AND deleted_at IS NULL
+        AND ($3 OR ${notBlockedSql('$2', 'author_user_id')})
+      ORDER BY created_at, id LIMIT 200`, [id, user.id, seesAll])).rows;
     const names = await memberNames(this.db, rows.map(c => c.authorUserId), user.id, undefined, await this.sees(user));
     return this.withPhotos(rows.map(c => ({ ...c, ...authorFields(names, c.authorUserId) })), names, user);
   }
@@ -350,16 +363,21 @@ export class CommunityService {
     const cursor = before === undefined ? null : uuid(before, 'comment cursor');
     const page = await this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
+      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
       if (cursor && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2', [cursor,id])).rows.length) {
         throw new BadRequestException('Comment cursor does not belong to this post');
       }
       const rows = (await client.query(`SELECT c.id, c.post_id AS "postId", c.author_user_id AS "authorUserId",
-        c.parent_comment_id AS "parentCommentId", parent.content AS "parentContent", c.content, c.created_at AS "createdAt"
+        c.parent_comment_id AS "parentCommentId",
+        CASE WHEN $4 OR ${notBlockedSql('$3', 'parent.author_user_id')} THEN parent.content ELSE NULL END AS "parentContent",
+        c.content, c.created_at AS "createdAt"
         FROM community_comments c LEFT JOIN community_comments parent
           ON parent.id=c.parent_comment_id AND parent.post_id=c.post_id AND parent.deleted_at IS NULL
-        WHERE c.post_id=$1 AND c.deleted_at IS NULL AND ($2::uuid IS NULL OR
+        WHERE c.post_id=$1 AND c.deleted_at IS NULL
+          AND ($4 OR ${notBlockedSql('$3', 'c.author_user_id')})
+          AND ($2::uuid IS NULL OR
           (c.created_at,c.id) < (SELECT boundary.created_at,boundary.id FROM community_comments boundary WHERE boundary.id=$2 AND boundary.post_id=$1))
-        ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor])).rows;
+        ORDER BY c.created_at DESC,c.id DESC LIMIT 51`,[id,cursor,user.id,seesAll])).rows;
       const names=await memberNames(this.db,rows.slice(0,50).map(c=>c.authorUserId),user.id,client,await this.sees(user,client));
       return {names,items:rows.slice(0,50).map(c=>({...c,...authorFields(names,c.authorUserId),canRemove:c.authorUserId===user.id||canModerate(user,post.branch_id)})),nextBefore:rows.length>50?rows[49].id:null};
     });
@@ -375,7 +393,9 @@ export class CommunityService {
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
       if (post.status !== 'PUBLISHED' || post.comments_enabled === false) throw new ConflictException('Comments are unavailable for this post');
-      if (parent && !(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL', [parent, id])).rows.length) throw new BadRequestException('Reply must belong to this post');
+      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+      if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
+        AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
       const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content) VALUES($1,$2,$3,$4) RETURNING id', [id, user.id, parent, content])).rows[0];
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
       const names = await memberNames(this.db, [user.id], user.id, client, () => false);
@@ -408,7 +428,9 @@ export class CommunityService {
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
       if(post.status!=='PUBLISHED')throw new ConflictException('Only published conversations accept reports');
-      if(!(await client.query('SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL',[commentId,id])).rows.length)throw new NotFoundException('Comment not found');
+      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+      if(!(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
+        AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`,[commentId,id,user.id,seesAll])).rows.length)throw new NotFoundException('Comment not found');
       await assertReportQuota(client,user.id);
       const result=await client.query(`INSERT INTO community_comment_reports(comment_id,reporter_user_id,category,reason) VALUES($1,$2,$3,$4)
         ON CONFLICT(comment_id,reporter_user_id) WHERE status='OPEN' DO NOTHING`,[commentId,user.id,body.category,reason]);

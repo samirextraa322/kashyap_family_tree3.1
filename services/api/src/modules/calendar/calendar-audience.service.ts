@@ -30,7 +30,7 @@ import {
  * First cut in SQL; the organizer's family circles then decide ({@link CalendarAudienceService.listed}).
  * An open page never offers a living child; close family reaches them through the circles.
  */
-const visible=()=>`p.is_archived=FALSE AND p.is_minor_protected=FALSE AND (p.profile_visibility IN ('VERIFIED_COMMUNITY','RELATIVES')
+const visible=()=>`p.is_archived=FALSE AND p.is_minor_protected=FALSE AND (p.profile_visibility IN ('IMMEDIATE_FAMILY','VERIFIED_COMMUNITY','RELATIVES')
  OR (p.profile_visibility='PUBLIC' AND NOT ${livingMinorSql('p')}))`;
 
 interface InvitableRow {id:string;profile_visibility?:PrivacyVisibility;is_archived?:boolean;branch_id?:string|null;claimed_user_id?:string|null}
@@ -87,10 +87,12 @@ export class CalendarAudienceService {
  private viewer(userId:string,personId:string|null,roles:string[],tx:PresetQueryExecutor):Promise<ViewerContext>{
   return this.circles.withCircles(buildViewerContext(userId,personId,roles),tx as PoolClient);
  }
- /** Same decision as profile, search and tree. Someone known by name only is not offered: an invitation would tell more. */
+ /** Same decision as profile, search and tree. Close-family-only records may be invited only by close family (no admin bypass). */
  private listed<T extends InvitableRow>(nodes:T[],viewer:ViewerContext):T[]{
-  return nodes.filter(p=>this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},viewer)
-   &&!this.privacy.isNameOnly(viewer,p.id,p.branch_id??undefined));
+  return nodes.filter(p=>p.profile_visibility==='IMMEDIATE_FAMILY'
+   ?this.privacy.circleOf(viewer,p.id)==='CLOSE'
+   :this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},viewer)
+    &&!this.privacy.isNameOnly(viewer,p.id,p.branch_id??undefined));
  }
  /** The people an organizer may pick by name. */
  async invitable<T extends InvitableRow>(organizer:{userId:string;personId:string|null;roles:string[]},people:T[],tx:PresetQueryExecutor):Promise<T[]>{

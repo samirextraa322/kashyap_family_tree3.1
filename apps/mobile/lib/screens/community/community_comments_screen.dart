@@ -7,6 +7,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/person_avatar.dart';
 import '../../widgets/look/app_icon.dart';
+import '../blocked_people_screen.dart' show confirmBlockMember;
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
 
@@ -363,6 +364,28 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
     borderSide: BorderSide.none,
   );
 
+  Future<void> _blockCommentAuthor(Map comment) async {
+    final authorUserId = comment['authorUserId'];
+    if (authorUserId is! String || authorUserId.isEmpty) return;
+    if (!await confirmBlockMember(context) || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.requestJson(
+        '/chat/blocks',
+        method: 'POST',
+        data: {'userId': authorUserId},
+        boundAccountId: widget.api.chatAccountId,
+      );
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = friendlyError(e, nepali: context.usesNepali));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _buildCommentRow(BuildContext context, Map comment) {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
@@ -443,6 +466,28 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
                           size: 20,
                           color: context.colors.muted,
                         ),
+                      ),
+                    if (comment['authorUserId'] is String &&
+                        (comment['authorUserId'] as String).isNotEmpty &&
+                        comment['authorUserId'] != widget.api.chatAccountId)
+                      PopupMenuButton<String>(
+                        key: ValueKey('comment-menu-${comment['id']}'),
+                        enabled: !(_busy || _loading),
+                        tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
+                        icon: const AppIcon(AppGlyph.more, size: 20),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onSelected: (value) {
+                          if (value == 'block') _blockCommentAuthor(comment);
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'block',
+                            child: Text(copy(ne: 'रोक्नुहोस्', en: 'Block')),
+                          ),
+                        ],
                       ),
                     if (comment['canRemove'] == true)
                       IconButton(

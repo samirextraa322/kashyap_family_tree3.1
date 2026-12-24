@@ -10,6 +10,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import 'blocked_people_screen.dart' show confirmBlockMember;
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_format.dart';
@@ -684,9 +685,25 @@ class _CommunityScreenState extends State<CommunityScreen> {
         await _uploadImage(post);
       case CommunityPostMenuAction.sharing:
         await _sharing(post);
+      case CommunityPostMenuAction.block:
+        await _confirmBlock(post);
       case CommunityPostMenuAction.remove:
         await _confirmRemove(post);
     }
+  }
+
+  Future<void> _confirmBlock(Map post) async {
+    final authorUserId = post['authorUserId'];
+    if (authorUserId is! String || authorUserId.isEmpty) return;
+    if (!await confirmBlockMember(context) || !mounted) return;
+    await _action(() async {
+      await widget.apiService.requestJson(
+        '/chat/blocks',
+        method: 'POST',
+        data: {'userId': authorUserId},
+        boundAccountId: widget.apiService.chatAccountId,
+      );
+    });
   }
 
   void _selectFeed({bool reels = false, bool queue = false}) {

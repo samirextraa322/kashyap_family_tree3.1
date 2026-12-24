@@ -30,7 +30,7 @@ export async function familyInviterPersonId(
          JOIN user_accounts i ON i.id = c.issuer_account_id AND i.is_active = TRUE AND i.is_suspended = FALSE
               AND i.deleted_at IS NULL AND i.person_id = c.issuer_person_id
          JOIN persons p ON p.id = c.issuer_person_id AND p.is_archived = FALSE
-        WHERE u.account_id = $1 AND u.used_at > CURRENT_TIMESTAMP - ($2::int * INTERVAL '1 day')
+        WHERE u.account_id = $1 AND u.ended_at IS NULL AND u.used_at > CURRENT_TIMESTAMP - ($2::int * INTERVAL '1 day')
      ) invited
      ORDER BY used_at DESC NULLS LAST, created_at DESC
      LIMIT 1`,

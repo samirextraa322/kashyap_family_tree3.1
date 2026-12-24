@@ -2224,6 +2224,14 @@ export class LinkService {
           [row.id, actor.id, now.toISOString()],
         )
       ).rows[0];
+      // A refused newcomer loses active family-code name search immediately; a new valid code restores it.
+      if (row.child_person_id === null && row.child_account_id) {
+        await tx.query(
+          `UPDATE family_code_uses SET ended_at = CURRENT_TIMESTAMP
+            WHERE account_id = $1 AND ended_at IS NULL`,
+          [row.child_account_id],
+        );
+      }
       const full = { ...updated, linked_child_account_id: row.linked_child_account_id };
       const childName = await this.resolveRowChildName(tx, full);
       const mapped = this.mapDto(full, actor.id, childName);

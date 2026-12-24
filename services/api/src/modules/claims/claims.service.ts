@@ -648,6 +648,9 @@ export class ClaimsService {
         [newStatus, actor.id, dto.decision, dto.notes, correctionNotes, claimId],
       );
       const updatedClaim = updatedRes.rows[0];
+      if (dto.decision === 'REJECTED') {
+        await this.endNewcomerFamilyCodes(client, claim.claimant_user_id);
+      }
 
       await client.query(
         `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
@@ -670,6 +673,19 @@ export class ClaimsService {
 
       return this.mapToDetailDto(updatedClaim, client, actor);
     });
+  }
+
+  /** Ends active family-code name search when an unlinked newcomer's claim is rejected. */
+  private async endNewcomerFamilyCodes(client: PoolClient, claimantUserId: string): Promise<void> {
+    await client.query(
+      `UPDATE family_code_uses u SET ended_at = CURRENT_TIMESTAMP
+         FROM user_accounts a
+        WHERE u.account_id = a.id
+          AND a.id = $1
+          AND a.person_id IS NULL
+          AND u.ended_at IS NULL`,
+      [claimantUserId],
+    );
   }
 
   async escalate(
@@ -834,6 +850,7 @@ export class ClaimsService {
           [actor.id, dto.notes, claimId],
         );
         const updatedClaim = updatedRes.rows[0];
+        await this.endNewcomerFamilyCodes(client, claim.claimant_user_id);
 
         await client.query(
           `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)

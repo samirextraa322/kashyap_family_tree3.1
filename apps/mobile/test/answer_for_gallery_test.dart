@@ -302,6 +302,8 @@ void main() {
                 ),
                 const SizedBox(height: 20),
                 HomeNeedsReplySection(
+                  api: _api(sampleEvent),
+                  onAnswered: () {},
                   items: [
                     NeedsReplyItem(
                       id: 'evt-1:p-laxmi',

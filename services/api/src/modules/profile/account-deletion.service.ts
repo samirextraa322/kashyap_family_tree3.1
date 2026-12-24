@@ -157,7 +157,10 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
     return (revoked.rowCount ?? 0) + (withdrawn.rowCount ?? 0);
   }
 
-  /** Disputed-claim evidence goes on legal hold; every other upload is queued for physical deletion. */
+  /**
+   * Disputed-claim evidence goes on legal hold; pictures on published culture stories stay with the story
+   * (with uploader cleared), while the member's own avatar, event photos, and every other upload are queued for deletion.
+   */
   private async releaseMedia(client: PoolClient, userId: string): Promise<void> {
     const held = await client.query<{ media_asset_id: string; claim_id: string }>(
       `SELECT a.media_asset_id, c.id AS claim_id
@@ -175,10 +178,32 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
           `Contested claim dispute evidence for claim ${row.claim_id}`,
           'Resolution of contested dispute or expiry of 3-year statutory claims period']);
     }
+    const publishedStoryPics = await client.query<{ id: string }>(
+      `SELECT DISTINCT a.id
+       FROM cultural_pictures cp
+       JOIN media_assets a ON a.id = cp.asset_id
+       JOIN cultural_revisions r ON r.picture_asset_id = a.id AND r.state = 'PUBLISHED'
+       JOIN cultural_documents d ON d.id = r.document_id AND d.published_revision = r.revision
+       JOIN user_accounts u ON u.id = $1
+       WHERE a.uploader_user_id = $1
+         AND a.bucket <> 'private-avatars'
+         AND a.id IS DISTINCT FROM u.avatar_asset_id`, [userId]);
+    const keptStoryIds = publishedStoryPics.rows.map((r) => r.id);
+    if (keptStoryIds.length > 0) {
+      await client.query(
+        `UPDATE media_assets SET uploader_user_id = NULL
+         WHERE id = ANY($1::uuid[])
+            OR id IN (SELECT asset_id FROM media_derivatives WHERE source_asset_id = ANY($1::uuid[]))`,
+        [keptStoryIds]);
+      await client.query(
+        `UPDATE cultural_pictures SET uploaded_by = NULL WHERE asset_id = ANY($1::uuid[])`,
+        [keptStoryIds]);
+    }
+    const preserveIds = [...new Set([...heldIds, ...keptStoryIds])];
     const rest = await client.query<{ id: string; storage_path: string | null }>(
       `SELECT id, storage_path FROM media_assets
        WHERE uploader_user_id = $1 AND bucket <> 'private-derivatives' AND id <> ALL($2::uuid[])`,
-      [userId, heldIds]);
+      [userId, preserveIds]);
     for (const asset of rest.rows) {
       await client.query(`UPDATE media_assets SET retention_status = 'DELETED' WHERE id = $1`, [asset.id]);
       if (asset.storage_path) {
