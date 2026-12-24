@@ -88,7 +88,7 @@ void main() {
     await press(tester, play);
     // The real player accepts the file: the button turns into Pause.
     await until(tester,
-        find.descendant(of: play, matching: find.byIcon(Icons.pause)));
+        find.descendant(of: play, matching: find.byIcon(Icons.pause_rounded)));
     debugPrint('[TOUR] voice-playing');
     await Future<void>.delayed(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 5)));

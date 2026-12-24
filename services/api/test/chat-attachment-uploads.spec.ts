@@ -46,7 +46,7 @@ describe('MSG-03 chat attachment upload intents', () => {
     const { service } = make();
     const result = await service.createIntent(randomUUID(), user, { mimeType: 'application/pdf', byteSize: 1024 });
     expect(result.upload.method).toBe('PUT');
-    expect(result.upload.url).toMatch(/^\/api\/v1\/chat\/attachment-uploads\/[0-9a-f-]{36}\?expires=\d+&sig=[a-f0-9]{64}$/);
+    expect(result.upload.url).toMatch(/^\/chat\/attachment-uploads\/[0-9a-f-]{36}\?expires=\d+&sig=[a-f0-9]{64}$/);
     expect(result.upload.headers['Content-Type']).toBe('application/pdf');
   });
 
