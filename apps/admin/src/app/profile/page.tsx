@@ -227,7 +227,7 @@ export default function ProfileAdminPage() {
               <Badge variant={verifiedMember ? 'success' : 'warning'}>
                 {verifiedMember
                   ? 'Verified family member'
-                  : 'Phone verified — submit a claim to link your family profile'}
+                  : 'Not linked to a family record yet'}
               </Badge>
               {!verifiedMember && (
                 <Link href="/claims" className="text-xs font-medium text-maroon-700 hover:underline">

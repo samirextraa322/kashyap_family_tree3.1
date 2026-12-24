@@ -67,8 +67,10 @@ export default function HouseholdMapPage() {
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.message || 'Map request failed');
+      // "You have no location yet" comes back as an empty answer.
+      const text = await r.text();
+      const data = text ? JSON.parse(text) : null;
+      if (!r.ok) throw new Error(data?.message || 'Map request failed');
       return data;
     },
     [accessToken],

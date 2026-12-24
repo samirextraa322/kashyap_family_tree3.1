@@ -322,7 +322,7 @@ export default function PersonProfilePage() {
             <Badge variant="maroon">
               {person.generation ? formatGeneration(person.generation) : 'Generation unavailable'}
             </Badge>
-            {person.branchName && <Badge variant="neutral">{person.branchName}</Badge>}
+            {person.branchName && <Badge variant="neutral">{person.branchNameEnglish || person.branchName}</Badge>}
             {person.isArchived && <Badge variant="danger">Archived</Badge>}
             {person.isClaimed && <Badge variant="info">Claimed by account</Badge>}
           </div>
@@ -368,7 +368,7 @@ export default function PersonProfilePage() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Branch</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {person.branchName || 'Not recorded'}
+                    {person.branchNameEnglish || person.branchName || 'Not recorded'}
                   </dd>
                 </div>
                 <div>
