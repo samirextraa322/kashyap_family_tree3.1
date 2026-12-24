@@ -774,6 +774,9 @@ export class ClaimsService {
           'UPDATE persons SET claimed_user_id = $1, is_claimed = TRUE, version = version + 1, updated_at = NOW() WHERE id = $2',
           [claimantUser.id, targetPerson.id],
         );
+        // The review has confirmed who this is: member access in this branch, as for an invitation or a
+        // confirmed family link. Never an authority role.
+        await this.userRepo.assignRole(claimantUser.id, Role.VERIFIED_MEMBER, targetPerson.branch_id, actor.id, client);
 
         const updatedRes = await client.query<ClaimRecord>(
           `UPDATE profile_claims 
@@ -808,6 +811,8 @@ export class ClaimsService {
               is_claimed: true,
               linkedPersonId: targetPerson.id,
               linkedUserId: claimantUser.id,
+              role: Role.VERIFIED_MEMBER,
+              branchId: targetPerson.branch_id,
               notes: dto.notes,
             },
           },
@@ -1103,6 +1108,15 @@ export class ClaimsService {
         await client.query(
           'UPDATE persons SET claimed_user_id = NULL, is_claimed = FALSE, version = version + 1, updated_at = NOW() WHERE id = $1 AND claimed_user_id = $2',
           [claim.target_person_id, claim.claimant_user_id],
+        );
+
+        // The member access that came with this claim goes with it, unless the account is linked elsewhere.
+        await client.query(
+          `DELETE FROM user_roles r USING persons p
+            WHERE p.id = $2 AND r.user_id = $1 AND r.role = 'VERIFIED_MEMBER' AND r.branch_id IS NOT DISTINCT FROM p.branch_id
+              AND r.granted_by = $3
+              AND NOT EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)`,
+          [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by],
         );
 
         await client.query(

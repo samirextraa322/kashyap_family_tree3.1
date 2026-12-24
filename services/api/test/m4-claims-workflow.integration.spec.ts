@@ -290,6 +290,10 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     });
     expect(reApprovedResult.alreadyApproved).toBe(true);
     expect(reApprovedResult.claim.status).toBe(ClaimStatus.APPROVED);
+
+    // Approval also makes the claimant a verified member of that branch: once, and nothing more.
+    const roles = await db.query('SELECT role, branch_id, granted_by FROM user_roles WHERE user_id = $1', [claimant1Id]);
+    expect(roles.rows).toEqual([{ role: Role.VERIFIED_MEMBER, branch_id: testBranchId, granted_by: superAdminId }]);
   });
 
   it('5. should support dispute filing and dispute resolution', async () => {
@@ -457,5 +461,18 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
       .rejects.toMatchObject({ response: { errorCode: ErrorCode.SEPARATION_OF_DUTIES_VIOLATION } });
     const verifier = { id: verifier1Id, roles: [Role.BRANCH_VERIFIER], roleAssignments: [{ role: Role.BRANCH_VERIFIER, branchId: testBranchId }] } as any;
     expect((await claimsService.getClaimById(claimId, verifier)).reviewBlock).toBe('SUPER_ADMIN_ONLY');
+  });
+
+  it('takes the member role back with the link when a dispute shows the claim was wrong', async () => {
+    const superAdminUser = { id: superAdminId, roles: [Role.SUPER_ADMIN], roleAssignments: [{ role: Role.SUPER_ADMIN, branchId: null }] } as any;
+    const claim = (await db.query(
+      "SELECT id FROM profile_claims WHERE claimant_user_id = $1 AND target_person_id = $2 AND status = 'APPROVED'", [claimant1Id, person1Id])).rows[0];
+    const other = (await db.query("INSERT INTO user_roles (user_id, role, branch_id) VALUES ($1, $2, $3) RETURNING id",
+      [claimant1Id, Role.BRANCH_VERIFIER, testBranchId])).rows[0].id;
+    const dispute = await claimsService.fileDispute(claim.id, claimant2Id, { reason: 'Fictional: this is my record' });
+    await claimsService.resolveDispute(dispute.id, superAdminUser, { decision: 'RESOLVED', notes: 'Fictional: wrong person' });
+    expect((await db.query('SELECT person_id FROM user_accounts WHERE id = $1', [claimant1Id])).rows[0].person_id).toBeNull();
+    // Only the access that came with the claim.
+    expect((await db.query('SELECT id FROM user_roles WHERE user_id = $1', [claimant1Id])).rows).toEqual([{ id: other }]);
   });
 });

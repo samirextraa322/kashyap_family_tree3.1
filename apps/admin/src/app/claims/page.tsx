@@ -562,7 +562,7 @@ export default function ClaimsAdminPage() {
                           onClick={() => void handleTier2('APPROVED')}
                           disabled={actionLoading}
                         >
-                          Approve and link (final approval)
+                          Approve: link and make verified member
                         </Button>
                         <Button
                           variant="secondary"
