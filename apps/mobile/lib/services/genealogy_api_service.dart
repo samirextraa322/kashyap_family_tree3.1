@@ -373,7 +373,7 @@ class GenealogyApiService {
     final response = await _send('POST', Uri.parse('$baseUrl/auth/email/${link ? 'link/request' : 'request'}'),
       body: json.encode({'email': email}), authenticated: link);
     if (response.statusCode != 200) {
-      throw Exception('Email code request failed');
+      throw Exception('Email code request failed (${response.statusCode})');
     }
     return json.decode(response.body) as Map<String, dynamic>;
   }

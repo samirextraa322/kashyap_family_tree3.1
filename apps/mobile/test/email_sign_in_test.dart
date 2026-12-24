@@ -49,6 +49,61 @@ void main() {
     api.dispose();
   });
 
+  for (final (label, fails, message) in <(String, http.Response Function(), String)>[
+    (
+      'a lost connection',
+      () => throw http.ClientException('Connection closed'),
+      'No connection. Check your internet and try again.'
+    ),
+    (
+      'a server fault',
+      () => http.Response('{}', 503),
+      'Something went wrong on our side. Try again in a little while.'
+    ),
+    (
+      'too many tries',
+      () => http.Response('{}', 429),
+      'Wait a moment before trying again.'
+    ),
+    (
+      'a wrong code',
+      () => http.Response('{}', 400),
+      'Couldn’t verify that code. Check the code or request a new one.'
+    ),
+  ]) {
+    testWidgets('$label while verifying is explained as what it is',
+        (tester) async {
+      final api = GenealogyApiService(
+        sessionStore: MemorySessionStore(),
+        chatOutboxStore: MemoryChatOutboxStore(),
+        client: MockClient((request) async =>
+            request.url.path == '/auth/email/request'
+                ? http.Response(jsonEncode({'otpSessionId': 'challenge'}), 200)
+                : fails()),
+      );
+      addTearDown(api.dispose);
+      await tester.pumpWidget(MaterialApp(
+          home: SignInScreen(
+              apiService: api, onSignedIn: () {}, onBrowsePublic: () {})));
+      await tester.tap(find.byKey(const Key('sign-in-email-method')));
+      await tester.pump();
+      final submit = find.byKey(const Key('sign-in-submit'));
+      await tester.enterText(
+          find.byKey(const Key('sign-in-email')), 'member@example.org');
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sign-in-code')), '123456');
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final locale in const [Locale('en'), Locale('ne')]) {
     testWidgets(
         'Welcome sign-in renders at 360px with 1.5x text scale and open keyboard in ${locale.languageCode}',

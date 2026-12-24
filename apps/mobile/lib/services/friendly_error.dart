@@ -9,13 +9,11 @@ import 'genealogy_api_service.dart';
 /// Server texts are technical and English only, so they are never shown.
 String friendlyError(Object error, {required bool nepali}) {
   String say(String ne, String en) => nepali ? ne : en;
-  if (error is SocketException ||
-      error is http.ClientException ||
-      error is TimeoutException) {
+  if (isConnectionProblem(error)) {
     return say('इन्टरनेट जडान भएन। जडान जाँचेर फेरि प्रयास गर्नुहोस्।',
         'No connection. Check your internet and try again.');
   }
-  return switch (_status(error)) {
+  return switch (failureStatus(error)) {
     400 || 422 => say('यो विवरण स्वीकार भएन। जाँचेर फेरि प्रयास गर्नुहोस्।',
         'Something here was not accepted. Check it and try again.'),
     401 => say('तपाईंको साइन इन सकिएको छ। फेरि साइन इन गर्नुहोस्।',
@@ -39,7 +37,14 @@ String friendlyError(Object error, {required bool nepali}) {
   };
 }
 
-int? _status(Object error) {
+/// The request never got an answer, so nothing the person typed is at fault.
+bool isConnectionProblem(Object error) =>
+    error is SocketException ||
+    error is http.ClientException ||
+    error is TimeoutException;
+
+/// The server's status for a failed request, when there was an answer.
+int? failureStatus(Object error) {
   if (error is ApiRequestException) {
     return error.statusCode;
   }

@@ -50,6 +50,12 @@ describe('HTTP security baseline (E0-2)', () => {
     expect(res.headers['strict-transport-security']).toBeUndefined(); // HSTS only when deployed
   });
 
+  it('keeps idle connections open longer than phones and proxies do', () => {
+    const server = app.getHttpServer();
+    expect(server.keepAliveTimeout).toBeGreaterThanOrEqual(60_000);
+    expect(server.headersTimeout).toBeGreaterThan(server.keepAliveTimeout);
+  });
+
   it('registers the throttler guard globally in the real AppModule', () => {
     const providers: any[] = Reflect.getMetadata('providers', AppModule) || [];
     expect(providers).toContainEqual({ provide: APP_GUARD, useClass: AppThrottlerGuard });

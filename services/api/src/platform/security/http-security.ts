@@ -10,6 +10,11 @@ import type { AppConfig } from '../config/app-config';
 export function applyHttpSecurity(app: INestApplication, config: AppConfig): void {
   const http = app.getHttpAdapter().getInstance();
   if (typeof http.set === 'function') http.set('trust proxy', config.trustProxy);
+  // Node hangs up idle connections after 5 seconds, and a request sent at that moment is
+  // lost: someone pausing to type a sign-in code would see it fail. Outlast phones and proxies.
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
   app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
