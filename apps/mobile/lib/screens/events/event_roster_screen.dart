@@ -244,7 +244,8 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             [
               for (final person in roster.of(group))
                 if (query.isEmpty ||
-                    (person.name?.toLowerCase().contains(query) ?? false))
+                    [person.name, person.nameNepali, person.nameEnglish].any((n) =>
+                        n is String && n.toLowerCase().contains(query)))
                   person
             ]
           ),

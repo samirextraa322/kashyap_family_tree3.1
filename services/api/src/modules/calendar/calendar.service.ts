@@ -40,6 +40,7 @@ const keys=['title','description','eventType','audienceScope','branchId','locati
 
 interface InviteeRow {id:string;userId:string;personId:string;name:string;invited:boolean;branch_id:string|null;claimed_user_id:string|null}
 
+import { eventChanges, namesByPerson } from './calendar-event-view';
 @Injectable()
 export class CalendarService {
   private readonly privacy = new PrivacyEngineService();
@@ -125,6 +126,16 @@ export class CalendarService {
         throw new ForbiddenException('Branch is outside current membership');
     }
     return u;
+  }
+  /** The invited list carries both names, so each app shows its own language. */
+  async previewWithNames(userId:string,body:unknown){
+    type Recipient={personId?:string|null;name?:string};
+    type Preview={recipients:Recipient[];groups?:Array<{recipients:Recipient[]}>};
+    const preview=await this.previewInvitations(userId,body) as unknown as Preview;
+    const lists=[preview.recipients,...(preview.groups??[]).map(g=>g.recipients)].flat();
+    const names=await namesByPerson(this.db,lists.filter(r=>r.personId&&r.name!=='Member').map(r=>r.personId!));
+    const named=(rows:Recipient[])=>rows.map(r=>r.name==='Member'||!r.personId?r:{...r,...names.get(r.personId)});
+    return {...preview,recipients:named(preview.recipients),...(preview.groups?{groups:preview.groups.map(g=>({...g,recipients:named(g.recipients)}))}:{})};
   }
   async previewInvitations(userId:string,body:any,client?:any,preAuthorizedActor?:any,eventId?:string){
     if(body?.audienceSelection!==undefined)return this.audiences.preview(userId,body);
@@ -436,11 +447,12 @@ export class CalendarService {
     });
   }
   async cancelEvent(id:string,actor:AuthenticatedUser,body:any){
-    allowedFields(body,['version','reason']);textField(body.reason,'Cancellation reason',1000,5);
+    allowedFields(body,['version','reason']);
+    const reason=body.reason===undefined||body.reason===null?'':textField(body.reason,'Cancellation reason',1000,0).trim();
     if(!Number.isInteger(body.version))throw new BadRequestException('Current event version required');
     return this.db.transaction(async client=>{
       const e=await this.locked(id,actor,client,body.version);
-      const updated=(await client.query("UPDATE calendar_events SET lifecycle_state='CANCELLED',version=version+1,updated_at=NOW(),provenance=provenance||jsonb_build_object('cancellationReason',$2::text) WHERE id=$1 RETURNING *",[e.id,body.reason])).rows[0];
+      const updated=(await client.query("UPDATE calendar_events SET lifecycle_state='CANCELLED',version=version+1,updated_at=NOW(),provenance=provenance||jsonb_build_object('cancellationReason',$2::text) WHERE id=$1 RETURNING *",[e.id,reason||null])).rows[0];
       await this.revision(updated,'CALENDAR_EVENT_CANCELLED',actor.id,client);return this.detail(updated,actor.id,client);
     });
   }
@@ -661,7 +673,7 @@ export class CalendarService {
       ORDER BY COALESCE(e.starts_at::text,e.date_bs,e.created_at::text),e.id LIMIT 100`,
       [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
     const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,privacy:this.privacy,circles:this.circles});
-    return Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz)));
+    return this.withInviters(await Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz))),actor);
   }
   async browseEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;before?:string;q?:string}){
     const before=options?.before;
@@ -713,7 +725,39 @@ export class CalendarService {
       items:await Promise.all(page.map(async e=>({...await this.detail(e,actor.id,undefined,proxyContext),displayDate:e.display_date}))),
       nextBefore:rows.length>50?`${rows[49].display_date??'UNDATED'}|${rows[49].browse_sequence}`:null};
   }
-  async getEventById(id:string,actor:AuthenticatedUser,tz?:string){return withDeviceLocal(await this.getEvent(id,actor),validateViewerTimeZone(tz));}
+  async getEventById(id:string,actor:AuthenticatedUser,tz?:string){
+    const zone=validateViewerTimeZone(tz);
+    const [event]=await this.withInviters([await this.getEvent(id,actor)],actor);
+    return withDeviceLocal({...event,...await this.pageExtras(event,actor.id)},zone);
+  }
+  /** "Invited by NAME" on other people's events, when the viewer may see who the organizer is. */
+  private async withInviters(events:CalendarEventDetailDto[],actor:AuthenticatedUser):Promise<CalendarEventDetailDto[]>{
+    const others=[...new Set(events.filter(e=>e.createdByUserId!==actor.id).map(e=>e.createdByUserId))];
+    if(!others.length)return events;
+    const hosts=(await this.db.query(`SELECT id,person_id FROM user_accounts WHERE id=ANY($1::uuid[]) AND person_id IS NOT NULL AND deleted_at IS NULL`,[others])).rows as Array<{id:string;person_id:string}>;
+    const mine=(await this.db.query('SELECT person_id FROM user_accounts WHERE id=$1',[actor.id])).rows[0]?.person_id??null;
+    const shown=await this.audiences.namesShownTo({userId:actor.id,personId:mine,roles:actor.roles},hosts.map(h=>h.person_id),this.db);
+    const names=await namesByPerson(this.db,[...shown]);
+    const byHost=new Map(hosts.map(h=>[h.id,names.get(h.person_id)]));
+    return events.map(e=>{const name=byHost.get(e.createdByUserId);return name?{...e,invitedBy:name}:e;});
+  }
+  private async pageExtras(event:CalendarEventDetailDto,userId:string){
+    const changes=event.lifecycleState==='ACTIVE'
+      ?await eventChanges(this.db,{id:event.id,version:event.version!,host_user_id:event.createdByUserId},userId):{};
+    const chat=(await this.db.query(`SELECT c.id,c.title,c.conversation_type AS type FROM chat_conversations c
+      JOIN chat_participants p ON p.conversation_id=c.id AND p.user_id=$2 AND p.left_at IS NULL AND p.removed_at IS NULL
+      WHERE c.event_id=$1`,[event.id,userId])).rows[0];
+    // How many a cancellation reaches: the same people the notice goes to.
+    const noticeCount=event.canManage?(await this.db.query(`SELECT count(*)::int AS count FROM calendar_events e JOIN user_accounts u ON
+        (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+          AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
+      WHERE e.id=$1 AND u.id<>$2 AND ${eventVisibility()}`,[event.id,userId])).rows[0].count:undefined;
+    return {
+      ...(changes.startsAt||changes.location?{changes}:{}),
+      ...(chat?{eventChat:chat}:{}),
+      ...(noticeCount===undefined?{}:{noticeCount}),
+    };
+  }
   async getEvent(id:string,actor:AuthenticatedUser):Promise<CalendarEventDetailDto>{
     const eventId=uuid(id);
     await syncLateClaimerCalendarInbox(this.db,actor.id);
@@ -728,7 +772,8 @@ export class CalendarService {
     return !!(await this.db.query(`SELECT 1 FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventVisibility()}`,[e.id,actor.id],client)).rows.length;
   }
   async rsvpEvent(id:string,userId:string,dto:CalendarEventRsvpDto):Promise<{success:boolean;myRsvp:string}>{
-    allowedFields(dto,['response','note','onBehalfOfPersonId']);
+    allowedFields(dto,['response','note','onBehalfOfPersonId','seenVersion']);
+    if(dto.seenVersion!==undefined&&!Number.isInteger(dto.seenVersion))throw new BadRequestException('Invalid event version');
     if(!['GOING','MAYBE','DECLINED'].includes(dto.response))throw new BadRequestException('Invalid RSVP');
     if(dto.note!==undefined)textField(dto.note,'RSVP note',1000);
     const onBehalf=dto.onBehalfOfPersonId===undefined?null:uuid(dto.onBehalfOfPersonId,'person').toLowerCase();
@@ -743,7 +788,10 @@ export class CalendarService {
         WHERE e.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`,[e.id,userId])).rows[0];
       if(!actorRow)throw new ForbiddenException('Active account required');
       if(!actorRow.can_view)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Cannot RSVP to an event you cannot view'});
-      if(e.lifecycle_state==='CANCELLED')throw new ConflictException('Event is cancelled');
+      if(e.lifecycle_state==='CANCELLED')throw new ConflictException({errorCode:'EVENT_CANCELLED',message:'Event is cancelled'});
+      if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
+      // The app says which edit the person was looking at; a reply to an old time or venue is not kept.
+      if(dto.seenVersion!==undefined&&dto.seenVersion!==e.version)throw new ConflictException({errorCode:'EVENT_CHANGED',message:'Event changed; look again before replying'});
       const actor={id:actorRow.id,person_id:actorRow.person_id};
       if(onBehalf){
         await this.assertProxyAllowed(e,actor,onBehalf,client);
@@ -920,6 +968,7 @@ export class CalendarService {
       startsAt:e.starts_at?new Date(e.starts_at).toISOString():null,reminderOffsets:e.reminder_offsets,version:e.version,lifecycleState:e.lifecycle_state,
       invitedUserIds:canManage?(await this.db.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL ORDER BY invited_user_id',[e.id],client)).rows.map(r=>r.invited_user_id).filter((v:any)=>v):undefined,
       rsvpProxies,
+      ...(e.lifecycle_state==='CANCELLED'&&e.provenance?.cancellationReason?{cancellationReason:e.provenance.cancellationReason}:{}),
       ...(myRsvpProxyBy?{myRsvpProxyBy,myRsvpProxyByName,myRsvpProxyByNameNepali,myRsvpProxyByNameEnglish}:{}),
       answerFor:proxySummary?.items??[],
       answerForTotal:proxySummary?.total??0,
@@ -927,6 +976,9 @@ export class CalendarService {
       rsvpCounts:counts,myRsvp:invitation?.rsvp_status,createdAt:e.created_at,updatedAt:e.updated_at};
   }
 }
+
+/** The calendar day in Nepal, for comparing whole days. */
+const nepalDay=(instant:Date)=>new Date(instant.getTime()+(5*60+45)*60_000).toISOString().slice(0,10);
 
 export function validateGregorianInstant(value:unknown):string{
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value))throw new BadRequestException('Gregorian event time requires an ISO timestamp with timezone');

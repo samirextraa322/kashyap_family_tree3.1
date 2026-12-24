@@ -197,6 +197,7 @@ List<NeedsReplyItem> buildNeedsReply({
   required List<PersonSummary> closeFamily,
   required bool nepali,
   Set<String> excludeEventIds = const {},
+  String? viewerId,
 }) {
   final familyById = {for (final p in closeFamily) p.id: p};
   final out = <NeedsReplyItem>[];
@@ -205,7 +206,10 @@ List<NeedsReplyItem> buildNeedsReply({
   for (final item in upcomingDates) {
     if (item.isBirthday || item.daysAway < 0 || item.isPrivate) continue;
     final rsvp = item.myRsvp;
-    if (!excludeEventIds.contains(item.id) &&
+    // The organizer is never asked to reply to their own event.
+    final own = viewerId != null && item.rawEvent?['createdByUserId'] == viewerId;
+    if (!own &&
+        !excludeEventIds.contains(item.id) &&
         (rsvp == null || rsvp == 'INVITED')) {
       out.add(
         NeedsReplyItem(
@@ -415,6 +419,7 @@ BuiltHomeFeed buildHomeFeed({
   required List<PersonSummary> closeFamily,
   required DateTime now,
   Set<String> excludeEventIds = const {},
+  String? viewerId,
 }) {
   final today = nepalTodayDate(now);
   final closeIds = {for (final p in closeFamily) p.id};
@@ -458,6 +463,10 @@ BuiltHomeFeed buildHomeFeed({
   for (final item in upcomingDates) {
     if (item.isBirthday || item.daysAway < 0 || item.isPrivate) continue;
     if (excludeEventIds.contains(item.id)) continue;
+    // The organizer is never asked to reply to their own event.
+    if (viewerId != null && item.rawEvent?['createdByUserId'] == viewerId) {
+      continue;
+    }
     final rsvp = item.myRsvp;
     if (rsvp != null && rsvp != 'INVITED') continue;
     final createdRaw = item.rawEvent?['createdAt'];

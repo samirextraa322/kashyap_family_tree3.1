@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/event_names.dart';
+import '../calendar_event_card.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
@@ -39,7 +41,7 @@ class EventSummary extends StatelessWidget {
               color: context.colors.softPeach,
               borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
-            AppIcon(AppGlyph.event, color: context.colors.accent),
+            Icon(Icons.event_busy_outlined, color: context.colors.accent),
             const SizedBox(width: 12),
             Expanded(
                 child: Text(
@@ -49,6 +51,13 @@ class EventSummary extends StatelessWidget {
                     style: theme.textTheme.titleMedium)),
           ]),
         ),
+        if (event['cancellationReason'] case final String reason
+            when reason.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(copy(ne: 'कारण: $reason', en: 'Reason: $reason'),
+              key: const ValueKey('detail-cancel-reason'),
+              style: theme.textTheme.titleMedium),
+        ],
         const SizedBox(height: 12),
       ],
       // The pill moves under a long title.
@@ -79,6 +88,25 @@ class EventSummary extends StatelessWidget {
         InfoLine(
             glyph: AppGlyph.pin,
             title: '${copy(ne: 'स्थान', en: 'Venue')}: $location'),
+      ],
+      if (!cancelled)
+        for (final changed in eventChangeLines(context, event)) ...[
+          const SizedBox(height: 8),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.update, size: 20, color: context.colors.marigoldInk),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Text(changed,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600))),
+          ]),
+        ],
+      if (personNameIn(event['invitedBy'] as Map?, context.usesNepali)
+          case final host?) ...[
+        const SizedBox(height: 10),
+        Text(invitedByText(context, host),
+            key: const ValueKey('detail-invited-by'),
+            style: theme.textTheme.bodyMedium),
       ],
     ]);
   }

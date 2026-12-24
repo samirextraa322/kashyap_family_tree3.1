@@ -39,7 +39,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.enterText(find.byKey(const ValueKey('calendar-title')), 'Fictional cancellation');
-    await tester.tap(find.widgetWithText(FilledButton, calendarLabels()['save']!));
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel the event'));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
     await tester.tap(find.byKey(const ValueKey('detail-menu')));
@@ -65,7 +65,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapEventAction(tester, calendarLabels()['cancel']!);
     await tester.enterText(find.byType(TextField), 'Fictional cancellation');
-    await tester.tap(find.text(calendarLabels()['save']!));
+    await tester.tap(find.text('Cancel the event'));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
     expect(find.text(calendarLabels()['cancelled']!), findsOneWidget);

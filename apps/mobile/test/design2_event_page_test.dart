@@ -109,7 +109,8 @@ void main() {
   testWidgets('an all-day event never shows a time', (tester) async {
     await _open(
         tester, _event({'isAllDay': true, 'startsAt': '2027-01-01T18:15:00Z'}));
-    expect(find.text('2 Jan 2027'), findsOneWidget);
+    // The BS day from the calendar table stands beside the AD one.
+    expect(find.textContaining('· 2 Jan 2027'), findsOneWidget);
     expect(find.textContaining('AM'), findsNothing);
   });
 
@@ -166,7 +167,7 @@ void main() {
     expect(
         (calls.single.arguments as Map)['text'],
         'Fictional gathering\n'
-        'Sat, 2 Jan 2027 · 10:00 AM · Nepal time\n'
+        '18 Poush 2083 BS · Sat, 2 Jan 2027 · 10:00 AM · Nepal time\n'
         'Venue: Fictional hall\n'
         'Reply in the Nepali Bansawali app');
   });

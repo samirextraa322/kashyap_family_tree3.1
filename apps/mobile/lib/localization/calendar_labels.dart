@@ -19,7 +19,7 @@ const _calendarLabelsNe = <String, String>{
   'titleLimit': 'शीर्षक १–२५५ अक्षरको हुनुपर्छ',
   'descriptionLimit': 'विवरण १०,००० अक्षरभन्दा लामो हुन सक्दैन',
   'locationLimit': 'स्थान २५५ अक्षरभन्दा लामो हुन सक्दैन',
-  'reasonLimit': 'रद्द गर्ने कारण ५–१,००० अक्षरको हुनुपर्छ',
+  'reasonLimit': 'कारण १,००० अक्षरभन्दा छोटो हुनुपर्छ',
   'editFailed': 'कार्यक्रम सुरक्षित गर्न सकिएन।',
   'reloadRequired':
       'मस्यौदा यहाँ राखिएको छ। हालको कार्यक्रम फेरि लोड गरेर समीक्षा गर्नुहोस्।',
@@ -58,7 +58,7 @@ const _calendarLabelsEn = <String, String>{
   'titleLimit': 'Title must contain 1–255 characters',
   'descriptionLimit': 'Details must not exceed 10,000 characters',
   'locationLimit': 'Venue must not exceed 255 characters',
-  'reasonLimit': 'Cancellation reason must contain 5–1,000 characters',
+  'reasonLimit': 'Keep the reason under 1,000 letters',
   'editFailed': 'Could not save this event.',
   'reloadRequired':
       'Draft retained here. Reload and review the current event before editing again.',

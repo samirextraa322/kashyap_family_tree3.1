@@ -727,6 +727,7 @@ void main() {
           {
             'id': 'e-3',
             'title': 'Tea',
+            'version': 4,
             'startsAt': '2026-12-28T04:15:00Z',
             'audienceScope': 'COMMUNITY',
             'lifecycleState': 'ACTIVE',
@@ -797,6 +798,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('feed-event-e-3')), findsNothing);
       expect(backend.rsvpCalls.single, contains('/calendar/events/e-3/rsvp'));
+      // E2: the server is told which edit the reply was made to.
+      expect(backend.rsvpCalls.single, contains('"seenVersion":4'));
     });
 
     testWidgets('pulling to refresh brings in a new family request', (tester) async {

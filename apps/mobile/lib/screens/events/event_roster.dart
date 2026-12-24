@@ -173,7 +173,7 @@ String rosterShareText(
       if (person.name == null) {
         unnamed++;
       } else {
-        out.write('${rosterNumber(context, ++line)}. ${person.name}\n');
+        out.write('${rosterNumber(context, ++line)}. ${person.displayNameFor(context)}\n');
       }
     }
     if (unnamed > 0) {

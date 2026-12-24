@@ -200,6 +200,9 @@ String proxyRsvpErrorMessage(BuildContext context, Object error) {
         en: 'This event was cancelled.',
       );
     }
+    if (error.errorCode == 'EVENT_OVER') {
+      return copy(ne: 'यो कार्यक्रम सकियो।', en: 'This event is over.');
+    }
     if (error.statusCode == 409) {
       return copy(
         ne: 'यो कार्यक्रम बदलियो। नयाँ विवरण देखाइएको छ।',
