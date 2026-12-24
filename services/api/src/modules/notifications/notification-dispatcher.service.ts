@@ -6,7 +6,7 @@ import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
-import { calendarPushResumeAt } from '../calendar/calendar-notification-time';
+import { calendarPushResumeAt, nptDateString } from '../calendar/calendar-notification-time';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, CALENDAR_CLOCK, birthdayNoticeStillValid, birthdaySendWindow,
   REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid } from '../calendar';
 import { communityNoticeEligibility } from '../community/community-notice-eligibility';
@@ -334,7 +334,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     } else if (isRemembranceAction(action)) {
       const recipients = await this.db.query(`SELECT u.id FROM shraddha_notice_recipients sr JOIN user_accounts u ON u.id=sr.user_id
         WHERE sr.outbox_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-          AND ${remembranceNoticeStillValid('sr.outbox_id', 'u.id')}`, [record.id]);
+          AND ${remembranceNoticeStillValid('sr.outbox_id', 'u.id', '$2::date')}`, [record.id, nptDateString(this.currentClock())]);
       recipientUserIds.push(...recipients.rows.map(r => r.id));
     } else if (action === BIRTHDAY_ACTION) {
       // R1-8: the roster was fixed at emission; revalidate living status, redaction and blocks at dispatch.
@@ -631,7 +631,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     }
     if (isRemembranceAction(payload.action)) {
       // Switched off, set back to living, moved or passed: nothing more is sent.
-      const valid = await this.db.query(`SELECT 1 WHERE ${remembranceNoticeStillValid('$1', '$2')}`, [payload.outboxId, userId]);
+      const valid = await this.db.query(`SELECT 1 WHERE ${remembranceNoticeStillValid('$1', '$2', '$3::date')}`,
+        [payload.outboxId, userId, nptDateString(this.currentClock(explicitNow))]);
       if (!valid.rows.length) return { status: 'SKIPPED', reason: 'Remembrance changed' };
       const resume = channel === 'PUSH' && !eligibilityOnly ? calendarPushResumeAt(this.currentClock(explicitNow)) : null;
       if (resume) throw new CalendarPushDeferred(resume);
