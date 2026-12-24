@@ -80,6 +80,8 @@ export interface CreateCalendarEventDto {
   startTime?: string;
   endTime?: string;
   invitedUserIds?: string[];
+  /** RELATED #3: when true, guests who answer Going may report 1..20 people from their house. Off by default. */
+  askPartySize?: boolean;
 }
 
 /** Full original payload verifies its fingerprint; key-only recovery exposes only an owned result ID. */
@@ -145,6 +147,10 @@ export interface CalendarEventDetailDto {
   answerFor?: CalendarRsvpProxyTargetDto[];
   answerForTotal?: number;
   rsvpProxies?: CalendarRsvpProxyDto[];
+  /** RELATED #3: whether the organizer asked guests who answer Going for a household headcount. */
+  askPartySize?: boolean;
+  /** RELATED #3: the caller's own household headcount (1..20 or null). Never exposes anyone else's number. */
+  myPartySize?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -182,6 +188,8 @@ export interface CalendarEventRsvpDto {
   onBehalfOfPersonId?: string;
   /** The event version on screen; a reply to an older one is refused. */
   seenVersion?: number;
+  /** RELATED #3: household headcount including the guest (1..20), or null to clear. Ignored/cleared when not Going. */
+  partySize?: number | null;
 }
 
 export type CalendarRosterResponseStatus = 'GOING' | 'MAYBE' | 'DECLINED' | 'INVITED';
@@ -205,6 +213,8 @@ export interface CalendarEventRosterPersonDto {
   canAnswerFor?: boolean;
   answeredByLabel: string | null;
   respondedAt: string | null;
+  /** RELATED #3: household headcount reported with a Going reply (1..20), organizer-only roster. */
+  partySize?: number | null;
 }
 
 export interface CalendarEventRosterGroupDto {
@@ -222,10 +232,17 @@ export interface CalendarEventRosterCountsDto {
   notGoing: number;
   awaiting: number;
   total: number;
+  /** RELATED #3: sum of reported household headcounts across Going replies. */
+  peopleComing?: number;
+  /** RELATED #3: number of Going replies that included a household headcount. */
+  partyReplies?: number;
+  /** RELATED #3: true when two Going replies with a headcount share a household (spouse, parent/child, or proxy). */
+  possibleDoubleCount?: boolean;
 }
 
 export interface CalendarEventRosterDto {
   eventId: string;
+  askPartySize?: boolean;
   counts: CalendarEventRosterCountsDto;
   groups: CalendarEventRosterGroupDto[];
   people: CalendarEventRosterPersonDto[];

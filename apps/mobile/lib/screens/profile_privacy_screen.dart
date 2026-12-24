@@ -80,13 +80,13 @@ String _meaning(BuildContext context, String field, _Visibility scope) {
   if (field == 'contactVisibility') {
     if (scope == _Visibility.public) {
       return copy(
-          ne: 'तपाईंले आफ्नो पोस्टमा नम्बर साझा गर्न रोज्दा त्यो पोस्टमा तपाईंको नाम देख्ने सबैले देख्छन्।',
-          en: 'Seen on a post of yours where you choose to share it, by everyone who sees your name there.');
+          ne: 'तपाईंको पृष्ठ खोल्ने सबै सदस्यले तपाईंलाई फोन गर्न सक्छन्। नम्बर साझा गरेको पोस्टमा पनि देखिन्छ।',
+          en: 'Every member who opens your page can call you. It also shows on a post where you share it.');
     }
     return scope == _Visibility.community
         ? copy(
-            ne: 'तपाईंले आफ्नो पोस्टमा नम्बर साझा गर्न रोज्दा मात्र नातेदारले देख्छन्।',
-            en: 'Relatives see it only on a post of yours where you choose to share your number.',
+            ne: 'नातेदारले तपाईंको पृष्ठबाट फोन गर्न सक्छन्। नम्बर साझा गरेको पोस्टमा पनि देख्छन्।',
+            en: 'Relatives can call you from your page. They also see it on a post where you share it.',
           )
         : copy(
             ne: 'अरू सदस्यले तपाईंको नम्बर देख्दैनन्, तपाईंका पोस्टमा पनि देखिँदैन।',

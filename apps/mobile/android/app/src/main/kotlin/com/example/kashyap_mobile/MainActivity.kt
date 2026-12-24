@@ -350,6 +350,29 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/dialer").setMethodCallHandler { call, result ->
+            if (call.method == "dial") {
+                val raw = call.argument<String>("number")?.trim().orEmpty()
+                if (!Regex("^\\+?[0-9]{3,20}$").matches(raw)) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$raw"))
+                    if (dialIntent.resolveActivity(packageManager) == null) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    startActivity(dialIntent)
+                    result.success(true)
+                } catch (_: Exception) {
+                    // Never log the phone number.
+                    result.success(false)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/oem_battery").setMethodCallHandler { call, result ->
             when (call.method) {
                 "getDeviceBrand" -> result.success(mapOf(

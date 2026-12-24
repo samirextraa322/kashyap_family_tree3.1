@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/event_party_size.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/person_avatar.dart';
 import '../calendar_event_card.dart';
@@ -196,6 +197,10 @@ class _EventRosterScreenState extends State<EventRosterScreen>
           ],
         ),
       ),
+      if (person.group == RosterGroup.going && person.partySize != null) ...[
+        const SizedBox(width: 8),
+        EventPartyCountChip(count: person.partySize!),
+      ],
     ]);
     if (!canAnswer) {
       return MergeSemantics(
@@ -264,6 +269,14 @@ class _EventRosterScreenState extends State<EventRosterScreen>
       const SizedBox(height: 8),
       RosterHeadCount(
           going: roster.of(RosterGroup.going).length, over: over),
+      if (roster.showsPartyCounts) ...[
+        const SizedBox(height: 8),
+        EventPartyTotalBanner(
+          peopleComing: roster.peopleComing,
+          partyReplies: roster.partyReplies,
+          possibleDoubleCount: roster.possibleDoubleCount,
+        ),
+      ],
       if (roster.total == 0) ...[
         const SizedBox(height: 24),
         Text(

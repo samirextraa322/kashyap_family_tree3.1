@@ -90,6 +90,8 @@ export interface PersonDetailDto extends PersonSummaryDto {
   canonicalPersonId?: string; // Populated if this ID was merged
   /** Whether distant relatives see the name. Only for those who may edit the record, and only without an account. */
   showInFamilyLine?: boolean;
+  /** Verified account phone number; omitted unless the viewer may see it and the person is a living adult (not a protected child). */
+  contactPhone?: string;
 }
 
 export interface TreeNodeDto {
@@ -578,3 +580,22 @@ export interface GotraToCheckDto {
 
 /** Living grown-ups in the tree without an account, within the admin's branches. */
 export type NotJoinedDto = GotraToCheckDto;
+
+/**
+ * RELATED #1: short neutral relation summary from the signed-in member's Person to another Person.
+ * - `self`: the target is the viewer's own Person.
+ * - `relative`: a confirmed path exists, but at least one intermediate Person is hidden; never reveals steps or count.
+ * - `steps`: all intermediate Persons and the target are visible; neutral parent/child/spouse steps only.
+ */
+export type KinshipRelationSummaryDto =
+  | { kind: 'self' }
+  | { kind: 'relative' }
+  | { kind: 'steps'; steps: KinshipPathStepKind[] };
+
+export interface KinshipRelationsRequestDto {
+  personIds: string[];
+}
+
+export interface KinshipRelationsResponseDto {
+  relations: Record<string, KinshipRelationSummaryDto>;
+}

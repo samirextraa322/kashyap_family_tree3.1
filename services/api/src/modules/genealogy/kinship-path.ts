@@ -4,6 +4,9 @@ import type { KinshipPathStepKind } from '@kashyap/contracts';
 export const KINSHIP_PATH_MAX_DEPTH = 12;
 export const KINSHIP_PATH_MAX_NODES = 5000;
 export const KINSHIP_PATH_MAX_ALTERNATES = 3;
+/** Tighter bounds for batch relation summaries on search results and person sheets (RELATED #1). */
+export const RELATION_SUMMARY_MAX_DEPTH = 6;
+export const RELATION_SUMMARY_MAX_TARGETS = 50;
 /** Alternates may be up to this many hops longer than the shortest path. */
 const ALTERNATE_EXTRA_HOPS = 2;
 /** Hard cap on partial paths examined while enumerating alternates, so a dense graph cannot run away. */
@@ -114,4 +117,60 @@ export function findKinshipPaths(
   if (!canonical) return null;
   const alternates = found.filter((p) => p !== canonical).slice(0, maxAlternates);
   return { canonical, alternates };
+}
+
+/**
+ * Single-pass deterministic shortest paths from `origin` to many `targets` over already-filtered verified edges.
+ * Matches `findKinshipPaths` canonical ordering (fewest hops; ties broken by kind parent < child < spouse, then id).
+ */
+export function findShortestPathsFromOrigin(
+  edges: readonly PathEdge[],
+  origin: string,
+  targets: readonly string[],
+  opts: { maxDepth?: number; maxNodes?: number } = {},
+): Map<string, RawPath> {
+  const maxDepth = opts.maxDepth ?? RELATION_SUMMARY_MAX_DEPTH;
+  const maxNodes = opts.maxNodes ?? KINSHIP_PATH_MAX_NODES;
+  const targetSet = new Set(targets);
+  const results = new Map<string, RawPath>();
+  if (targetSet.has(origin)) {
+    results.set(origin, { nodes: [origin], steps: [] });
+    targetSet.delete(origin);
+  }
+  if (targetSet.size === 0) return results;
+
+  const adjacency = buildAdjacency(edges);
+  const best = new Map<string, RawPath>([[origin, { nodes: [origin], steps: [] }]]);
+  let frontier = [origin];
+
+  for (let depth = 1; depth <= maxDepth && frontier.length > 0 && targetSet.size > 0; depth++) {
+    const nextCandidates = new Map<string, RawPath>();
+    for (const id of frontier) {
+      const prefix = best.get(id)!;
+      for (const { to, kind } of adjacency.get(id) ?? []) {
+        if (best.has(to)) continue;
+        const candidate: RawPath = { nodes: [...prefix.nodes, to], steps: [...prefix.steps, kind] };
+        const existing = nextCandidates.get(to);
+        if (!existing || compare(candidate, existing) < 0) {
+          nextCandidates.set(to, candidate);
+        }
+      }
+    }
+    if (nextCandidates.size === 0) break;
+    const orderedIds = [...nextCandidates.keys()].sort();
+    const nextFrontier: string[] = [];
+    for (const id of orderedIds) {
+      if (best.size >= maxNodes) break;
+      const chosen = nextCandidates.get(id)!;
+      best.set(id, chosen);
+      nextFrontier.push(id);
+      if (targetSet.has(id)) {
+        results.set(id, chosen);
+        targetSet.delete(id);
+      }
+    }
+    frontier = nextFrontier;
+  }
+
+  return results;
 }

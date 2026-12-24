@@ -7,8 +7,10 @@ import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_relative.dart';
+import '../widgets/call_person_button.dart';
 import '../widgets/invite_relative.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/relation_line.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/look/arch_frame.dart';
 import '../widgets/look/look_parts.dart';
@@ -514,6 +516,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 ?.copyWith(color: context.colors.muted),
           ),
         ],
+        // Further away than the page itself can tell.
+        if (relation == null && !_isSelf(p) && _api.authToken != null)
+          AsyncRelationLine(
+            api: _api,
+            personId: p.id,
+            textAlign: TextAlign.center,
+            padding: const EdgeInsets.only(top: 4),
+          ),
         if (deceased) ...[
           const SizedBox(height: 8),
           SoftPill(copy(ne: 'स्मृतिमा', en: 'In loving memory'),
@@ -558,6 +568,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           label: Text(copy(ne: 'सन्देश', en: 'Message')),
         ),
         gap,
+        if (p.contactPhone != null && !p.isMinorProtected) ...[
+          CallPersonButton(phone: p.contactPhone),
+          gap,
+        ],
       ],
       if (isDeceased) ...[
         OutlinedButton.icon(

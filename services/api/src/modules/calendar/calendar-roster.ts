@@ -22,6 +22,7 @@ export interface CalendarRosterRow {
   answeredByMe?: boolean;
   canAnswerFor?: boolean;
   respondedAt: Date | string | null;
+  partySize?: number | null;
 }
 
 const GROUP_DEFINITIONS: ReadonlyArray<{
@@ -73,11 +74,52 @@ function parseRespondedAt(value: Date | string | null): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+/**
+ * RELATED #3: returns true when two or more Going replies with a household headcount
+ * could double-count someone (same verified current spouse, verified parent-child link,
+ * or proxy/relative link, and at least one of the pair reported more than 1 person).
+ */
+export function detectPossibleDoubleCount(
+  rows: ReadonlyArray<Pick<CalendarRosterRow, 'personId' | 'userId' | 'proxyBy' | 'response' | 'partySize'>>,
+  sharedHousePairs: ReadonlyArray<readonly [string, string]> = [],
+): boolean {
+  const counted = rows.filter(
+    (r) =>
+      normalizeRosterResponse(r.response) === 'GOING' &&
+      typeof r.partySize === 'number' &&
+      Number.isInteger(r.partySize) &&
+      r.partySize >= 1 &&
+      r.partySize <= 20,
+  );
+  if (counted.length < 2) return false;
+
+  const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const houseSet = new Set(sharedHousePairs.map(([a, b]) => pairKey(a.toLowerCase(), b.toLowerCase())));
+
+  for (let i = 0; i < counted.length; i++) {
+    for (let j = i + 1; j < counted.length; j++) {
+      const a = counted[i];
+      const b = counted[j];
+      if ((a.partySize ?? 0) <= 1 && (b.partySize ?? 0) <= 1) continue;
+      if (a.proxyBy && b.proxyBy && a.proxyBy === b.proxyBy) return true;
+      if (a.proxyBy && b.userId && a.proxyBy === b.userId) return true;
+      if (b.proxyBy && a.userId && b.proxyBy === a.userId) return true;
+      if (a.personId && b.personId && houseSet.has(pairKey(a.personId.toLowerCase(), b.personId.toLowerCase()))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Groups individual RSVP rows into Going, Maybe, Not going, and Awaiting with counts. */
 export function buildCalendarEventRoster(
   eventId: string,
   rows: ReadonlyArray<CalendarRosterRow>,
+  opts?: { askPartySize?: boolean; possibleDoubleCount?: boolean },
 ): CalendarEventRosterDto {
+  const hasAnyPartySize = rows.some((r) => typeof r.partySize === 'number' && r.partySize >= 1 && r.partySize <= 20);
+  const includePartySize = Boolean(opts?.askPartySize) || hasAnyPartySize;
   const grouped: Record<
     CalendarRosterResponseStatus,
     Array<{ entry: CalendarEventRosterPersonDto; sortId: string }>
@@ -88,11 +130,26 @@ export function buildCalendarEventRoster(
     INVITED: [],
   };
 
+  let peopleComing = 0;
+  let partyReplies = 0;
+
   for (const row of rows) {
     const response = normalizeRosterResponse(row.response);
     const hasApp = Boolean(row.hasApp);
     const proxyBy = row.proxyBy ?? null;
     const proxyByName = proxyBy ? normalizeRosterDisplayName(row.proxyByName) : null;
+    const validPartySize =
+      response === 'GOING' &&
+      typeof row.partySize === 'number' &&
+      Number.isInteger(row.partySize) &&
+      row.partySize >= 1 &&
+      row.partySize <= 20
+        ? row.partySize
+        : null;
+    if (validPartySize !== null) {
+      peopleComing += validPartySize;
+      partyReplies += 1;
+    }
     const entry: CalendarEventRosterPersonDto = {
       personId: row.personId ?? null,
       userId: hasApp ? (row.userId ?? null) : null,
@@ -111,6 +168,7 @@ export function buildCalendarEventRoster(
       ...(row.canAnswerFor !== undefined ? { canAnswerFor: row.canAnswerFor } : {}),
       answeredByLabel: formatAnsweredByLabel(proxyBy, proxyByName),
       respondedAt: parseRespondedAt(row.respondedAt),
+      ...(includePartySize ? { partySize: validPartySize } : {}),
     };
     const sortId = `${entry.personId ?? ''}:${entry.userId ?? ''}:${row.invitationId ?? ''}`;
     grouped[response].push({ entry, sortId });
@@ -141,6 +199,7 @@ export function buildCalendarEventRoster(
 
   return {
     eventId,
+    ...(includePartySize ? { askPartySize: Boolean(opts?.askPartySize) } : {}),
     counts: {
       going,
       maybe,
@@ -148,6 +207,13 @@ export function buildCalendarEventRoster(
       notGoing: declined,
       awaiting,
       total: going + maybe + declined + awaiting,
+      ...(includePartySize
+        ? {
+            peopleComing,
+            partyReplies,
+            possibleDoubleCount: Boolean(opts?.possibleDoubleCount),
+          }
+        : {}),
     },
     groups,
     people: groups.flatMap((group) => group.people),

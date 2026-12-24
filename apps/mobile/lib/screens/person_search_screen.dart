@@ -4,6 +4,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/relation_line.dart';
 import 'family_events_screen.dart';
 import 'home_dashboard.dart';
 import 'link_request_create_screen.dart';
@@ -64,6 +65,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   final TextEditingController _searchController = TextEditingController();
   List<PersonSummary> _results = [];
   List<PersonSummary> _directory = [];
+  Map<String, RelationSummary> _relations = const {};
   PersonSummary? _selectedPerson;
   bool _isLoading = false;
   String? _error;
@@ -230,6 +232,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         _isLoading = false;
         _error = null;
         _results = [];
+        _relations = const {};
       });
       return;
     }
@@ -247,11 +250,23 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       }
       setState(() {
         _results = items;
+        _relations = const {};
         if (normalized.isEmpty) _directory = items;
         if (!_results.any((p) => p.id == _selectedPerson?.id)) {
           _selectedPerson = null;
         }
       });
+      if (items.isNotEmpty && widget.apiService.authToken != null) {
+        final fetched = await fetchRelationSummaries(
+          widget.apiService,
+          items.map((p) => p.id),
+        );
+        if (mounted &&
+            version == _searchVersion &&
+            session == widget.apiService.pushSessionGeneration) {
+          setState(() => _relations = fetched);
+        }
+      }
     } catch (_) {
       if (!mounted ||
           version != _searchVersion ||
@@ -716,6 +731,15 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (_relations[person.id] case final relation?)
+                            RelationLine(
+                              key: ValueKey('search-relation-${person.id}'),
+                              summary: relation,
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: context.colors.muted,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                            ),
                           if (person.secondaryName(usesNepali)
                               case final other?)
                             Text(other,

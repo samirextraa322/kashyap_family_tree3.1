@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
+import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/nepal_day.dart';
@@ -296,6 +297,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     var community = false;
     DateTime? selected;
     var reminder = false;
+    var askPartySize = false;
     var busy = false;
     var submitted = false;
     var moreOpen = false;
@@ -751,6 +753,20 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                         update(() => reminder = value ?? false);
                                       }
                                     }),
+                          if (!privateEvent)
+                            EventPartySizeToggle(
+                              value: askPartySize,
+                              onChanged: busy || submitted
+                                  ? null
+                                  : (value) {
+                                      if (dialogContext.mounted &&
+                                          checkCalendarSession() &&
+                                          !busy &&
+                                          !submitted) {
+                                        update(() => askPartySize = value);
+                                      }
+                                    },
+                            ),
                           ],
                           if (error != null)
                             Text(error!,
@@ -889,6 +905,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                                   .toIso8601String(),
                                           'reminderOffsets':
                                               reminder ? [60] : <int>[],
+                                          if (!privateEvent)
+                                            'askPartySize': askPartySize,
                                         });
                                         if (!checkCalendarSession()) return;
                                         await _rememberAudience(
@@ -966,6 +984,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     final canReschedule = ordinary && event['startsAt'] != null && event['recurrenceRuleId'] == null;
     final start = TextEditingController(text: canReschedule ? nepalWallClock(DateTime.parse(event['startsAt'] as String)).toIso8601String().substring(0,16).replaceFirst('T', ' ') : '');
     var timeChanged = false;
+    var askPartySize = event['askPartySize'] == true;
     var busy = false, needsReload = false;
     var moreOpen = description.text.isNotEmpty;
     String? error, titleError, descriptionError, locationError, startError;
@@ -1057,6 +1076,13 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             const SizedBox(height: 8),
             KeyedSubtree(key: descriptionField, child: TextField(key: const ValueKey('calendar-description'), controller: description, enabled: !busy, minLines: 2, maxLines: 4,
               decoration: InputDecoration(labelText: labels['description'], errorText: descriptionError, errorMaxLines: 3, border: const OutlineInputBorder()))),
+            if (event['audienceScope'] != 'PRIVATE')
+              EventPartySizeToggle(
+                value: askPartySize,
+                onChanged: busy || needsReload
+                    ? null
+                    : (value) => update(() => askPartySize = value),
+              ),
             ],
           ],
           if(error != null) Text(error!, key: const ValueKey('calendar-edit-failure'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -1091,6 +1117,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 data: {'version': event['version'],
                   if (!cancel || title.text.trim().isNotEmpty) (cancel ? 'reason' : 'title'): title.text.trim(),
                   if(ordinary) 'description': description.text.trim(), if(ordinary) 'location': location.text.trim(),
+                  if(ordinary && event['audienceScope'] != 'PRIVATE') 'askPartySize': askPartySize,
                   if(updatedStart != null) 'startsAt': updatedStart});
               if(!checkCalendarSession()) return;
               if(dialogContext.mounted) Navigator.pop(dialogContext);

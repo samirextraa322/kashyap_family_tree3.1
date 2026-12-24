@@ -953,7 +953,7 @@ export class GenealogyService {
 
       const activeId = person.id;
 
-      const [names, parentLinks, childLinks, spouseLinks, branchRes] = await Promise.all([
+      const [names, parentLinks, childLinks, spouseLinks, branchRes, phoneRes] = await Promise.all([
         this.personRepo!.findNamesByPersonId(activeId),
         this.linkRepo!.getParentsByChildId(activeId),
         this.linkRepo!.getChildrenByParentId(activeId),
@@ -961,7 +961,27 @@ export class GenealogyService {
         person.branch_id
           ? this.db!.query('SELECT name_nepali, name_english FROM branches WHERE id = $1', [person.branch_id])
           : Promise.resolve({ rows: [] }),
+        viewer?.userId &&
+        person.claimed_user_id &&
+        person.living_status === 'LIVING' &&
+        !person.is_archived &&
+        !person.is_minor_protected &&
+        this.privacyEngine
+          ? this.db!.query<{ phone_number: string; contact_visibility: string | null }>(
+              `SELECT u.phone_number, u.privacy_settings->>'contactVisibility' AS contact_visibility
+                 FROM user_accounts u
+                WHERE u.id = $1
+                  AND u.is_active = TRUE
+                  AND u.is_suspended = FALSE
+                  AND u.deleted_at IS NULL
+                  AND u.is_phone_verified = TRUE
+                  AND u.phone_number IS NOT NULL
+                  AND BTRIM(u.phone_number) <> ''`,
+              [person.claimed_user_id],
+            )
+          : Promise.resolve({ rows: [] }),
       ]);
+      const phoneRow = phoneRes.rows[0];
 
       const primaryNameNe = names.find((n) => n.language === 'ne' && n.is_primary)?.full_name
         || names.find((n) => n.language === 'ne')?.full_name
@@ -1040,6 +1060,7 @@ export class GenealogyService {
         isMinorProtected: person.is_minor_protected,
         showInFamilyLine: Boolean(person.show_in_family_line),
         canonicalPersonId: canonicalRes.wasRedirected ? canonicalRes.canonicalId : undefined,
+        ...(phoneRow?.phone_number ? { contactPhone: phoneRow.phone_number } : {}),
         names: names.map((n) => ({
           language: n.language,
           firstName: n.first_name,
@@ -1059,7 +1080,15 @@ export class GenealogyService {
         children: childSummaries.filter((c) => c.person !== null),
       };
 
-      const result = this.privacyEngine ? this.privacyEngine.filterPersonDetail(detail, viewer) : detail;
+      const result = this.privacyEngine
+        ? this.privacyEngine.filterPersonDetail(detail, viewer, {
+            accountContactVisibility: phoneRow?.contact_visibility ?? undefined,
+          })
+        : (() => {
+            const safe = { ...detail };
+            delete safe.contactPhone;
+            return safe;
+          })();
       await this.personPhotos?.addPhotoVersions(
         [result, ...[...result.parents, ...result.spouses, ...result.children].map((link) => link.person)],
         viewer,
