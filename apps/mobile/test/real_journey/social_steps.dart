@@ -190,8 +190,8 @@ Future<void> eventSteps() async {
     for (final guest in family) {
       final list = await _events(guest);
       final found = list.where((e) => e['id'] == eventId);
-      // ignore: avoid_print
       if (guest == sita) {
+        // ignore: avoid_print
         print('NOTE cancelled event in the list: '
             '${found.map((e) => e['status']).toList()}');
       }
