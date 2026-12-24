@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
@@ -56,6 +57,27 @@ Future<void> loadHeritageFonts() async {
 }
 
 void main() {
+  testWidgets('a name in the bottom bar stays on one line at large text',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.theme,
+        home: Scaffold(
+            bottomNavigationBar: HeritageNavigation(
+                selected: AppTab.community, onSelect: (_) {}))));
+    await tester.pumpAndSettle();
+    final names = [
+      for (final name in ['Home', 'Community'])
+        tester.getSize(find.text(name)).height
+    ];
+    expect(names.last, names.first);
+  });
+
   setUpAll(loadHeritageFonts);
   testWidgets('heritage sign-in fits narrow screens and enlarged text',
       (tester) async {

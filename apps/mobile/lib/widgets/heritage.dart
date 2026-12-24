@@ -208,6 +208,33 @@ class HeritageNavigation extends StatelessWidget {
     // NavigationBar needs two destinations; hiding all but one hides the bar.
     if (shown.length < 2) return const SizedBox.shrink();
     final position = shown.indexWhere((entry) => entry.tab == selected);
+    return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: _largest(context, shown),
+        child: Builder(builder: (context) => _bar(context, shown, position)));
+  }
+
+  /// Names grow with the phone's text until the longest fills its place; a
+  /// name is never broken over two lines.
+  static double _largest(BuildContext context, List<AppTabConfig> shown) {
+    final style = NavigationBarTheme.of(context)
+        .labelTextStyle
+        ?.resolve(const {WidgetState.selected});
+    var widest = 1.0;
+    for (final entry in shown) {
+      final label = TextPainter(
+          text: TextSpan(
+              text: context.launchText(ne: entry.labelNe, en: entry.labelEn),
+              style: style),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      if (label.width > widest) widest = label.width;
+      label.dispose();
+    }
+    final place = MediaQuery.sizeOf(context).width / shown.length - 4;
+    return (place / widest).clamp(1.0, 1.3);
+  }
+
+  Widget _bar(BuildContext context, List<AppTabConfig> shown, int position) {
     return Container(
         decoration: BoxDecoration(
             border: Border(top: BorderSide(color: context.colors.outline))),

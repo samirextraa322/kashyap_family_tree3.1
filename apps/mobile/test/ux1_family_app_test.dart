@@ -744,8 +744,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('View profile'), findsOneWidget);
       expect(find.text('Show the tree from here'), findsOneWidget);
-      expect(find.text('Show ancestors'), findsOneWidget);
-      expect(find.text('Show descendants'), findsOneWidget);
+      expect(find.text('Show parents and before'), findsOneWidget);
+      expect(find.text('Show children and after'), findsOneWidget);
     });
 
     testWidgets('Tree tab centres on signed-in linked person', (tester) async {
