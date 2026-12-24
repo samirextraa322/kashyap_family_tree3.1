@@ -129,9 +129,34 @@ Future<void> until(WidgetTester tester, Finder finder, {bool Function()? ready})
   while ((finder.evaluate().isEmpty || (ready != null && !ready())) && DateTime.now().isBefore(deadline)) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+  if (finder.evaluate().isEmpty) {
+    // This suite only ever holds fictional data; one-time codes are masked.
+    final shown = find.byType(Text).evaluate()
+        .map((element) => (element.widget as Text).data ?? '')
+        .where((text) => text.isNotEmpty).take(30).join(' | ')
+        .replaceAll(RegExp(r'[0-9]{6,}'), '[digits]');
+    debugPrint('[DEVICE STALL] waiting for $finder; screen shows: $shown');
+  }
   expect(finder, findsWidgets);
   if (ready != null) { expect(ready(), isTrue, reason: 'The action must be enabled before interaction'); }
   await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+}
+
+// The emulator can close, reopen and close the keyboard again after focus is
+// lost, which moves the target under the tap. Wait until it stays closed.
+Future<void> _keyboardGone(WidgetTester tester) async {
+  var closedFrames = 0;
+  for (var frame = 0; frame < 50 && closedFrames < 4; frame++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (tester.view.viewInsets.bottom == 0) {
+      closedFrames++;
+      continue;
+    }
+    closedFrames = 0;
+    if (frame % 10 == 9) {
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+    }
+  }
 }
 
 Future<void> press(WidgetTester tester, Finder finder) async {
@@ -139,6 +164,7 @@ Future<void> press(WidgetTester tester, Finder finder) async {
   // Recalculate the scroll after each rendered frame until the actual hit test succeeds.
   FocusManager.instance.primaryFocus?.unfocus();
   await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  await _keyboardGone(tester);
   for (var attempt = 0; attempt < 30; attempt++) {
     await tester.pump(const Duration(milliseconds: 150));
     // A pending refresh can temporarily replace the form with its loading view.
