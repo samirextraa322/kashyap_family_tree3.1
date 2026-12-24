@@ -37,6 +37,13 @@ function linkRequestInboxMessage(action: string): string {
   }
 }
 
+/** Says what kind of message arrived, never what it says. */
+export function chatNoticeMessage(newValue?: Record<string, unknown> | null): string {
+  return newValue?.voice === true
+    ? 'नयाँ आवाज सन्देश आएको छ। (You have a new voice message)'
+    : 'नयाँ निजी सन्देश आएको छ। (You have a new private message)';
+}
+
 /** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
 export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
   const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
@@ -61,7 +68,7 @@ export class NotificationInboxService {
     if (action === BIRTHDAY_ACTION) return { category: 'BIRTHDAY', destination: destinations.BIRTHDAY, message: BIRTHDAY_MESSAGE };
     if (action === 'CHAT_MESSAGE_CREATED') return {
       category: 'CHAT', destination: destinations.CHAT,
-      message: 'नयाँ निजी सन्देश आएको छ। (You have a new private message)',
+      message: chatNoticeMessage(newValue),
     };
     if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER'].includes(action)) return {
       category: 'EVENT', destination: destinations.EVENT,

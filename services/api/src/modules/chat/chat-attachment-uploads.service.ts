@@ -11,12 +11,12 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 import { AuthenticatedUser } from '../auth';
 import { ChatService } from './chat.service';
 import { MalwareScannerService, ScanResultStatus } from './chat-attachments.service';
-import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MIME_TYPES, matchesMagicBytes } from './chat-attachment-rules';
+import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MIME_TYPES, CHAT_AUDIO_MAX_BYTES, CHAT_AUDIO_MIME_TYPE, CHAT_VOICE_MAX_SECONDS, matchesMagicBytes } from './chat-attachment-rules';
 
 const UPLOAD_TTL_SECONDS = 900;
 const DOWNLOAD_TTL_SECONDS = 300;
 const ATTACH_WINDOW_HOURS = 24;
-const EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+const EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf', 'audio/mp4': 'm4a' };
 
 interface IntentRow { id: string; conversation_id: string; user_id: string; mime_type: string; declared_byte_size: number; state: string; asset_id: string | null; expires_at: Date; created_at: Date }
 
@@ -50,20 +50,24 @@ export class ChatAttachmentUploadsService {
   /** Step 1: the sender asks to upload one file to a conversation they can post in. */
   async createIntent(conversationId: string, user: AuthenticatedUser, body: unknown) {
     const input = (body ?? {}) as Record<string, unknown>;
-    allowedFields(input, ['mimeType', 'byteSize']);
+    allowedFields(input, ['mimeType', 'byteSize', 'durationSeconds']);
     if (typeof input.mimeType !== 'string' || !(CHAT_ATTACHMENT_MIME_TYPES as readonly string[]).includes(input.mimeType)) throw new BadRequestException('Choose PNG, JPEG, WebP or PDF');
-    if (typeof input.byteSize !== 'number' || !Number.isInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > CHAT_ATTACHMENT_MAX_BYTES) throw new BadRequestException('Attachments must be between 1 byte and 5 MiB');
+    const isAudio = input.mimeType === CHAT_AUDIO_MIME_TYPE;
+    const maxBytes = isAudio ? CHAT_AUDIO_MAX_BYTES : CHAT_ATTACHMENT_MAX_BYTES;
+    if (typeof input.byteSize !== 'number' || !Number.isInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > maxBytes) throw new BadRequestException(`Attachments must be between 1 byte and ${maxBytes / (1024 * 1024)} MiB`);
+    const duration = input.durationSeconds;
+    if (duration !== undefined && (!isAudio || typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1 || duration > CHAT_VOICE_MAX_SECONDS)) throw new BadRequestException('A voice message can be 1 second to 5 minutes long');
     const mimeType = input.mimeType, byteSize = input.byteSize;
     const expiresAt = new Date(Date.now() + UPLOAD_TTL_SECONDS * 1000);
     const intent = await this.db.transaction(async client => {
       await this.chat.assertCanPost(uuid(conversationId, 'conversation'), user, client);
-      return (await client.query<{ id: string }>(`INSERT INTO chat_attachment_uploads(conversation_id,user_id,mime_type,declared_byte_size,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING id`,
-        [conversationId, user.id, mimeType, byteSize, expiresAt])).rows[0];
+      return (await client.query<{ id: string }>(`INSERT INTO chat_attachment_uploads(conversation_id,user_id,mime_type,declared_byte_size,expires_at,duration_seconds) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [conversationId, user.id, mimeType, byteSize, expiresAt, duration ?? null])).rows[0];
     });
     const expires = Math.floor(expiresAt.getTime() / 1000);
     const signature = this.sign('chat-upload', [intent.id, user.id, mimeType, String(byteSize)], expires);
     return {
-      intentId: intent.id, maxBytes: CHAT_ATTACHMENT_MAX_BYTES, expiresAt: expiresAt.toISOString(),
+      intentId: intent.id, maxBytes, expiresAt: expiresAt.toISOString(),
       upload: { method: 'PUT', url: `/api/v1/chat/attachment-uploads/${intent.id}?expires=${expires}&sig=${signature}`, headers: { 'Content-Type': mimeType } },
     };
   }
@@ -133,20 +137,23 @@ export class ChatAttachmentUploadsService {
     let linked = false;
     const result = await this.db.transaction(async client => {
       await this.chat.assertCanPost(conversationId, user, client);
-      const intent = (await client.query<IntentRow & { quarantine_status: string | null; retention_status: string | null; bucket: string | null }>(
-        `SELECT u.*,a.quarantine_status,a.retention_status,a.bucket FROM chat_attachment_uploads u LEFT JOIN media_assets a ON a.id=u.asset_id
+      const intent = (await client.query<IntentRow & { quarantine_status: string | null; retention_status: string | null; bucket: string | null; sha256_checksum: string | null }>(
+        `SELECT u.*,a.quarantine_status,a.retention_status,a.bucket,a.sha256_checksum FROM chat_attachment_uploads u LEFT JOIN media_assets a ON a.id=u.asset_id
          WHERE u.id=$1 AND u.user_id=$2 AND u.conversation_id=$3 FOR UPDATE OF u`, [intentId, user.id, conversationId])).rows[0];
       if (!intent) throw new NotFoundException('Attachment not available');
-      const prior = (await client.query<{ id: string; message_text: string; asset_id: string | null }>(
-        `SELECT m.id,m.message_text,l.asset_id FROM chat_messages m LEFT JOIN chat_message_attachments l ON l.message_id=m.id
+      const prior = (await client.query<{ id: string; message_text: string; asset_id: string | null; sha256_checksum: string | null }>(
+        `SELECT m.id,m.message_text,l.asset_id,a.sha256_checksum FROM chat_messages m LEFT JOIN chat_message_attachments l ON l.message_id=m.id
+         LEFT JOIN media_assets a ON a.id=l.asset_id
          WHERE m.conversation_id=$1 AND m.sender_id=$2 AND m.client_message_id=$3`, [conversationId, user.id, clientMessageId])).rows[0];
       if (prior) {
-        if (prior.message_text !== content || prior.asset_id !== intent.asset_id) throw new ConflictException('An attachment retry must keep the original content and file');
+        // A client that lost the reply uploads the same file again under a new intent: that is the same message.
+        const sameFile = prior.asset_id === intent.asset_id || (prior.sha256_checksum !== null && prior.sha256_checksum === intent.sha256_checksum);
+        if (prior.message_text !== content || !sameFile) throw new ConflictException('An attachment retry must keep the original content and file');
         return { id: prior.id, alreadySent: true };
       }
       if (intent.state !== 'UPLOADED' || !intent.asset_id || intent.bucket !== 'private-chat' || intent.quarantine_status !== 'CLEAN' || intent.retention_status !== 'ACTIVE'
         || intent.created_at.getTime() + ATTACH_WINDOW_HOURS * 3600_000 < Date.now()) throw new ConflictException('Attachment is not ready to send');
-      const message = await this.chat.send(conversationId, user, { content, clientMessageId }, client);
+      const message = await this.chat.send(conversationId, user, { content, clientMessageId }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
       await client.query('INSERT INTO chat_message_attachments(message_id,asset_id) VALUES($1,$2)', [message.id, intent.asset_id]);
       await client.query("UPDATE chat_attachment_uploads SET state='ATTACHED' WHERE id=$1", [intentId]);
       if (this.images && intent.mime_type.startsWith('image/')) await this.images.enqueue(client, intent.asset_id);
