@@ -27,6 +27,7 @@ import {
 } from '../../components/ui';
 import { ReviewEvidence } from './review-evidence';
 import { AddMePanel } from './add-me';
+import { askedName, FamilyGroupHead, groupTogether } from './family-group';
 
 function RelationshipPreview({ token, id, version }: { token: string; id: string; version: number }) {
   const [preview, setPreview] = useState<{ before: boolean; after: boolean } | null>();
@@ -120,7 +121,7 @@ export default function ChangeRequestsAdminPage() {
         selectedStatus === 'ALL' ? undefined : { status: selectedStatus },
       );
       if (scopeRef.current !== scope || listSequence.current !== sequence) return;
-      setRequests(data);
+      setRequests(groupTogether(data).flat());
       // A background refresh must never swap the request under review for another one.
       const open = data.find((r) => r.id === activeIdRef.current) ?? null;
       setActiveRequest(open);
@@ -261,7 +262,20 @@ export default function ChangeRequestsAdminPage() {
               <CardTitle className="text-sm">Queue ({requests.length})</CardTitle>
             </CardHeader>
             <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
-              {requests.map((req) => {
+              {groupTogether(requests).map((group) => (
+                <div key={group[0].id} className={`divide-y divide-slate-100${group.length > 1 ? ' border-l-4 border-maroon-700' : ''}`}>
+                  {group.length > 1 && accessToken && (
+                    <FamilyGroupHead
+                      key={scope}
+                      token={accessToken}
+                      requests={group}
+                      onDone={(done) => {
+                        setMessage(done);
+                        void loadRequests();
+                      }}
+                    />
+                  )}
+              {group.map((req) => {
                 const selected = activeRequest?.id === req.id;
                 return (
                   <button
@@ -290,6 +304,7 @@ export default function ChangeRequestsAdminPage() {
                       {[req.currentSnapshot?.primaryNameNepali, req.currentSnapshot?.primaryNameEnglish]
                         .filter(Boolean)
                         .join(' · ') || req.proposedChanges?.primaryNameNepali || req.proposedChanges?.primaryNameEnglish || (req.targetPersonId ? 'Name not shown' : 'A new person')}
+                      {group.length > 1 && <span className="block text-xs font-normal">Adds: {askedName(req)}</span>}
                     </p>
                     <p className="mt-1 truncate text-xs text-slate-600">{req.reason}</p>
                     <p className="mt-1.5 text-[11px] text-slate-500">
@@ -298,6 +313,8 @@ export default function ChangeRequestsAdminPage() {
                   </button>
                 );
               })}
+                </div>
+              ))}
             </div>
           </Card>
 
