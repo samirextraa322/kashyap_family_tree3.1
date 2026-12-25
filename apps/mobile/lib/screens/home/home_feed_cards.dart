@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
+import '../../widgets/article_photo.dart';
 import '../../widgets/family_date_tile.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
@@ -1070,8 +1071,11 @@ class HomeCultureCard extends StatelessWidget {
     super.key,
     required this.article,
     required this.onRead,
+    this.api,
   });
 
+  /// Loads the article's small picture; without it the card has words only.
+  final GenealogyApiService? api;
   final CultureArticle article;
   final VoidCallback onRead;
 
@@ -1115,17 +1119,25 @@ class HomeCultureCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
-                article.title(nepali: usesNepali),
-                style: theme.textTheme.titleLarge,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      article.title(nepali: usesNepali),
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  if (ArticleThumbnail.of(api, article, size: 72)
+                      case final picture?) ...[
+                    const SizedBox(width: 12),
+                    picture,
+                  ],
+                ],
               ),
               const SizedBox(height: 6),
-              Text(
-                article.provenance.isNotEmpty
-                    ? '$minLabel · ${copy(ne: 'स्रोत', en: 'Source')}: ${article.provenance}'
-                    : minLabel,
-                style: theme.textTheme.bodySmall,
-              ),
+              // The sources can be long; the open article names them.
+              Text(minLabel, style: theme.textTheme.bodySmall),
               const SizedBox(height: 8),
               Text(
                 copy(ne: 'कथा पढ्नुहोस्', en: 'Read the story'),
@@ -1147,11 +1159,15 @@ class HomeCultureArticleSheet extends StatelessWidget {
   const HomeCultureArticleSheet({
     super.key,
     required this.article,
-    required this.onSeeAllCulture,
+    required this.api,
+    this.onSeeAllCulture,
   });
 
   final CultureArticle article;
-  final VoidCallback onSeeAllCulture;
+  final GenealogyApiService api;
+
+  /// Null where the reader already comes from the list of all articles.
+  final VoidCallback? onSeeAllCulture;
 
   @override
   Widget build(BuildContext context) {
@@ -1165,6 +1181,9 @@ class HomeCultureArticleSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // As wide as the page, also for a very short article.
+            const SizedBox(width: double.infinity),
+            if (article.hasPicture) ArticlePicture(api: api, article: article),
             Text(
               copy(ne: 'संस्कृति', en: 'Culture'),
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1188,14 +1207,17 @@ class HomeCultureArticleSheet extends StatelessWidget {
                 '${copy(ne: 'स्रोत', en: 'Source')}: ${article.provenance}',
                 style: theme.textTheme.bodySmall,
               ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                onSeeAllCulture();
-              },
-              child: Text(copy(ne: 'सबै लेख हेर्नुहोस्', en: 'See all stories')),
-            ),
+            if (onSeeAllCulture case final seeAll?) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  seeAll();
+                },
+                child:
+                    Text(copy(ne: 'सबै लेख हेर्नुहोस्', en: 'See all stories')),
+              ),
+            ],
           ],
         ),
       ),
@@ -1360,6 +1382,7 @@ class HomeUnlinkedSection extends StatelessWidget {
     required this.hasAvatar,
     required this.pending,
     required this.needsCorrection,
+    this.api,
     required this.cultureArticles,
     required this.onFindFamily,
     required this.onAddPhoto,
@@ -1397,6 +1420,7 @@ class HomeUnlinkedSection extends StatelessWidget {
   final bool pending;
   final bool needsCorrection;
   final List<CultureArticle> cultureArticles;
+  final GenealogyApiService? api;
   final VoidCallback? onFindFamily;
   final VoidCallback onAddPhoto;
   final VoidCallback? onViewVerification;
@@ -1593,6 +1617,7 @@ class HomeUnlinkedSection extends StatelessWidget {
           const SizedBox(height: 8),
           if (cultureArticles.isNotEmpty)
             HomeCultureCard(
+              api: api,
               article: cultureArticles.first,
               onRead: () => onReadArticle(cultureArticles.first),
             ),
@@ -1606,6 +1631,7 @@ class HomeUnlinkedSection extends StatelessWidget {
             ),
           for (final article in cultureArticles.skip(1).take(2))
             HomeCultureCard(
+              api: api,
               article: article,
               onRead: () => onReadArticle(article),
             ),

@@ -89,10 +89,10 @@ void main() {
         _in(RootsTopic.kuldevta,
             find.text('We all walked there together before sunrise.')),
         findsOneWidget);
-    // Heritage first; a plain story stays with the stories.
-    expect(tester.getTopLeft(find.text('What is a gotra?')).dy,
-        lessThan(tester.getTopLeft(find.text('Dashain')).dy));
-    expect(find.text('An old poem'), findsNothing);
+    // The heritage basics first, then everything else, newest first.
+    double top(String title) => tester.getTopLeft(find.text(title)).dy;
+    expect(top('What is a gotra?'), lessThan(top('An old poem')));
+    expect(top('An old poem'), lessThan(top('Dashain')));
 
     await tester.tap(find.text('What is a gotra?'));
     await tester.pumpAndSettle();

@@ -739,6 +739,10 @@ class GalleryFixture {
               'content_english':
                   'A fictional story kept from the family archive about morning walks to the hill temple.',
               'provenance': _pick('Family archive', 'पारिवारिक अभिलेख'),
+              'has_picture': true,
+              'picture_description':
+                  _pick('A temple on a hill', 'डाँडाको मन्दिर'),
+              'picture_credit': _pick('Family archive', 'पारिवारिक अभिलेख'),
               'published_at': _pastInstant(const Duration(days: 2)),
             },
             {
@@ -1600,6 +1604,10 @@ class GalleryApi extends GenealogyApiService {
     }
     if (path == '/auth/access-invites/mine') {
       return _json({'items': fixture.invites, 'nextCursor': null});
+    }
+    if (path == '/cultural/content/published/cult-1/picture') {
+      return http.Response.bytes(
+          File('assets/heritage/temple.jpg').readAsBytesSync(), 200);
     }
     if (path == '/cultural/content/published') {
       return _json(fixture.cultureArticles);

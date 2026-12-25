@@ -157,6 +157,7 @@ Widget buildHomeFeedRowWidget({
       ),
     HomeFeedItemKind.culture => HomeCultureCard(
         key: ValueKey('feed-item-${item.keyId}'),
+        api: api,
         article: item.cultureArticle!,
         onRead: () => callbacks.onReadArticle(item.cultureArticle!),
       ),

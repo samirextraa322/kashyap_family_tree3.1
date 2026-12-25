@@ -12,6 +12,7 @@ import '../services/our_roots.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/article_photo.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/arch_frame.dart';
@@ -74,6 +75,9 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
   bool _articlesFailed = false;
   Map<RootsTopic, List<ElderAnswer>> _elders = const {};
   final Set<RootsTopic> _allShown = {};
+
+  /// The rest is one tap away, in the list of all articles.
+  static const _learnRows = 12;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -153,7 +157,15 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         });
       }
     } catch (_) {
-      if (_current) setState(() => _articlesFailed = true);
+      // Without a signal the last list still reads; Home keeps the same copy.
+      final saved = _articles == null
+          ? await widget.api.lastSeen.get(publishedArticlesPath)
+          : null;
+      if (!_current) return;
+      setState(() {
+        if (saved != null) _articles = learnArticles(saved.value);
+        _articlesFailed = _articles == null;
+      });
     }
   }
 
@@ -247,7 +259,9 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => HomeCultureArticleSheet(
-          article: article, onSeeAllCulture: _openStories));
+          api: widget.api,
+          article: article,
+          onSeeAllCulture: _openStories));
 
   String _number(int value) =>
       localDigits('$value', nepali: context.usesNepali);
@@ -619,9 +633,10 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final title = copy(ne: 'सिकौँ', en: 'Learn');
     if (articles != null && articles.isNotEmpty) {
       return RowsCard(title: title, children: [
-        for (final article in articles)
+        for (final article in articles.take(_learnRows))
           LinkRow(
             key: ValueKey('roots-learn-${article.id}'),
+            leading: ArticleThumbnail.of(widget.api, article),
             title: article.title(nepali: nepali),
             subtitle: copy(
                 ne: '${_number(article.readMinutes(nepali: true))} मिनेटको पढाइ',

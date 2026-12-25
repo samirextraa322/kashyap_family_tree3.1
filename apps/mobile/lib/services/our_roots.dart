@@ -181,14 +181,21 @@ class OurRoots {
 const ourRootsPath = '/our-roots';
 const publishedArticlesPath = '/cultural/content/published';
 
-/// General articles worth learning from here, the ones about heritage first.
+/// The heritage basics first, then everything written later, newest first.
 List<CultureArticle> learnArticles(Object? raw) {
   if (raw is! List) return const [];
-  List<CultureArticle> of(String category) => parseCultureArticles([
-        for (final entry in raw)
-          if (entry is Map && entry['category'] == category) entry
-      ]);
-  return [...of('HERITAGE'), ...of('CEREMONY'), ...of('FESTIVAL')];
+  bool basic(Object? entry) =>
+      entry is Map &&
+      entry['category'] == 'HERITAGE' &&
+      '${entry['slug']}'.startsWith('learn-');
+  final later = parseCultureArticles(
+      [for (final entry in raw) if (!basic(entry)) entry])
+    ..sort((a, b) => (b.publishedAt ?? DateTime(0))
+        .compareTo(a.publishedAt ?? DateTime(0)));
+  return [
+    ...parseCultureArticles([for (final entry in raw) if (basic(entry)) entry]),
+    ...later,
+  ];
 }
 
 /// Elders' kept answers, by the topic their question belongs to.

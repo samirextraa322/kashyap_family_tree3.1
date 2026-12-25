@@ -1434,6 +1434,22 @@ class GenealogyApiService {
         boundAccountId: owner,
       );
 
+  /// The picture of a published article. [version] only names the copy kept on
+  /// the phone; the server always sends the published one.
+  Future<http.Response> downloadArticlePicture(
+    String articleId,
+    String version,
+    String owner, {
+    required String variant,
+  }) =>
+      _send(
+        'GET',
+        Uri.parse(
+          '$baseUrl/cultural/content/published/${Uri.encodeComponent(articleId)}/picture?variant=${Uri.encodeQueryComponent(variant)}',
+        ),
+        boundAccountId: owner,
+      );
+
   Future<void> deleteEventPhoto(
     String eventId,
     String photoId,

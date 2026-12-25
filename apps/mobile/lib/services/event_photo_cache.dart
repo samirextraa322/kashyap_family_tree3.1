@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
+
 import 'genealogy_api_service.dart';
 
 /// Event photo bytes (thumbnail and display), held in memory only for the
 /// signed-in account: never written to disk or logged, and dropped on
 /// sign-out or account change.
 class EventPhotoCache {
-  EventPhotoCache._(this._api) {
+  EventPhotoCache._(this._api, this._kind, this._fetch) {
     _api.sessionChanges.addListener(_clear);
   }
 
@@ -16,12 +18,24 @@ class EventPhotoCache {
 
   /// One cache for each API connection.
   static EventPhotoCache of(GenealogyApiService api) =>
-      _caches[api] ??= EventPhotoCache._(api);
+      _caches[api] ??= EventPhotoCache._(api, 'event', api.downloadEventPhoto);
+
+  static final _articleCaches = Expando<EventPhotoCache>();
+
+  /// The same for the pictures of published articles: the article's id, and
+  /// its version, so a changed picture is fetched again.
+  static EventPhotoCache articles(GenealogyApiService api) =>
+      _articleCaches[api] ??=
+          EventPhotoCache._(api, 'article', api.downloadArticlePicture);
 
   static const maxEntries = 120;
   static const maxDownloads = 4;
 
   final GenealogyApiService _api;
+  final String _kind;
+  final Future<http.Response> Function(
+      String eventId, String photoId, String owner,
+      {required String variant}) _fetch;
   final _photos = <String, Uint8List>{};
   final _pending = <String, Future<Uint8List?>>{};
   final _waiting = Queue<Completer<void>>();
@@ -61,7 +75,7 @@ class EventPhotoCache {
     _photos.remove(_key(eventId, photoId, 'display'));
     _pending.remove(_key(eventId, photoId, 'thumbnail'));
     _pending.remove(_key(eventId, photoId, 'display'));
-    unawaited(_api.photoDiskCache.remove('event:$eventId:$photoId:thumbnail'));
+    unawaited(_api.photoDiskCache.remove('$_kind:$eventId:$photoId:thumbnail'));
   }
 
   Future<Uint8List?> _download(
@@ -72,7 +86,7 @@ class EventPhotoCache {
     String owner,
     int epoch,
   ) async {
-    final diskKey = 'event:$eventId:$photoId:$variant';
+    final diskKey = '$_kind:$eventId:$photoId:$variant';
     if (variant == 'thumbnail') {
       try {
         final cached = await _api.photoDiskCache.get(diskKey);
@@ -96,7 +110,7 @@ class EventPhotoCache {
       if (epoch != _epoch) {
         return null;
       }
-      final response = await _api.downloadEventPhoto(
+      final response = await _fetch(
         eventId,
         photoId,
         owner,

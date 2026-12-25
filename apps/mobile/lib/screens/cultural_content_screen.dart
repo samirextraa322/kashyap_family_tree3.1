@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
+import '../services/calendar_time.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/article_photo.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
+import 'home/home_feed_builder.dart' show parseCultureArticles;
+import 'home/home_feed_cards.dart' show HomeCultureArticleSheet;
+import 'home/home_feed_models.dart' show CultureArticle;
 
 class CulturalContentScreen extends StatefulWidget {
   final GenealogyApiService apiService;
@@ -19,7 +24,7 @@ class CulturalContentScreen extends StatefulWidget {
 
 class _CulturalContentScreenState extends State<CulturalContentScreen> {
   final _query = TextEditingController();
-  List<dynamic> _articles = [];
+  List<CultureArticle> _articles = const [];
   bool _loading = false;
   String? _error;
   int _epoch = 0;
@@ -30,14 +35,14 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
   void dispose() { _epoch++; _query.dispose(); super.dispose(); }
   Future<void> _load() async {
     final epoch = ++_epoch, token = widget.apiService.authToken;
-    setState(() { _loading = true; _error = null; _articles = []; });
+    setState(() { _loading = true; _error = null; _articles = const []; });
     try {
       if (token == null) { throw StateError('Sign in to read cultural content.'); }
       final query = _query.text.trim();
       _searched = query.isNotEmpty;
       final data = await widget.apiService.requestJson('/cultural/content/published${query.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(query)}'}');
       if (!mounted || epoch != _epoch || widget.apiService.authToken != token) { return; }
-      setState(() { _articles = data as List<dynamic>; });
+      setState(() { _articles = parseCultureArticles(data); });
     } catch (e) {
       if (mounted && epoch == _epoch && widget.apiService.authToken == token) {
         setState(() { _error = friendlyError(e, nepali: context.usesNepali); });
@@ -46,13 +51,14 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
       if (mounted && epoch == _epoch) { setState(() { _loading = false; }); }
     }
   }
-  /// The chosen language; Nepali is always written, English may be missing.
-  String _inLanguage(Map article, String field) {
-    final english = article['${field}_english'];
-    return !context.usesNepali && english is String && english.isNotEmpty
-        ? english
-        : article['${field}_nepali'] as String;
-  }
+  void _read(CultureArticle article) => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) =>
+            HomeCultureArticleSheet(api: widget.apiService, article: article),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -148,39 +154,20 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
               ),
             ),
           const SizedBox(height: 8),
-          for (final a in _articles) ...[
-            Container(
-              margin: const EdgeInsets.only(top: 12),
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: context.colors.stone,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      _inLanguage(a as Map, 'title'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SelectableText(_inLanguage(a, 'content')),
-                  const SizedBox(height: 10),
-                  Text(
-                    friendlyDateTime(a['published_at'], nepali: context.usesNepali),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  Text(
-                    '${copy(ne: 'स्रोत', en: 'Source')}: ${a['provenance']}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
+          if (_articles.isNotEmpty)
+            RowsCard(children: [
+              for (final article in _articles)
+                LinkRow(
+                  key: ValueKey('culture-${article.id}'),
+                  leading: ArticleThumbnail.of(widget.apiService, article),
+                  title: article.title(nepali: context.usesNepali),
+                  subtitle: article.publishedAt == null
+                      ? null
+                      : friendlyDate(nepalWallClock(article.publishedAt!),
+                          nepali: context.usesNepali),
+                  onTap: () => _read(article),
+                ),
+            ]),
         ],
       )),
     );

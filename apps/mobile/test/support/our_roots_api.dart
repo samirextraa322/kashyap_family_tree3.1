@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:http/http.dart' as http;
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
@@ -192,9 +194,13 @@ class OurRootsApi extends GalleryApi {
     if (path == '/cultural/content/published') {
       return [
         if (scene == RootsScene.full || scene == RootsScene.unlinked) ...[
-          _article('general', 'FESTIVAL', 'Dashain', 'दशैँ'),
-          _article('gotra', 'HERITAGE', 'What is a gotra?', 'गोत्र भनेको के हो?'),
-          _article('poem', 'STORY', 'An old poem', 'पुरानो कविता'),
+          _article('poem', 'STORY', 'An old poem', 'पुरानो कविता',
+              day: '2026-12-22', photo: true),
+          _article('learn-dashain', 'FESTIVAL', 'Dashain', 'दशैँ',
+              day: '2026-12-21'),
+          _article(
+              'learn-gotra', 'HERITAGE', 'What is a gotra?', 'गोत्र भनेको के हो?',
+              day: '2026-12-20', photo: true),
         ]
       ];
     }
@@ -203,7 +209,8 @@ class OurRootsApi extends GalleryApi {
   }
 
   Map<String, dynamic> _article(
-          String id, String category, String english, String nepali) =>
+          String id, String category, String english, String nepali,
+          {required String day, bool photo = false}) =>
       {
         'id': id,
         'slug': id,
@@ -213,6 +220,29 @@ class OurRootsApi extends GalleryApi {
         'content_nepali': 'नमुना लेख।',
         'content_english': 'A sample article.',
         'provenance': 'Sample',
-        'published_at': '2026-12-20T04:00:00.000Z',
+        'published_at': '${day}T04:00:00.000Z',
+        'version': 1,
+        'has_picture': photo,
+        'picture_description':
+            photo ? _pick('A temple on a hill', 'डाँडाको मन्दिर') : null,
+        'picture_credit': photo ? _pick('Test Photographer', 'नमुना फोटोग्राफर') : null,
       };
+
+  /// The made-up picture of every article that has one; null fails to load.
+  Uint8List? picture;
+
+  /// Which pictures were asked for: "article variant".
+  final List<String> picturesAsked = [];
+
+  @override
+  Future<http.Response> downloadArticlePicture(
+      String articleId, String version, String owner,
+      {required String variant}) async {
+    picturesAsked.add('$articleId $variant');
+    final bytes = picture;
+    if (bytes == null || fixture.offline) {
+      throw http.ClientException('Offline');
+    }
+    return http.Response.bytes(bytes, 200);
+  }
 }

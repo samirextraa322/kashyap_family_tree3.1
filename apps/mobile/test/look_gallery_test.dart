@@ -50,6 +50,7 @@ import 'package:kashyap_mobile/screens/my_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
 import 'package:kashyap_mobile/screens/official_notices_screen.dart';
+import 'package:kashyap_mobile/screens/home/home_feed_cards.dart';
 import 'package:kashyap_mobile/screens/our_roots_editor.dart';
 import 'package:kashyap_mobile/screens/our_roots_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
@@ -1096,6 +1097,60 @@ void main() {
         await tester.tap(find.byKey(const Key('roots-ask-gotra')));
       },
     );
+
+    _registerShot(
+      name: '98-article-home-card',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = OurRootsApi(fixture: fixture)
+          ..picture = File('assets/heritage/temple.jpg').readAsBytesSync();
+        addTearDown(api.dispose);
+        final articles =
+            learnArticles(await api.requestJson(publishedArticlesPath));
+        await tester.pumpWidget(_galleryShell(
+            Scaffold(
+                body: SafeArea(
+                    child: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                  for (final article in articles)
+                    HomeCultureCard(
+                        api: api, article: article, onRead: () {}),
+                ]))),
+            locale: locale));
+      },
+    );
+
+    // ARTICLE-PHOTOS: the rows, an open article, and one that did not load.
+    for (final (name, title, photo) in const [
+      ('93-articles', null, 'temple'),
+      ('94-article-wide', 'learn-gotra', 'temple'),
+      ('95-article-tall', 'learn-gotra', 'window'),
+      ('96-article-failed', 'learn-gotra', null),
+      ('97-article-none', 'learn-dashain', 'temple'),
+    ]) {
+      _registerShot(
+        name: name,
+        code: code,
+        draw: (tester, fixture, _) async {
+          final api = OurRootsApi(fixture: fixture);
+          if (photo != null) {
+            api.picture =
+                File('assets/heritage/$photo.jpg').readAsBytesSync();
+          }
+          addTearDown(api.dispose);
+          await tester.pumpWidget(_galleryShell(
+              CulturalContentScreen(apiService: api),
+              locale: locale));
+          await tester.pumpAndSettle();
+          if (title != null) {
+            await tester.ensureVisible(find.byKey(ValueKey('culture-$title')));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(ValueKey('culture-$title')));
+          }
+        },
+      );
+    }
 
     // JOIN-CODE: family codes.
     _registerShot(
