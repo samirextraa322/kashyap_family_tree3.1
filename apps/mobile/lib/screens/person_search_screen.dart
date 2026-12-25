@@ -488,14 +488,18 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         as Widget;
     // The drawn tree ends above the bar: nobody is left under it.
     if (_tab == AppTab.tree && _treeId != null) {
-      page = Padding(
-          padding: EdgeInsets.only(bottom: media.padding.bottom),
-          child: MediaQuery.removePadding(
-              context: context,
-              removeBottom: true,
-              child: MediaQuery.removeViewPadding(
-                  context: context, removeBottom: true, child: page)));
-      return page;
+      // The room beside and under the bar is the page's colour too.
+      return ColoredBox(
+          color: AppTheme.tabLook(Theme.of(context))
+              .extension<AppColors>()!
+              .background,
+          child: Padding(
+              padding: EdgeInsets.only(bottom: media.padding.bottom),
+              child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: true,
+                  child: MediaQuery.removeViewPadding(
+                      context: context, removeBottom: true, child: page))));
     }
     // A page's own round button listens to the view padding only.
     return MediaQuery(

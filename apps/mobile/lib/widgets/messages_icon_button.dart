@@ -35,18 +35,13 @@ class MessagesIconButton extends StatelessWidget {
             en: 'Messages, $unreadCount unread',
           )
         : label;
-    final chat =
-        AppIcon(AppGlyph.chat, size: 24, color: context.colors.text);
-    final iconWidget = unreadCount > 0
-        ? Badge(
-            key: const ValueKey('messages-unread-badge'),
-            backgroundColor: AppTheme.sindoor,
-            textStyle: Theme.of(context).textTheme.labelSmall,
-            label: MediaQuery.withNoTextScaling(
-                child: Text(context.bsNumber(unreadCount))),
-            child: chat,
-          )
-        : chat;
+    final button = IconButton(
+      key: const ValueKey('appbar-messages-button'),
+      tooltip: label,
+      style: roundIconStyle(context),
+      onPressed: onPressed,
+      icon: AppIcon(AppGlyph.chat, size: 24, color: context.colors.text),
+    );
     return Semantics(
       // Its own item for a screen reader, not part of the text around it.
       container: true,
@@ -54,13 +49,21 @@ class MessagesIconButton extends StatelessWidget {
       button: true,
       onTap: onPressed,
       child: ExcludeSemantics(
-        child: IconButton(
-          key: const ValueKey('appbar-messages-button'),
-          tooltip: label,
-          style: roundIconStyle(context),
-          onPressed: onPressed,
-          icon: iconWidget,
-        ),
+        // On the corner of the button, clear of the picture in it.
+        child: unreadCount > 0
+            ? Badge(
+                key: const ValueKey('messages-unread-badge'),
+                backgroundColor: AppTheme.sindoor,
+                textStyle: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(height: 1.2),
+                offset: const Offset(2, -4),
+                label: MediaQuery.withNoTextScaling(
+                    child: Text(context.bsNumber(unreadCount))),
+                child: button,
+              )
+            : button,
       ),
     );
   }

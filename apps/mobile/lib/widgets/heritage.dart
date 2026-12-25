@@ -221,10 +221,15 @@ class HeritageNavigation extends StatelessWidget {
     ];
     final base = Theme.of(context).textTheme.labelSmall!;
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    return Padding(
+    // The page's own colour: the bar stands outside the tabs' theme.
+    final page = AppTheme.tabLook(Theme.of(context))
+        .extension<AppColors>()!
+        .background;
+    final floating = Padding(
         padding: EdgeInsets.fromLTRB(
             _side, 4, _side, bottom + 4 > _side ? bottom + 4 : _side),
         child: DecoratedBox(
+            key: const ValueKey('nav-bar'),
             decoration: BoxDecoration(
                 color: colors.bar,
                 borderRadius: BorderRadius.circular(34),
@@ -241,6 +246,21 @@ class HeritageNavigation extends StatelessWidget {
                     child: LayoutBuilder(
                         builder: (context, box) => _row(
                             context, shown, names, base, box.maxWidth))))));
+    // What scrolls behind fades into the page, so nothing shows cut off in
+    // the strip under the bar. Taps go through it.
+    return Stack(children: [
+      Positioned.fill(
+          child: IgnorePointer(
+              child: DecoratedBox(
+                  key: const ValueKey('nav-fade'),
+                  decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [page.withValues(alpha: 0), page],
+                          stops: const [0, .7]))))),
+      floating,
+    ]);
   }
 
   /// Each tab is as wide as its name needs, and the room left over is shared.

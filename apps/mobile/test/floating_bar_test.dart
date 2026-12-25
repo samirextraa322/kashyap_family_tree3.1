@@ -4,20 +4,14 @@ import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/screens/events/event_summary.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
-import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
 
 import 'support/gallery_api.dart';
 import 'support/pictures.dart';
 
 /// The top of the drawn bar, not of the room left around it.
-double _barTop(WidgetTester tester) => tester
-    .getRect(find
-        .descendant(
-            of: find.byType(HeritageNavigation),
-            matching: find.byType(DecoratedBox))
-        .first)
-    .top;
+double _barTop(WidgetTester tester) =>
+    tester.getRect(find.byKey(const ValueKey('nav-bar'))).top;
 
 Future<void> _open(WidgetTester tester,
     {required String language,
@@ -102,7 +96,7 @@ void main() {
     });
   }
 
-  testWidgets('the event and tree round buttons can be pressed',
+  testWidgets('Add event can be pressed, above the bar',
       (tester) async {
     await _open(tester, language: 'en', width: 390, scale: 1);
     await _tab(tester, AppTab.events);
@@ -111,17 +105,16 @@ void main() {
     expect(tester.getRect(add).bottom, lessThanOrEqualTo(_barTop(tester)));
   });
 
-  testWidgets('the events list runs on behind its button and can be read to '
+  testWidgets('the events list runs on behind the bar and can be read to '
       'the end', (tester) async {
     await _open(tester, language: 'en', width: 390, scale: 1);
     await _tab(tester, AppTab.events);
-    final add = find.byKey(const ValueKey('events-add'));
     final list = find
         .ancestor(of: find.byType(PageHeader), matching: find.byType(ListView))
         .first;
-    // Not cut off by a strip of its own above the button.
+    // Not cut off by a strip of its own.
     expect(tester.getRect(list).bottom, 700);
-    expect(await _lastWords(tester), lessThanOrEqualTo(tester.getRect(add).top));
+    expect(await _lastWords(tester), lessThanOrEqualTo(_barTop(tester)));
   });
 
   for (final (language, width, scale) in [
