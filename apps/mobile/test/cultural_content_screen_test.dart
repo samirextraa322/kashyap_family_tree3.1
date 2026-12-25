@@ -22,9 +22,14 @@ void main() {
     final api = CulturalApi();
     await tester.pumpWidget(MaterialApp(home: CulturalContentScreen(apiService: api)));await tester.pumpAndSettle();
     expect(find.text('Fictional history'),findsOneWidget);
+    // The list is titles only; the words come when one is opened.
+    expect(find.textContaining('परीक्षण सामग्री'),findsNothing);
     await tester.tap(find.text('Fictional history'));await tester.pumpAndSettle();
-    expect(find.text('Source: Fictional approved source fixture'),findsOneWidget);expect(find.text('See all stories'),findsNothing);
-    Navigator.pop(tester.element(find.text('Source: Fictional approved source fixture')));await tester.pumpAndSettle();
+    expect(find.textContaining('परीक्षण सामग्री'),findsOneWidget);
+    expect(find.text('Fictional approved source fixture'),findsNothing);
+    await tester.tap(find.text('Sources (1)'));await tester.pumpAndSettle();
+    expect(find.text('Fictional approved source fixture'),findsOneWidget);expect(find.text('See all stories'),findsNothing);
+    Navigator.pop(tester.element(find.text('Sources (1)')));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'नेपाली इतिहास');await tester.testTextInput.receiveAction(TextInputAction.done);await tester.pumpAndSettle();
     expect(Uri.parse(api.path).queryParameters['q'],'नेपाली इतिहास');expect(find.text('Fictional history'),findsOneWidget);
   });

@@ -57,8 +57,12 @@ void main() {
         'Not known yet');
     expect(find.byKey(const Key('roots-ask-gotra')), findsOneWidget);
     expect(find.byKey(const Key('roots-generation')), findsNothing);
-    expect(find.text('Nobody has written this yet.'), findsNWidgets(5));
+    // The five empty topics are one short block, under Learn.
+    expect(find.byKey(const ValueKey('roots-unwritten')), findsOneWidget);
+    expect(find.text('Nobody has written these yet'), findsOneWidget);
     expect(find.text('I know this'), findsNWidgets(5));
+    expect(tester.getTopLeft(find.text('Learn')).dy,
+        lessThan(tester.getTopLeft(find.text('Nobody has written these yet')).dy));
     expect(find.textContaining('are being prepared'), findsOneWidget);
     // Nothing guesses from the surname.
     expect(find.textContaining('Kashyap'), findsNothing);
@@ -97,6 +101,29 @@ void main() {
     await tester.tap(find.text('What is a gotra?'));
     await tester.pumpAndSettle();
     expect(find.byType(HomeCultureArticleSheet), findsOneWidget);
+  });
+
+  testWidgets('Learn stands above what nobody has written, below what is known',
+      (tester) async {
+    _tall(tester);
+    await tester
+        .pumpWidget(_app(OurRootsScreen(api: _api(tester, RootsScene.full))));
+    await tester.pumpAndSettle();
+    double top(Finder what) => tester.getTopLeft(what).dy;
+    final learn = top(find.text('Learn'));
+    final block = top(find.byKey(const ValueKey('roots-unwritten')));
+    expect(top(find.text('What our family knows')), lessThan(learn));
+    expect(learn, lessThan(block));
+  });
+
+  testWidgets('No reading time when every article is a minute long',
+      (tester) async {
+    _tall(tester);
+    await tester
+        .pumpWidget(_app(OurRootsScreen(api: _api(tester, RootsScene.full))));
+    await tester.pumpAndSettle();
+    expect(find.text('What is a gotra?'), findsOneWidget);
+    expect(find.textContaining('min read'), findsNothing);
   });
 
   testWidgets('"I know this" sends the words for the branch, and says who reads them',

@@ -368,14 +368,20 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
             ] else
               const LoadingRows(count: 2),
             const SizedBox(height: 40),
-            if (vansha != null) ...[
+            if (vansha != null && roots!.topics.any(_written)) ...[
               _heading(
                   copy(ne: 'हाम्रो परिवारलाई थाहा भएको', en: 'What our family knows')),
-              for (final topic in roots!.topics)
+              for (final topic in roots.topics.where(_written))
                 _topic(context, topic, roots.canWrite),
               const SizedBox(height: 28),
             ],
             if (!widget.learnFirst) _learn(context),
+            if (vansha != null && !roots!.topics.every(_written)) ...[
+              const SizedBox(height: 28),
+              _unwritten(context,
+                  roots.topics.where((t) => !_written(t)).toList(),
+                  roots.canWrite),
+            ],
           ],
         ),
       ),
@@ -489,6 +495,56 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     ];
   }
 
+  /// Somebody has written or told something here, checked or not.
+  bool _written(RootsTopicTexts entry) =>
+      entry.texts.isNotEmpty ||
+      entry.waiting.isNotEmpty ||
+      (_elders[entry.topic]?.isNotEmpty ?? false);
+
+  /// The topics with nothing yet, together in one short block.
+  Widget _unwritten(
+      BuildContext context, List<RootsTopicTexts> entries, bool canWrite) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _heading(copy(ne: 'अझै कसैले नलेखेका', en: 'Nobody has written these yet')),
+      SoftCard(
+        key: const ValueKey('roots-unwritten'),
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final entry in entries)
+              Padding(
+                key: ValueKey('roots-topic-${entry.topic.code}'),
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(rootsTopicTitle(context, entry.topic),
+                            style: theme.bodyLarge),
+                        if (canWrite)
+                          TextButton(
+                              key: ValueKey('roots-write-${entry.topic.code}'),
+                              style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(48, 48)),
+                              onPressed: () => _write(entry.topic),
+                              child: Text(copy(
+                                  ne: 'मलाई थाहा छ', en: 'I know this'))),
+                      ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
   Widget _topic(BuildContext context, RootsTopicTexts entry, bool canWrite) {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
@@ -497,7 +553,6 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final all = _allShown.contains(topic);
     final texts = all ? entry.texts : entry.texts.take(2).toList();
     final hidden = entry.texts.length - texts.length;
-    final empty = entry.texts.isEmpty && elders.isEmpty;
     return Column(
       key: ValueKey('roots-topic-${topic.code}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -517,13 +572,9 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                        elders.isEmpty
-                            ? copy(
-                                ne: 'यसबारे अहिलेसम्म कसैले लेखेको छैन।',
-                                en: 'Nobody has written this yet.')
-                            : copy(
-                                ne: 'घरका पाकाले सुनाएको कुरा तल छ।',
-                                en: 'What an elder told us is below.'),
+                        copy(
+                            ne: 'घरका पाकाले सुनाएको कुरा तल छ।',
+                            en: 'What an elder told us is below.'),
                         style: theme.bodyMedium
                             ?.copyWith(color: context.colors.muted)),
                   ),
@@ -544,9 +595,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                       style: TextButton.styleFrom(padding: EdgeInsets.zero),
                       onPressed: () => _write(topic),
                       icon: const AppIcon(AppGlyph.edit, size: 18),
-                      label: Text(empty
-                          ? copy(ne: 'मलाई थाहा छ', en: 'I know this')
-                          : copy(ne: 'अरू पनि थाहा छ', en: 'I know more')),
+                      label: Text(
+                          copy(ne: 'अरू पनि थाहा छ', en: 'I know more')),
                     ),
                   )
                 else
@@ -743,15 +793,20 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final articles = _articles;
     final title = copy(ne: 'सिकौँ', en: 'Learn');
     if (articles != null && articles.isNotEmpty) {
+      // Every one a minute long tells the reader nothing.
+      final times = articles.take(_learnRows).any(
+          (article) => article.readMinutes(nepali: nepali) > 1);
       return RowsCard(title: title, children: [
         for (final article in articles.take(_learnRows))
           LinkRow(
             key: ValueKey('roots-learn-${article.id}'),
             leading: ArticleThumbnail.of(widget.api, article),
             title: article.title(nepali: nepali),
-            subtitle: copy(
-                ne: '${_number(article.readMinutes(nepali: true))} मिनेटको पढाइ',
-                en: '${article.readMinutes(nepali: false)} min read'),
+            subtitle: !times
+                ? null
+                : copy(
+                    ne: '${_number(article.readMinutes(nepali: true))} मिनेटको पढाइ',
+                    en: '${article.readMinutes(nepali: false)} min read'),
             onTap: () => _read(article),
           ),
         LinkRow(
