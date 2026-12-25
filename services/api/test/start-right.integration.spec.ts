@@ -191,6 +191,36 @@ describe('start right (integration)', () => {
       expect((await db.query('SELECT count(*)::int AS n FROM parent_links WHERE parent_id = $1 AND child_id = $2', [father.personId, done.body.personId])).rows[0].n).toBe(1);
     });
 
+    it('shows a newcomer only to the admins of the branch they named, or the main admin', async () => {
+      const other = (await db.query<{ id: string }>(
+        `INSERT INTO branches (name_nepali, name_english, code) VALUES ('अर्को (काल्पनिक)', 'Other (Fictional)', $1) RETURNING id`,
+        ['OTH-' + randomUUID().slice(0, 8)])).rows[0].id;
+      const elsewhere = await account({ role: Role.VERIFIED_MEMBER });
+      await users.assignRole(elsewhere.id, Role.BRANCH_ADMIN, other);
+      const here = await account({ role: Role.VERIFIED_MEMBER });
+      await users.assignRole(here.id, Role.BRANCH_ADMIN, branchId);
+      const sees = async (who: Account, id: string) => ({
+        list: (await http().get('/change-requests?status=PENDING').set('Authorization', auth(who)).expect(200)).body
+          .some((r: { id: string }) => r.id === id),
+        open: (await http().get(`/change-requests/${id}`).set('Authorization', auth(who))).status,
+      });
+      const refuse = (who: Account, id: string) =>
+        http().post(`/change-requests/${id}/review`).set('Authorization', auth(who)).send({ status: 'REJECTED', reviewNotes: 'Made-up refusal' });
+
+      // Through the service: the route's per-minute limit is shared by this file.
+      const named = (await newcomers.ask((await newcomer('Named Newname')).id, { relativePersonId: father.personId })).id;
+      expect(await sees(elsewhere, named)).toEqual({ list: false, open: 403 });
+      expect(await sees(here, named)).toEqual({ list: true, open: 200 });
+      await refuse(elsewhere, named).expect(403);
+
+      const unnamed = (await newcomers.ask((await newcomer('Unnamed Newname')).id, { fatherName: 'Someone Madeup' })).id;
+      for (const who of [elsewhere, here]) {
+        expect(await sees(who, unnamed)).toEqual({ list: false, open: 403 });
+        await refuse(who, unnamed).expect(403);
+      }
+      expect(await sees(admin, unnamed)).toEqual({ list: true, open: 200 });
+    });
+
     it('does not let an admin who is close family answer', async () => {
       const relativeAdmin = await linkedMember('Admin Child', { parent: father.personId });
       await users.assignRole(relativeAdmin.id, Role.BRANCH_ADMIN, branchId);
