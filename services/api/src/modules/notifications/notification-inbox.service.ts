@@ -14,6 +14,7 @@ import { claimDisputeNotice, notificationCategoryEnabled } from './notification-
 
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
+import { ADDITION_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
 
 type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
 type Preference = 'inAppEnabled' | 'workflowEnabled' | 'chatEnabled' | 'familyEventsEnabled';
@@ -45,6 +46,8 @@ function linkRequestInboxMessage(action: string): string {
 export const FAMILY_ADD_MESSAGE =
   'नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्। (A relative wants to add someone to your family. Please check.)';
 export const FAMILY_ADD_CONFIRMED_MESSAGE = 'तपाईंको थप पुष्टि भयो। (Your addition was confirmed)';
+export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
+  'परिवारमा थप्ने एउटा अनुरोध व्यवस्थापकको जाँचको पर्खाइमा छ। (An addition is waiting for a family admin to check.)';
 
 /** The inviter and the newcomer. The names are inside the app, never in the notice itself. */
 export const RELATIVE_INVITE_MESSAGES: Record<string, string> = {
@@ -210,6 +213,9 @@ export class NotificationInboxService {
     };
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE') return {
       category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_CONFIRMED_MESSAGE,
+    };
+    if (action === ADDITION_FOR_ADMIN) return {
+      category: 'WORKFLOW', destination: '/change-requests', message: FAMILY_ADD_FOR_ADMIN_MESSAGE,
     };
     if (action.startsWith('CHANGE_REQUEST_')) return {
       category: 'WORKFLOW', destination: '/change-requests',
