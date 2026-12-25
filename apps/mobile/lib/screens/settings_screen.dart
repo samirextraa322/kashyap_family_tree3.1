@@ -7,17 +7,17 @@ import '../widgets/language_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/security_route.dart';
 import 'account_deletion_screen.dart';
+import 'follow_manager_screen.dart';
 import 'blocked_people_screen.dart';
 import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
-import 'follow_manager_screen.dart';
 import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
 import '../widgets/look/look_parts.dart';
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen(
       {super.key,
       required this.api,
@@ -31,84 +31,6 @@ class SettingsScreen extends StatefulWidget {
   final Future<bool> Function()? onEnablePush;
   final Future<void> Function()? onDisablePush;
   final Future<void> Function()? onSignOut;
-
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  bool _showExtraSignInCheck = false;
-  late int _session;
-
-  GenealogyApiService get api => widget.api;
-  ValueChanged<Locale>? get onLanguageSelected => widget.onLanguageSelected;
-  Future<bool> Function()? get onEnablePush => widget.onEnablePush;
-  Future<void> Function()? get onDisablePush => widget.onDisablePush;
-  Future<void> Function()? get onSignOut => widget.onSignOut;
-
-  @override
-  void initState() {
-    super.initState();
-    _session = api.pushSessionGeneration;
-    api.sessionChanges.addListener(_onSessionChanged);
-    _loadMfaVisibility();
-  }
-
-  @override
-  void didUpdateWidget(covariant SettingsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.api, widget.api)) {
-      oldWidget.api.sessionChanges.removeListener(_onSessionChanged);
-      _session = api.pushSessionGeneration;
-      api.sessionChanges.addListener(_onSessionChanged);
-      _showExtraSignInCheck = false;
-      _loadMfaVisibility();
-    }
-  }
-
-  @override
-  void dispose() {
-    api.sessionChanges.removeListener(_onSessionChanged);
-    super.dispose();
-  }
-
-  void _onSessionChanged() {
-    if (!mounted || api.pushSessionGeneration == _session) return;
-    _session = api.pushSessionGeneration;
-    setState(() => _showExtraSignInCheck = false);
-    _loadMfaVisibility();
-  }
-
-  bool _mfaShownFor(Object? value) =>
-      value is Map &&
-      (value['eligible'] == true || value['enrolled'] == true);
-
-  Future<void> _loadMfaVisibility() async {
-    final session = _session;
-    if (api.authToken == null) return;
-    try {
-      final saved = await api.lastSeen.get('/auth/mfa/status');
-      if (mounted && api.pushSessionGeneration == session && saved != null) {
-        final show = _mfaShownFor(saved.value);
-        if (show != _showExtraSignInCheck) {
-          setState(() => _showExtraSignInCheck = show);
-        }
-      }
-    } catch (_) {
-      // Ignore cache read failures; live check below decides.
-    }
-    try {
-      final status = await api.requestJson('/auth/mfa/status');
-      if (mounted && api.pushSessionGeneration == session) {
-        final show = _mfaShownFor(status);
-        if (show != _showExtraSignInCheck) {
-          setState(() => _showExtraSignInCheck = show);
-        }
-      }
-    } catch (_) {
-      // Leave hidden if status cannot be confirmed.
-    }
-  }
 
   Future<void> _logOut(BuildContext context) async {
     final copy = context.launchText;
@@ -242,13 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () => open(ChangePasswordScreen(api: api)),
               ),
             ],
-            if (_showExtraSignInCheck)
-              LinkRow(
-                key: const ValueKey('settings-extra-sign-in-check'),
-                icon: Icons.verified_user_outlined,
-                title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
-                onTap: () => Navigator.push(context, securityRoute(api)),
-              ),
+            _ExtraCheckRow(api: api),
             LinkRow(
               icon: Icons.description_outlined,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
@@ -274,4 +190,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+/// "Extra sign-in check" means nothing to most members: it is offered to
+/// admins, and to anyone who already set it up.
+class _ExtraCheckRow extends StatefulWidget {
+  const _ExtraCheckRow({required this.api});
+
+  final GenealogyApiService api;
+
+  @override
+  State<_ExtraCheckRow> createState() => _ExtraCheckRowState();
+}
+
+class _ExtraCheckRowState extends State<_ExtraCheckRow> {
+  bool _offered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  Future<void> _ask() async {
+    void use(Object? status) {
+      if (!mounted || status is! Map) return;
+      setState(() => _offered =
+          status['eligible'] == true || status['enrolled'] == true);
+    }
+
+    try {
+      use((await widget.api.lastSeen.get('/auth/mfa/status'))?.value);
+      use(await widget.api.requestJson('/auth/mfa/status'));
+    } catch (_) {
+      // Without an answer the last one stands.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _offered
+      ? LinkRow(
+          key: const ValueKey('settings-extra-sign-in-check'),
+          icon: Icons.verified_user_outlined,
+          title: context.launchText(
+              ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
+          onTap: () => Navigator.push(context, securityRoute(widget.api)),
+        )
+      : const SizedBox.shrink();
 }

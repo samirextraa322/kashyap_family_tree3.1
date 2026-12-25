@@ -69,7 +69,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         final eventId=notice['calendarEventId'];
         final validId=eventId is String&&RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$').hasMatch(eventId);
         await Navigator.push(context,MaterialPageRoute(builder:(_)=>validId
-          ?CalendarEventDetailScreen(api:widget.apiService,eventId:eventId)
+          ?CalendarEventDetailScreen(api:widget.apiService,eventId:eventId,
+              showPhotos:notice['action']=='CALENDAR_EVENT_PHOTOS_ADDED')
           :CalendarEventsScreen(apiService:widget.apiService)));
       }
       else if(target=='/broadcasts'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficialNoticesScreen(

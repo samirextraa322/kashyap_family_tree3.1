@@ -11,6 +11,8 @@ export interface UpcomingBirthdayDto {
   displayNameEnglish: string | null;
   /** Version of the Person's photo, only when this member may see it. */
   photoVersion?: string;
+  /** False when a message could not reach them (no account, or under 18). */
+  canMessage?: boolean;
 }
 
 export interface UpcomingBirthdaysDto {

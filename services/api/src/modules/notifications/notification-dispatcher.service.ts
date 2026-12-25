@@ -315,7 +315,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       } else if (record.actor_id && !recipientUserIds.includes(record.actor_id)) {
         recipientUserIds.push(record.actor_id);
       }
-    } else if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER'].includes(action)) {
+    } else if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER','CALENDAR_EVENT_RSVP_REMINDER','CALENDAR_EVENT_PHOTOS_ADDED'].includes(action)) {
       const recipients=await this.db.query(`SELECT u.id FROM calendar_notification_recipients nr
         JOIN audit_outbox o ON o.id=nr.outbox_id JOIN calendar_events e ON e.id=nr.event_id
         JOIN user_accounts u ON u.id=nr.user_id WHERE nr.outbox_id=$1 AND ${calendarNoticeEligibility()}`, [record.id]);
@@ -583,7 +583,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         JOIN user_accounts u ON u.id=$2 WHERE o.id=$1 AND ${communityNoticeEligibility()}`,[payload.outboxId,userId]);
       if(!allowed.rows.length)return {status:'SKIPPED',reason:'Community decision or access changed'};
     }
-    if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER'].includes(payload.action)) {
+    if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER','CALENDAR_EVENT_RSVP_REMINDER','CALENDAR_EVENT_PHOTOS_ADDED'].includes(payload.action)) {
       const refNow=explicitNow??(this.clock?this.clock():undefined);
       const refIso=refNow?refNow.toISOString():null;
       const edges=this.reminderEdgesEnabled;
@@ -896,6 +896,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)';
       case 'CALENDAR_EVENT_RSVP_CHANGED':
         return 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)';
+      case 'CALENDAR_EVENT_RSVP_REMINDER':
+        return 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)';
+      case 'CALENDAR_EVENT_PHOTOS_ADDED':
+        return 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)';
       case 'CALENDAR_EVENT_CREATED':
         return 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)';
       case 'LINK_REQUEST_PROPOSED':

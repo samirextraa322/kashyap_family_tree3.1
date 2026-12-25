@@ -55,7 +55,11 @@ class RosterPerson {
     this.answeredByMe = false,
     this.canAnswerFor = false,
     this.partySize,
+    this.answeredForOldTime = false,
   });
+
+  /// Answered before the time was changed.
+  final bool answeredForOldTime;
 
   final String? personId;
 
@@ -131,6 +135,7 @@ class EventRoster {
           answeredByMe: row['answeredByMe'] == true,
           canAnswerFor: row['canAnswerFor'] == true,
           partySize: validCount(row['partySize']),
+          answeredForOldTime: row['answeredForOldTime'] == true,
         ),
     ];
     final counts = json['counts'] is Map ? json['counts'] as Map : const {};

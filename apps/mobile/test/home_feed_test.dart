@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
+import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/home/home_feed_builder.dart';
@@ -700,6 +701,111 @@ void main() {
       expect((scrubbed['items'] as List).first.containsKey('contactPhone'),
           isFalse);
     });
+  });
+
+  group('Needs your reply: answering on the card', () {
+    Map<String, dynamic> invite(String id, String title, int day) => {
+          'id': id,
+          'title': title,
+          'version': 4,
+          'startsAt': '2026-12-${day}T04:15:00Z',
+          'audienceScope': 'INVITED_ONLY',
+          'lifecycleState': 'ACTIVE',
+          'myRsvp': 'INVITED',
+          'createdAt': _now.toIso8601String(),
+        };
+
+    Future<_FakeBackend> open(WidgetTester tester,
+        {Locale locale = const Locale('en'), double textScale = 1}) async {
+      final backend = _FakeBackend()
+        ..events = [invite('e-1', 'Gathering', 29), invite('e-2', 'Lunch', 30)];
+      final api = backend.api();
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_wrap(
+          HomeDashboard(
+            api: api,
+            useSliverList: true,
+            now: () => _now,
+            directory: const [],
+            onPerson: (_) {},
+            onTree: (_) {},
+            onCalendar: () {},
+            onNotices: () {},
+            onCulture: () {},
+            onProfile: () {},
+          ),
+          locale: locale,
+          textScale: textScale));
+      await tester.pumpAndSettle();
+      return backend;
+    }
+
+    testWidgets('Going is sent from Home with the version seen, then Change',
+        (tester) async {
+      final backend = await open(tester);
+      await tester.tap(find.byKey(const ValueKey('home-rsvp-e-1-GOING')));
+      await tester.pumpAndSettle();
+      expect(backend.rsvpCalls.single, contains('/calendar/events/e-1/rsvp'));
+      expect(backend.rsvpCalls.single, contains('"seenVersion":4'));
+      // The card stays and says what was sent; the other one still asks.
+      expect(find.text('Your reply: Going'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-rsvp-e-1-GOING')), findsNothing);
+      expect(find.byKey(const ValueKey('home-rsvp-e-2-GOING')), findsOneWidget);
+      // Still on Home.
+      expect(find.byType(CalendarEventDetailScreen), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('home-reply-change-e-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-rsvp-e-1-MAYBE')));
+      await tester.pumpAndSettle();
+      expect(backend.rsvpCalls.last, contains('"response":"MAYBE"'));
+      expect(find.text('Your reply: Maybe'), findsOneWidget);
+    });
+
+    testWidgets('a refused reply says so and keeps the buttons',
+        (tester) async {
+      final backend = await open(tester);
+      backend.rsvpStatus = 409;
+      await tester.tap(find.byKey(const ValueKey('home-rsvp-e-1-GOING')));
+      await tester.pumpAndSettle();
+      expect(find.text('Your reply was not saved. Please try again.'),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('home-rsvp-e-1-GOING')), findsOneWidget);
+    });
+
+    testWidgets('tapping the rest of the card opens the event',
+        (tester) async {
+      await open(tester);
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('home-reply-open-e-1')),
+          matching: find.text('Gathering')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarEventDetailScreen), findsOneWidget);
+    });
+
+    for (final code in ['en', 'ne']) {
+      testWidgets('fits 320 wide at twice the text size ($code)',
+          (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 640);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await open(tester, locale: Locale(code), textScale: 2);
+        final going = find.byKey(const ValueKey('home-rsvp-e-1-GOING'));
+        await tester.scrollUntilVisible(going, 150,
+            scrollable: find
+                .descendant(
+                    of: find.byType(CustomScrollView),
+                    matching: find.byType(Scrollable))
+                .first);
+        await tester.ensureVisible(going);
+        await tester.pumpAndSettle();
+        await tester.tap(going);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home-reply-change-e-1')),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('HomeDashboard widget integration', () {

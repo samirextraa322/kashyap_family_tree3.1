@@ -1501,6 +1501,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                         dateOnly: card['isAllDay'] == true),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  if (yourTimeLine(startsAt,
+                          nepali: context.usesNepali,
+                          allDay: card['isAllDay'] == true)
+                      case final mine?)
+                    Text(mine, style: Theme.of(context).textTheme.bodySmall),
                 ],
                 if (solarDate == null && startsAt == null) ...[
                   const SizedBox(height: 4),

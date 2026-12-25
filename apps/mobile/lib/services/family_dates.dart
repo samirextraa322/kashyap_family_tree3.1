@@ -77,7 +77,11 @@ class FamilyDateItem {
     this.pendingProxyInvites = const [],
     this.rawEvent,
     this.photoVersion,
+    this.canMessage = true,
   });
+
+  /// False when the server says a message could not reach this person.
+  final bool canMessage;
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
 
@@ -107,6 +111,7 @@ class FamilyDateItem {
         pendingProxyInvites: pendingProxyInvites,
         rawEvent: rawEvent ?? this.rawEvent,
         photoVersion: photoVersion,
+        canMessage: canMessage,
       );
 
   FamilyDateBucket get bucket {
@@ -133,6 +138,11 @@ class FamilyDateItem {
       en: 'In $daysAway days',
     );
   }
+
+  /// The same start on this phone's clock, when it is not on Nepal time.
+  String? yourTime(BuildContext context) => isBirthday
+      ? null
+      : yourTimeLine(startsAt, nepali: context.usesNepali, allDay: isAllDay);
 
   String formattedDate(BuildContext context, {Duration? deviceOffset}) {
     final usesNepali = context.usesNepali;
@@ -281,6 +291,7 @@ String _ymd(DateTime date) =>
         photoVersion: entry['photoVersion'] is String
             ? entry['photoVersion'] as String
             : null,
+        canMessage: entry['canMessage'] != false,
       ),
     );
   }

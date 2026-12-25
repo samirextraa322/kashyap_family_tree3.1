@@ -12,12 +12,33 @@ import '../widgets/person_finder.dart';
 import 'calendar_event_form_widgets.dart';
 import 'calendar_session_guard.dart';
 
+/// What the organizer had picked, so "Change" opens where they left it.
+class AudienceChoice {
+  const AudienceChoice(
+      {required this.type,
+      this.people = const [],
+      this.branch,
+      this.generation = '',
+      this.ancestor});
+
+  final String type, generation;
+  final List<PersonSummary> people;
+  final String? branch;
+  final PersonSummary? ancestor;
+}
+
 /// Who should come? The organizer chooses a group or names people, sees exactly
 /// who is invited, and only then uses that list for the event.
 class CalendarAudiencePicker extends StatefulWidget {
-  const CalendarAudiencePicker({super.key, required this.api});
+  const CalendarAudiencePicker(
+      {super.key, required this.api, this.initial, this.editingGuests = false});
 
   final GenealogyApiService api;
+  final AudienceChoice? initial;
+
+  /// The guests of an event that exists: people only, and the result is the
+  /// chosen list of person ids.
+  final bool editingGuests;
 
   @override
   State<CalendarAudiencePicker> createState() => _CalendarAudiencePickerState();
@@ -42,6 +63,24 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
 
   @override
   GenealogyApiService get calendarApi => widget.api;
+
+  @override
+  void initState() {
+    super.initState();
+    final choice = widget.initial;
+    if (choice == null) return;
+    _type = choice.type;
+    _moreOpen = const {'BRANCH', 'GENERATION', 'DESCENDANTS'}.contains(_type);
+    for (final person in choice.people) {
+      _people[person.id] = person;
+    }
+    _branch = choice.branch;
+    _generation.text = choice.generation;
+    _ancestor = choice.ancestor;
+    if (_type == 'BRANCH' || _type == 'GENERATION') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadBranches());
+    }
+  }
 
   @override
   void clearCalendarSession() {
@@ -231,6 +270,12 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
       'recipientCount': preview['recipientCount'],
       'unclaimedPersonCount': _withoutApp,
       'recipients': preview['recipients'],
+      'choice': AudienceChoice(
+          type: _type,
+          people: _people.values.toList(),
+          branch: _branch,
+          generation: _generation.text,
+          ancestor: _ancestor),
     });
   }
 
@@ -388,6 +433,33 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
       _ => null,
     };
     final total = _withApp + _withoutApp;
+    if (widget.editingGuests) {
+      return Scaffold(
+        appBar: AppBar(title: Text(copy(ne: 'पाहुनाहरू', en: 'Guests'))),
+        body: SafeArea(
+          child: Column(children: [
+            Expanded(
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    children: [_peopleFields(context)])),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('guests-save'),
+                  onPressed: () {
+                    if (!checkCalendarSession()) return;
+                    Navigator.pop(context, {'personIds': _people.keys.toList()});
+                  },
+                  child: Text(copy(ne: 'सुरक्षित गर्नुहोस्', en: 'Save')),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
           title: Text(copy(ne: 'कसलाई बोलाउने?', en: 'Who should come?'))),

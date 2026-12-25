@@ -166,6 +166,24 @@ void main(){
   });
  }
 
+ for(final failure in ['offline','500','400']){
+  testWidgets('a failed save ($failure) keeps what was typed and Try again sends it',(tester)async{
+   var writes=0;Map<String,dynamic>? patched;
+   final api=GenealogyApiService(client:MockClient((request)async{
+    if(request.method=='PATCH'){writes++;if(writes==1){if(failure=='offline')throw http.ClientException('offline');return jsonResponse({},int.parse(failure));}
+     patched=jsonDecode(request.body) as Map<String,dynamic>;return jsonResponse({});}
+    return jsonResponse([ordinaryEvent()]);
+   }))..setAuthToken('mock-access');addTearDown(api.dispose);
+   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();await tapEventAction(tester,calendarLabels()['edit']!);
+   await tester.enterText(find.byKey(titleKey),'Kept title');await tapButton(tester,calendarLabels()['save']!);
+   expect(tester.widget<TextField>(find.byKey(titleKey)).controller!.text,'Kept title');
+   expect(tester.widget<TextField>(find.byKey(titleKey)).enabled,isTrue);
+   expect(find.text(calendarLabels()['closeReload']!),findsNothing);
+   await tapButton(tester,'Try again');
+   expect(patched!['title'],'Kept title');expect(patched!['version'],4);expect(find.byType(AlertDialog),findsNothing);
+  });
+ }
+
  testWidgets('invitee sees approved details and venue without organizer edit controls',(tester)async{
   final api=GenealogyApiService(client:MockClient((_)async=>jsonResponse([ordinaryEvent(canManage:false)])))..setAuthToken('mock-access');addTearDown(api.dispose);
   await tester.pumpWidget(MaterialApp(home:CalendarEventsScreen(apiService:api)));await tester.pumpAndSettle();

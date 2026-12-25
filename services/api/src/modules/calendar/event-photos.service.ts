@@ -19,6 +19,7 @@ import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { HIDDEN_NAME, memberNames } from '../../common/names/member-names';
 import { AuthenticatedUser } from '../auth';
 import { MalwareScannerService, ScanResultStatus } from '../profile';
+import { CalendarDeliveryService } from './calendar-delivery.service';
 import { eventManageability, eventVisibility } from './calendar-eligibility';
 
 export const EVENT_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
@@ -183,6 +184,7 @@ export class EventPhotosService {
     private readonly scanner: MalwareScannerService,
     private readonly processor: ImageProcessorService,
     private readonly images: ImageDerivativesService,
+    private readonly delivery: CalendarDeliveryService,
   ) {}
 
   private unavailable(): NotFoundException {
@@ -413,6 +415,8 @@ export class EventPhotosService {
           },
           client,
         );
+        // checkUpload holds the event's lock, so two uploads cannot both send the day's notice.
+        await this.delivery.photosAdded(eventId, user.id, client);
         linked = true;
         return { id: photoId };
       });

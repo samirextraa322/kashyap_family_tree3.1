@@ -10,9 +10,11 @@ import '../../widgets/heritage.dart';
 import '../../widgets/person_avatar.dart';
 import '../calendar_event_card.dart';
 import '../calendar_session_guard.dart';
+import '../chat_screen.dart';
 import 'answer_for_sheet.dart';
 import 'event_roster.dart';
 import 'event_summary.dart';
+import 'roster_remind.dart';
 
 /// A search box appears only for lists longer than this.
 const rosterSearchAfter = 15;
@@ -170,6 +172,8 @@ class _EventRosterScreenState extends State<EventRosterScreen>
                 ne: 'अर्कै सदस्यले जवाफ दिनुभएको',
                 en: 'Answered by another member')
             : copy(ne: '$byले जवाफ दिनुभएको', en: 'Answered by $by'),
+      if (person.answeredForOldTime && !saving)
+        copy(ne: 'पुरानो समयका लागि जवाफ', en: 'Answered for the old time'),
       if (!person.hasApp && !_over)
         copy(ne: 'अझै एपमा हुनुहुन्न', en: 'Not on the app yet'),
     ];
@@ -203,6 +207,40 @@ class _EventRosterScreenState extends State<EventRosterScreen>
       ],
     ]);
     if (!canAnswer) {
+      final personId = person.personId;
+      // Someone with the app can be asked in a chat; the line can be changed
+      // before it is sent.
+      if (person.hasApp && personId != null) {
+        return InkWell(
+          key: ValueKey('roster-chat-$personId'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => openDirectChatWithPerson(
+            context: context,
+            api: widget.api,
+            personId: personId,
+            isCurrent: () => mounted && calendarSessionCurrent,
+            initialDraft: rosterChatLine(context, widget.event,
+                waiting: person.group == RosterGroup.awaiting && !_over),
+          ),
+          child: Semantics(
+            button: true,
+            hint: copy(ne: 'सन्देश पठाउनुहोस्', en: 'Send a message'),
+            child: MergeSemantics(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 60),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Expanded(child: rowBody),
+                    Icon(Icons.chat_bubble_outline,
+                        color: context.colors.accent),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       return MergeSemantics(
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 60),
@@ -294,6 +332,13 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             onPressed: () => _copy(roster),
             icon: const Icon(Icons.copy_outlined),
             label: Text(copy(ne: 'सूची कपी गर्नुहोस्', en: 'Copy list'))),
+        if (!over &&
+            widget.event['createdByUserId'] == widget.api.chatAccountId &&
+            roster.of(RosterGroup.awaiting).any((person) => person.hasApp)) ...[
+          const SizedBox(height: 8),
+          RosterRemindButton(
+              api: widget.api, eventId: widget.event['id'] as String),
+        ],
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 4, children: [
           chip(null, copy(ne: 'सबै', en: 'All'), roster.total),

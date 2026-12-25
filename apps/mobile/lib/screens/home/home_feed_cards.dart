@@ -11,6 +11,7 @@ import '../../widgets/invite_relative.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import '../community/community_post_card.dart';
+import '../events/event_summary.dart';
 import '../home_cards.dart';
 import 'elder_question_source.dart';
 import 'home_feed_models.dart';
@@ -25,12 +26,16 @@ class HomeNeedsReplySection extends StatelessWidget {
     required this.onSeeAll,
     required this.api,
     required this.onAnswered,
+    required this.onAnswerEvent,
   });
 
   final GenealogyApiService api;
 
   /// After a yes or no to someone who opened an invitation.
   final VoidCallback onAnswered;
+
+  /// Sends Going, Maybe or Can't go; true once the server has it.
+  final Future<bool> Function(FamilyDateItem, String) onAnswerEvent;
 
   final List<NeedsReplyItem> items;
   final ValueChanged<NeedsReplyItem> onTapItem;
@@ -67,6 +72,7 @@ class HomeNeedsReplySection extends StatelessWidget {
                     key: ValueKey('needs-reply-${item.keyId}'),
                     item: item,
                     onTap: () => onTapItem(item),
+                    onAnswer: onAnswerEvent,
                   ),
           ),
       ],
@@ -79,10 +85,12 @@ class _NeedsReplyRow extends StatelessWidget {
     super.key,
     required this.item,
     required this.onTap,
+    required this.onAnswer,
   });
 
   final NeedsReplyItem item;
   final VoidCallback onTap;
+  final Future<bool> Function(FamilyDateItem, String) onAnswer;
 
   @override
   Widget build(BuildContext context) {
@@ -110,8 +118,22 @@ class _NeedsReplyRow extends StatelessWidget {
       title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
       final dateText = event.formattedDate(context);
-      subtitle = venue != null ? '$dateText · $venue' : dateText;
+      subtitle = [
+        venue != null ? '$dateText · $venue' : dateText,
+        if (event.yourTime(context) case final mine?) mine,
+      ].join('\n');
       actionLabel = copy(ne: 'जवाफ दिनुहोस्', en: 'Reply');
+      // The member's own answer is given right here. Answering for someone
+      // else still opens the event page.
+      if (isEvent) {
+        return _EventReplyCard(
+            event: event,
+            leading: leading,
+            title: title,
+            subtitle: subtitle,
+            onTap: onTap,
+            onAnswer: onAnswer);
+      }
     } else {
       final fallbackName =
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
@@ -199,6 +221,150 @@ class _NeedsReplyRow extends StatelessWidget {
   }
 }
 
+/// An invitation with Going, Maybe and Can't go on the card. Once answered it
+/// says what was sent, with "Change"; the rest of the card opens the event.
+class _EventReplyCard extends StatefulWidget {
+  const _EventReplyCard({
+    required this.event,
+    required this.leading,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    required this.onAnswer,
+  });
+
+  final FamilyDateItem event;
+  final Widget leading;
+  final String title, subtitle;
+  final VoidCallback onTap;
+  final Future<bool> Function(FamilyDateItem, String) onAnswer;
+
+  @override
+  State<_EventReplyCard> createState() => _EventReplyCardState();
+}
+
+class _EventReplyCardState extends State<_EventReplyCard> {
+  String? _sent;
+  bool _busy = false, _changing = false, _failed = false;
+
+  Future<void> _answer(String response) async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    // The event as it is on screen now: the server refuses an older one.
+    final saved = await widget.onAnswer(widget.event, response);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _failed = !saved;
+      if (saved) {
+        _sent = response;
+        _changing = false;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    final known = widget.event.myRsvp;
+    final answer = _sent ?? (known == 'INVITED' ? null : known);
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.title, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 2),
+        Text(widget.subtitle, style: theme.textTheme.bodySmall),
+      ],
+    );
+    return SoftCard(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        key: ValueKey('home-reply-open-${widget.event.id}'),
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(builder: (context, box) {
+                final narrow =
+                    box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                        210;
+                return narrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          widget.leading,
+                          const SizedBox(height: 8),
+                          words,
+                        ],
+                      )
+                    : Row(children: [
+                        widget.leading,
+                        const SizedBox(width: 12),
+                        Expanded(child: words),
+                      ]);
+              }),
+              const SizedBox(height: 10),
+              if (answer != null && !_changing)
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                          switch (answer) {
+                            'GOING' => copy(
+                                ne: 'तपाईंको जवाफ: जानेछु',
+                                en: 'Your reply: Going'),
+                            'MAYBE' => copy(
+                                ne: 'तपाईंको जवाफ: सम्भवतः',
+                                en: 'Your reply: Maybe'),
+                            _ => copy(
+                                ne: 'तपाईंको जवाफ: जान सक्दिन',
+                                en: 'Your reply: Can’t go'),
+                          },
+                          key: ValueKey('home-reply-sent-${widget.event.id}'),
+                          style: theme.textTheme.titleSmall),
+                    ),
+                    TextButton(
+                      key: ValueKey('home-reply-change-${widget.event.id}'),
+                      onPressed: () => setState(() => _changing = true),
+                      child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
+                    ),
+                  ],
+                )
+              else
+                EventReplyButtons(
+                  keyPrefix: 'home-rsvp-${widget.event.id}',
+                  compact: true,
+                  selected: answer,
+                  onSelected: _busy ? null : _answer,
+                ),
+              if (_failed)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      copy(
+                          ne: 'जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
+                          en: 'Your reply was not saved. Please try again.'),
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: context.colors.accent)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Bottom sheet listing all waiting items when more than 2 need a reply.
 class HomeAllNeedsReplySheet extends StatelessWidget {
   const HomeAllNeedsReplySheet({
@@ -207,10 +373,12 @@ class HomeAllNeedsReplySheet extends StatelessWidget {
     required this.onTapItem,
     required this.api,
     required this.onAnswered,
+    required this.onAnswerEvent,
   });
 
   final GenealogyApiService api;
   final VoidCallback onAnswered;
+  final Future<bool> Function(FamilyDateItem, String) onAnswerEvent;
   final List<NeedsReplyItem> items;
   final ValueChanged<NeedsReplyItem> onTapItem;
 
@@ -243,11 +411,13 @@ class HomeAllNeedsReplySheet extends StatelessWidget {
                           onAnswered();
                         })
                     : _NeedsReplyRow(
+                        key: ValueKey('sheet-reply-${items[index].keyId}'),
                         item: items[index],
                         onTap: () {
                           Navigator.pop(context);
                           onTapItem(items[index]);
                         },
+                        onAnswer: onAnswerEvent,
                       ),
               ),
             ),
@@ -449,6 +619,7 @@ class HomeNewEventCard extends StatelessWidget {
     final subtitle = venue != null
         ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
         : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
+    final mine = item.yourTime(context);
 
     return SoftCard(
       key: ValueKey('feed-event-${item.id}'),
@@ -477,6 +648,8 @@ class HomeNewEventCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(subtitle, style: theme.textTheme.bodySmall),
+                      if (mine != null)
+                        Text(mine, style: theme.textTheme.bodySmall),
                     ],
                   );
                   final narrow =

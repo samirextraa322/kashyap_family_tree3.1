@@ -8,7 +8,8 @@ import { PUSH_NOTIFICATION_PROVIDER, PushBatchItem, PushBatchOutcome, PushNotifi
 
 /** Calendar notices are the burst workload (event-day reminders); other actions keep the per-dispatch path. */
 export const CALENDAR_PUSH_ACTIONS = ['CALENDAR_EVENT_CREATED', 'CALENDAR_EVENT_UPDATED', 'CALENDAR_EVENT_CANCELLED',
-  'CALENDAR_EVENT_REMINDER_DUE', 'CALENDAR_EVENT_RSVP_CHANGED', 'CALENDAR_EVENT_DAY_REMINDER'];
+  'CALENDAR_EVENT_REMINDER_DUE', 'CALENDAR_EVENT_RSVP_CHANGED', 'CALENDAR_EVENT_DAY_REMINDER',
+  'CALENDAR_EVENT_RSVP_REMINDER', 'CALENDAR_EVENT_PHOTOS_ADDED'];
 
 /** Supplied by the dispatcher so this service never reaches into the calendar module. */
 export interface PushBatchPolicy {

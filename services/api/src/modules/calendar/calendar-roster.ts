@@ -23,6 +23,7 @@ export interface CalendarRosterRow {
   canAnswerFor?: boolean;
   respondedAt: Date | string | null;
   partySize?: number | null;
+  answeredForOldTime?: boolean;
 }
 
 const GROUP_DEFINITIONS: ReadonlyArray<{
@@ -169,6 +170,7 @@ export function buildCalendarEventRoster(
       answeredByLabel: formatAnsweredByLabel(proxyBy, proxyByName),
       respondedAt: parseRespondedAt(row.respondedAt),
       ...(includePartySize ? { partySize: validPartySize } : {}),
+      ...(row.answeredForOldTime ? { answeredForOldTime: true } : {}),
     };
     const sortId = `${entry.personId ?? ''}:${entry.userId ?? ''}:${row.invitationId ?? ''}`;
     grouped[response].push({ entry, sortId });

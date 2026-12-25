@@ -197,5 +197,10 @@ describe('R1-8 birthday notifications (PostgreSQL)', () => {
     const bina = both.items.find(i => i.personId === ids.bina)!;
     expect(bina.displayNameNepali).toBe('नमुना बिना');
     expect(bina.displayNameEnglish).toBe(bina.displayName);
+    // Wishes go by chat: offered for a relative with the app, not for one without it.
+    expect(bina.canMessage).toBe(true);
+    await person('noapp', '1970-05-10'); await parent('gopal', 'noapp');
+    const after = await svc().upcoming({ id: acct.chiran.id, roles: [Role.VERIFIED_MEMBER], roleAssignments: [], branchIds: [branch] } as never, '30');
+    expect(after.items.find(i => i.personId === ids.noapp)?.canMessage).toBe(false);
   });
 });

@@ -89,7 +89,8 @@ class BirthdayAction extends StatelessWidget {
       listenable: sent,
       builder: (context, _) {
         final copy = context.launchText;
-        final today = item.daysAway <= 0;
+        // Wishes are not offered to someone a message cannot reach.
+        final today = item.daysAway <= 0 && item.canMessage;
         final done = today && sent.has(item);
         if (!today && !showPerson) return const SizedBox.shrink();
         final first = item.displayTitle(context).split(RegExp(r'\s+')).first;

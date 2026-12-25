@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/events/calendar_event_history_screen.dart';
+import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 
@@ -182,8 +183,11 @@ void main() {
   });
 
   testWidgets(
-      'event detail renders deviceLocal.label below Nepal time without sending unverified tz',
+      'a phone away from Nepal shows its own time under Nepal time, worked out on the phone',
       (tester) async {
+    // New York in winter: UTC-5. The date there is still the day before.
+    phoneOffsetAt = (_) => const Duration(hours: -5);
+    addTearDown(resetPhoneOffset);
     final api = GenealogyApiService(client: MockClient((r) async {
       expect(r.url.path, '/calendar/events/event');
       expect(r.url.queryParameters.containsKey('tz'), isFalse);
@@ -193,14 +197,7 @@ void main() {
         'canManage': false,
         'isAllDay': false,
         'lifecycleState': 'ACTIVE',
-        'startsAt': '2026-11-10T04:15:00Z',
-        'deviceLocal': {
-          'timeZone': 'Europe/London',
-          'date': '2026-11-10',
-          'time': '04:15',
-          'utcOffsetMinutes': 0,
-          'label': '10:00 NPT · 04:15 London',
-        },
+        'startsAt': '2027-01-02T22:30:00Z',
       });
     }))
       ..setAuthToken('mock');
@@ -209,41 +206,43 @@ void main() {
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
 
-    final nepalFinder = find.textContaining('10 Nov 2026 · 10:00 AM');
+    final nepalFinder = find.textContaining('3 Jan 2027 · 4:15 AM');
     final localFinder = find.byKey(const ValueKey('detail-device-local-time'));
     expect(nepalFinder, findsOneWidget);
-    expect(localFinder, findsOneWidget);
-    expect(find.text('10:00 NPT · 04:15 London'), findsOneWidget);
+    expect(find.text('Your time: Sat 2 Jan, 5:30 PM'), findsOneWidget);
     expect(tester.getTopLeft(nepalFinder).dy,
         lessThan(tester.getTopLeft(localFinder).dy));
   });
 
-  testWidgets('all-day event hides deviceLocal even if present in payload',
+  testWidgets('no second line on Nepal time or for an all-day event',
       (tester) async {
+    var allDay = false;
     final api = GenealogyApiService(
         client: MockClient((_) async => jsonResponse({
               'id': 'event',
-              'title': 'All-day gathering',
+              'title': 'Gathering',
               'canManage': false,
-              'isAllDay': true,
+              'isAllDay': allDay,
               'lifecycleState': 'ACTIVE',
               'startsAt': '2026-11-10T04:15:00Z',
-              'solarDate': '2083-07-24',
-              'deviceLocal': {
-                'timeZone': 'Europe/London',
-                'date': '2026-11-10',
-                'time': '04:15',
-                'utcOffsetMinutes': 0,
-                'label': '10:00 NPT · 04:15 London',
-              },
+              if (allDay) 'solarDate': '2083-07-24',
             })))
       ..setAuthToken('mock');
     addTearDown(api.dispose);
-    await tester.pumpWidget(MaterialApp(
-        home: CalendarEventDetailScreen(api: api, eventId: 'event')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('detail-device-local-time')), findsNothing);
-    expect(find.text('10:00 NPT · 04:15 London'), findsNothing);
+    addTearDown(resetPhoneOffset);
+    for (final (offset, whole) in const [
+      (Duration(hours: 5, minutes: 45), false),
+      (Duration(hours: -5), true),
+    ]) {
+      phoneOffsetAt = (_) => offset;
+      allDay = whole;
+      await tester.pumpWidget(MaterialApp(
+          home: CalendarEventDetailScreen(
+              key: ValueKey(whole), api: api, eventId: 'event')));
+      await tester.pumpAndSettle();
+      expect(find.text('Gathering'), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('detail-device-local-time')), findsNothing);
+    }
   });
 }

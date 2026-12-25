@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -142,6 +143,9 @@ void main() {
 
   testWidgets('share asks first and sends only title, time and venue',
       (tester) async {
+    // The sender is in Nepal: no zone words and no "My time" line.
+    phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
+    addTearDown(resetPhoneOffset);
     final calls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(inviteShareChannel, (call) async {
@@ -167,7 +171,7 @@ void main() {
     expect(
         (calls.single.arguments as Map)['text'],
         'Fictional gathering\n'
-        '18 Poush 2083 BS · Sat, 2 Jan 2027 · 10:00 AM · Nepal time\n'
+        '18 Poush 2083 BS · Sat, 2 Jan 2027 · 10:00 AM\n'
         'Venue: Fictional hall\n'
         'Reply in the Nepali Bansawali app');
   });

@@ -249,12 +249,19 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
       `SELECT person_id,language,full_name FROM person_names WHERE person_id=ANY($1::uuid[])
        ORDER BY person_id,is_primary DESC,id`, [page.map((f) => f.id)])).rows : [];
     const photos = await this.photos?.personPhotos(page.map((f) => f.id), user);
+    // Wishes go by chat: offered only to someone a message can reach.
+    const reachable = new Set(page.length ? (await this.db.query<{ person_id: string }>(
+      `SELECT u.person_id FROM user_accounts u WHERE u.person_id=ANY($1::uuid[]) AND u.is_active=TRUE AND u.is_suspended=FALSE
+         AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,
+      [page.map((f) => f.id)])).rows.map((r) => r.person_id) : []);
+    const minors = new Set(rows.filter((p) => this.isMinor(p, now)).map((p) => p.id));
     // The first row of a person is the primary name.
     const nameOf = (id: string, language?: string) =>
       names.find((n) => n.person_id === id && (!language || n.language === language))?.full_name ?? null;
     const dayNumber = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) / 86_400_000;
     return { enabled: true, items: page.map((f) => ({ personId: f.id, date: f.date, daysAway: dayNumber(f.date) - dayNumber(today),
       displayName: nameOf(f.id), displayNameNepali: nameOf(f.id, 'ne'), displayNameEnglish: nameOf(f.id, 'en'),
-      ...(photos?.has(f.id) ? { photoVersion: photos.get(f.id) } : {}) })) };
+      ...(photos?.has(f.id) ? { photoVersion: photos.get(f.id) } : {}),
+      canMessage: reachable.has(f.id) && !minors.has(f.id) })) };
   }
 }

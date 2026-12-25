@@ -1226,6 +1226,23 @@ class GenealogyApiService {
   }
 
   /// Who answered an event. Only its organizer or a manager may read it.
+  /// Adds guests (from a checked preview) and removes others from an event
+  /// that is already published.
+  Future<void> changeCalendarGuests(String id,
+      {Map<String, dynamic>? add, List<String> removePersonIds = const []}) async {
+    await requestJson('/calendar/events/${Uri.encodeComponent(id)}/guests',
+        method: 'POST',
+        data: {...?add, 'removePersonIds': removePersonIds});
+  }
+
+  /// Asks those who have not replied; returns how many were asked.
+  Future<int> remindCalendarGuests(String id) async {
+    final result = await requestJson(
+        '/calendar/events/${Uri.encodeComponent(id)}/remind',
+        method: 'POST');
+    return result is Map && result['sent'] is int ? result['sent'] as int : 0;
+  }
+
   Future<Map<String, dynamic>> getCalendarEventRoster(String id) async {
     final result = await requestJson('/calendar/events/${Uri.encodeComponent(id)}/roster');
     if (result is! Map ||

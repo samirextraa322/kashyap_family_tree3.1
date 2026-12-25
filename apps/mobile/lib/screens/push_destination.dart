@@ -45,7 +45,10 @@ Future<WidgetBuilder?> pushDestination(
           return (_) => MyChangeRequestsScreen(api: api);
         }
         if (targetKind == 'event' && targetId != null) {
-          return (_) => CalendarEventDetailScreen(api: api, eventId: targetId);
+          return (_) => CalendarEventDetailScreen(
+              api: api,
+              eventId: targetId,
+              showPhotos: kind == PushKind.eventPhotos);
         }
         if (targetKind == 'remembrance' && targetId != null) {
           return (_) =>
@@ -89,8 +92,10 @@ Future<WidgetBuilder?> pushDestination(
     PushKind.eventReply: ['CALENDAR_EVENT_RSVP_CHANGED'],
     PushKind.eventReminder: [
       'CALENDAR_EVENT_DAY_REMINDER',
-      'CALENDAR_EVENT_REMINDER_DUE'
+      'CALENDAR_EVENT_REMINDER_DUE',
+      'CALENDAR_EVENT_RSVP_REMINDER'
     ],
+    PushKind.eventPhotos: ['CALENDAR_EVENT_PHOTOS_ADDED'],
   };
   try {
     switch (kind) {
@@ -128,6 +133,7 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.eventChanged:
       case PushKind.eventReply:
       case PushKind.eventReminder:
+      case PushKind.eventPhotos:
         final page =
             await api.requestJson('/notifications', boundAccountId: account);
         if (!stillCurrent()) return null;
@@ -140,8 +146,10 @@ Future<WidgetBuilder?> pushDestination(
                 item['calendarEventId'] as String
         };
         if (ids.length != 1) return null;
-        return (_) =>
-            CalendarEventDetailScreen(api: api, eventId: ids.single);
+        return (_) => CalendarEventDetailScreen(
+            api: api,
+            eventId: ids.single,
+            showPhotos: kind == PushKind.eventPhotos);
     }
   } catch (_) {
     // No signal, or refused: the inbox says so for itself.

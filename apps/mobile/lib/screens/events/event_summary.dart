@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../services/event_names.dart';
+import '../../services/friendly_time.dart';
 import '../calendar_event_card.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
@@ -24,14 +25,8 @@ class EventSummary extends StatelessWidget {
         : eventCountdown(event['startsAt'], nepali: context.usesNepali);
     final location = event['location'];
     final description = event['description'];
-    final device = event['deviceLocal'];
-    final label = device is Map ? device['label'] : null;
-    final deviceTime = event['startsAt'] is String &&
-            event['isAllDay'] != true &&
-            label is String &&
-            label.trim().isNotEmpty
-        ? label.trim()
-        : null;
+    final deviceTime = yourTimeLine(event['startsAt'],
+        nepali: context.usesNepali, allDay: event['isAllDay'] == true);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (cancelled) ...[
         Container(

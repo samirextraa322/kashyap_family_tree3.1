@@ -102,7 +102,7 @@ export class CalendarAudienceService {
  async namesShownTo(viewer:{userId:string;personId:string|null;roles:string[]},personIds:string[],tx:PresetQueryExecutor):Promise<Set<string>>{
   if(!personIds.length)return new Set();
   const seen=await this.viewer(viewer.userId,viewer.personId,viewer.roles,tx);
-  const rows=(await tx.query(`SELECT id,branch_id,profile_visibility,is_minor_protected,is_archived,claimed_user_id FROM persons WHERE id=ANY($1::uuid[])`,[personIds])).rows as unknown as InvitableRow[];
+  const rows=(await tx.query(`SELECT id,branch_id,profile_visibility,is_minor_protected,is_archived,claimed_user_id,living_status,birth_date_ad,birth_date_bs,birth_year_bs FROM persons WHERE id=ANY($1::uuid[])`,[personIds])).rows as unknown as InvitableRow[];
   return new Set(rows.filter(p=>this.privacy.isRecordVisible({...p,branch_id:p.branch_id??undefined,claimed_user_id:p.claimed_user_id??undefined},seen)).map(p=>p.id));
  }
  /** The same decision as SQL, for a query that has a row limit. */
@@ -349,6 +349,29 @@ export class CalendarAudienceService {
   if(resolved.fingerprint!==row.fingerprint)throw new ConflictException('Genealogy or recipient eligibility changed; preview again');
   if(!resolved.recipients.length&&!resolved.unclaimedPersonIds.length)throw new BadRequestException('No eligible invitees in this audience');
   return {id,selection,recipients:resolved.recipients,unclaimedPersonIds:resolved.unclaimedPersonIds,context:await this.context(tx)};
+ }
+ /**
+  * A stored basis for the guests an event has now, in the name of whoever chose the audience. Null
+  * when it cannot be built (for example the chooser is no longer a member): the list is then fixed.
+  */
+ async rememberPeople(event:{id:string;version:number;audience_scope:string;audience_preview_id:string|null},personIds:string[],tx:PoolClient):Promise<string|null>{
+  const before=(await tx.query('SELECT actor_id FROM calendar_audience_previews WHERE id=$1',[event.audience_preview_id])).rows[0];
+  if(!before||personIds.length>200)return null;
+  const selection={type:'PEOPLE' as const,personIds};
+  let resolved;
+  await tx.query('SAVEPOINT remember_guests');
+  try{resolved=await this.resolve(before.actor_id,selection,event.audience_scope,null,tx);}
+  catch(error){
+   if(!(error instanceof ForbiddenException)&&!(error instanceof BadRequestException))throw error;
+   await tx.query('ROLLBACK TO SAVEPOINT remember_guests');return null;
+  }
+  const context=JSON.stringify(await this.context(tx));
+  return (await tx.query(`INSERT INTO calendar_audience_previews(actor_id,selection,audience_scope,branch_id,basis,fingerprint,preview_context,expires_at,event_id,event_version,consumed_at,send_context)
+   VALUES($1,$2,$3,NULL,$4,$5,$6,clock_timestamp()+INTERVAL '1 minute',$7,$8,clock_timestamp(),$6) RETURNING id`,
+   [before.actor_id,JSON.stringify(selection),event.audience_scope,JSON.stringify(resolved.basis),resolved.fingerprint,context,event.id,event.version])).rows[0].id;
+ }
+ async recordGuestChange(userId:string,event:{id:string;version:number},added:number,removed:number,tx:PoolClient){
+  await this.audit.recordAuditIntent({action:'CALENDAR_EVENT_GUESTS_CHANGED',entityType:'CALENDAR_EVENT',entityId:event.id,actorId:userId,newValue:{eventVersion:event.version,added,removed}},tx);
  }
  async recordHistoryRead(userId:string,event:any,tx:any){
   await this.audit.recordAuditIntent({action:'CALENDAR_AUDIENCE_HISTORY_READ',entityType:'CALENDAR_EVENT',entityId:event.id,actorId:userId,newValue:{eventVersion:event.version}},tx);

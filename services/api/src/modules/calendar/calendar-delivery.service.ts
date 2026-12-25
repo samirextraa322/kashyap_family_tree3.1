@@ -1,11 +1,18 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { eventVisibility, syncLateClaimerReminders } from './calendar-eligibility';
-import { CALENDAR_CLOCK } from './calendar-notification-time';
+import { CALENDAR_CLOCK, calendarPushResumeAt, nptDateString } from './calendar-notification-time';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
+
+interface NoticeEvent {id:string;host_user_id:string;version:number;lifecycle_state:string}
+
+/** Neither side of the pair has blocked the other. Arguments are SQL written here, never request values. */
+const notBlockedSql=(a:string,b:string)=>`NOT EXISTS(SELECT 1 FROM chat_blocks cb
+  WHERE (cb.blocker_id=${a} AND cb.blocked_id=${b}) OR (cb.blocker_id=${b} AND cb.blocked_id=${a}))`;
 
 @Injectable()
 export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
@@ -43,7 +50,7 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
       entityId:creationKey,actorId,newValue:{outcome:'ABANDONED'}},client);
   }
 
-  async recordNotice(event:any,action:string,actorId:string,client:any,onlyUser?:string,extra?:Record<string,unknown>,skipActor=false){
+  async recordNotice(event:any,action:string,actorId:string,client:any,onlyUser?:string|string[],extra?:Record<string,unknown>,skipActor=false){
     const record=await this.audit.recordAuditIntent({action,entityType:'CALENDAR_EVENT',entityId:event.id,actorId,
       newValue:{eventVersion:event.version,lifecycleState:event.lifecycle_state,...(extra??{})}},client);
     await client.query(`INSERT INTO calendar_notification_recipients(outbox_id,user_id,event_id,event_version)
@@ -51,9 +58,55 @@ export class CalendarDeliveryService implements OnModuleInit, OnModuleDestroy {
         (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i
           WHERE i.event_id=e.id AND i.revoked_at IS NULL
             AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
-      WHERE e.id=$2 AND ($3::uuid IS NULL OR u.id=$3) AND ($4::uuid IS NULL OR u.id<>$4) AND ${eventVisibility()}
-      ON CONFLICT DO NOTHING`,[record.id,event.id,onlyUser??null,skipActor?actorId:null]);
+      WHERE e.id=$2 AND ($3::uuid[] IS NULL OR u.id=ANY($3::uuid[])) AND ($4::uuid IS NULL OR u.id<>$4) AND ${eventVisibility()}
+      ON CONFLICT DO NOTHING`,[record.id,event.id,onlyUser===undefined?null:[onlyUser].flat(),skipActor?actorId:null]);
     return record.id;
+  }
+
+  /**
+   * The organizer's "Remind those who have not replied": once a Nepal day for an event, never
+   * between 21:00 and 07:00 Nepal time, and only to people who can still answer and want event alerts.
+   * The caller holds the event's row lock.
+   */
+  async remindUnanswered(event:NoticeEvent,client:PoolClient):Promise<number>{
+    const now=this.clock?this.clock():new Date();
+    if(calendarPushResumeAt(now))throw new ConflictException({errorCode:'REMINDER_QUIET_HOURS',message:'Reminders can be sent after 7:00 AM Nepal time'});
+    const localDate=nptDateString(now);
+    if((await client.query(`SELECT 1 FROM audit_outbox WHERE action='CALENDAR_EVENT_RSVP_REMINDER' AND entity_type='CALENDAR_EVENT'
+      AND entity_id=$1 AND new_value->>'localDate'=$2 LIMIT 1`,[event.id,localDate])).rows.length)
+      throw new ConflictException({errorCode:'REMINDER_ALREADY_SENT',message:'A reminder was already sent today'});
+    const ids=(await client.query<{id:string}>(`SELECT u.id FROM calendar_events e
+      JOIN user_accounts u ON u.id<>e.host_user_id
+      LEFT JOIN notification_preferences np ON np.user_id=u.id
+      WHERE e.id=$1 AND np.family_events_enabled IS NOT FALSE AND ${eventVisibility()}
+        AND EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+          AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id))
+        AND NOT EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+          AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id) AND i.rsvp_status<>'INVITED')
+        AND ${notBlockedSql('u.id','e.host_user_id')}`,[event.id])).rows.map(r=>r.id);
+    // Nothing to send does not use up the day.
+    if(ids.length)await this.recordNotice(event,'CALENDAR_EVENT_RSVP_REMINDER',event.host_user_id,client,ids,{localDate});
+    return ids.length;
+  }
+
+  /**
+   * New photos: one notice per person per event per Nepal day, to the people invited (and the
+   * organizer), never to the one who added them. The caller holds the event's row lock.
+   */
+  async photosAdded(eventId:string,uploaderId:string,client:PoolClient):Promise<void>{
+    const event=(await client.query<NoticeEvent>('SELECT * FROM calendar_events WHERE id=$1 AND recurrence_rule_id IS NULL',[eventId])).rows[0];
+    if(!event)return;
+    const localDate=nptDateString(this.clock?this.clock():new Date());
+    const ids=(await client.query<{id:string}>(`SELECT u.id FROM calendar_events e
+      JOIN user_accounts u ON u.id<>$2
+      WHERE e.id=$1 AND ${eventVisibility()}
+        AND (u.id=e.host_user_id OR EXISTS(SELECT 1 FROM event_invitations i WHERE i.event_id=e.id AND i.revoked_at IS NULL
+          AND (i.invited_user_id=u.id OR i.invited_person_id=u.person_id)))
+        AND ${notBlockedSql('u.id','$2::uuid')}
+        AND NOT EXISTS(SELECT 1 FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
+          WHERE nr.event_id=e.id AND nr.user_id=u.id AND o.action='CALENDAR_EVENT_PHOTOS_ADDED' AND o.new_value->>'localDate'=$3)`,
+      [eventId,uploaderId,localDate])).rows.map(r=>r.id);
+    if(ids.length)await this.recordNotice(event,'CALENDAR_EVENT_PHOTOS_ADDED',uploaderId,client,ids,{localDate});
   }
 
   async recordRsvpChange(event:any,actorId:string,previousResponse:string|null,response:string,client:any){

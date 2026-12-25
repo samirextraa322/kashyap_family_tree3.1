@@ -550,6 +550,7 @@ class HomeFeedController extends ChangeNotifier {
     required List<PersonSummary> closeFamily,
     required bool nepali,
     Set<String> excludeEventIds = const {},
+    Set<String> answeredHereIds = const {},
   }) =>
       [
         for (final reply in _invitations.replies)
@@ -568,6 +569,7 @@ class HomeFeedController extends ChangeNotifier {
           closeFamily: closeFamily,
           nepali: nepali,
           excludeEventIds: excludeEventIds,
+          answeredHereIds: answeredHereIds,
         ),
       ];
 

@@ -11,7 +11,7 @@ import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { AnalyticsAudiencePreset, AnalyticsEventName, AnalyticsRecipientBucket, AnalyticsRsvpFirstOrChange, AnalyticsRsvpVia, CreateCalendarEventDto, ResolveCalendarCreationDto, CalendarCreationResolutionDto, CalendarEventDetailDto, CalendarEventRosterDto, CalendarEventRsvpDto, EventAudienceScope, ErrorCode, LivingStatus, PrivacyVisibility, Role, EventType } from '@kashyap/contracts';
 import { AnalyticsService, recipientBucket } from '../analytics';
-import { FamilyCirclesService, PrivacyEngineService } from '../genealogy';
+import { FamilyCirclesService, PersonPhotoService, PrivacyEngineService } from '../genealogy';
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
@@ -38,13 +38,16 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 
 const keys=['title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId','askPartySize'];
 
+interface GuestChange {audienceSelection?:unknown;audiencePreviewId?:unknown;removePersonIds?:unknown}
+interface GuestEvent {id:string;version:number;host_user_id:string;audience_scope:string;audience_preview_id:string|null;audience_stale_since:Date|null;recurrence_rule_id:string|null;starts_at:Date|string|null}
+interface InvitationIds {invited_user_id:string|null;invited_person_id:string|null}
 interface InviteeRow {id:string;userId:string;personId:string;name:string;invited:boolean;branch_id:string|null;claimed_user_id:string|null}
 
 import { eventChanges, namesByPerson } from './calendar-event-view';
 @Injectable()
 export class CalendarService {
   private readonly privacy = new PrivacyEngineService();
-  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly circles?:FamilyCirclesService){}
+  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly circles?:FamilyCirclesService,@Optional() private readonly photos?:PersonPhotoService){}
   private validateBsYear(year?:number|null){
     if(year!==undefined&&year!==null&&(!Number.isInteger(year)||year<2000||year>2090))
       throw new BadRequestException(`Bikram Sambat year ${year} is outside supported range (BS 2000 - BS 2090)`);
@@ -450,6 +453,87 @@ export class CalendarService {
       await this.revision(updated,'CALENDAR_EVENT_UPDATED',actor.id,client);return this.detail(updated,actor.id,client);
     });
   }
+  /**
+   * The organizer adds or removes guests after publishing. The event itself is unchanged (no new
+   * version), so replies already given stay. Only the people added are told; the people removed are
+   * not told anything and lose access through the ordinary invitation rules.
+   */
+  async changeGuests(eventId:string,actor:AuthenticatedUser,body:GuestChange):Promise<{added:number;removed:number}>{
+    allowedFields(body,['audienceSelection','audiencePreviewId','removePersonIds']);
+    const listed=body.removePersonIds??[];
+    if(!Array.isArray(listed)||listed.length>200)throw new BadRequestException('Select up to 200 guests to remove');
+    const removeIds=[...new Set(listed.map((id:unknown)=>uuid(id,'person').toLowerCase()))];
+    const adding=body.audienceSelection!==undefined;
+    if(adding&&(body.audienceSelection as {type?:unknown}|null)?.type!=='PEOPLE')throw new BadRequestException('Add guests by choosing people');
+    if(!adding&&!removeIds.length)throw new BadRequestException('Choose guests to add or remove');
+    return this.selectionTransaction(async client=>{
+      const e:GuestEvent=await this.locked(eventId,actor,client);
+      if(e.recurrence_rule_id||e.audience_scope!==EventAudienceScope.INVITED_ONLY)throw new ConflictException('This event has no guest list to change');
+      // A family change is still being applied to the list; the next try sees the result.
+      if(e.audience_stale_since)throw new ConflictException('Concurrent change; reload and preview again');
+      // Two changes to one guest list may not both start from the same list.
+      await client.query('UPDATE calendar_events SET updated_at=NOW() WHERE id=$1',[e.id]);
+      const confirmed=adding?await this.audiences.confirm(actor.id,{audienceSelection:body.audienceSelection,audiencePreviewId:body.audiencePreviewId,audienceScope:e.audience_scope},client):null;
+      const removed=removeIds.length?(await client.query(`UPDATE event_invitations i SET revoked_at=NOW(),updated_at=NOW()
+        WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.invited_user_id IS DISTINCT FROM $3::uuid
+          AND COALESCE(i.invited_person_id,(SELECT u.person_id FROM user_accounts u WHERE u.id=i.invited_user_id))=ANY($2::uuid[])
+        RETURNING i.invited_user_id,i.invited_person_id`,[e.id,removeIds,e.host_user_id])).rows as InvitationIds[]:[];
+      if(removed.length){
+        const gone=(await client.query(`SELECT id FROM user_accounts WHERE id<>$3 AND (id=ANY($1::uuid[]) OR person_id=ANY($2::uuid[]))`,
+          [removed.map(r=>r.invited_user_id).filter(Boolean),removed.map(r=>r.invited_person_id).filter(Boolean),e.host_user_id])).rows.map((r:{id:string})=>r.id);
+        await client.query("UPDATE calendar_event_reminders SET status='CANCELLED' WHERE event_id=$1 AND recipient_user_id=ANY($2::uuid[]) AND status='PENDING'",[e.id,gone]);
+        await client.query("UPDATE calendar_event_day_reminders SET status='CANCELLED' WHERE event_id=$1 AND recipient_user_id=ANY($2::uuid[]) AND status='PENDING'",[e.id,gone]);
+      }
+      let addedUsers:string[]=[];let addedPeople=0;
+      if(confirmed){
+        const current=(await client.query(`SELECT i.invited_user_id AS "userId",COALESCE(i.invited_person_id,u.person_id) AS "personId"
+          FROM event_invitations i LEFT JOIN user_accounts u ON u.id=i.invited_user_id WHERE i.event_id=$1 AND i.revoked_at IS NULL`,[e.id])).rows as Array<{userId:string|null;personId:string|null}>;
+        const hasUser=new Set(current.map(r=>r.userId)),hasPerson=new Set(current.map(r=>r.personId));
+        const users=confirmed.recipients.filter((r:{userId:string;personId:string})=>!hasUser.has(r.userId)&&!hasPerson.has(r.personId));
+        const waiting=confirmed.unclaimedPersonIds.filter((id:string)=>!hasPerson.has(id));
+        addedUsers=users.map((r:{userId:string})=>r.userId);addedPeople=users.length+waiting.length;
+        const policy=await this.settings.calendarPolicy(client);
+        if(current.filter(r=>r.userId!==e.host_user_id).length+addedPeople>policy.maxInvitees)
+          throw new BadRequestException(`Select up to ${policy.maxInvitees} distinct invitees`);
+        await this.saveInvitations(e.id,users,client,waiting,true);
+        await this.audiences.consume(confirmed,e,actor.id,client);
+      }
+      if(e.audience_preview_id)await this.rememberGuests(e,client);
+      if(addedUsers.length){
+        for(const userId of addedUsers)await this.applyRsvpReminders(e,client,userId,'INVITED');
+        if(!e.starts_at||nepalDay(new Date(e.starts_at))>=nepalDay(new Date()))
+          await this.delivery.recordNotice(e,'CALENDAR_EVENT_CREATED',actor.id,client,addedUsers,undefined,true);
+      }
+      await this.audiences.recordGuestChange(actor.id,e,addedPeople,removed.length,client);
+      return {added:addedPeople,removed:removed.length};
+    });
+  }
+  /**
+   * The list was chosen by a family rule; it is now this list of people, so a later family change is
+   * checked against them and neither drops a guest added by hand nor counts a removed one again.
+   */
+  private async rememberGuests(e:GuestEvent,client:PoolClient){
+    const ids=(await client.query(`SELECT DISTINCT COALESCE(i.invited_person_id,u.person_id) AS id FROM event_invitations i
+      LEFT JOIN user_accounts u ON u.id=i.invited_user_id WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.invited_user_id IS DISTINCT FROM $2`,
+      [e.id,e.host_user_id])).rows.map((r:{id:string|null})=>r.id).filter(Boolean) as string[];
+    const previewId=ids.length?await this.audiences.rememberPeople(e,ids.sort(),client):null;
+    await client.query('UPDATE calendar_events SET audience_preview_id=$2 WHERE id=$1',[e.id,previewId]);
+    e.audience_preview_id=previewId;
+  }
+  /** Organizer only: asks those who have not answered to reply. */
+  async remindUnanswered(eventId:string,actor:AuthenticatedUser):Promise<{sent:number}>{
+    const id=uuid(eventId,'event');
+    return this.db.transaction(async client=>{
+      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client))throw new NotFoundException('Calendar event not found');
+      await this.actor(actor.id,client);
+      if(e.host_user_id!==actor.id)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer may send a reminder'});
+      if(e.lifecycle_state!=='ACTIVE')throw new ConflictException({errorCode:'EVENT_CANCELLED',message:'Event is cancelled'});
+      if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
+      if(e.audience_stale_since)throw new ConflictException('Concurrent change; reload and preview again');
+      return {sent:await this.delivery.remindUnanswered(e,client)};
+    });
+  }
   async cancelEvent(id:string,actor:AuthenticatedUser,body:any){
     allowedFields(body,['version','reason']);
     const reason=body.reason===undefined||body.reason===null?'':textField(body.reason,'Cancellation reason',1000,0).trim();
@@ -481,6 +565,7 @@ export class CalendarService {
       if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event roster unavailable');
       await this.actor(actor.id,client);
       interface RosterQueryRow extends CalendarRosterRow {
+        nameVisible: boolean;
         p_id: string | null;
         p_branch_id: string | null;
         p_living_status: LivingStatus | null;
@@ -502,7 +587,6 @@ export class CalendarService {
         pp_profile_visibility: PrivacyVisibility | null;
         pp_claimed_user_id: string | null;
         proxyByPersonId: string | null;
-        nameVisible: boolean;
         proxyRuleAllowed: boolean;
         notDeceased: boolean;
       }
@@ -511,33 +595,13 @@ export class CalendarService {
            i.id AS "invitationId",
            COALESCE(i.invited_person_id,iu.person_id) AS "personId",
            au.id AS "userId",
-           (p.id IS NOT NULL
-             AND p.is_archived=FALSE
-             AND p.is_minor_protected=FALSE
-             AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR au.id=$2)) AS "nameVisible",
-           CASE
-             WHEN p.id IS NOT NULL
-               AND p.is_archived=FALSE
-               AND p.is_minor_protected=FALSE
-               AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR au.id=$2)
-             THEN COALESCE(NULLIF(BTRIM(pn.full_name),''),'Member')
-             ELSE 'Member'
-           END AS "displayName",
+           COALESCE(NULLIF(BTRIM(pn.full_name),''),'Member') AS "displayName",
            i.rsvp_status AS "response",
            i.party_size AS "partySize",
            (au.id IS NOT NULL) AS "hasApp",
            i.proxy_by AS "proxyBy",
            pu.person_id AS "proxyByPersonId",
-           CASE
-             WHEN i.proxy_by IS NOT NULL
-               AND pp.id IS NOT NULL
-               AND pp.is_archived=FALSE
-               AND pp.is_minor_protected=FALSE
-               AND (pp.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR pu.id=$2)
-             THEN COALESCE(NULLIF(BTRIM(ppn.full_name),''),'Member')
-             WHEN i.proxy_by IS NOT NULL THEN 'Member'
-             ELSE NULL
-           END AS "proxyByName",
+           CASE WHEN i.proxy_by IS NOT NULL THEN COALESCE(NULLIF(BTRIM(ppn.full_name),''),'Member') END AS "proxyByName",
            i.responded_at AS "respondedAt",
            p.id AS "p_id",
            p.branch_id AS "p_branch_id",
@@ -603,8 +667,28 @@ export class CalendarService {
          WHERE e.id=$1`,
         [eventId,actor.id],
       )).rows;
+      // When the start time last moved: an answer from before it was given for the old time.
+      const moved = (await client.query<{ at: Date | null }>(
+        `SELECT max(created_at) AS at FROM (
+           SELECT created_at, snapshot->>'starts_at' AS starts, row_number() OVER w AS n, lag(snapshot->>'starts_at') OVER w AS before
+           FROM calendar_event_revisions WHERE event_id=$1 WINDOW w AS (ORDER BY version, created_at)
+         ) r WHERE n>1 AND starts IS DISTINCT FROM before`,
+        [eventId],
+      )).rows[0]?.at;
       const needsViewer = e.lifecycle_state === 'ACTIVE' && rows.some((r) => !r.hasApp && r.p_id !== null && r.proxyRuleAllowed && r.notDeceased);
       const viewer = needsViewer ? await loadProxyViewerContext(this.db, actor.id, this.circles, client) : undefined;
+      // The person page's own decision: the organizer reads close relatives' names, and nobody else's
+      // that they could not read there. Everyone else stays "Member".
+      const ids = [...new Set(rows.flatMap((r) => [r.personId, r.proxyByPersonId]).filter((id): id is string => Boolean(id)))];
+      const account = await this.actor(actor.id, client);
+      const shown = await this.audiences.namesShownTo(
+        { userId: actor.id, personId: account.person_id ?? null, roles: actor.roles }, ids, client);
+      for (const r of rows) {
+        r.nameVisible = Boolean(r.userId === actor.id || (r.personId && shown.has(r.personId)));
+        if (!r.nameVisible) r.displayName = 'Member';
+        if (r.proxyByName && !(r.proxyBy === actor.id || (r.proxyByPersonId && shown.has(r.proxyByPersonId)))) r.proxyByName = 'Member';
+      }
+      const photos = await this.photos?.personPhotos(ids.filter((id) => shown.has(id)), actor);
       const nameIds = new Set<string>();
       for (const r of rows) {
         if (r.nameVisible && r.personId) nameIds.add(r.personId);
@@ -645,7 +729,7 @@ export class CalendarService {
           displayName: r.displayName,
           displayNameNepali: personNames?.displayNameNepali ?? null,
           displayNameEnglish: personNames?.displayNameEnglish ?? null,
-          photoVersion: null,
+          photoVersion: (r.personId && photos?.get(r.personId)) || null,
           response: r.response,
           hasApp: r.hasApp,
           proxyBy: r.proxyBy,
@@ -656,6 +740,7 @@ export class CalendarService {
           canAnswerFor,
           respondedAt: r.respondedAt,
           partySize: typeof r.partySize === 'number' ? r.partySize : null,
+          answeredForOldTime: Boolean(moved && r.respondedAt && r.response !== 'INVITED' && new Date(r.respondedAt) < new Date(moved)),
         };
       });
       const countedGoing = enrichedRows.filter(

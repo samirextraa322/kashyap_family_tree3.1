@@ -215,6 +215,8 @@ export interface CalendarEventRosterPersonDto {
   respondedAt: string | null;
   /** RELATED #3: household headcount reported with a Going reply (1..20), organizer-only roster. */
   partySize?: number | null;
+  /** The time was changed after this answer was given. */
+  answeredForOldTime?: boolean;
 }
 
 export interface CalendarEventRosterGroupDto {
