@@ -100,7 +100,8 @@ export default function LoginPage() {
       const hasAdminPrivilege =
         session.user.roles.includes(Role.SUPER_ADMIN) ||
         session.user.roles.includes(Role.CENTRAL_ADMIN) ||
-        session.user.roles.includes(Role.BRANCH_ADMIN);
+        session.user.roles.includes(Role.BRANCH_ADMIN) ||
+        session.user.roles.includes(Role.BRANCH_VERIFIER);
 
       const culturalEntry =
         new URLSearchParams(window.location.search).get('next') === '/cultural' &&
@@ -318,7 +319,7 @@ export default function LoginPage() {
                 </h2>
                 <p className="text-sm text-slate-600">
                   Account <span className="font-mono font-semibold text-slate-900">{pendingUserPhone}</span>{' '}
-                  does not have an administrative role (Super Admin, Central Admin, or Branch Admin).
+                  does not have an administrative role (Super Admin, Central Admin, Branch Admin, or Branch Verifier).
                 </p>
                 <p className="text-xs text-slate-500">
                   Contact a central administrator to request portal access.

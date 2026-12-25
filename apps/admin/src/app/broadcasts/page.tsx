@@ -444,7 +444,7 @@ export default function BroadcastsPage() {
                       }}
                       className="text-maroon-700 underline disabled:opacity-50"
                     >
-                      Add {item.label} ({item.id.slice(0, 8)})
+                      Add {item.label}
                     </button>
                   </li>
                 ))}
@@ -453,7 +453,7 @@ export default function BroadcastsPage() {
                 {selectedMembers.map((item) => (
                   <li key={item.id} className="flex items-center gap-2">
                     <span>
-                      {item.label} ({item.id.slice(0, 8)})
+                      {item.label}
                     </span>
                     <button
                       type="button"

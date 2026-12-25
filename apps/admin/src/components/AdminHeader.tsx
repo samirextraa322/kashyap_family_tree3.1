@@ -39,6 +39,7 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   if (pathname === '/tree') return [{ label: 'Family records' }, { label: 'Tree' }];
   if (pathname === '/members') return [{ label: 'Family records' }, { label: 'Members' }];
   if (pathname === '/not-joined') return [{ label: 'Family records' }, { label: 'Not joined yet' }];
+  if (pathname === '/missing-details') return [{ label: 'Family records' }, { label: 'Missing details' }];
   if (pathname === '/gotra') return [{ label: 'Family records' }, { label: 'Gotra to check' }];
   if (pathname === '/marriages') return [{ label: 'Family records' }, { label: 'Marriages' }];
   if (pathname === '/removal-requests') return [{ label: 'Family records' }, { label: 'Removal requests' }];

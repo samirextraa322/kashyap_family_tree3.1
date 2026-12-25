@@ -38,6 +38,8 @@ interface AuditRow {
   action: string;
   entityType: string;
   entityId: string;
+  actorId?: string | null;
+  actorName?: string | null;
   actorRole?: string | null;
   currentRecordHash: string;
   metadata?: Record<string, unknown>;
@@ -182,7 +184,7 @@ export default function AuditPage() {
             <Field label="Action" htmlFor="audit-action">
               <Input
                 id="audit-action"
-                placeholder="e.g. PERSON_UPDATED"
+                placeholder="Search by action"
                 value={action}
                 onChange={(e) => setAction(e.target.value)}
               />
@@ -257,7 +259,12 @@ export default function AuditPage() {
                       <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
                     </TableCell>
                     <TableCell className="text-xs text-slate-700">
-                      {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                      <p className="font-medium text-slate-900">
+                        {row.actorName || (row.actorId ? 'Administrator' : 'System')}
+                      </p>
+                      <p className="text-slate-500">
+                        {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                      </p>
                     </TableCell>
                     <TableCell className="max-w-[20rem] break-all text-xs">
                       <p className="font-medium text-slate-800">
@@ -281,13 +288,15 @@ export default function AuditPage() {
                         />
                       </button>
                       {expanded && (
-                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px]">
-                          <p className="break-all font-mono text-slate-700">
-                            Hash: {row.currentRecordHash}
-                          </p>
-                          <p className="mt-1 break-all font-mono text-slate-500">
-                            Event ID: {row.id}
-                          </p>
+                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px] space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-slate-600">Event:</span>
+                            <IdWithCopy id={row.id} label="Event ID" />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-slate-600">Verification code:</span>
+                            <IdWithCopy id={row.currentRecordHash} label="Code" />
+                          </div>
                           {row.metadata && (
                             <pre className="mt-2 max-h-40 overflow-auto text-slate-700">
                               {JSON.stringify(row.metadata, null, 2)}

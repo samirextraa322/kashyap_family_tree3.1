@@ -76,7 +76,10 @@ export function FamilyPreview({ families }: { families: FamilyGroupPreview[] }) 
             ) : (
               <div className="space-y-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-maroon-700">
-                  Level {family.generation} {family.parents.length === 2 ? 'couple' : 'parent'}
+                  {family.generation !== null
+                    ? `Generation ${family.generation}`
+                    : 'Generation not known'}{' '}
+                  · {family.parents.length === 2 ? 'couple' : 'parent'}
                 </p>
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
                   {family.parents.map((p, idx) => (

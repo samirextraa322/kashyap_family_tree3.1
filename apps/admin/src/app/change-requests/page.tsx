@@ -136,8 +136,17 @@ export default function ChangeRequestsAdminPage() {
     if (!activeRequest || !accessToken) return;
     const answer = await ask(
       status === 'APPROVED'
-        ? { title: 'Approve this change?', message: 'The family record is changed as soon as you approve.', confirmLabel: 'Yes, approve' }
-        : { title: 'Reject this change?', message: 'The family record stays as it is.', confirmLabel: 'Yes, reject', danger: true },
+        ? {
+            title: `Approve the change for ${targetName}?`,
+            message: `The family record for ${targetName} is changed as soon as you approve.`,
+            confirmLabel: 'Yes, approve',
+          }
+        : {
+            title: `Reject the change for ${targetName}?`,
+            message: `The family record for ${targetName} stays as it is.`,
+            confirmLabel: 'Yes, reject',
+            danger: true,
+          },
     );
     if (answer === null || identityRef.current !== identity) return;
     setActionLoading(true);

@@ -200,7 +200,7 @@ export function PersonInvitationPanel({
                     <li key={item.id} className="flex flex-wrap items-center gap-2">
                       <span>Expires {formatDateTimeNepal(item.expiresAt)}</span>
                       <Button size="sm" variant="outline" onClick={() => setReceipt(item)}>
-                        Manage invitation {item.id.slice(0, 8)}
+                        Manage invitation
                       </Button>
                     </li>
                   ))}

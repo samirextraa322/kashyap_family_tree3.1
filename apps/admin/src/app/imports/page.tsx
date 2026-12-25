@@ -54,6 +54,7 @@ import {
   buildImportPayload,
   buildPreviewFromPayload,
   buildTemplateCsv,
+  formatImportTitle,
   formatSummaryLine,
   parseFamilyCsv,
   TEMPLATE_FILENAME,
@@ -1026,7 +1027,7 @@ export default function ImportsPage() {
               }`}
             >
               <div className="min-w-0">
-                <p className="truncate font-semibold text-slate-900">{b.datasetKey}</p>
+                <p className="truncate font-semibold text-slate-900">{formatImportTitle(b.datasetKey)}</p>
                 <p className="truncate text-xs text-slate-500">
                   {branchName(b.branchId)} · {formatDateTimeNepal(b.createdAt)}
                 </p>
@@ -1052,7 +1053,7 @@ export default function ImportsPage() {
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <CardTitle className="break-words">{detail.datasetKey}</CardTitle>
+                  <CardTitle className="break-words">{formatImportTitle(detail.datasetKey)}</CardTitle>
                   <CardDescription className="mt-1">
                     {formatSummaryLine(
                       stagedPreview.peopleCount,

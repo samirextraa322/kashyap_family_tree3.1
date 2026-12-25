@@ -96,45 +96,72 @@ export default function ExactLookupPage() {
     );
   }
 
-  const rows = record
+  const rows: Array<[string, React.ReactNode, boolean]> = record
     ? record.type === 'USER'
       ? [
           ['Status', record.result.isActive ? 'Active' : 'Inactive', false],
           ['Suspension', record.result.isSuspended ? 'Suspended' : 'Not suspended', false],
           ['Phone verification', record.result.isPhoneVerified ? 'Verified' : 'Unverified', false],
-          ['Person ID', record.result.personId, false],
+          [
+            'Linked person',
+            record.result.personId ? (
+              <IdWithCopy id={String(record.result.personId)} label="Person ID" />
+            ) : (
+              'Not linked'
+            ),
+            false,
+          ],
           [
             'Roles',
             (record.result.roles as Array<{ role: string; branchId: string | null }>)
-              .map((r) => formatEnumLabel(r.role) + (r.branchId ? ` · ${r.branchId}` : ''))
-              .join('; '),
+              .map((r) => formatEnumLabel(r.role))
+              .join('; ') || 'Member',
             false,
           ],
         ]
       : record.type === 'PERSON'
       ? [
-          ['Name in Nepali', record.result.primaryNameNepali, true],
-          ['Name in English', record.result.primaryNameEnglish, false],
-          ['Branch', record.result.branchName, false],
+          ['Name in Nepali', String(record.result.primaryNameNepali ?? 'Unavailable'), true],
+          ['Name in English', String(record.result.primaryNameEnglish ?? 'Unavailable'), false],
+          ['Branch', String(record.result.branchName ?? 'Unavailable'), false],
           [
             'Generation',
             typeof record.result.generation === 'number'
               ? formatGeneration(record.result.generation)
-              : 'Unavailable',
+              : 'Not known',
             false,
           ],
           ['Living status', formatEnumLabel(String(record.result.livingStatus || '')), false],
         ]
       : [
           ['Request status', formatEnumLabel(String(record.result.status || '')), false],
-          ['Person ID', record.result.targetPersonId, false],
-          ['Requester ID', record.result.claimantUserId || record.result.requesterUserId, false],
           [
-            'Description / reason',
-            record.result.relationshipDescription || record.result.reason,
+            'Person',
+            record.result.targetPersonId ? (
+              <IdWithCopy id={String(record.result.targetPersonId)} label="Person ID" />
+            ) : (
+              'Unavailable'
+            ),
             false,
           ],
-          ['Version', record.result.version, false],
+          [
+            'Requester',
+            record.result.claimantUserId || record.result.requesterUserId ? (
+              <IdWithCopy
+                id={String(record.result.claimantUserId || record.result.requesterUserId)}
+                label="Account ID"
+              />
+            ) : (
+              'Unavailable'
+            ),
+            false,
+          ],
+          [
+            'Description / reason',
+            String(record.result.relationshipDescription || record.result.reason || 'Unavailable'),
+            false,
+          ],
+          ['Revision', String(record.result.version ?? 'Unavailable'), false],
         ]
     : [];
 
@@ -232,7 +259,7 @@ export default function ExactLookupPage() {
                       lang={isNepali ? 'ne' : undefined}
                       className="mt-0.5 whitespace-pre-wrap break-words font-medium text-slate-900"
                     >
-                      {String(value ?? 'Unavailable')}
+                      {value ?? 'Unavailable'}
                     </dd>
                   </div>
                 ))}

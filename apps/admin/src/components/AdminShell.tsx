@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   Bell,
@@ -71,6 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'People', href: '/people', icon: Users },
       { label: 'Members', href: '/members', icon: UserCog },
       { label: 'Not joined yet', href: '/not-joined', icon: Mail },
+      { label: 'Missing details', href: '/missing-details', icon: ListChecks },
       { label: 'Tree', href: '/tree', icon: Network },
       { label: 'Family invitations', href: '/invitations', icon: MailOpen },
       { label: 'Claims', href: '/claims', icon: UserCheck, countKey: 'claims' },
@@ -321,11 +322,24 @@ function SidebarContent({
 
 function AdminShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
+  const router = useRouter();
+  const { user, accessToken, isLoading } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousPathname = useRef(pathname);
+  const publicPages = ['/login', '/delete-account', '/privacy', '/rules'];
+  const isPublicPage = publicPages.includes(pathname);
+  const isAuthPage = isPublicPage || pathname === '/mfa';
+  const needsSignIn = !isAuthPage && !isLoading && (!user || !accessToken);
+
+  useEffect(() => {
+    if (!needsSignIn) return;
+    const target = `${pathname}${typeof window !== 'undefined' ? window.location.search : ''}`;
+    const next = target && target !== '/' ? `?next=${encodeURIComponent(target)}` : '';
+    router.replace(`/login${next}`);
+  }, [needsSignIn, pathname, router]);
 
   useEffect(() => {
     const stored = readCollapsedGroups();
@@ -387,11 +401,18 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
     menuButtonRef.current?.focus();
   };
 
-  const publicPages = ['/login', '/delete-account', '/privacy', '/rules'];
-  if (publicPages.includes(pathname)) {
+  if (isPublicPage) {
     return (
       <main id="main-content" tabIndex={-1} className="min-h-screen bg-slate-50">
         {children}
+      </main>
+    );
+  }
+
+  if (needsSignIn) {
+    return (
+      <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <p className="text-sm text-slate-600">Opening sign in...</p>
       </main>
     );
   }

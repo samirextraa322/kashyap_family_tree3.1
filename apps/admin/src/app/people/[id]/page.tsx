@@ -65,6 +65,14 @@ export default function PersonProfilePage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PersonTab>('overview');
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested === 'overview' || requested === 'family' || requested === 'invitation' || requested === 'history') {
+      setActiveTab(requested);
+    }
+  }, []);
+
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({
     firstNameNepali: '',
@@ -235,8 +243,9 @@ export default function PersonProfilePage() {
 
   const handleRemoveLink = async (kind: 'parent' | 'spouse', otherId: string) => {
     if (!token) return;
+    const who = person.primaryNameEnglish || person.primaryNameNepali;
     const sure = await ask({
-      title: `Remove this ${kind} link?`,
+      title: `Remove this ${kind} link from ${who}?`,
       message: 'Both people stay in the records. Only the link between them is removed.',
       confirmLabel: 'Remove link',
       danger: true,
@@ -333,7 +342,7 @@ export default function PersonProfilePage() {
               {formatEnumLabel(person.livingStatus)}
             </Badge>
             <Badge variant="maroon">
-              {person.generation ? formatGeneration(person.generation) : 'Generation unavailable'}
+              {person.generation ? formatGeneration(person.generation) : 'Generation not known'}
             </Badge>
             {person.branchName && <Badge variant="neutral">{person.branchNameEnglish || person.branchName}</Badge>}
             {person.isArchived && <Badge variant="danger">Archived</Badge>}
@@ -387,7 +396,7 @@ export default function PersonProfilePage() {
                 <div>
                   <dt className="text-xs font-medium text-slate-500">Generation</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {person.generation ? formatGeneration(person.generation) : 'Unknown'}
+                    {person.generation ? formatGeneration(person.generation) : 'Not known'}
                   </dd>
                 </div>
                 <div>

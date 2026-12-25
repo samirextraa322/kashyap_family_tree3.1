@@ -75,19 +75,25 @@ export default function RemovalRequestsPage() {
 
   async function decide(action: 'first-approval' | 'grant' | 'decline') {
     if (!request || !accessToken) return;
+    const personLabel =
+      person?.primaryNameEnglish || person?.primaryNameNepali || request.requesterName;
     const words = {
       'first-approval': {
-        title: 'Give the first approval?',
-        message: 'A different Super Admin still has to agree before anything is removed.',
+        title: `Give the first approval for ${personLabel}?`,
+        message: `You matched the request from ${request.requesterName} to ${personLabel}. A different Super Admin still has to agree before anything is removed.`,
         confirmLabel: 'Give first approval',
       },
       grant: {
-        title: 'Remove this person’s details?',
-        message: 'Their names, dates, places and photo are erased and they show as “Private relative”. This cannot be undone.',
+        title: `Remove ${personLabel}’s details?`,
+        message: `The names, dates, places and photo for ${personLabel} (requested by ${request.requesterName}) are erased and they show as “Private relative”. This cannot be undone.`,
         confirmLabel: 'Remove details for good',
         danger: true,
       },
-      decline: { title: 'Decline this request?', message: 'Nothing is removed.', confirmLabel: 'Decline request' },
+      decline: {
+        title: `Decline the request from ${request.requesterName}?`,
+        message: 'Nothing is removed.',
+        confirmLabel: 'Decline request',
+      },
     }[action];
     const reason = await ask({ ...words, reason: { label: 'Reason', minLength: 5 } });
     if (reason === null) return;
