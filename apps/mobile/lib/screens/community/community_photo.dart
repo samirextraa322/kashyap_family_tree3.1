@@ -228,13 +228,25 @@ class _CommunityPhotoViewerState extends State<CommunityPhotoViewer> {
     unawaited(_loadDisplay());
   }
 
+  static bool _looksLikeImage(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    final isPng = bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+    final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+    final isWebp = bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+        bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50;
+    return isPng || isJpeg || isWebp;
+  }
+
   Future<void> _loadDisplay() async {
     final postId = widget.postId;
     final assetId = widget.assetId;
     if (postId == null || assetId == null || _owner == null) return;
     final cache = CommunityPostMediaCache.of(widget.api);
     final display = await cache.load(postId, assetId, variant: 'display');
-    if (mounted && display != null && widget.api.chatAccountId == _owner) {
+    if (mounted &&
+        display != null &&
+        _looksLikeImage(display) &&
+        widget.api.chatAccountId == _owner) {
       setState(() => _bytes = display);
     }
   }

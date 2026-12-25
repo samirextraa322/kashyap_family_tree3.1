@@ -7,7 +7,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
@@ -15,7 +14,6 @@ import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_photo.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
-import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
@@ -264,7 +262,7 @@ void main() {
 
       await tester.pumpWidget(_shell(CommunityScreen(
         apiService: api,
-        draft: {'title': 'Hello', 'content': 'Hello fictional family', 'category': 'DISCUSSION'},
+        draft: const {'title': 'Hello', 'content': 'Hello fictional family', 'category': 'DISCUSSION'},
       )));
       await tester.pumpAndSettle();
 
@@ -296,20 +294,20 @@ void main() {
 
       await tester.pumpWidget(_shell(CommunityCommentsScreen(
         api: api,
-        post: {'id': 'post-1', 'title': 'T', 'content': 'Body', 'moderationStatus': 'PUBLISHED'},
+        post: const {'id': 'post-1', 'title': 'T', 'content': 'Body', 'moderationStatus': 'PUBLISHED'},
       )));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'Keep my comment');
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.send).first);
+      await tester.tap(find.byTooltip('Send comment'));
       await tester.pumpAndSettle();
 
       expect(find.text('Keep my comment'), findsOneWidget);
       expect(ids.length, 1);
 
       fail = false;
-      await tester.tap(find.byIcon(Icons.send).first);
+      await tester.tap(find.byTooltip('Send comment'));
       await tester.pumpAndSettle();
 
       expect(ids.length, 2);
@@ -455,6 +453,8 @@ void main() {
 
       expect(find.byKey(const ValueKey('event-rsvp-will-be-sent')), findsOneWidget);
       expect(find.text('Will be sent'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
     });
   });
 

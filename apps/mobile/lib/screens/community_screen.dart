@@ -229,8 +229,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _send(Map<String, dynamic> result) async {
-    final photo = result.remove('photo') as CommunityPickedPhoto?;
-    final outgoing = _Outgoing(result, photo);
+    final copy = Map<String, dynamic>.from(result);
+    final photo = copy.remove('photo') as CommunityPickedPhoto?;
+    final outgoing = _Outgoing(copy, photo);
     setState(() {
       _noticeKey = null;
       _outgoing.insert(0, outgoing);
