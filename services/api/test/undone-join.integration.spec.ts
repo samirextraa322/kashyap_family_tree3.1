@@ -144,4 +144,21 @@ describe('A join that was undone leaves nothing behind', () => {
     expect(await asked()).not.toContain('"proposed"');
     expect((await f.db.query("SELECT 1 FROM link_requests WHERE parent_person_id=$1 AND status IN ('proposed','half_accepted','needs_review')", [s.bimala])).rows).toEqual([]);
   });
+
+  it('takes away posts for relatives, so the right family never reads them with the first family’s comments', async () => {
+    const s = await wronglyJoined('G');
+    const aunt = await f.member('AuntG Fictional');
+    await f.parent(aunt.personId, s.right);
+    const write = async (audience: string) => (await http().post('/community/posts').set(await as(s.newcomer))
+      .send({ title: 'Made-up', content: `Fictional news for ${audience}`, category: 'DISCUSSION', audience }).expect(201)).body.id as string;
+    const family = await write('RELATIVES'), open = await write('EVERYONE');
+    await f.db.query("UPDATE community_posts SET status='PUBLISHED' WHERE id=ANY($1::uuid[])", [[family, open]]);
+    await http().post(`/community/posts/${family}/comments`).set(await as(s.maya)).send({ content: 'Fictional family secret' }).expect(201);
+    await s.undo();
+    await join(s.newcomer.userId, s.right, s.admin.userId);
+    for (const reader of [aunt, s.newcomer, s.maya]) {
+      expect((await http().get(`/community/posts/${family}/comments`).set(await as(reader))).status).toBe(404);
+      expect((await http().get(`/community/posts/${open}`).set(await as(reader))).status).toBe(200);
+    }
+  });
 });

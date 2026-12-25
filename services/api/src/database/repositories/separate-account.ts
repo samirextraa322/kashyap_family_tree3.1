@@ -29,6 +29,7 @@ export async function clearAfterSeparation(
       WHERE elder_user_id = $1 AND elder_person_id = $2`,
     [accountId, personId],
   );
+  await removeFamilyPosts(client, accountId, since);
   // Requests the account was asked, or asked, as this Person. Left open they would block asking the right one.
   await client.query(
     `UPDATE link_requests SET status = 'withdrawn', decided_at = NOW(), updated_at = NOW()
@@ -51,6 +52,24 @@ async function returnInvitations(client: PoolClient, accountId: string, personId
       WHERE invited_user_id = $1 AND invited_person_id = $2`,
     [accountId, personId, revoke],
   );
+}
+
+/**
+ * Posts "for my relatives" were written for this family. "Relatives" is read from where the account stands now, so
+ * after the next join another family would read them, with this family's comments under them.
+ */
+async function removeFamilyPosts(client: PoolClient, accountId: string, since: Date | string): Promise<void> {
+  const ids = (await client.query<{ id: string }>(
+    `UPDATE community_posts SET status = 'DELETED', deleted_at = NOW(), version = version + 1, updated_at = NOW()
+      WHERE author_user_id = $1 AND audience = 'RELATIVES' AND created_at >= $2 AND deleted_at IS NULL RETURNING id`,
+    [accountId, since],
+  )).rows.map((row) => row.id);
+  if (!ids.length) return;
+  await client.query("UPDATE community_post_appeals SET status = 'WITHDRAWN', resolved_at = NOW() WHERE post_id = ANY($1::uuid[]) AND status = 'OPEN'", [ids]);
+  await client.query("UPDATE community_escalations SET status = 'WITHDRAWN', resolved_at = NOW() WHERE post_id = ANY($1::uuid[]) AND status = 'OPEN'", [ids]);
+  await client.query(
+    `UPDATE community_comment_reports SET status = 'WITHDRAWN', resolved_at = NOW()
+      WHERE status = 'OPEN' AND comment_id IN (SELECT id FROM community_comments WHERE post_id = ANY($1::uuid[]))`, [ids]);
 }
 
 /** Chats entered while joined. A later chat with one of these relatives starts empty; the others keep everything. */
