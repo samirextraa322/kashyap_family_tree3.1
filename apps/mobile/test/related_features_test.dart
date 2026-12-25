@@ -80,7 +80,7 @@ void main() {
           const RelationSummary.steps(['parent', 'parent']),
           nepali: true,
         ),
-        'तपाईंको अभिभावकको अभिभावक',
+        'तपाईंको आमाबुबाको आमाबुबा',
       );
       expect(RelationSummary.parse({'kind': 'steps', 'steps': ['kaka']}), isNull);
       expect(RelationSummary.parse({'kind': 'steps', 'steps': []}), isNull);

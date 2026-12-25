@@ -145,16 +145,76 @@ class PersonElderAnswers {
   final bool canManage;
 }
 
+/// A relative a question or a story may go to.
+class ElderChoice {
+  const ElderChoice({required this.personId, this.nameNepali, this.nameEnglish});
+
+  final String personId;
+  final String? nameNepali, nameEnglish;
+
+  /// The recorded name, never a kinship word the app made up.
+  String name(BuildContext context) {
+    final ne = nameNepali?.trim() ?? '';
+    final en = nameEnglish?.trim() ?? '';
+    final own = context.usesNepali ? ne : en;
+    return own.isNotEmpty ? own : (ne.isNotEmpty ? ne : en);
+  }
+
+  static List<ElderChoice> list(Object? raw) => [
+        if (raw is List)
+          for (final entry in raw)
+            if (entry is Map && entry['personId'] is String)
+              ElderChoice(
+                personId: entry['personId'] as String,
+                nameNepali: entry['nameNepali'] is String
+                    ? entry['nameNepali'] as String
+                    : null,
+                nameEnglish: entry['nameEnglish'] is String
+                    ? entry['nameEnglish'] as String
+                    : null,
+              ),
+      ];
+}
+
+/// Who the server says "Ask an elder" may go to.
+class ElderChoices {
+  const ElderChoices(
+      {this.eldest = false, this.elders = const [], this.others = const []});
+
+  /// Nobody living in the family circle is older than the viewer.
+  final bool eldest;
+
+  /// Grandparents first, then parents, then other older relatives.
+  final List<ElderChoice> elders;
+
+  /// The rest of the family a message can reach.
+  final List<ElderChoice> others;
+}
+
+Future<ElderChoices> fetchElderChoices(GenealogyApiService api) async {
+  final raw = await api.requestJson('/elder-answers/elders');
+  if (raw is! Map) return const ElderChoices();
+  return ElderChoices(
+    eldest: raw['eldest'] == true,
+    elders: ElderChoice.list(raw['elders']),
+    others: ElderChoice.list(raw['others']),
+  );
+}
+
 Future<Map<String, dynamic>> decideElderAnswer(
   GenealogyApiService api,
   String answerMessageId,
   String audience, {
   String? boundAccountId,
+  String? storyQuestionId,
 }) async {
   final raw = await api.requestJson(
     '/elder-answers/$answerMessageId/decide',
     method: 'POST',
-    data: {'audience': audience},
+    data: {
+      'audience': audience,
+      if (storyQuestionId != null) 'questionId': storyQuestionId,
+    },
     boundAccountId: boundAccountId ?? api.chatAccountId,
   );
   return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};

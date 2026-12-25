@@ -7,13 +7,14 @@ import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { privilegedSessionExpired } from '../auth/privileged-session.policy';
 import { sealPushToken } from './push-token.crypto';
 
-export function pushTokenInput(body: unknown): { token: string; platform: 'ANDROID' | 'IOS' } {
+export function pushTokenInput(body: unknown): { token: string; platform: 'ANDROID' | 'IOS'; language?: 'ne' | 'en' } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Invalid push registration.');
   const input = body as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['token','platform'].includes(key)) ||
+  if (Object.keys(input).some(key => !['token','platform','language'].includes(key)) ||
+    (input.language !== undefined && !['ne','en'].includes(input.language as string)) ||
     typeof input.token !== 'string' || !/^[A-Za-z0-9_:.-]{16,500}$/.test(input.token) ||
     !['ANDROID','IOS'].includes(input.platform as string)) throw new BadRequestException('Invalid push registration.');
-  return { token: input.token, platform: input.platform as 'ANDROID' | 'IOS' };
+  return { token: input.token, platform: input.platform as 'ANDROID' | 'IOS', ...(input.language ? { language: input.language as 'ne' | 'en' } : {}) };
 }
 
 @Injectable()
@@ -60,7 +61,7 @@ export class PushTokensService {
   }
 
   async register(user: AuthenticatedUser, body: unknown) {
-    const { token, platform } = pushTokenInput(body);
+    const { token, platform, language } = pushTokenInput(body);
     const hash = createHash('sha256').update(token).digest('hex');
     return this.guarded(()=>this.db.transaction(async client=>{
       await this.account(client,user.id);
@@ -87,11 +88,12 @@ export class PushTokensService {
       const context = JSON.stringify([id,user.id,family,platform,generation]);
       const envelope = sealPushToken(token,context);
       const row = (await client.query(`INSERT INTO push_token_registrations
-        (id,user_id,session_family_id,platform,token_hash,token_envelope,generation,expires_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,CURRENT_TIMESTAMP+INTERVAL '30 days')
+        (id,user_id,session_family_id,platform,token_hash,token_envelope,generation,expires_at,language)
+        VALUES($1,$2,$3,$4,$5,$6,$7,CURRENT_TIMESTAMP+INTERVAL '30 days',$8)
         ON CONFLICT(user_id,session_family_id) DO UPDATE SET platform=EXCLUDED.platform,token_hash=EXCLUDED.token_hash,
           token_envelope=EXCLUDED.token_envelope,generation=EXCLUDED.generation,
-          updated_at=CURRENT_TIMESTAMP,expires_at=EXCLUDED.expires_at RETURNING *`, [id,user.id,family,platform,hash,envelope,generation])).rows[0];
+          language=COALESCE(EXCLUDED.language,push_token_registrations.language),
+          updated_at=CURRENT_TIMESTAMP,expires_at=EXCLUDED.expires_at RETURNING *`, [id,user.id,family,platform,hash,envelope,generation,language??null])).rows[0];
       await this.audit.recordAuditIntent({action:current?'PUSH_TOKEN_ROTATED':'PUSH_TOKEN_REGISTERED',entityType:'push_token_registrations',
         entityId:id,actorId:user.id,actorRole:'USER',newValue:{platform,outcome:'ACTIVE'}},client);
       return this.metadata(row);

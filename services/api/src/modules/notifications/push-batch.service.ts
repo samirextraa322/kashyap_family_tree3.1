@@ -37,7 +37,7 @@ const REASONS: Record<Exclude<Decision, 'SEND' | 'STALE'>, string> = {
   ACCOUNT: 'Account is no longer active', CATEGORY: 'Notification category disabled', CHANNEL: 'Delivery channel disabled',
   REVOKED: 'Event access or revision revoked', ELAPSED: 'Event day has elapsed', COALESCED: 'Coalesced with publication push',
 };
-interface Registration { attempt_id: string; id: string; user_id: string; session_family_id: string; platform: string; generation: string; token_envelope: string }
+interface Registration { attempt_id: string; id: string; user_id: string; session_family_id: string; platform: string; generation: string; token_envelope: string; language: string | null }
 interface Claimed { id: string; dispatch_id: string; claim_id: string; event_type?: string }
 interface Result { attempt: string; claim: string; outcome: string; hash: string | null }
 interface QueryExecutor { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[]; rowCount: number | null }> }
@@ -222,7 +222,7 @@ export class PushBatchService {
          FOR SHARE OF e`,
         [attemptIds],
       );
-      const regs = (await tx.query<Registration>(`SELECT a.id AS attempt_id,r.id,r.user_id,r.session_family_id,r.platform,r.generation,r.token_envelope
+      const regs = (await tx.query<Registration>(`SELECT a.id AS attempt_id,r.id,r.user_id,r.session_family_id,r.platform,r.generation,r.token_envelope,r.language
         FROM push_delivery_attempts a JOIN push_token_registrations r ON r.id=a.registration_id AND r.generation=a.token_generation
         JOIN user_accounts u ON u.id=r.user_id LEFT JOIN notification_preferences p ON p.user_id=u.id
         WHERE a.id=ANY($1::uuid[]) AND ${ELIGIBLE_REGISTRATION}`, [attemptIds])).rows;
@@ -277,7 +277,7 @@ export class PushBatchService {
       if (!reg) { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'SKIPPED', hash: null }); continue; }
       try {
         const token = openPushToken(reg.token_envelope, JSON.stringify([reg.id, reg.user_id, reg.session_family_id, reg.platform, reg.generation]));
-        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type });
+        items.push({ token, deliveryId: claim.dispatch_id, eventType: claim.event_type, language: reg.language });
         itemClaims.push(claim);
       } catch { results.push({ attempt: claim.id, claim: claim.claim_id, outcome: 'REJECTED', hash: null }); }
     }

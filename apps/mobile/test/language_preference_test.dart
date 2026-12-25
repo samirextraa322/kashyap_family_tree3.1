@@ -59,6 +59,26 @@ void main() {
         }),
       );
 
+  testWidgets('a chosen language is remembered for phone alerts', (tester) async {
+    final chosen = mockAppApi(), untouched = mockAppApi();
+    addTearDown(chosen.dispose);
+    addTearDown(untouched.dispose);
+    await tester.pumpWidget(KashyapApp(
+        key: const ValueKey('untouched'),
+        initialToken: 'synthetic-token',
+        apiService: untouched,
+        loadSavedLanguage: () async => null));
+    await tester.pumpAndSettle();
+    expect(untouched.pushLanguage, isNull);
+    await tester.pumpWidget(KashyapApp(
+        key: const ValueKey('chosen'),
+        initialToken: 'synthetic-token',
+        apiService: chosen,
+        loadSavedLanguage: () async => 'ne'));
+    await tester.pumpAndSettle();
+    expect(chosen.pushLanguage, 'ne');
+  });
+
   testWidgets('switching language on the Profile tab updates text both ways',
       (tester) async {
     String? savedLanguage;

@@ -158,7 +158,7 @@ class EventReplyButtons extends StatelessWidget {
     return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final option in {
         'GOING': copy(ne: 'जानेछु', en: 'Going'),
-        'MAYBE': copy(ne: 'सम्भवतः', en: 'Maybe'),
+        'MAYBE': copy(ne: 'सायद', en: 'Maybe'),
         'DECLINED': copy(ne: 'जान सक्दिन', en: 'Can’t go'),
       }.entries)
         ChoiceChip(

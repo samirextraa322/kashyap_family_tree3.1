@@ -1050,8 +1050,16 @@ class GenealogyApiService {
     if (!RegExp(r'^[A-Za-z0-9_:.-]{16,500}$').hasMatch(token) || !['ANDROID', 'IOS'].contains(resolved)) {
       throw const FormatException('Invalid push registration');
     }
-    return _pushRegistration('PUT', data: {'token': token, 'platform': resolved});
+    final language = pushLanguage;
+    return _pushRegistration('PUT', data: {
+      'token': token,
+      'platform': resolved,
+      if (language != null) 'language': language,
+    });
   }
+
+  /// The language chosen in the app, for phone alerts. Null until one is chosen.
+  String? pushLanguage;
 
   Future<dynamic> currentPushRegistration() => _pushRegistration('GET');
 
@@ -1258,6 +1266,30 @@ class GenealogyApiService {
   }
 
   // Milestone 4: Calendar Events
+  /// What may be offered for a person: MESSAGE, BIRTH_DATE, INVITE or NONE.
+  /// Null when the server could not say.
+  Future<String?> messageReach(String personId) async {
+    try {
+      final result = await requestJson(
+          '/chat/reach/${Uri.encodeComponent(personId)}',
+          boundAccountId: chatAccountId);
+      final action = result is Map ? result['action'] : null;
+      return const {'MESSAGE', 'BIRTH_DATE', 'INVITE', 'NONE'}.contains(action)
+          ? action as String
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Events whose day is over, newest first.
+  Future<List<dynamic>> getPastCalendarEvents() async {
+    final result = await requestJson('/calendar/events?when=past',
+        boundAccountId: chatAccountId);
+    if (result is! List) throw const FormatException('Malformed event list');
+    return result;
+  }
+
   Future<List<dynamic>> getCalendarEvents({int? yearBs, int? monthBs}) async {
     final params = {
       if (yearBs != null) 'yearBs': yearBs.toString(),

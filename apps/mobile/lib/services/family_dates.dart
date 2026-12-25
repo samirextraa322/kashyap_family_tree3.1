@@ -144,43 +144,38 @@ class FamilyDateItem {
       ? null
       : yourTimeLine(startsAt, nepali: context.usesNepali, allDay: isAllDay);
 
-  String formattedDate(BuildContext context, {Duration? deviceOffset}) {
+  /// The Nepali day this falls on; null outside the calendar table.
+  BsDay? get bsDay {
+    final recorded = solarDate == null ? null : BsDay.parse(solarDate!);
+    if (recorded != null) return recorded;
+    final ad = parseIsoDateOnly(nepalDateYmd);
+    return ad == null ? null : BsDay.fromAd(DateTime.utc(ad.year, ad.month, ad.day));
+  }
+
+  /// The Nepali date, then the Western one. A row whose date tile already shows
+  /// the Nepali day passes [besideTile].
+  String formattedDate(BuildContext context,
+      {Duration? deviceOffset,
+      bool includeYear = false,
+      bool besideTile = false}) {
     final usesNepali = context.usesNepali;
-    if (isBirthday) {
-      return friendlyDateOnly(
-            nepalDateYmd,
-            nepali: usesNepali,
-            includeYear: false,
-          ) ??
-          context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
-    }
     final start = startsAt;
-    if (start != null && !isAllDay) {
-      return friendlyEventDateTime(
-        start,
-        nepali: usesNepali,
-        includeYear: false,
-        deviceOffset: deviceOffset,
-      );
-    }
-    final solar = solarDate;
-    if (solar != null) {
-      final bs = BsDay.parse(solar);
-      if (bs != null) {
-        final ad = friendlyDateOnly(
-          nepalDateYmd,
-          nepali: usesNepali,
-          includeYear: false,
-        );
-        return ad != null ? '${context.bsDate(bs)} · $ad' : context.bsDate(bs);
-      }
-    }
-    return friendlyDateOnly(
-          nepalDateYmd,
-          nepali: usesNepali,
-          includeYear: false,
-        ) ??
-        context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+    final western = !isBirthday && start != null && !isAllDay
+        ? friendlyEventDateTime(
+            start,
+            nepali: usesNepali,
+            includeYear: includeYear,
+            deviceOffset: deviceOffset,
+          )
+        : friendlyDateOnly(
+              nepalDateYmd,
+              nepali: usesNepali,
+              includeYear: includeYear,
+            ) ??
+            context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+    final bs = bsDay;
+    if (bs == null || besideTile) return western;
+    return '${includeYear ? context.bsDate(bs) : context.bsDayMonth(bs)} · $western';
   }
 }
 
@@ -304,6 +299,7 @@ List<FamilyDateItem> parseUpcomingEvents(
   List<dynamic> rawEvents, {
   int days = 30,
   DateTime? now,
+  bool past = false,
 }) {
   final today = nepalTodayDate(now);
   final parsed = <FamilyDateItem>[];
@@ -333,7 +329,7 @@ List<FamilyDateItem> parseUpcomingEvents(
     }
     if (eventDay == null) continue;
     final daysAway = eventDay.difference(today).inDays;
-    if (daysAway < 0 || daysAway > days) continue;
+    if (past ? daysAway >= 0 : daysAway < 0 || daysAway > days) continue;
     final title = raw['title'] is String ? (raw['title'] as String).trim() : '';
     final location =
         raw['location'] is String ? (raw['location'] as String).trim() : '';
@@ -385,6 +381,17 @@ List<FamilyDateItem> parseUpcomingEvents(
   return parsed;
 }
 
+/// Events whose Nepal day is over, newest first.
+List<FamilyDateItem> parsePastEvents(List<dynamic> rawEvents, {DateTime? now}) =>
+    parseUpcomingEvents(rawEvents, past: true, now: now)
+      ..sort((a, b) {
+        final byDay = b.daysAway.compareTo(a.daysAway);
+        return byDay != 0 ? byDay : a.id.compareTo(b.id);
+      });
+
+/// Events have no far edge: an invitation waits however far away it is.
+const _anyDay = 1000000;
+
 /// Combines and sorts birthdays and events chronologically in Nepal time.
 List<FamilyDateItem> mergeAndSortFamilyDates(
   List<FamilyDateItem> birthdays,
@@ -412,7 +419,8 @@ List<FamilyDateItem> mergeAndSortFamilyDates(
   return combined;
 }
 
-/// Shared loader used by both Home and the Events tab.
+/// Shared loader used by both Home and the Events tab. Birthdays cover the
+/// next [days]; events are all of the coming ones.
 /// Each source fails independently: disabled or failing birthdays return
 /// events only with no error banner.
 Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
@@ -447,7 +455,7 @@ Future<FamilyDatesLoadResult> loadUpcomingFamilyDates(
   Future<void> fetchEvents() async {
     try {
       final raw = await api.getCalendarEvents();
-      events = parseUpcomingEvents(raw, days: days, now: now);
+      events = parseUpcomingEvents(raw, days: _anyDay, now: now);
     } catch (_) {
       eventsFailed = true;
     }
@@ -487,7 +495,8 @@ Future<({FamilyDatesLoadResult result, DateTime at})?> loadSavedFamilyDates(
     return (
       result: FamilyDatesLoadResult(
         items: mergeAndSortFamilyDates(people.items,
-            parseUpcomingEvents(events.value as List, days: days, now: now)),
+            parseUpcomingEvents(events.value as List,
+                days: _anyDay, now: now)),
         birthdaysEnabled: people.enabled,
         birthdaysFailed: false,
         eventsFailed: false,
@@ -505,7 +514,7 @@ String rsvpStatusLabel(BuildContext context, String? rsvp) {
   final copy = context.launchText;
   return switch (rsvp) {
     'GOING' => copy(ne: 'जानेछु', en: 'Going'),
-    'MAYBE' => copy(ne: 'सम्भवतः', en: 'Maybe'),
+    'MAYBE' => copy(ne: 'सायद', en: 'Maybe'),
     'DECLINED' => copy(ne: 'जान सक्दिन', en: 'Declined'),
     _ => copy(ne: 'जवाफ दिइएको छैन', en: 'Not answered'),
   };

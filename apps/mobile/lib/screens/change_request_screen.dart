@@ -991,15 +991,15 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
               'next-other-parent',
               Icons.north,
               own
-                  ? copy(ne: 'मेरो अर्को अभिभावक', en: 'My other parent')
+                  ? copy(ne: 'मेरा आमाबुबा मध्ये अर्को', en: 'My other parent')
                   : copy(
-                      ne: '$_ontoNameको अर्को अभिभावक',
+                      ne: '$_ontoNameका आमाबुबा मध्ये अर्को',
                       en: 'The other parent of $_ontoName'),
               () => _addNext('ADD_PARENT', toAdded: false)),
         next(
             'next-parent',
             Icons.north,
-            copy(ne: '$nameको अभिभावक', en: 'Parent of $name'),
+            copy(ne: '$nameका आमाबुबा', en: 'Parent of $name'),
             () => _addNext('ADD_PARENT', toAdded: true)),
         next(
             'next-spouse',
@@ -1198,7 +1198,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           'ADD_CHILD':
                               copy(ne: 'सन्तान थप्ने', en: 'Add child'),
                           'ADD_PARENT':
-                              copy(ne: 'अभिभावक थप्ने', en: 'Add parent'),
+                              copy(ne: 'आमाबुबा थप्ने', en: 'Add parent'),
                           'ADD_SPOUSE':
                               copy(ne: 'जीवनसाथी थप्ने', en: 'Add spouse'),
                           if (_waitsFor == null) ...{
@@ -1514,7 +1514,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           padding: const EdgeInsets.only(bottom: 14),
           child: Text(
             copy(
-                ne: 'यहाँ जन्म दिने अभिभावक थपिन्छ। दत्तक अभिभावक “पारिवारिक सम्बन्ध” बाट थप्नुहोस्।',
+                ne: 'यहाँ जन्म दिने आमाबुबा थपिन्छन्। दत्तक आमाबुबा “पारिवारिक सम्बन्ध” बाट थप्नुहोस्।',
                 en: 'This adds a birth parent. Add an adoptive parent from “Family connections”.'),
             style: Theme.of(context).textTheme.bodySmall,
           ),

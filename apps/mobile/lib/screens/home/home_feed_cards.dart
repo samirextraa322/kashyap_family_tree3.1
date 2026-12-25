@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
+import '../../widgets/family_date_tile.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
@@ -111,17 +112,11 @@ class _NeedsReplyRow extends StatelessWidget {
     final String actionLabel;
 
     if (isEvent || isProxy) {
-      final date = parseIsoDateOnly(event.nepalDateYmd)!;
-      final parts =
-          friendlyDate(date, nepali: context.usesNepali).split(' ');
-      leading = DateTile(
-        day: parts[0],
-        month: parts[1],
-        color: context.colors.marigoldSoft,
-      );
+      leading =
+          eventDateTile(context, event, color: context.colors.marigoldSoft);
       title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
-      final dateText = event.formattedDate(context);
+      final dateText = event.formattedDate(context, besideTile: true);
       subtitle = [
         venue != null ? '$dateText · $venue' : dateText,
         if (event.yourTime(context) case final mine?) mine,
@@ -166,7 +161,7 @@ class _NeedsReplyRow extends StatelessWidget {
               en: 'Asks to be added as your child',
             )
           : copy(
-              ne: 'तपाईंको अभिभावकको रूपमा जोडिन अनुरोध',
+              ne: 'तपाईंका आमाबुबा मध्ये एकको रूपमा जोडिन अनुरोध',
               en: 'Asks to be added as your parent',
             );
       actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
@@ -345,7 +340,7 @@ class _EventReplyCardState extends State<_EventReplyCard> {
                                 ne: 'तपाईंको जवाफ: जानेछु',
                                 en: 'Your reply: Going'),
                             'MAYBE' => copy(
-                                ne: 'तपाईंको जवाफ: सम्भवतः',
+                                ne: 'तपाईंको जवाफ: सायद',
                                 en: 'Your reply: Maybe'),
                             _ => copy(
                                 ne: 'तपाईंको जवाफ: जान सक्दिन',
@@ -655,10 +650,8 @@ class HomeNewEventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final date = parseIsoDateOnly(item.nepalDateYmd)!;
-    final parts = friendlyDate(date, nepali: context.usesNepali).split(' ');
     final venue = item.venue;
-    final dateLine = item.formattedDate(context);
+    final dateLine = item.formattedDate(context, besideTile: true);
     final subtitle = venue != null
         ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
         : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
@@ -677,11 +670,8 @@ class HomeNewEventCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final tile = DateTile(
-                    day: parts[0],
-                    month: parts[1],
-                    color: context.colors.marigoldSoft,
-                  );
+                  final tile = eventDateTile(context, item,
+                      color: context.colors.marigoldSoft);
                   final textCol = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -753,7 +743,7 @@ class HomeNewEventCard extends StatelessWidget {
                     ),
                   ),
                   onPressed: busy ? null : () => onRsvp('MAYBE'),
-                  child: Text(copy(ne: 'सम्भवतः', en: 'Maybe')),
+                  child: Text(copy(ne: 'सायद', en: 'Maybe')),
                 ),
                 OutlinedButton(
                   key: ValueKey('feed-rsvp-declined-${item.id}'),
@@ -947,7 +937,7 @@ class HomeTreeGapCard extends StatelessWidget {
                     children: [
                       Text(
                         copy(
-                          ne: '$name का अभिभावक को हुनुहुन्थ्यो?',
+                          ne: '$name का आमाबुबा को हुनुहुन्थ्यो?',
                           en: 'Who were $name’s parents?',
                         ),
                         style: theme.textTheme.titleMedium,
@@ -1139,6 +1129,8 @@ class HomeElderQuestionCard extends StatelessWidget {
     required this.onAsk,
     this.personName,
     this.unlinked = false,
+    this.story = false,
+    this.onSomeoneElse,
   });
 
   final String questionId;
@@ -1148,15 +1140,21 @@ class HomeElderQuestionCard extends StatelessWidget {
   final bool unlinked;
   final VoidCallback? onAsk;
 
+  /// The reader is the eldest: the card asks them to tell, not to ask.
+  final bool story;
+  final VoidCallback? onSomeoneElse;
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final question = copy(ne: questionNe, en: questionEn);
     final targetName = personName?.trim();
-    final buttonLabel = targetName != null && targetName.isNotEmpty
-        ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
-        : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
+    final buttonLabel = story
+        ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
+        : targetName != null && targetName.isNotEmpty
+            ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
+            : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
     return Container(
       key: ValueKey('feed-elder-question-$questionId'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -1171,7 +1169,9 @@ class HomeElderQuestionCard extends StatelessWidget {
           Text(
             unlinked
                 ? copy(ne: 'आज घरमा सोध्नुहोस्', en: 'Ask at home tonight')
-                : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
+                : story
+                    ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
+                    : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: context.colors.marigoldInk,
               fontWeight: FontWeight.w600,
@@ -1200,6 +1200,12 @@ class HomeElderQuestionCard extends StatelessWidget {
               icon: const AppIcon(AppGlyph.chat, size: 20),
               label: Text(buttonLabel),
             )),
+            if (onSomeoneElse != null)
+              TextButton(
+                key: const ValueKey('elder-someone-else'),
+                onPressed: onSomeoneElse,
+                child: Text(copy(ne: 'अरू कोही', en: 'Someone else')),
+              ),
           ],
         ],
       ),

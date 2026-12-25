@@ -43,6 +43,20 @@ void main() {
     }
   });
 
+  test('registration carries the language chosen in the app, and none until then', () async {
+    final sent = <Object?>[];
+    final api = service(MockClient((request) async {
+      sent.add((json.decode(request.body) as Map)['language']);
+      return jsonResponse({'id': 'opaque'});
+    }));
+    addTearDown(api.dispose);
+    api.setAuthToken('access');
+    await api.registerPushToken(token, platform: 'ANDROID');
+    api.pushLanguage = 'ne';
+    await api.registerPushToken(token, platform: 'ANDROID');
+    expect(sent, [null, 'ne']);
+  });
+
   test('invalid inputs and missing session never transmit a provider token', () async {
     var calls = 0;
     final api = service(MockClient((_) async { calls++; return jsonResponse({}); }));

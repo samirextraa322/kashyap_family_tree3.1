@@ -123,7 +123,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
   String _groupText(Object? group) {
     final copy = context.launchText;
     return switch (group) {
-      'PARENTS' => copy(ne: 'अभिभावक', en: 'Parents'),
+      'PARENTS' => copy(ne: 'आमाबुबा', en: 'Parents'),
       'CHILDREN' => copy(ne: 'सन्तान', en: 'Children'),
       'SPOUSES' => copy(ne: 'जीवनसाथी', en: 'Spouses'),
       'SIBLINGS' =>

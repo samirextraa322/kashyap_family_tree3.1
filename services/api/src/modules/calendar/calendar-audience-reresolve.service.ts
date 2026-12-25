@@ -3,6 +3,8 @@ import { GenealogyAudienceSelection } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { CalendarAudienceService } from './calendar-audience.service';
+import type { PoolClient } from 'pg';
+import { dropRemovedGuests } from '../chat';
 
 export const EVENT_AUDIENCE_STALE_ALERT_THRESHOLD_SECONDS = 15 * 60;
 
@@ -269,6 +271,7 @@ export class CalendarAudienceReresolveService implements OnModuleInit, OnModuleD
             'UPDATE event_invitations SET revoked_at = NOW(), updated_at = NOW() WHERE id = ANY($1::uuid[])',
             [removedInvitationIds],
           );
+          await dropRemovedGuests(tx as PoolClient, eventId);
 
           const removedUserIds = (
             await tx.query<{ u_id: string }>(

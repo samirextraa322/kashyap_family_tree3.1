@@ -76,7 +76,7 @@ class KinshipPathModel {
 
 /// Neutral relation step label only. Never returns a kinship term.
 String kinshipStepLabel(String step, {required bool nepali}) => switch (step) {
-      'parent' => nepali ? 'अभिभावक' : 'parent',
+      'parent' => nepali ? 'आमाबुबा' : 'parent',
       'child' => nepali ? 'सन्तान' : 'child',
       'spouse' => nepali ? 'जीवनसाथी' : 'spouse',
       _ => nepali ? 'सम्बन्ध उपलब्ध छैन' : 'connection unavailable',

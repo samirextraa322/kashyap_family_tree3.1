@@ -140,10 +140,10 @@ String linkRequestFailure(BuildContext context, Object error) {
         ne: 'ती व्यक्तिसँग अहिले यसरी जोडिन मिल्दैन। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
         en: 'That person cannot be connected this way. Use a change request.'),
     'PARENT_NOT_LINKED' => copy(
-        ne: 'अभिभावकको खाता वंशावलीसँग जोडिएको हुनुपर्छ। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
+        ne: 'आमाबुबाको खाता वंशावलीसँग जोडिएको हुनुपर्छ। संशोधन अनुरोध प्रयोग गर्नुहोस्।',
         en: 'The parent needs an account linked to the family tree. Use a change request.'),
     'COMMON_PARENT_MISSING' => copy(
-        ne: 'तपाईंहरूको साझा अभिभावक अझै वंशवृक्षमा छैन। पहिले उहाँलाई थप्न आफ्नो आफन्तलाई भन्नुहोस्।',
+        ne: 'तपाईंहरूका साझा आमाबुबा अझै वंशवृक्षमा छैनन्। पहिले उहाँलाई थप्न आफ्नो आफन्तलाई भन्नुहोस्।',
         en: 'Your common parent is not in the family tree yet. Ask your relative to add them first.'),
     'ALREADY_IN_FAMILY' => copy(
         ne: 'तपाईं पहिल्यै वंशवृक्षमा हुनुहुन्छ।',
@@ -423,13 +423,13 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           en: '$name is your brother or sister');
     }
     final role = switch (request.parentRole) {
-      'BIOLOGICAL' => copy(ne: 'जैविक', en: 'biological'),
+      'BIOLOGICAL' => copy(ne: 'जन्म दिने', en: 'biological'),
       'ADOPTIVE' => copy(ne: 'दत्तक', en: 'adoptive'),
       _ => copy(ne: 'प्रकार उपलब्ध छैन', en: 'type unavailable'),
     };
     return request.viewerSide == 'child'
         ? copy(
-            ne: '$name तपाईंको अभिभावक ($role)',
+            ne: '$name तपाईंका आमाबुबा मध्ये एक ($role)',
             en: '$name is your parent ($role)')
         : copy(
             ne: '$name तपाईंको सन्तान ($role)',
@@ -579,7 +579,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final target = _pick(item['targetName']) ??
         copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
     final as = switch (item['type']) {
-      'ADD_PARENT' => copy(ne: 'अभिभावक', en: 'parent'),
+      'ADD_PARENT' => copy(ne: 'आमाबुबा मध्ये एक', en: 'parent'),
       'ADD_CHILD' => copy(ne: 'सन्तान', en: 'child'),
       _ => copy(ne: 'जीवनसाथी', en: 'spouse'),
     };
@@ -620,7 +620,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     final target = _pick(item['targetName']) ??
         copy(ne: 'परिवारका एक सदस्य', en: 'a family member');
     return switch (item['type']) {
-      'ADD_PARENT' => copy(ne: '$targetको अभिभावक', en: 'Parent of $target'),
+      'ADD_PARENT' => copy(ne: '$targetका आमाबुबा', en: 'Parent of $target'),
       'ADD_CHILD' => copy(ne: '$targetको सन्तान', en: 'Child of $target'),
       _ => copy(ne: '$targetको जीवनसाथी', en: 'Spouse of $target'),
     };

@@ -166,7 +166,7 @@ String namesOr(BuildContext context, List<String> names) {
 String additionRelation(BuildContext context, String type) {
   final copy = context.launchText;
   return switch (type) {
-    'ADD_PARENT' => copy(ne: 'अभिभावक', en: 'Parent'),
+    'ADD_PARENT' => copy(ne: 'आमाबुबा', en: 'Parent'),
     'ADD_CHILD' => copy(ne: 'सन्तान', en: 'Child'),
     _ => copy(ne: 'जीवनसाथी', en: 'Spouse'),
   };

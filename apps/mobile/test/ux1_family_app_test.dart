@@ -447,6 +447,7 @@ void main() {
       await tester.pump();
 
       // Refusal path -> Invite
+      var asked = 0;
       final refusalApi = GenealogyApiService(
         sessionStore: MemorySessionStore(),
         chatOutboxStore: MemoryChatOutboxStore(),
@@ -460,6 +461,12 @@ void main() {
               'livingStatus': 'LIVING',
               'isClaimed': false,
             });
+          }
+          // The page could not ask; the refusal asks again.
+          if (request.url.path == '/chat/reach/p-3') {
+            return ++asked == 1
+                ? jsonResponse({}, 503)
+                : jsonResponse({'action': 'INVITE'});
           }
           if (request.url.path == '/chat/conversations' && request.method == 'POST') {
             return jsonResponse({'message': 'Recipient has no account'}, 403);

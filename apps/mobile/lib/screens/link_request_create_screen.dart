@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/relation_to_me.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
@@ -64,6 +65,8 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
   bool _nobody = false;
   bool _codesOn = false;
   bool _moreRelations = false;
+  // Birth or adoptive is asked only of somebody who opens "More".
+  bool _showRole = false;
   late bool _codeAccepted;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -309,7 +312,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
               Wrap(spacing: 8, runSpacing: 4, children: [
                 choice(
                     'link-relation-parent',
-                    copy(ne: 'मेरो अभिभावक', en: 'My parent'),
+                    copy(ne: 'मेरा आमाबुबा', en: 'My parent'),
                     _relation == 'PARENT_OF_ME',
                     () => _relation = 'PARENT_OF_ME'),
                 if (widget.ownPersonId != null)
@@ -318,6 +321,20 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       copy(ne: 'मेरो सन्तान', en: 'My child'),
                       _relation == 'CHILD_OF_ME',
                       () => _relation = 'CHILD_OF_ME'),
+                // A placed member adds a spouse by their details.
+                if (!_moreRelations && widget.ownPersonId != null)
+                  ActionChip(
+                      key: const Key('link-add-spouse'),
+                      label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(copy(ne: 'मेरो जीवनसाथी', en: 'My spouse'))),
+                      onPressed: _busy
+                          ? null
+                          : () => showAddRelative(context,
+                              api: widget.api,
+                              personId: widget.ownPersonId!,
+                              personName: '',
+                              type: 'ADD_SPOUSE')),
                 if (_moreRelations) ...[
                   choice(
                       'link-relation-spouse',
@@ -342,7 +359,6 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                   key: const Key('link-search'),
                   controller: _query,
                   enabled: !_busy,
-                  autofocus: true,
                   textInputAction: TextInputAction.search,
                   onChanged: _typed,
                   onSubmitted: (_) => _search(),
@@ -402,10 +418,20 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                           }),
                 ),
               const SizedBox(height: 12),
-              if (_parentChild) Wrap(spacing: 8, children: [
+              if (_parentChild && !_showRole)
+                Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                        key: const Key('link-more'),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _showRole = true),
+                        icon: const Icon(Icons.expand_more),
+                        label: Text(copy(ne: 'थप', en: 'More')))),
+              if (_parentChild && _showRole) Wrap(spacing: 8, children: [
                 choice(
                     'link-role-biological',
-                    copy(ne: 'जैविक', en: 'Biological'),
+                    copy(ne: 'जन्म दिने', en: 'Biological'),
                     _role == 'BIOLOGICAL',
                     () => _role = 'BIOLOGICAL'),
                 choice(
@@ -426,10 +452,10 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                       en: '${_name(selected)} is your brother or sister'))
                 else Text(_relation == 'PARENT_OF_ME'
                     ? copy(
-                        ne: '${_name(selected)} तपाईंको अभिभावक (${_role == 'ADOPTIVE' ? 'दत्तक' : 'जैविक'})',
+                        ne: '${_name(selected)} तपाईंको ${parentWordNepali(selected.gender)}${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
                         en: '${_name(selected)} is your parent (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
                     : copy(
-                        ne: '${_name(selected)} तपाईंको सन्तान (${_role == 'ADOPTIVE' ? 'दत्तक' : 'जैविक'})',
+                        ne: '${_name(selected)} तपाईंको सन्तान${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
                         en: '${_name(selected)} is your child (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')),
               ],
               if (_error != null)

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
@@ -8,6 +9,24 @@ import '../services/genealogy_api_service.dart';
 import 'birthday_wishes.dart';
 import 'look/look_parts.dart';
 import 'person_avatar.dart';
+
+/// The tile beside an event: the Nepali day, or the Western one where the
+/// calendar table does not reach.
+DateTile eventDateTile(BuildContext context, FamilyDateItem item,
+    {Color? color}) {
+  final bs = item.bsDay;
+  if (bs != null) {
+    return DateTile(
+        day: context.bsNumber(bs.day),
+        month: context.bsMonthName(bs.month),
+        color: color);
+  }
+  // "24 Dec 2026" in the chosen language; only the day and month are shown.
+  final parts = friendlyDate(parseIsoDateOnly(item.nepalDateYmd)!,
+          nepali: context.usesNepali)
+      .split(' ');
+  return DateTile(day: parts[0], month: parts[1], color: color);
+}
 
 /// One birthday or event, shared by Home and the Events tab. Heights follow the
 /// text, so long names and large text wrap instead of overflowing.
@@ -20,6 +39,7 @@ class FamilyDateTile extends StatelessWidget {
     this.showRelativeDay = false,
     this.onOpen,
     this.showReply = false,
+    this.showYear = false,
   });
 
   final GenealogyApiService api;
@@ -33,13 +53,19 @@ class FamilyDateTile extends StatelessWidget {
   /// Shows the member's own reply on an event.
   final bool showReply;
 
+  /// For days that are not in the coming weeks.
+  final bool showYear;
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final date = showRelativeDay
-        ? '${item.relativeDayLabel(context)} · ${item.formattedDate(context)}'
-        : item.formattedDate(context);
+        ? '${item.relativeDayLabel(context)} · ${item.formattedDate(context, besideTile: !item.isBirthday)}'
+        : item.formattedDate(context,
+            includeYear: showYear,
+            // The year of an old day is read from the line, not the tile.
+            besideTile: !item.isBirthday && !showYear);
     final venue = item.venue;
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,14 +145,10 @@ class FamilyDateTile extends StatelessWidget {
         ),
       );
     }
-    final date = parseIsoDateOnly(item.nepalDateYmd)!;
-    // "24 Dec 2026" in the chosen language; only the day and month are shown.
-    final parts =
-        friendlyDate(date, nepali: context.usesNepali).split(' ');
-    return DateTile(
-        day: parts[0],
-        month: parts[1],
-        color: item.daysAway <= 1 ? context.colors.softPeach : context.colors.marigoldSoft);
+    return eventDateTile(context, item,
+        color: item.daysAway <= 1
+            ? context.colors.softPeach
+            : context.colors.marigoldSoft);
   }
 
   Widget? _trailing(BuildContext context) {

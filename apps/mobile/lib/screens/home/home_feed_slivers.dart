@@ -71,7 +71,7 @@ class HomeFeedCallbacks {
   final ValueChanged<String?> onOpenTree;
   final VoidCallback onOpenLinkRequests;
   final ValueChanged<CultureArticle> onReadArticle;
-  final void Function(HomeFeedItem item) onAskElder;
+  final void Function(HomeFeedItem item, {bool someoneElse}) onAskElder;
 }
 
 /// Renders one [HomeFeedRow] using the shared card widgets.
@@ -165,8 +165,12 @@ Widget buildHomeFeedRowWidget({
         questionId: item.elderQuestionId!,
         questionEn: item.elderQuestionEn!,
         questionNe: item.elderQuestionNe!,
-        personName: item.elderPersonName,
+        personName: item.elder?.name(context) ?? item.elderPersonName,
+        story: item.tellsStory,
         onAsk: () => callbacks.onAskElder(item),
+        onSomeoneElse: item.tellsStory || item.elderChoices == null
+            ? null
+            : () => callbacks.onAskElder(item, someoneElse: true),
       ),
   };
 }
@@ -199,7 +203,7 @@ Widget _confirmedLinkCard({
           en: 'Confirmed as your child',
         )
       : copy(
-          ne: 'तपाईंको अभिभावकको रूपमा पक्का भयो',
+          ne: 'तपाईंका आमाबुबा मध्ये एकको रूपमा पक्का भयो',
           en: 'Confirmed as your parent',
         );
   return HomeConfirmedLinkCard(

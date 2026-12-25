@@ -3,9 +3,10 @@ import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { CalendarAudienceService } from './calendar-audience.service';
+import { dropRemovedGuests, followEventReply } from '../chat';
 import { bsInstantRange,calendarPeriod,periodCursor } from './calendar-period';
 import { validateViewerTimeZone,withDeviceLocal } from './calendar-local-time';
-import { BS_CALENDAR_DATASET_VERSION, bsToAdApproved, getBsYearConfidence, isValidBsDate } from '@kashyap/localization';
+import { BS_CALENDAR_DATASET_VERSION, adToBs, bsToAd, bsToAdApproved, getBsYearConfidence, isValidBsDate } from '@kashyap/localization';
 import { Injectable, Optional, BadRequestException, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
@@ -275,6 +276,8 @@ export class CalendarService {
         [eventId,unclaimedPersonIds],
       );
     }
+    // Whoever this change took off the list leaves the event's chat.
+    if(!isNewEvent)await dropRemovedGuests(client as PoolClient,eventId);
   }
   private async revision(event:any,action:string,actorId:string,client:any,knownInvitedUserIds?:string[],isNewEvent=false){
     const ids=knownInvitedUserIds??(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
@@ -498,6 +501,7 @@ export class CalendarService {
         await this.saveInvitations(e.id,users,client,waiting,true);
         await this.audiences.consume(confirmed,e,actor.id,client);
       }
+      if(removed.length)await dropRemovedGuests(client,e.id);
       if(e.audience_preview_id)await this.rememberGuests(e,client);
       if(addedUsers.length){
         for(const userId of addedUsers)await this.applyRsvpReminders(e,client,userId,'INVITED');
@@ -772,7 +776,7 @@ export class CalendarService {
       });
     });
   }
-  async listEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;tz?:string}):Promise<CalendarEventDetailDto[]>{
+  async listEvents(actor:AuthenticatedUser,options?:{yearBs?:number;monthBs?:number;branchId?:string;audienceScope?:EventAudienceScope;tz?:string;when?:string}):Promise<CalendarEventDetailDto[]>{
     const viewerTz=validateViewerTimeZone(options?.tz);
     this.validateBsYear(options?.yearBs);
     if(options?.monthBs!==undefined&&(!Number.isInteger(options.monthBs)||options.monthBs<1||options.monthBs>12))throw new BadRequestException('monthBs must be 1..12');
@@ -780,15 +784,32 @@ export class CalendarService {
     if(options?.audienceScope&&!Object.values(EventAudienceScope).includes(options.audienceScope))throw new BadRequestException('Invalid event audience');
     await syncLateClaimerCalendarInbox(this.db,actor.id);
     await syncLateClaimerReminders(this.db,actor.id);
-    const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
+    // A day is over once Nepal's calendar has moved past it. Tithi-only events have no day to judge.
+    const today=nepalDay(new Date()),todayBs=adToBs(new Date());
+    const past=options?.when==='past';
+    const over=`COALESCE(CASE WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
+    const matching=`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
       WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN'))
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))
       AND ($4::uuid IS NULL OR e.branch_id=$4)
-      AND ($5::text IS NULL OR e.audience_scope=$5)
-      ORDER BY COALESCE(e.starts_at::text,e.date_bs,e.created_at::text),e.id LIMIT 100`,
-      [actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs)])).rows;
+      AND ($5::text IS NULL OR e.audience_scope=$5)`;
+    const key='COALESCE(e.starts_at::text,e.date_bs,e.created_at::text)';
+    const params=[actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs),
+      new Date(`${today}T00:00:00+05:45`).toISOString(),todayBs?`${todayBs.year}-${String(todayBs.month).padStart(2,'0')}-${String(todayBs.day).padStart(2,'0')}`:null];
+    // Newest first. A BS-only day is placed by its real day, which SQL cannot work out.
+    const day=(e:{starts_at?:string|Date|null;date_bs?:string|null})=>{
+      if(e.starts_at)return nepalDay(new Date(e.starts_at));
+      const [y,m,d]=String(e.date_bs).split('-').map(Number);
+      const ad=bsToAd(y,m,d);
+      return ad?nepalDay(ad):'';
+    };
+    // Old events must never push a coming one out of the hundred.
+    const rows=past
+      ?(await this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)).rows
+        .sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100)
+      :(await this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params)).rows;
     const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,privacy:this.privacy,circles:this.circles});
     return this.withInviters(await Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz))),actor);
   }
@@ -977,6 +998,7 @@ export class CalendarService {
             revoked_at=NULL,responded_at=NOW(),updated_at=NOW()`,[e.id,userId,dto.response,dto.note??null,nextPartySize,keepExistingParty]);
       }
       await this.applyRsvpReminders(e,client,userId,dto.response);
+      await followEventReply(client,e.id,userId,previous?.rsvp_status??null,dto.response,this.privacy);
       if(previous?.rsvp_status!==dto.response){
         await this.delivery.recordRsvpChange(e,userId,previous?.rsvp_status??null,dto.response,client);
       }

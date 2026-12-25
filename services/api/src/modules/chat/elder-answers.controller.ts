@@ -34,6 +34,12 @@ export class ElderAnswersController {
     return this.answers.withdraw(id, user);
   }
 
+  @Get('elders')
+  @Header('Cache-Control', PRIVATE)
+  elders(@CurrentUser() user: AuthenticatedUser) {
+    return this.answers.elders(user);
+  }
+
   @Get('home')
   @Header('Cache-Control', PRIVATE)
   forHome(@CurrentUser() user: AuthenticatedUser) {

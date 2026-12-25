@@ -96,7 +96,7 @@ class CalendarRsvpChoices extends StatelessWidget {
     return Wrap(spacing: 8, runSpacing: 4, children: [
       for (final option in {
         'GOING': copy(ne: 'जानेछु', en: 'Going'),
-        'MAYBE': copy(ne: 'सम्भवतः', en: 'Maybe'),
+        'MAYBE': copy(ne: 'सायद', en: 'Maybe'),
         'DECLINED': copy(ne: 'जान सक्दिन', en: 'Can’t go'),
       }.entries)
         ChoiceChip(
@@ -251,7 +251,7 @@ class CalendarEventCard extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           copy(
-                              ne: localDigits('${labels['attendance']}: ${counts['going'] ?? 0} जानेछु · ${counts['maybe'] ?? 0} सम्भवतः', nepali: true),
+                              ne: localDigits('${labels['attendance']}: ${counts['going'] ?? 0} जानेछु · ${counts['maybe'] ?? 0} सायद', nepali: true),
                               en: '${labels['attendance']}: ${counts['going'] ?? 0} Going · ${counts['maybe'] ?? 0} Maybe'),
                           style: theme.textTheme.bodySmall,
                         ),

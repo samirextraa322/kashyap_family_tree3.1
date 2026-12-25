@@ -68,7 +68,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     return value.access_token;
   }
 
-  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string): Promise<PushProviderOutcome> {
+  async send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string, language?: string | null): Promise<PushProviderOutcome> {
     let credentials: ReturnType<FcmPushProvider['credentials']>, access: string;
     try {
       if (deliveryId.length!==36 || !uuid.test(deliveryId) || typeof token!=='string' || token.length<16 || token.length>500 || /\s|[\x00-\x1f\x7f]/.test(token)) throw new Error();
@@ -79,7 +79,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:pushText(eventType),
+        body:JSON.stringify({message:{token,notification:pushText(eventType,language),
           data:{deliveryId}}}),
       });
       if (result.ok) {
@@ -120,7 +120,7 @@ export class FcmPushProvider implements PushNotificationProvider {
     try {
       const result=await this.request(`https://fcm.googleapis.com/v1/projects/${credentials.project}/messages:send`,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify({message:{token,notification:pushText(item.eventType),data:{deliveryId}}}),
+        body:JSON.stringify({message:{token,notification:pushText(item.eventType,item.language),data:{deliveryId}}}),
       });
       if (result.ok) {
         const prefix=`projects/${credentials.project}/messages/`, name=result.body?.name;

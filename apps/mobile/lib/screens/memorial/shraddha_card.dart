@@ -85,7 +85,7 @@ class ShraddhaCard extends StatelessWidget {
             en: '${day.going} going'),
       if (day.maybe > 0)
         copy(
-            ne: '${context.bsNumber(day.maybe)} जना सम्भवतः',
+            ne: '${context.bsNumber(day.maybe)} जना सायद',
             en: '${day.maybe} maybe'),
     ].join(' · ');
 
@@ -142,7 +142,7 @@ class ShraddhaCard extends StatelessWidget {
                 children: [
                   for (final (value, label) in [
                     ('GOING', copy(ne: 'जानेछु', en: 'Going')),
-                    ('MAYBE', copy(ne: 'सम्भवतः', en: 'Maybe')),
+                    ('MAYBE', copy(ne: 'सायद', en: 'Maybe')),
                     ('DECLINED', copy(ne: 'जान सक्दिन', en: 'Can’t go')),
                   ])
                     _reply(context, value, label),

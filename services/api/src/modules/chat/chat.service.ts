@@ -29,7 +29,7 @@ import {
 } from './chat-everyday';
 import { DerivedEventMemberRow, EventGroupResponse, formatEventGroupTitle, selectEligibleEventMemberIds } from './chat-event-group';
 import { ChatEvents, ChatSignalKind } from './chat-events';
-import { AnalyticsEventName } from '@kashyap/contracts';
+import { AnalyticsEventName, LivingStatus, Role } from '@kashyap/contracts';
 import { AnalyticsService } from '../analytics';
 
 /** Who a private chat is with; null names when that member's name may not be shown. */
@@ -143,6 +143,27 @@ export class ChatService {
    else await this.audit.recordAuditIntent({action:'CHAT_CONVERSATION_CREATED',entityType:'chat_conversation',entityId:row.id,actorId:user.id},client);
    return {id:row.id,type:'FAMILY_BRANCH',title:row.title,isParticipant:true,version:row.version};
   });
+ }
+
+ /** What the person page may offer: a message, my own birth date first, an invitation, or nothing. It never says why, and never anything about the other person's age. */
+ async reach(personId:string,user:AuthenticatedUser):Promise<{action:'MESSAGE'|'BIRTH_DATE'|'INVITE'|'NONE'}>{
+  const id=uuid(personId,'person');
+  if(!user.roles.some(role=>role!==Role.GUEST&&role!==Role.REGISTERED_USER))return {action:'NONE'};
+  let person;
+  try{person=await this.genealogy.getOpenPerson(id,this.viewer(user));}
+  catch(error){if(error instanceof NotFoundException)return {action:'NONE'};throw error;}
+  if(person.livingStatus===LivingStatus.DECEASED||person.id===user.personId)return {action:'NONE'};
+  const target=(await this.db.query(`SELECT u.id AS account_id FROM user_accounts u WHERE u.person_id=$1 AND u.is_active=true AND u.is_suspended=false AND u.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))`,[person.id])).rows[0];
+  if(!target){
+   const unjoined=(await this.db.query('SELECT 1 FROM persons WHERE id=$1 AND is_claimed=FALSE AND claimed_user_id IS NULL AND is_archived=FALSE',[person.id])).rows.length;
+   return {action:unjoined?'INVITE':'NONE'};
+  }
+  if(target.account_id===user.id)return {action:'NONE'};
+  if((await this.db.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)return {action:'NONE'};
+  const mine=(await this.db.query(`SELECT p.*,p.birth_date_ad::text AS birth_date_ad FROM user_accounts u JOIN persons p ON p.id=u.person_id WHERE u.id=$1`,[user.id])).rows[0];
+  if(!mine)return {action:'NONE'};
+  if(this.privacy.isMinorOrUncertainAge(mine))return {action:!mine.is_minor_protected&&!mine.birth_date_ad&&!mine.birth_date_bs?'BIRTH_DATE':'NONE'};
+  return {action:await directParticipantsEligible(this.db,[user.id,target.account_id].sort())?'MESSAGE':'NONE'};
  }
 
  async openEventOrganizerChat(eventId: string, user: AuthenticatedUser) {
