@@ -167,7 +167,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         if (_history.length > 100) _history.removeAt(0);
       }
       _errorKey = null;
-      if (target != previous || _treeRoot == null) {
+      // The same tree again stays on screen; other people or generations are drawn anew.
+      if (target != previous || _treeRoot == null || _drawn != _depth) {
         _isLoading = true;
         _treeRoot = null;
       }
