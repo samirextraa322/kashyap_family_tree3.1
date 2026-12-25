@@ -88,18 +88,24 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
     if (oldWidget.assetId != widget.assetId) _load();
   }
 
-  /// Home and Community show the same photo from one short memory.
+  /// Home and Community request the small thumbnail first so lists never
+  /// download full-size images; the viewer loads the display copy on tap.
   Future<void> _load() async {
     final serial = ++_serial;
     final cache = CommunityPostMediaCache.of(widget.api);
     final ready = widget.cache?[widget.assetId] ??
-        cache.peek(widget.postId, widget.assetId);
+        cache.peek(widget.postId, widget.assetId, variant: 'display') ??
+        cache.peek(widget.postId, widget.assetId, variant: 'thumbnail');
     setState(() {
       _bytes = ready;
       _failed = false;
     });
     if (ready != null) return;
-    final bytes = await cache.load(widget.postId, widget.assetId);
+    final bytes = await cache.load(
+      widget.postId,
+      widget.assetId,
+      variant: 'thumbnail',
+    );
     if (!mounted || serial != _serial) return;
     setState(() {
       _bytes = bytes;
@@ -128,8 +134,12 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          CommunityPhotoViewer(api: widget.api, bytes: bytes),
+                      builder: (_) => CommunityPhotoViewer(
+                        api: widget.api,
+                        bytes: bytes,
+                        postId: widget.postId,
+                        assetId: widget.assetId,
+                      ),
                     ),
                   ),
                   child: AspectRatio(
@@ -187,16 +197,21 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
   }
 }
 
-/// One photo on black, with pinch to zoom.
+/// One photo on black, with pinch to zoom. Starts with the thumbnail bytes
+/// already in memory and loads the larger display copy lazily.
 class CommunityPhotoViewer extends StatefulWidget {
   const CommunityPhotoViewer({
     super.key,
     required this.api,
     required this.bytes,
+    this.postId,
+    this.assetId,
   });
 
   final GenealogyApiService api;
   final Uint8List bytes;
+  final String? postId;
+  final String? assetId;
 
   @override
   State<CommunityPhotoViewer> createState() => _CommunityPhotoViewerState();
@@ -204,12 +219,24 @@ class CommunityPhotoViewer extends StatefulWidget {
 
 class _CommunityPhotoViewerState extends State<CommunityPhotoViewer> {
   late final String? _owner = widget.api.chatAccountId;
+  late Uint8List _bytes = widget.bytes;
 
   @override
   void initState() {
     super.initState();
-    _owner;
     widget.api.sessionChanges.addListener(_sessionChanged);
+    unawaited(_loadDisplay());
+  }
+
+  Future<void> _loadDisplay() async {
+    final postId = widget.postId;
+    final assetId = widget.assetId;
+    if (postId == null || assetId == null || _owner == null) return;
+    final cache = CommunityPostMediaCache.of(widget.api);
+    final display = await cache.load(postId, assetId, variant: 'display');
+    if (mounted && display != null && widget.api.chatAccountId == _owner) {
+      setState(() => _bytes = display);
+    }
   }
 
   void _sessionChanged() {
@@ -239,7 +266,9 @@ class _CommunityPhotoViewerState extends State<CommunityPhotoViewer> {
         body: InteractiveViewer(
           minScale: 1,
           maxScale: 4,
-          child: Center(child: Image.memory(widget.bytes, fit: BoxFit.contain)),
+          child: Center(
+              child: Image.memory(_bytes,
+                  fit: BoxFit.contain, gaplessPlayback: true)),
         ),
       );
 }

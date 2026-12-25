@@ -40,8 +40,9 @@ class PersonPhotoCache {
     return bytes;
   }
 
-  /// Everyone asking for the same photo shares one download. Null on any
-  /// failure, so the caller keeps the initials.
+  /// Everyone asking for the same photo shares one download. Checks the
+  /// account-bound thumbnail disk cache first. Null on any failure, so the
+  /// caller keeps the initials.
   Future<Uint8List?> load(String personId, String version) {
     final ready = peek(personId, version);
     final owner = _owner;
@@ -54,6 +55,20 @@ class PersonPhotoCache {
 
   Future<Uint8List?> _download(
       String key, String personId, String owner, int epoch) async {
+    final dKey = 'person:$personId:${key.substring(personId.length + 1)}';
+    // Check persistent thumbnail cache before hitting the network.
+    try {
+      final cached = await _api.photoDiskCache.get(dKey);
+      if (epoch == _epoch && cached != null && cached.isNotEmpty) {
+        _photos[key] = cached;
+        if (_photos.length > maxEntries) {
+          _photos.remove(_photos.keys.first);
+        }
+        return cached;
+      }
+    } catch (_) {
+      // Fall through to network.
+    }
     if (_active < maxDownloads) {
       _active++;
     } else {
@@ -66,13 +81,23 @@ class PersonPhotoCache {
         return null;
       }
       final response = await _api.downloadPersonPhoto(personId, owner);
-      if (epoch != _epoch || response.statusCode != 200) {
+      if (epoch != _epoch) {
+        return null;
+      }
+      if (response.statusCode == 403 || response.statusCode == 404) {
+        _photos.remove(key);
+        unawaited(_api.photoDiskCache.forget(personId));
+        return null;
+      }
+      if (response.statusCode != 200) {
         return null;
       }
       _photos[key] = response.bodyBytes;
       if (_photos.length > maxEntries) {
         _photos.remove(_photos.keys.first);
       }
+      unawaited(
+          _api.photoDiskCache.put(dKey, response.bodyBytes, subject: personId));
       return response.bodyBytes;
     } catch (_) {
       return null; // A photo is never required.

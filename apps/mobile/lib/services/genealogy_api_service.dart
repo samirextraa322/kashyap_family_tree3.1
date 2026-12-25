@@ -11,7 +11,9 @@ import 'chat_connection.dart';
 import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
+import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
+import 'photo_disk_cache.dart';
 import 'join_invitation.dart';
 
 class ApiRequestException implements Exception {
@@ -36,9 +38,38 @@ class GenealogyApiService {
   final ChatOutboxStore _chatOutboxStore;
   ChatOutbox? _chatOutbox;
   final LastSeenStore _lastSeenStore;
+  final PhotoDiskStore _photoDiskStore;
+  final EventRsvpOutboxStore _eventRsvpOutboxStore;
   /// The copy of what was last on screen; see [LastSeenCache].
   late final LastSeenCache lastSeen = LastSeenCache(
       store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
+  /// Account-bound, size-limited cache for small thumbnails only.
+  late final PhotoDiskCache photoDiskCache = PhotoDiskCache(
+      store: _photoDiskStore, server: baseUrl, owner: () => chatAccountId);
+  /// Event answers waiting for signal to return.
+  late final EventRsvpOutbox eventRsvpOutbox = EventRsvpOutbox(
+    store: _eventRsvpOutboxStore,
+    server: baseUrl,
+    currentOwner: () => chatAccountId,
+    send: (item, owner) async {
+      try {
+        await rsvpEvent(
+          item.eventId,
+          item.response,
+          onBehalfOfPersonId: item.onBehalfOfPersonId,
+          seenVersion: item.seenVersion,
+          partySize: item.partySize,
+          clearPartySize: item.clearPartySize,
+        );
+      } on ApiRequestException catch (e) {
+        throw EventRsvpSendFailure(e.statusCode, errorCode: e.errorCode);
+      }
+    },
+    onForbidden: (eventId) async {
+      await lastSeen.forget(eventId);
+      await photoDiskCache.forget(eventId);
+    },
+  );
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
   Future<bool>? _refreshing;
@@ -63,11 +94,19 @@ class GenealogyApiService {
     SessionStore? sessionStore,
     ChatOutboxStore? chatOutboxStore,
     LastSeenStore? lastSeenStore,
+    PhotoDiskStore? photoDiskStore,
+    EventRsvpOutboxStore? eventRsvpOutboxStore,
     JoinInvitationStore? joinInvitationStore,
   }) : joinInvitation = JoinInvitation(joinInvitationStore ??
            (client == null ? SecureJoinInvitationStore() : MemoryJoinInvitationStore())),
        _lastSeenStore = lastSeenStore ??
            (client == null ? SecureLastSeenStore() : MemoryLastSeenStore()),
+       _photoDiskStore = photoDiskStore ??
+           (client == null ? FilePhotoDiskStore() : MemoryPhotoDiskStore()),
+       _eventRsvpOutboxStore = eventRsvpOutboxStore ??
+           (client == null
+               ? SecureEventRsvpOutboxStore()
+               : MemoryEventRsvpOutboxStore()),
        _client = client ?? http.Client(),
        _sessionStore = sessionStore ?? SecureSessionStore(),
        _chatOutboxStore = chatOutboxStore ?? SecureChatOutboxStore() {
@@ -78,12 +117,13 @@ class GenealogyApiService {
 
   DateTime? _lastAnswer;
 
-  /// A server nobody has used for a while sleeps and needs about a minute to
-  /// start. Waiting that long is only right when it may be asleep.
+  /// Every request has a firm time limit so a missing or stuck connection
+  /// never leaves a spinning screen behind. A sleeping server gets slightly
+  /// longer than a warm one.
   Duration get _patience {
     final last = _lastAnswer;
     return last == null || DateTime.now().difference(last) > const Duration(minutes: 10)
-        ? const Duration(seconds: 80)
+        ? const Duration(seconds: 35)
         : const Duration(seconds: 20);
   }
 
@@ -91,7 +131,7 @@ class GenealogyApiService {
   /// the person, and a failure changes nothing.
   static Future<void> wakeServer() async {
     try {
-      await http.get(Uri.parse('$mobileApiBaseUrl/health')).timeout(const Duration(seconds: 80));
+      await http.get(Uri.parse('$mobileApiBaseUrl/health')).timeout(const Duration(seconds: 35));
     } catch (_) {
       // The next real request reports the problem.
     }
@@ -250,6 +290,8 @@ class GenealogyApiService {
       // pending. Activation is a second boundary, separate from token rotation.
       if (replacement) {
         await lastSeen.clear();
+        await photoDiskCache.clear();
+        await eventRsvpOutbox.clear();
         if (generation != _sessionGeneration) { throw StateError('Session changed during storage'); }
         _advanceSessionGeneration(); _pushRemovalPending = false;
       }
@@ -341,7 +383,12 @@ class GenealogyApiService {
     _nextRefreshToken = null;
     _pushRemovalPending = false;
     final wiped = lastSeen.clear();
-    try { await _serializeSessionStorage(() => _sessionStore.clear()); await wiped; }
+    final wipedPhotos = photoDiskCache.clear();
+    final wipedRsvps = eventRsvpOutbox.clear();
+    try {
+      await _serializeSessionStorage(() => _sessionStore.clear());
+      await Future.wait([wiped, wipedPhotos, wipedRsvps]);
+    }
     finally {
       if (generation == _sessionGeneration) {
         try { await chatOutbox.clear(); }
@@ -438,15 +485,20 @@ class GenealogyApiService {
     final full = uri.toString();
     if (!full.startsWith(baseUrl)) { return; }
     // An empty query leaves a bare '?' behind.
-    final path = full.substring(baseUrl.length).replaceFirst(RegExp(r'\?$'), '');
+    final path = normalizeLastSeenKey(
+        full.substring(baseUrl.length).replaceFirst(RegExp(r'\?$'), ''));
     try {
       final status = response.statusCode;
       if (status == 403 || status == 404) {
         final refused = response.body.isEmpty ? null : _errorCode(response.body);
         if (refused == 'MFA_REQUIRED') { await lastSeen.remove('/auth/mfa/status'); return; }
         final subject = lastSeenSubject(path);
-        if (subject != null) { await lastSeen.forget(subject); }
-        else if (method == 'GET' && keepsLastSeen(path)) { await lastSeen.remove(path); }
+        if (subject != null) {
+          await lastSeen.forget(subject);
+          await photoDiskCache.forget(subject);
+        } else if (method == 'GET' && keepsLastSeen(path)) {
+          await lastSeen.remove(path);
+        }
       } else if (method == 'GET' && status == 200 && keepsLastSeen(path)) {
         final copy = lastSeenCopy(path, json.decode(response.body));
         if (copy == null) { await lastSeen.remove(path); }
@@ -515,6 +567,7 @@ class GenealogyApiService {
     _sessionChanges.dispose();
     joinInvitation.dispose();
     _chatOutbox?.dispose();
+    eventRsvpOutbox.dispose();
     _client.close();
   }
 
@@ -1171,6 +1224,7 @@ class GenealogyApiService {
     required Map<String, dynamic> proposedChanges,
     required String reason,
     List<String> evidenceAssetIds = const [],
+    String? clientRequestId,
   }) async {
     final uri = Uri.parse('$baseUrl/change-requests');
     final body = json.encode({
@@ -1182,6 +1236,7 @@ class GenealogyApiService {
       'proposedChanges': proposedChanges,
       'reason': reason,
       if (evidenceAssetIds.isNotEmpty) 'evidenceAssetIds': evidenceAssetIds,
+      if (clientRequestId != null) 'clientRequestId': clientRequestId,
     });
     final response = await _send('POST', uri, body: body);
     if (response.statusCode == 201 || response.statusCode == 200) {
