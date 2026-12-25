@@ -3,17 +3,21 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
 class AppIcon extends StatelessWidget {
-  const AppIcon(this.glyph, {super.key, this.size, this.color, this.filled = false});
+  const AppIcon(this.glyph, {super.key, this.size, this.color, this.filled = false, this.stroke});
 
   final AppGlyph glyph;
   final double? size;
   final Color? color;
   final bool filled;
+
+  /// Line width on the 24 by 24 drawing; a larger icon asks for a thinner one
+  /// to keep the same line on the screen as a smaller one.
+  final double? stroke;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +32,7 @@ class AppIcon extends StatelessWidget {
           dimension: side,
           child: CustomPaint(
             painter: _GlyphPainter(glyph,
-                color ?? theme.color ?? const Color(0xFF201A1E), filled),
+                color ?? theme.color ?? const Color(0xFF201A1E), filled, stroke),
           ),
         ),
       ),
@@ -37,7 +41,9 @@ class AppIcon extends StatelessWidget {
 }
 
 class _GlyphPainter extends CustomPainter {
-  const _GlyphPainter(this.glyph, this.color, this.filled);
+  const _GlyphPainter(this.glyph, this.color, this.filled, this.width);
+
+  final double? width;
 
   final AppGlyph glyph;
   final Color color;
@@ -50,7 +56,7 @@ class _GlyphPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = glyph == AppGlyph.more ? 2.6 : 1.7
+      ..strokeWidth = width ?? (glyph == AppGlyph.more ? 2.6 : 1.7)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     if (shape != null) {
@@ -65,7 +71,8 @@ class _GlyphPainter extends CustomPainter {
   bool shouldRepaint(_GlyphPainter oldDelegate) =>
       oldDelegate.glyph != glyph ||
       oldDelegate.color != color ||
-      oldDelegate.filled != filled;
+      oldDelegate.filled != filled ||
+      oldDelegate.width != width;
 }
 
 /// A cog with eight soft teeth.
@@ -91,6 +98,52 @@ RRect _box(double left, double top, double right, double bottom) =>
 
 /// Outline shape (tinted) and extra lines, in a 24 by 24 box.
 final Map<AppGlyph, (Path?, Path?)> _paths = {
+  // A sheet on a clipboard.
+  AppGlyph.requests: (
+    Path()..addRRect(_box(5, 5, 19, 20.5)),
+    Path()
+      ..moveTo(9, 5)
+      ..lineTo(9, 3.5)
+      ..lineTo(15, 3.5)
+      ..lineTo(15, 5)
+      ..moveTo(8.5, 10)
+      ..lineTo(15.5, 10)
+      ..moveTo(8.5, 13.5)
+      ..lineTo(15.5, 13.5)
+      ..moveTo(8.5, 17)
+      ..lineTo(12.5, 17),
+  ),
+  AppGlyph.camera: (
+    Path()
+      ..moveTo(3.5, 9.5)
+      ..quadraticBezierTo(3.5, 7, 6, 7)
+      ..lineTo(8, 7)
+      ..lineTo(9.5, 4.5)
+      ..lineTo(14.5, 4.5)
+      ..lineTo(16, 7)
+      ..lineTo(18, 7)
+      ..quadraticBezierTo(20.5, 7, 20.5, 9.5)
+      ..lineTo(20.5, 17)
+      ..quadraticBezierTo(20.5, 19.5, 18, 19.5)
+      ..lineTo(6, 19.5)
+      ..quadraticBezierTo(3.5, 19.5, 3.5, 17)
+      ..close(),
+    Path()..addOval(Rect.fromCircle(center: const Offset(12, 13), radius: 3.5)),
+  ),
+  AppGlyph.shield: (
+    Path()
+      ..moveTo(12, 3.5)
+      ..lineTo(19, 6)
+      ..lineTo(19, 11.5)
+      ..cubicTo(19, 16, 16, 19, 12, 20.5)
+      ..cubicTo(8, 19, 5, 16, 5, 11.5)
+      ..lineTo(5, 6)
+      ..close(),
+    Path()
+      ..moveTo(8.8, 12)
+      ..lineTo(11.2, 14.4)
+      ..lineTo(15.4, 10),
+  ),
   // An oil lamp: a shallow clay bowl and one flame.
   AppGlyph.diyo: (
     Path()

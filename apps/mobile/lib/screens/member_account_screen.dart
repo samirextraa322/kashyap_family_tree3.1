@@ -336,16 +336,16 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       ),
       (
         key: const ValueKey('profile-requests'),
-        glyph: null,
-        icon: Icons.assignment_outlined,
+        glyph: AppGlyph.requests,
+        icon: null,
         label: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
         onTap: () => _open(MyRequestsScreen(
             api: widget.api, selectedPerson: widget.selectedPerson))
       ),
       (
         key: const Key('profile-change-photo'),
-        glyph: null,
-        icon: Icons.photo_camera_outlined,
+        glyph: AppGlyph.camera,
+        icon: null,
         label: copy(ne: 'मेरो फोटो', en: 'My photo'),
         onTap: () => _open(MyPhotoScreen(
             api: widget.api,
@@ -353,8 +353,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       ),
       (
         key: const ValueKey('profile-privacy'),
-        glyph: null,
-        icon: Icons.verified_user_outlined,
+        glyph: AppGlyph.shield,
+        icon: null,
         label: copy(ne: 'गोपनीयता', en: 'Privacy'),
         onTap: () => _open(ProfilePrivacyScreen(apiService: widget.api))
       ),
