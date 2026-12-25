@@ -137,9 +137,10 @@ extension WaitingAdditionsApi on GenealogyApiService {
   }
 }
 
-/// "Waiting for Hari", in one short line.
+/// "Waiting for Hari", in one short line. [everyone] names all who can say yes.
 String waitingLine(
-    BuildContext context, WaitingAddition item, WaitingAdditions all) {
+    BuildContext context, WaitingAddition item, WaitingAdditions all,
+    {bool everyone = false}) {
   final copy = context.launchText;
   switch (item.waitingFor) {
     case 'FIRST':
@@ -148,7 +149,15 @@ String waitingLine(
           ? copy(ne: 'पर्खँदै', en: 'Waiting')
           : copy(ne: '$first थपिएपछि', en: 'After $first is added');
     case 'RELATIVE':
-      final name = item.canConfirm.firstOrNull?.name(context.usesNepali);
+      final names = [
+        for (final person in item.canConfirm)
+          if (person.name(context.usesNepali) case final name?) name,
+      ];
+      final name = names.isEmpty
+          ? null
+          : everyone
+              ? namesOr(context, names)
+              : names.first;
       return name == null
           ? copy(ne: 'नातेदारको पुष्टि बाँकी', en: 'Waiting for a relative')
           : copy(ne: '$nameको पुष्टि बाँकी', en: 'Waiting for $name');
