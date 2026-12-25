@@ -274,9 +274,15 @@ void comeBack(WidgetTester tester) {
   }
 }
 
-Future<void> write(WidgetTester tester, String words) async {
-  await tester.tap(find.byTooltip('Create post'));
+Future<void> openWrite(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Write'));
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('community-write-post')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> write(WidgetTester tester, String words) async {
+  await openWrite(tester);
   await tester.enterText(
       find.byKey(const ValueKey('new-post-content')), words);
 }
@@ -296,8 +302,8 @@ void main() {
       final server = Server();
       await tester.pumpWidget(app(CommunityScreen(apiService: server.api())));
       await tester.pumpAndSettle();
-      expect(find.text('Share with your family'), findsOneWidget);
-      expect(find.text(relativesLine), findsOneWidget);
+      expect(find.text(relativesLine), findsNothing,
+          reason: 'it is said where the post is written');
       await write(tester, 'Fictional words');
       expect(find.text(relativesLine), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('new-post-send')));
@@ -320,6 +326,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('new-post-send')));
       await tester.pumpAndSettle();
       expect(server.bodies['POST /community/posts']!['audience'], 'EVERYONE');
+      await openWrite(tester);
       expect(find.text(relativesLine), findsOneWidget,
           reason: 'the next post starts with relatives again');
     });
@@ -334,6 +341,7 @@ void main() {
           ..audience = {'canChooseRelatives': false, 'reason': reason};
         await tester.pumpWidget(app(CommunityScreen(apiService: server.api())));
         await tester.pumpAndSettle();
+        await openWrite(tester);
         await tester.tap(find.text(everyoneLine));
         await tester.pumpAndSettle();
         expect(find.textContaining(words), findsOneWidget);
@@ -349,8 +357,8 @@ void main() {
       final server = Server()..audienceStatus = 404;
       await tester.pumpWidget(app(CommunityScreen(apiService: server.api())));
       await tester.pumpAndSettle();
-      expect(find.text(everyoneLine), findsOneWidget);
       await write(tester, 'Fictional words');
+      expect(find.text(everyoneLine), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('new-post-send')));
       await tester.pumpAndSettle();
       expect(server.bodies['POST /community/posts']!.containsKey('audience'),
@@ -428,7 +436,10 @@ void main() {
       await tester.pumpWidget(app(CommunityScreen(apiService: server.api()),
           locale: const Locale('ne')));
       await tester.pumpAndSettle();
-      expect(find.text('परिवारसँग साझा गर्नुहोस्'), findsOneWidget);
+      await tester.tap(find.byTooltip('लेख्नुहोस्'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('community-write-post')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('तपाईंका आफन्तले मात्र यो देख्नेछन्।'));
       await tester.pumpAndSettle();
       expect(find.text('मेरा आफन्त'), findsOneWidget);

@@ -822,7 +822,7 @@ class GalleryFixture {
           'authorNameEnglish': 'Sita Adhikari',
           'authorNameNepali': 'सीता अधिकारी',
           'createdAt': _pastInstant(const Duration(days: 1)),
-          'category': 'GENERAL',
+          'category': 'MEMORY',
           'moderationStatus': 'PUBLISHED',
           'isLiked': false,
           'likesCount': 11,

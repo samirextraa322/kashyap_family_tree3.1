@@ -208,6 +208,7 @@ String communityStatusText(Object? code, {required bool nepali}) {
     'REMOVED' => say('हटाइयो', 'Removed'),
     'DISCUSSION' => say('छलफल', 'Discussion'),
     'ANNOUNCEMENT' => say('सूचना', 'Announcement'),
+    'MEMORY' => say('सम्झना', 'Memory'),
     _ => say('अवस्था उपलब्ध छैन', 'Status unavailable'),
   };
 }

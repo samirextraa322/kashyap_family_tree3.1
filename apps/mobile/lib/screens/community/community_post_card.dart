@@ -10,6 +10,8 @@ import '../../widgets/person_avatar.dart';
 import '../../services/post_audience.dart';
 import '../../widgets/look/app_icon.dart';
 import 'community_audience.dart';
+import 'community_filters.dart';
+import 'community_write.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 
@@ -262,11 +264,28 @@ class CommunityPostCard extends StatelessWidget {
                             key: ValueKey('post-time-${post['id']}'),
                             style: text.bodySmall
                                 ?.copyWith(color: context.colors.muted)),
+                      if (communityTypeLabel(post['category'],
+                              nepali: usesNepali)
+                          case final type?)
+                        Container(
+                          key: ValueKey('post-type-${post['id']}'),
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 1),
+                          decoration: BoxDecoration(
+                              color: context.colors.field,
+                              borderRadius: BorderRadius.circular(12)),
+                          child: Text(type,
+                              style: text.labelSmall
+                                  ?.copyWith(color: context.colors.muted)),
+                        ),
                     ],
                   ),
                 ),
                 if (menuItems.isNotEmpty)
-                  PopupMenuButton<CommunityPostMenuAction>(
+                  MetaData(
+                    metaData: communityKeepClear,
+                    child: PopupMenuButton<CommunityPostMenuAction>(
                     key: ValueKey('post-menu-${post['id']}'),
                     enabled: !busy,
                     tooltip: copy(ne: 'थप विकल्प', en: 'More options'),
@@ -277,7 +296,7 @@ class CommunityPostCard extends StatelessWidget {
                     ),
                     onSelected: onMenuSelected,
                     itemBuilder: (_) => menuItems,
-                  ),
+                  )),
               ],
             ),
             if (!isPublished)
@@ -462,7 +481,9 @@ class CommunityPostCard extends StatelessWidget {
                       ne: 'मन पर्‍यो, $likesText',
                       en: 'Like, $likesText',
                     ),
-                    child: TextButton.icon(
+                    child: MetaData(
+                      metaData: communityKeepClear,
+                      child: TextButton.icon(
                       key: ValueKey('post-like-${post['id']}'),
                       style: _quietButton(
                           liked ? context.colors.accent : context.colors.muted),
@@ -483,7 +504,7 @@ class CommunityPostCard extends StatelessWidget {
                             : context.colors.muted,
                       ),
                       label: Text(likesText),
-                    ),
+                    )),
                   ),
                   if (post['commentsEnabled'] != false)
                     Semantics(
@@ -492,6 +513,8 @@ class CommunityPostCard extends StatelessWidget {
                         ne: 'टिप्पणी, $commentsText',
                         en: 'Comments, $commentsText',
                       ),
+                      child: MetaData(
+                      metaData: communityKeepClear,
                       child: TextButton.icon(
                         key: ValueKey('post-comments-${post['id']}'),
                         style: _quietButton(context.colors.muted),
@@ -502,7 +525,7 @@ class CommunityPostCard extends StatelessWidget {
                           color: context.colors.muted,
                         ),
                         label: Text(commentsText),
-                      ),
+                      )),
                     ),
                 ],
               ),

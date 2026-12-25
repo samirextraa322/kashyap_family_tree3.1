@@ -19,6 +19,10 @@ import 'blocked_people_screen.dart' show confirmBlockMember;
 import 'community/community_audience.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
+import 'community/community_filters.dart';
+import 'community/community_write.dart';
+import 'calendar_event_detail_screen.dart';
+import 'calendar_events_screen.dart' show addCalendarEvent;
 import 'community/community_format.dart';
 import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
@@ -65,6 +69,22 @@ class _CommunityScreenState extends State<CommunityScreen>
   final _scroll = ScrollController();
   final _away = AwayTime();
   late final StreamSubscription<String> _gone;
+
+  CommunityFilter _filter = CommunityFilter.all;
+
+  /// Where the older posts begin; null when there are none.
+  String? _next;
+  bool _listLoading = false;
+  String? _listError;
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+  int _more = 0;
+
+  /// A post was written that the chosen filter would not show.
+  bool _showedAll = false;
+  bool _canAnnounce = false;
+  final _list = GlobalKey();
+  final _write = GlobalKey<CommunityWriteButtonState>();
 
   /// A page of the news holds at most this many posts.
   static const _pageSize = 50;
@@ -151,12 +171,12 @@ class _CommunityScreenState extends State<CommunityScreen>
     final api = widget.apiService;
     if (!_current || _busy || _loading || api.authToken == null) return;
     final revision = ++_loadRevision;
-    final path = _reels ? '/community/reels' : '/community/posts?queue=$_queue';
     final List<Map> fresh;
+    final String? next;
     try {
-      final rows =
-          await api.requestJson(path, boundAccountId: api.chatAccountId);
-      fresh = [...(rows as List).whereType<Map>()];
+      final page = await _fetch(atLeast: _posts.length);
+      fresh = [...page.$1.whereType<Map>()];
+      next = page.$2;
     } catch (error) {
       if (!_current || revision != _loadRevision) return;
       // Out of the community, not just out of reach.
@@ -165,9 +185,10 @@ class _CommunityScreenState extends State<CommunityScreen>
     }
     if (!_current || revision != _loadRevision) return;
     final shown = _posts.whereType<Map>().toList();
-    _forgetGone(shown, fresh);
+    _forgetGone(shown, fresh, older: next != null);
     final readingBelow = _scroll.hasClients && _scroll.offset > 80;
     setState(() {
+      _next = next;
       if (readingBelow) {
         _posts = refreshedInPlace(shown, fresh);
         _newer = hasNewPosts(shown, fresh) ? fresh : null;
@@ -178,13 +199,105 @@ class _CommunityScreenState extends State<CommunityScreen>
     });
   }
 
-  void _forgetGone(List<Map> shown, List<Map> fresh) {
-    // Leaving the review list or the videos says nothing about the post itself.
-    if (_queue || _reels) return;
+  void _forgetGone(List<Map> shown, List<Map> fresh, {required bool older}) {
+    // Leaving the review list, the videos or a filter says nothing about the
+    // post itself.
+    if (_queue || _reels || _filter != CommunityFilter.all) return;
     for (final id in postsNoLongerShown(shown, fresh,
-        more: fresh.length >= _pageSize)) {
+        more: older || fresh.length >= _pageSize)) {
       unawaited(widget.apiService.forgetPost(id));
     }
+  }
+
+  String get _feedPath =>
+      '/community/posts?queue=false&limit=$_pageSize'
+      '${_filter == CommunityFilter.all ? '' : '&category=${_filter.categories.join(',')}'}';
+
+  Future<dynamic> _get(String path) => widget.apiService
+      .requestJson(path, boundAccountId: widget.apiService.chatAccountId);
+
+  /// What is chosen, from the newest: as many pages as it takes to show
+  /// [atLeast] again, and where the older ones begin.
+  Future<(List, String?)> _fetch({int atLeast = 0}) async {
+    if (_reels) return (await _get('/community/reels') as List, null);
+    if (_queue) return (await _get('/community/posts?queue=true') as List, null);
+    final path = _feedPath;
+    final rows = [];
+    String? cursor;
+    do {
+      final answer =
+          await _get(cursor == null ? path : '$path&cursor=$cursor');
+      // A server from before cursors answers with the posts alone.
+      if (answer is List) return (answer, null);
+      rows.addAll(answer['items'] as List);
+      cursor = answer['nextCursor'] as String?;
+    } while (cursor != null && rows.length < atLeast);
+    return (rows, cursor);
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _next;
+    if (cursor == null || _loadingMore) return;
+    final revision = _loadRevision;
+    final request = ++_more;
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
+    bool current() => _current && request == _more;
+    try {
+      final answer = await _get('$_feedPath&cursor=$cursor') as Map;
+      if (!current()) return;
+      setState(() {
+        _loadingMore = false;
+        // Read again meanwhile: these belong to the list as it was.
+        if (revision != _loadRevision) return;
+        final have = {for (final post in _posts) (post as Map)['id']};
+        _posts = [
+          ..._posts,
+          for (final post in answer['items'] as List)
+            if (!have.contains((post as Map)['id'])) post,
+        ];
+        _next = answer['nextCursor'] as String?;
+      });
+    } catch (_) {
+      if (!current()) return;
+      setState(() {
+        _loadingMore = false;
+        _moreFailed = true;
+      });
+    }
+  }
+
+  /// Forgets the list shown, and any answer still on its way for it.
+  void _emptyList() {
+    _posts = [];
+    _newer = null;
+    _next = null;
+    _listError = null;
+    _loadingMore = false;
+    _moreFailed = false;
+    _more++;
+  }
+
+  void _selectFilter(CommunityFilter filter) {
+    setState(() {
+      _filter = filter;
+      _showedAll = false;
+      _emptyList();
+    });
+    _load();
+  }
+
+  /// A post the filter would hide is shown under all posts, and said so.
+  bool _showAllFor(Object? category) {
+    if (_filter.takes(category)) return false;
+    setState(() {
+      _filter = CommunityFilter.all;
+      _showedAll = true;
+      _emptyList();
+    });
+    return true;
   }
 
   void _showNewer() {
@@ -208,7 +321,8 @@ class _CommunityScreenState extends State<CommunityScreen>
   Future<void> _loadRoles() async {
     if (widget.apiService.authToken == null) return;
     try {
-      final roles = (await widget.apiService.getMyProfile())['roles'];
+      final profile = await widget.apiService.getMyProfile();
+      final roles = profile['roles'];
       final allowed = roles is List &&
           roles.any(
             const {
@@ -218,7 +332,21 @@ class _CommunityScreenState extends State<CommunityScreen>
               'BRANCH_ADMIN',
             }.contains,
           );
-      if (_current && allowed) setState(() => _canModerate = true);
+      // A post from the app names no branch: only these may announce there.
+      final assigned = profile['roleAssignments'];
+      final announce = roles is List &&
+              roles.any(const {'SUPER_ADMIN', 'CENTRAL_ADMIN'}.contains) ||
+          assigned is List &&
+              assigned.any((a) =>
+                  a is Map &&
+                  a['role'] == 'COMMUNITY_MODERATOR' &&
+                  a['branchId'] == null);
+      if (_current && (allowed || announce)) {
+        setState(() {
+          _canModerate = allowed;
+          _canAnnounce = announce;
+        });
+      }
     } catch (_) {
       // Without the roles the everyday feed still works.
     }
@@ -226,8 +354,11 @@ class _CommunityScreenState extends State<CommunityScreen>
 
   void _sessionChanged() {
     setState(() {
-      _posts = [];
-      _newer = null;
+      _emptyList();
+      _filter = CommunityFilter.all;
+      _listLoading = false;
+      _showedAll = false;
+      _canAnnounce = false;
       _outgoing.clear();
       _photoCache.clear();
       _access = SocialAccess.signedOut;
@@ -257,24 +388,31 @@ class _CommunityScreenState extends State<CommunityScreen>
     }
     final reels = _reels;
     final queue = _queue;
+    // Once inside, only the list is read again: the filters stay in reach.
+    final inside = _access == SocialAccess.admitted && !reels && !queue;
     setState(() {
-      _loading = true;
+      if (inside) {
+        _listLoading = _posts.isEmpty;
+        _listError = null;
+      } else {
+        _loading = true;
+      }
       _error = null;
     });
     try {
-      final rows = await widget.apiService.requestJson(
-        reels ? '/community/reels' : '/community/posts?queue=$queue',
-        boundAccountId: api.chatAccountId,
-      ) as List;
+      final (rows, next) = await _fetch(atLeast: _posts.length);
       if (!_current || revision != _loadRevision) return;
       _forgetGone(
-          _posts.whereType<Map>().toList(), rows.whereType<Map>().toList());
+          _posts.whereType<Map>().toList(), rows.whereType<Map>().toList(),
+          older: next != null);
       setState(() {
         _posts = rows;
+        _next = next;
         _newer = null;
         _access = SocialAccess.admitted;
         _canCompose = !queue;
         _loading = false;
+        _listLoading = false;
       });
       final choice = PostAudienceChoice.of(api);
       if (!choice.known) unawaited(choice.load());
@@ -294,13 +432,24 @@ class _CommunityScreenState extends State<CommunityScreen>
         access = await readSocialMembership(api);
       }
       if (!_current || revision != _loadRevision) return;
+      if (inside && access == SocialAccess.failed) {
+        setState(() {
+          _listLoading = false;
+          _listError = context.launchText(
+              ne: 'पोस्ट लोड हुन सकेन। फेरि प्रयास गर्नुहोस्।',
+              en: 'Posts could not load. Check your connection and retry.');
+        });
+        return;
+      }
       final reelsDisabled = reels &&
           failure?.statusCode == 404 &&
           failure?.message == 'Reels unavailable';
       setState(() {
         _posts = [];
+        _next = null;
         _canCompose = false;
         _loading = false;
+        _listLoading = false;
         _access = access;
         if (access != SocialAccess.failed) {
           _error = null;
@@ -348,13 +497,68 @@ class _CommunityScreenState extends State<CommunityScreen>
     }
   }
 
-  Future<void> _compose() async {
+  Future<void> _compose({String? category, bool pickPhoto = false}) async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
-      MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.apiService)),
+      MaterialPageRoute(
+          builder: (_) => CommunityPostEditor(
+              api: widget.apiService,
+              category: category,
+              pickPhoto: pickPhoto)),
     );
     if (result == null || !_current) return;
     await _send(result);
+  }
+
+  /// The pencil: what to write, then the page for it.
+  Future<void> _choose() async {
+    final chosen = await chooseWhatToWrite(context,
+        filter: _filter, announce: _canAnnounce);
+    if (chosen == null || !_current) return;
+    // Help is chosen by hand, and announcements have their own row.
+    final kind =
+        _filter == CommunityFilter.announcements ? null : _filter.writes;
+    switch (chosen) {
+      case CommunityWrite.post:
+        await _compose(category: kind == 'MEMORY' ? null : kind);
+      case CommunityWrite.photo:
+        await _compose(category: kind, pickPhoto: true);
+      case CommunityWrite.memory:
+        await _compose(category: 'MEMORY');
+      case CommunityWrite.announcement:
+        await _compose(category: 'ANNOUNCEMENT');
+      case CommunityWrite.event:
+        await _addEvent();
+    }
+  }
+
+  Future<void> _addEvent() async {
+    final id = await addCalendarEvent(context, widget.apiService);
+    if (id == null || !mounted || !_current) return;
+    await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => CalendarEventDetailScreen(
+                api: widget.apiService, eventId: id)));
+  }
+
+  /// The empty list's own way to write.
+  Widget? _writeFirst(BuildContext context) {
+    final filter = _filter;
+    final words = filter == CommunityFilter.memories
+        ? context.launchText(ne: 'सम्झना लेख्नुहोस्', en: 'Write a memory')
+        : context.launchText(ne: 'पोस्ट लेख्नुहोस्', en: 'Write a post');
+    if (!_canCompose ||
+        filter == CommunityFilter.events ||
+        filter == CommunityFilter.help ||
+        filter == CommunityFilter.announcements && !_canAnnounce) {
+      return null;
+    }
+    return FilledButton(
+      key: const ValueKey('community-empty-write'),
+      onPressed: () => _compose(category: filter.writes),
+      child: Text(words),
+    );
   }
 
   Future<void> _send(Map<String, dynamic> result) async {
@@ -363,8 +567,11 @@ class _CommunityScreenState extends State<CommunityScreen>
     final outgoing = _Outgoing(copy, photo);
     setState(() {
       _noticeKey = null;
+      _showedAll = false;
       _outgoing.insert(0, outgoing);
     });
+    final moved = !_queue && !_reels && _showAllFor(copy['category']);
+    if (moved) unawaited(_load());
     await _deliver(outgoing);
   }
 
@@ -669,6 +876,7 @@ class _CommunityScreenState extends State<CommunityScreen>
       MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.apiService, post: post)),
     );
     if (result == null || !mounted) return;
+    if (!_queue) _showAllFor(result['category']);
     await _action(() async {
       final response = await widget.apiService.requestJson(
         '/community/posts/${post['id']}',
@@ -949,8 +1157,8 @@ class _CommunityScreenState extends State<CommunityScreen>
       _reels = reels;
       _queue = queue;
       _loading = true;
-      _posts = [];
-      _newer = null;
+      _showedAll = false;
+      _emptyList();
     });
     _load();
   }
@@ -1010,65 +1218,57 @@ class _CommunityScreenState extends State<CommunityScreen>
             subtitle: copy(ne: 'परिवारका खबर', en: 'News from the family')));
   }
 
-  Widget _buildComposerPrompt(BuildContext context, String compose) {
+  /// The moderators' choice of list: a switch, not a second row of filters.
+  Widget _modes(BuildContext context) {
     final copy = context.launchText;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: Tooltip(
-              message: compose,
-              child: Material(
-                color: context.colors.stone,
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: _busy ? null : (_reels ? _composeReel : _compose),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          _reels
-                              ? copy(
-                                  ne: 'परिवारसँग भिडियो साझा गर्नुहोस्',
-                                  en: 'Share a video with family',
-                                )
-                              : copy(
-                                  ne: 'परिवारसँग साझा गर्नुहोस्',
-                                  en: 'Share with your family',
-                                ),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(color: context.colors.muted),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
+    Widget side(String label, bool selected, VoidCallback act) => Expanded(
+          child: Semantics(
+            button: true,
+            selected: selected,
+            inMutuallyExclusiveGroup: true,
+            child: Material(
+              color: selected
+                  ? Theme.of(context).brightness == Brightness.dark
+                      ? context.colors.raised
+                      : context.colors.surface
+                  : Colors.transparent,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _busy ? null : act,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label,
+                        maxLines: 1,
+                        style: Theme.of(context).textTheme.titleSmall),
                   ),
                 ),
               ),
             ),
           ),
-          if (!_reels)
-            Padding(
-              padding: const EdgeInsets.only(left: 18),
-              child: NewPostAudienceLine(
-                key: const ValueKey('community-composer-audience'),
-                api: widget.apiService,
-              ),
-            ),
-        ],
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Container(
+        key: const ValueKey('community-modes'),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+            color: context.colors.field,
+            borderRadius: BorderRadius.circular(30)),
+        child: Row(children: [
+          side(copy(ne: 'समाचार', en: 'Feed'), !_queue && !_reels,
+              () => _selectFeed()),
+          if (_reelsEnabled)
+            side(copy(ne: 'भिडियो', en: 'Reels'), _reels,
+                () => _selectFeed(reels: true)),
+          if (_canModerate && _error == null)
+            side(copy(ne: 'समीक्षा', en: 'Moderation'), _queue,
+                () => _selectFeed(queue: true)),
+        ]),
       ),
     );
   }
@@ -1082,7 +1282,12 @@ class _CommunityScreenState extends State<CommunityScreen>
     final showMembership = !admitted && _error == null;
     final compose = _reels
         ? copy(ne: 'रिल अपलोड गर्नुहोस्', en: 'Upload reel')
-        : copy(ne: 'पोस्ट लेख्नुहोस्', en: 'Create post');
+        : copy(ne: 'लेख्नुहोस्', en: 'Write');
+    final filtering = admitted && !_queue && !_reels && !widget.reelsOnly;
+    // The keyboard is asked of the window: the frame around a tab may already
+    // have taken it from the page's own measures.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        View.of(context).viewInsets.bottom > 0;
     final purpose = _reels
         ? copy(
             ne: 'परिवारका छोटा भिडियो र सम्झनाहरू हेर्नुहोस्।',
@@ -1103,6 +1308,18 @@ class _CommunityScreenState extends State<CommunityScreen>
           }
         },
         child: Scaffold(
+          floatingActionButton:
+              admitted && _canCompose && !_loading && !typing
+                  ? CommunityWriteButton(
+                      key: _write,
+                      scroll: _scroll,
+                      page: _list,
+                      label: compose,
+                      onPressed: _busy
+                          ? null
+                          : (_reels ? _composeReel : _choose),
+                    )
+                  : null,
           body: StatusShade(
                   child: _withNewerPosts(_loading
                       ? Column(children: [
@@ -1111,7 +1328,20 @@ class _CommunityScreenState extends State<CommunityScreen>
                         ])
                       : PullToRefresh(
                           onRefresh: _busy ? () async {} : _load,
-                          child: ListView(
+                          // Pictures arriving move the buttons too.
+                          child: NotificationListener<
+                              ScrollMetricsNotification>(
+                            onNotification: (_) {
+                              _write.currentState?.settle();
+                              return false;
+                            },
+                            child: NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              _write.currentState?.scrolled(notification);
+                              return false;
+                            },
+                            child: ListView(
+                            key: _list,
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.only(bottom: 120 + bottomInset),
@@ -1153,8 +1383,11 @@ class _CommunityScreenState extends State<CommunityScreen>
                                     ),
                                   ),
                                 ),
-                              if (admitted && _canCompose)
-                                _buildComposerPrompt(context, compose),
+                              if (!widget.reelsOnly &&
+                                  // One choice alone is no choice.
+                                  (_reelsEnabled || _canModerate) &&
+                                  (admitted || (_reels && !showMembership)))
+                                _modes(context),
                               if (admitted && noticeText != null)
                                 Semantics(
                                   liveRegion: true,
@@ -1191,50 +1424,52 @@ class _CommunityScreenState extends State<CommunityScreen>
                               if (!_queue && !_reels)
                                 for (final outgoing in _outgoing)
                                   _buildOutgoing(context, outgoing),
-                              if (!widget.reelsOnly &&
-                                  // One choice alone is no choice.
-                                  (_reelsEnabled || _canModerate) &&
-                                  (admitted || (_reels && !showMembership)))
+                              if (filtering)
+                                CommunityFilterChips(
+                                    selected: _filter,
+                                    onSelected: _selectFilter),
+                              if (filtering && _showedAll)
                                 Padding(
                                   padding:
-                                      const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                                  child: Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: [
-                                      ChoiceChip(
-                                        label: Text(
-                                            copy(ne: 'समाचार', en: 'Feed')),
-                                        selected: !_queue && !_reels,
-                                        onSelected:
-                                            _busy ? null : (_) => _selectFeed(),
-                                      ),
-                                      if (_reelsEnabled)
-                                        ChoiceChip(
-                                          label: Text(
-                                            copy(ne: 'भिडियो', en: 'Reels'),
-                                          ),
-                                          selected: _reels,
-                                          onSelected: _busy
-                                              ? null
-                                              : (_) => _selectFeed(reels: true),
-                                        ),
-                                      if (_canModerate && _error == null)
-                                        ChoiceChip(
-                                          label: Text(
-                                            copy(
-                                                ne: 'समीक्षा',
-                                                en: 'Moderation'),
-                                          ),
-                                          selected: _queue,
-                                          onSelected: _busy
-                                              ? null
-                                              : (_) => _selectFeed(queue: true),
-                                        ),
-                                    ],
+                                      const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                        copy(
+                                            ne: 'तपाईंको पोस्ट देखाउन सबै पोस्ट खोलियो।',
+                                            en: 'Showing all posts, so yours is here.'),
+                                        key: const ValueKey(
+                                            'community-showed-all'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall),
                                   ),
                                 ),
-                              if (admitted && _posts.isEmpty && _error == null)
+                              if (admitted && _listLoading)
+                                const SizedBox(
+                                    height: 360, child: LoadingRows.page()),
+                              if (admitted && _listError != null)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                                  child: HeritageEmpty(
+                                    icon: Icons.info_outline,
+                                    message: _listError!,
+                                    action: TextButton(
+                                      key: const ValueKey(
+                                          'community-list-retry'),
+                                      onPressed: _load,
+                                      child: Text(copy(
+                                          ne: 'फेरि प्रयास गर्नुहोस्',
+                                          en: 'Try again')),
+                                    ),
+                                  ),
+                                ),
+                              if (admitted &&
+                                  _posts.isEmpty &&
+                                  _error == null &&
+                                  !_listLoading &&
+                                  _listError == null)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 20,
@@ -1243,6 +1478,9 @@ class _CommunityScreenState extends State<CommunityScreen>
                                     icon: _reels
                                         ? Icons.video_library_outlined
                                         : Icons.forum_outlined,
+                                    action: _reels || _queue
+                                        ? null
+                                        : _writeFirst(context),
                                     message: _reels
                                         ? copy(
                                             ne: 'अहिले कुनै पारिवारिक रिल छैन। भिडियो पठाएपछि समीक्षकले हेर्नुहुनेछ।',
@@ -1253,10 +1491,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                                                 ne: 'समीक्षा गर्न बाँकी पोस्ट छैन।',
                                                 en: 'No posts awaiting review',
                                               )
-                                            : copy(
-                                                ne: 'अहिलेसम्म कुनै पोस्ट छैन। पारिवारिक समाचार लेखेर सुरु गर्नुहोस्।',
-                                                en: 'No posts yet. Share a family update to get started.',
-                                              ),
+                                            : _filter.empty(context),
                                   ),
                                 ),
                               if (_posts.isNotEmpty) const SizedBox(height: 12),
@@ -1296,9 +1531,40 @@ class _CommunityScreenState extends State<CommunityScreen>
                                   onPlayReel: () => _playReel(
                                       (_posts[i] as Map)['id'] as String),
                                 ),
+                              if (filtering &&
+                                  _next != null &&
+                                  _posts.isNotEmpty)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 20),
+                                  child: Column(children: [
+                                    if (_moreFailed)
+                                      Text(
+                                          copy(
+                                              ne: 'थप पोस्ट आएन।',
+                                              en: 'Older posts did not load.'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall),
+                                    if (_loadingMore)
+                                      const BusyLine()
+                                    else
+                                      TextButton(
+                                        key: const ValueKey('community-more'),
+                                        onPressed: _loadMore,
+                                        child: Text(_moreFailed
+                                            ? copy(
+                                                ne: 'फेरि प्रयास गर्नुहोस्',
+                                                en: 'Try again')
+                                            : copy(
+                                                ne: 'पुराना पोस्ट हेर्नुहोस्',
+                                                en: 'See older posts')),
+                                      ),
+                                  ]),
+                                ),
                             ],
                           ),
-                        )),
+                        )))),
                 ),
         ));
   }

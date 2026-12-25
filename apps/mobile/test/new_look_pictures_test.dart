@@ -91,6 +91,24 @@ void main() {
               await _decode(tester);
               await _save(tester, '${tab.name}-${look.name}-lower');
             }
+            // The write button going down the news, and what it offers.
+            if (tab == AppTab.community) {
+              final position =
+                  tester.state<ScrollableState>(page.first).position;
+              position.jumpTo(0);
+              await tester.pumpAndSettle();
+              await tester.drag(page.first, const Offset(0, -260));
+              await tester.pumpAndSettle();
+              await _decode(tester);
+              await _save(tester, '${tab.name}-${look.name}${size.name}-scrolled');
+              await tester.tap(find.byKey(const ValueKey('community-write')));
+              await tester.pumpAndSettle();
+              await _save(tester, '${tab.name}-${look.name}${size.name}-sheet');
+              Navigator.of(tester.element(find.byKey(
+                      const ValueKey('community-write-post'))))
+                  .pop();
+              await tester.pumpAndSettle();
+            }
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
             await tester.pump();

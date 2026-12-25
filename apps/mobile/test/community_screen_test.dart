@@ -47,7 +47,7 @@ void main() {
     await tester.tap(find.text('Check access again'));
     await tester.pumpAndSettle();
     expect(find.textContaining('No posts yet'), findsOneWidget);
-    expect(find.byTooltip('Create post'), findsOneWidget);
+    expect(find.byTooltip('Write'), findsOneWidget);
   });
 
   for (final (role, shown) in [
@@ -303,7 +303,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('post-like-post-id')));await tester.pumpAndSettle();
     expect(find.text('1'), findsOneWidget);
     expect(find.byKey(const ValueKey('post-liked-post-id')), findsOneWidget);
-    await tester.tap(find.byTooltip('Create post'));await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Write'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Fictional body');
     await tester.ensureVisible(find.text('Post'));
     await tester.tap(find.text('Post'));await tester.pumpAndSettle();
@@ -519,7 +522,10 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Create post')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Write'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
+    await tester.pumpAndSettle();
     expect(find.text('Share with your family'), findsOneWidget);
     expect(find.byType(TextFormField), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
@@ -560,7 +566,10 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Create post')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Write'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Kept words');
     await tester.tap(find.text('Post')); await tester.pumpAndSettle();
     expect(find.text('Kept words'), findsOneWidget);

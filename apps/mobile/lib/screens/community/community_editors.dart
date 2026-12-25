@@ -11,6 +11,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../services/post_audience.dart';
 import '../../theme/app_theme.dart';
 import 'community_audience.dart';
+import 'community_filters.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 import '../../widgets/content_report_dialog.dart'
@@ -40,10 +41,21 @@ class CommunityReviewNote extends StatelessWidget {
 }
 
 class CommunityPostEditor extends StatefulWidget {
-  const CommunityPostEditor({super.key, required this.api, this.post});
+  const CommunityPostEditor(
+      {super.key,
+      required this.api,
+      this.post,
+      this.category,
+      this.pickPhoto = false});
 
   final GenealogyApiService api;
   final Map? post;
+
+  /// What a new post starts as.
+  final String? category;
+
+  /// Opens the phone's photos at once.
+  final bool pickPhoto;
 
   @override
   State<CommunityPostEditor> createState() => _CommunityPostEditorState();
@@ -71,7 +83,13 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       _content.text = post['content'] as String;
       _category = post['category'] as String;
     } else {
+      _category = widget.category ?? _category;
       PostAudienceChoice.of(widget.api).load().ignore();
+      if (widget.pickPhoto) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pickPhoto();
+        });
+      }
     }
   }
 
@@ -228,6 +246,19 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                     ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
+            // The kind it was opened for is said, not hidden under "More".
+            if (widget.category != null)
+              if (communityTypeLabel(_category, nepali: context.usesNepali)
+                  case final type?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(type,
+                      key: const ValueKey('new-post-type'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(color: context.colors.accent)),
+                ),
             if (!editing)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -320,7 +351,8 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   labelText: copy(ne: 'प्रकार', en: 'Category'),
                 ),
                 items: [
-                  if (widget.post?['category'] == 'ANNOUNCEMENT')
+                  if (widget.post?['category'] == 'ANNOUNCEMENT' ||
+                      widget.category == 'ANNOUNCEMENT')
                     DropdownMenuItem(
                       value: 'ANNOUNCEMENT',
                       child: Text(copy(ne: 'सूचना', en: 'Announcement')),
@@ -328,6 +360,10 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   DropdownMenuItem(
                     value: 'DISCUSSION',
                     child: Text(copy(ne: 'छलफल', en: 'Discussion')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'MEMORY',
+                    child: Text(copy(ne: 'सम्झना', en: 'Memory')),
                   ),
                   DropdownMenuItem(
                     value: 'RITUAL',

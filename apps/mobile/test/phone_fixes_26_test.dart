@@ -186,7 +186,9 @@ void main() {
     await tester.tap(find.text('Community'));
     await tester.pumpAndSettle();
     server.postStatus = 503;
-    await tester.tap(find.text('Share with your family'));
+    await tester.tap(find.byKey(const ValueKey('community-write')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('new-post-content')), 'Words worth keeping');
