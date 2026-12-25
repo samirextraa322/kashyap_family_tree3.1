@@ -166,9 +166,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _history.add(previous);
         if (_history.length > 100) _history.removeAt(0);
       }
-      _isLoading = true;
       _errorKey = null;
-      _treeRoot = null;
+      if (target != previous || _treeRoot == null) {
+        _isLoading = true;
+        _treeRoot = null;
+      }
       _staleAt = null;
       _focusId = target;
     });
