@@ -671,10 +671,21 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final list = _learnList(context);
     if (_roots?.canWriteArticles != true) return list;
     final copy = context.launchText;
+    final waiting = _mine.where((article) => !article.sentBack).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       list,
       const SizedBox(height: 12),
-      for (final article in _mine) _myArticle(context, article),
+      for (final article in _mine)
+        if (article.sentBack || waiting <= 2) _myArticle(context, article),
+      if (waiting > 2)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+              copy(
+                  ne: 'तपाईंका ${_number(waiting)} वटा लेख जाँच हुँदै छन्।',
+                  en: '$waiting of your articles are being checked.'),
+              style: Theme.of(context).textTheme.bodyLarge),
+        ),
       OutlinedButton.icon(
         key: const Key('roots-write-article'),
         onPressed: _writeArticle,

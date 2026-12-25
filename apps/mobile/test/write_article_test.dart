@@ -245,6 +245,20 @@ void main() {
     expect(body, containsPair('keywords', ['नमुना']));
   });
 
+  testWidgets('Many waiting articles are one line', (tester) async {
+    _tall(tester);
+    final api = _api();
+    api.myArticles = [
+      api.myArticle('back', note: 'Made-up note'),
+      for (var i = 0; i < 9; i++) api.myArticle('wait-$i'),
+    ];
+    await tester.pumpWidget(_app(OurRootsScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('9 of your articles are being checked.'), findsOneWidget);
+    expect(find.text('Being checked'), findsNothing);
+    expect(find.text('Needs a change'), findsOneWidget);
+  });
+
   testWidgets('A change somebody else made first is not called sent', (tester) async {
     _tall(tester);
     final api = _api();
