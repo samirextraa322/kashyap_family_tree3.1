@@ -1,13 +1,17 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
+import {
+  BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef,
+} from '@nestjs/common';
 import { allowedFields, isUuid } from '../../common/validation/request-fields';
 import type { PoolClient } from 'pg';
 import { Gender } from '@kashyap/contracts';
 import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { ADDITION_FOR_ADMIN, tellAdditionReviewers } from '../../database/repositories/addition-reviewers';
 import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts } from '../genealogy';
+import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
 import { personSnapshot } from './person-snapshot';
@@ -24,8 +28,11 @@ export const NOTICE_LIMIT = 10;
 export const CONFIRMED_PER_MONTH = 30;
 /** Sending and withdrawing again and again does not keep buzzing the relatives. */
 export const NOTICES_PER_DAY = 20;
-/** A person who joined by a link with the other account may confirm it only after this, or after review. */
+/** A newcomer may confirm the account that brought them in by a link only after this, or after review. */
 const NEW_MEMBER_DAYS = 7;
+/** How often, and how far back, unanswered additions are passed to the family admins. */
+const EXPIRED_TICK_MS = 60 * 60_000;
+const EXPIRED_LOOK_BACK_DAYS = 7;
 
 const CONFIRMABLE_TYPES = ['ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE'];
 const FACT_KEYS = new Set([
@@ -65,6 +72,8 @@ export interface Proposal {
 
 type Query = Pick<PoolClient, 'query'>;
 
+type Route = { confirmation: 'RELATIVE' | 'ADMIN'; similarPersonExists: boolean; reason?: typeof BIRTH_DATE_MISSING };
+
 /** Verified, live parent/child/spouse steps in both directions. `rel` is what `b` is to `a`. */
 const EDGES = `
   SELECT e.a, e.b, e.rel FROM (
@@ -87,7 +96,10 @@ const roughBsYear = (facts: { birthDateBs?: unknown; birthYearBs?: unknown; birt
   (typeof facts.birthDateAd === 'string' ? Number(facts.birthDateAd.slice(0, 4)) + 57 : null);
 
 @Injectable()
-export class FamilyAddService {
+export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(FamilyAddService.name);
+  private timer?: NodeJS.Timeout;
+
   constructor(
     private readonly db: DatabaseService,
     private readonly linkRepo: GenealogyLinkRepository,
@@ -97,6 +109,37 @@ export class FamilyAddService {
     @Inject(forwardRef(() => LinkService))
     private readonly links: LinkService,
   ) {}
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === 'test' || !runsBackgroundJobs()) return;
+    this.timer = setInterval(() => {
+      void this.tellAdminsOfExpired().catch(() => this.logger.warn('Unanswered additions could not be passed to an admin'));
+    }, EXPIRED_TICK_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Nobody answered in time, so the addition is now the admins' to decide: they are told, once. */
+  async tellAdminsOfExpired(): Promise<void> {
+    await this.db.transaction(async (client) => {
+      const rows = (await client.query<{ id: string }>(
+        `SELECT id FROM genealogy_change_requests r
+          WHERE status = 'PENDING' AND relative_state = 'OPEN' AND relative_expires_at <= NOW()
+            AND relative_expires_at > NOW() - make_interval(days => $1)
+            AND NOT EXISTS (SELECT 1 FROM audit_outbox o WHERE o.action = $2 AND o.entity_id = r.id::text)
+          ORDER BY relative_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED`,
+        [EXPIRED_LOOK_BACK_DAYS, ADDITION_FOR_ADMIN],
+      )).rows;
+      for (const { id } of rows) await this.tellAdmins(client, id);
+    });
+  }
+
+  private tellAdmins(client: PoolClient, requestId: string): Promise<void> {
+    return tellAdditionReviewers(client, this.audit, requestId, NOTICES_PER_DAY);
+  }
 
   /** One member's additions are taken one at a time. */
   async lockRequester(client: PoolClient, requesterUserId: string): Promise<void> {
@@ -155,10 +198,16 @@ export class FamilyAddService {
   }
 
   /**
-   * Decides who can finish a new request, and tells the relatives who can.
+   * Decides who can finish a new request, and tells the relatives who can, or else the family admins.
    * A similar person the requester cannot see is never mentioned here; it is checked at confirmation.
    */
-  async route(client: PoolClient, proposal: Proposal): Promise<{ confirmation: 'RELATIVE' | 'ADMIN'; similarPersonExists: boolean; reason?: typeof BIRTH_DATE_MISSING }> {
+  async route(client: PoolClient, proposal: Proposal): Promise<Route> {
+    const route = await this.askRelatives(client, proposal);
+    if (route.confirmation === 'ADMIN') await this.tellAdmins(client, proposal.id);
+    return route;
+  }
+
+  private async askRelatives(client: PoolClient, proposal: Proposal): Promise<Route> {
     const admin = { confirmation: 'ADMIN' as const, similarPersonExists: false };
     if (!this.confirmableShape(proposal)) return admin;
     const requester = await this.adultMember(client, proposal.requesterUserId);
@@ -480,6 +529,7 @@ export class FamilyAddService {
           (await this.similarPeople(client, proposal)).length > 0) {
         await client.query("UPDATE genealogy_change_requests SET relative_state = 'ADMIN', updated_at = NOW() WHERE id = $1", [id]);
         await this.record(client, 'FAMILY_ADD_REFERRED', id, userId);
+        await this.tellAdmins(client, id);
         return { status: 'NEEDS_ADMIN' as const };
       }
 
@@ -540,6 +590,7 @@ export class FamilyAddService {
         [id, userId],
       );
       await this.record(client, 'FAMILY_ADD_OBJECTED', id, userId);
+      await this.tellAdmins(client, id);
       return { status: 'SENT_TO_ADMIN' as const };
     });
   }
@@ -621,7 +672,12 @@ export class FamilyAddService {
     return this.independent(client, p.requesterUserId, viewer.userId);
   }
 
-  /** Not blocked either way, and not an account the other has only just brought into the tree. */
+  /**
+   * Not blocked either way, and the viewer is not an account the requester has only just brought into the tree.
+   * The other way round is allowed: who brought a newcomer in may confirm that newcomer's additions at once.
+   * The newcomer is the account that stands on the record the join made; when that is not so for the requester
+   * (the record was merged, say), both ways stay blocked.
+   */
   private async independent(client: Query, requesterUserId: string, viewerUserId: string): Promise<boolean> {
     const found = await client.query(
       `SELECT 1 FROM chat_blocks
@@ -631,6 +687,7 @@ export class FamilyAddService {
         WHERE lr.status = 'committed' AND lr.created_person_id IS NOT NULL
           AND ((lr.parent_account_id = $1 AND lr.child_account_id = $2) OR (lr.parent_account_id = $2 AND lr.child_account_id = $1))
           AND lr.updated_at > NOW() - make_interval(days => $3)
+          AND lr.created_person_id IS DISTINCT FROM (SELECT person_id FROM user_accounts WHERE id = $1)
           AND NOT EXISTS (SELECT 1 FROM link_samples s WHERE s.link_request_id = lr.id AND s.status = 'kept')
        LIMIT 1`,
       [requesterUserId, viewerUserId, NEW_MEMBER_DAYS],

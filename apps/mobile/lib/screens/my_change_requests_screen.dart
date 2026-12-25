@@ -8,6 +8,7 @@ import '../localization/record_labels.dart';
 import '../models/person.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
@@ -70,6 +71,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   String? _childGender;
   List<Map<String, dynamic>> _items = [];
   final Map<Object?, PersonSummary> _names = {};
+  WaitingAdditions _waiting = WaitingAdditions.none;
   Map<String, dynamic>? _selected;
   String? _id, _errorKey;
   bool _busy = false, _expired = false;
@@ -129,6 +131,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
 
   void _clear() {
     _items = [];
+    _waiting = WaitingAdditions.none;
     _names.clear();
     _selected = null;
     _birth.clear();
@@ -164,6 +167,18 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     _childNepali.dispose();
     _childEnglish.dispose();
     super.dispose();
+  }
+
+  /// Who can say yes to what still waits. Best effort: an older server has no
+  /// answer and the general words stay.
+  Future<void> _loadWaiting(int epoch) async {
+    try {
+      final waiting = await widget.api.myWaitingAdditions();
+      if (!_current || epoch != _epoch) return;
+      setState(() => _waiting = waiting);
+    } catch (_) {
+      return;
+    }
   }
 
   /// Best effort: a person the member can no longer see stays unnamed.
@@ -204,6 +219,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         if (_current && epoch == _epoch) {
           setState(() => _items = rows);
           unawaited(_loadNames(epoch));
+          unawaited(_loadWaiting(epoch));
         }
       } else {
         final result = await widget.api.requestJson(
@@ -247,6 +263,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 result['proposedChanges']['deathYearBs']?.toString() ?? '';
           });
           unawaited(_loadNames(epoch));
+          unawaited(_loadWaiting(epoch));
         }
       }
     } catch (_) {
@@ -375,12 +392,17 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     'ON_HOLD',
   };
 
-  String _status(BuildContext context, Map item) =>
-      item['status'] == 'PENDING' && item['confirmation'] == 'RELATIVE'
-          ? context.launchText(
-              ne: 'नातेदार वा व्यवस्थापकको पुष्टि बाँकी',
-              en: 'Waiting for a relative or an admin')
-          : changeStatusLabel(context, item['status']);
+  String _status(BuildContext context, Map item) {
+    final asked = _waiting.byId(item['id'] as String?);
+    if (asked != null && const {'PENDING', 'ON_HOLD'}.contains(item['status'])) {
+      return waitingLine(context, asked, _waiting, everyone: true);
+    }
+    return item['status'] == 'PENDING' && item['confirmation'] == 'RELATIVE'
+        ? context.launchText(
+            ne: 'नातेदार वा व्यवस्थापकको पुष्टि बाँकी',
+            en: 'Waiting for a relative or an admin')
+        : changeStatusLabel(context, item['status']);
+  }
 
   /// The name typed for a new person, or null for any other request.
   String? _newName(BuildContext context, Map item) {

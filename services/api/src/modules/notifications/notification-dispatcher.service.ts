@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
-import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
+import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
+import { ADDITION_FOR_ADMIN, additionReviewers } from '../../database/repositories/addition-reviewers';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
@@ -302,6 +303,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       );
       const chosen: unknown = record.new_value?.recipientIds;
       if (waiting.rows.length && Array.isArray(chosen)) recipientUserIds.push(...chosen.filter((id): id is string => typeof id === 'string' && isUuid(id)));
+    } else if (action === ADDITION_FOR_ADMIN && isUuid(record.entity_id)) {
+      // Those chosen when it was sent who may still decide it now.
+      const chosen: unknown = record.new_value?.recipientIds;
+      const allowed = await additionReviewers(this.db, record.entity_id);
+      if (Array.isArray(chosen)) recipientUserIds.push(...allowed.filter((id) => chosen.includes(id)));
     } else if (action.startsWith('CHANGE_REQUEST_')) {
       if (['GENEALOGY_CHANGE_REQUEST', 'CHANGE_REQUEST'].includes(record.entity_type) && isUuid(record.entity_id)) {
         const reqRes = await this.db.query('SELECT requester_user_id FROM genealogy_change_requests WHERE id = $1', [record.entity_id]);
@@ -894,6 +900,8 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return RELATIVE_INVITE_MESSAGES[action];
       case 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE':
         return FAMILY_ADD_CONFIRMED_MESSAGE;
+      case ADDITION_FOR_ADMIN:
+        return FAMILY_ADD_FOR_ADMIN_MESSAGE;
       case 'CHANGE_REQUEST_REJECTED':
         return 'वंशवृक्ष संशोधन अनुरोध अस्वीकृत भएको छ। (Change request rejected)';
       case 'CHAT_MESSAGE_CREATED':

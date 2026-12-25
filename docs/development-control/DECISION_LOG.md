@@ -26,3 +26,9 @@ DL-20261014-008: Automatic approval review rejected publishing the detailed oper
 - **How it is switched on:** the runtime setting `calendar.bsConversionApproved` per environment (audited, can be turned off without a release). The generated Dart copy matches `packages/localization/src/calendar.ts`.
 - **Follow-up:** a named maintainer and a later comparison against an official patro remain open.
 
+## DL-20261226-001 — Who brought a newcomer in may confirm that newcomer's additions at once
+
+- **Date:** 26 Dec 2026. **Decided by:** project owner.
+- **Decision:** the seven-day wait after a join by link request now holds one way only. The member who brought the newcomer in may confirm the newcomer's additions straight away. The newcomer still may not confirm that member's additions until seven days have passed or a reviewer has kept the link. Who the newcomer is comes from the record the join made, never from who is parent or child; where that is not certain, both ways stay blocked. No other confirmation rule changes. Joins by invitation link never had the wait and still have none.
+- **Also:** family admins who may decide a waiting addition get one notice for it, limited per day.
+- **Accepted risk:** somebody who brings in the wrong person could also approve that person's mistakes. A family admin can undo them.
