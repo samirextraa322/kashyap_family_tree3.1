@@ -268,8 +268,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           const SizedBox(width: 8),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      body: Builder(builder: (below) => ListView(
+        padding: pageInsets(below, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
         children: [
           if (widget.header != null) widget.header!,
           if (_staleAt != null)
@@ -305,7 +305,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
             ]),
           ],
         ],
-      ),
+      )),
     );
   }
 

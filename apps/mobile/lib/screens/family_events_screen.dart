@@ -15,6 +15,7 @@ import 'nepali_calendar_screen.dart';
 import 'past_events_screen.dart';
 import 'person_detail_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
 
 /// The Events tab: a dated list first, with the month calendar one tap away.
 class FamilyEventsScreen extends StatefulWidget {
@@ -264,9 +265,9 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           : null,
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
+        child: Builder(builder: (below) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: pageInsets(below, const EdgeInsets.fromLTRB(20, 12, 20, 24)),
           children: [
             _switch(context),
             // With large words on a small phone a fixed bar would hide the
@@ -300,7 +301,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             else
               ..._list(context, dates),
           ],
-        ),
+        )),
       ),
     );
   }

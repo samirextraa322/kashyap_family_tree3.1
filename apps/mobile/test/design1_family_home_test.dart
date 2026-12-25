@@ -346,12 +346,12 @@ void main() {
     final api = _Backend().api();
     await tester.pumpWidget(_app(PersonSearchScreen(apiService: api)));
     await tester.pumpAndSettle();
-    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-    expect(
-        bar.destinations
-            .cast<NavigationDestination>()
-            .map((destination) => destination.label),
-        ['Home', 'Events', 'Tree', 'Community', 'Profile']);
+    var right = 0.0;
+    for (final name in ['Home', 'Events', 'Tree', 'Community', 'Profile']) {
+      final left = tester.getRect(_tab(name)).left;
+      expect(left, greaterThan(right), reason: name);
+      right = left;
+    }
     expect(find.byType(HomeDashboard), findsOneWidget);
     expect(find.byTooltip('Messages'), findsOneWidget);
     expect(find.byTooltip('Calendar'), findsNothing);
@@ -388,9 +388,9 @@ void main() {
         onSelect: (tab) => picked = tab,
       ),
     )));
-    expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        4);
+    // Home is last here, and still the chosen one.
+    expect(tester.getSemantics(find.byKey(const ValueKey('tab-home'))),
+        containsSemantics(isSelected: true, label: 'Home\nTab 5 of 5'));
     await tester.tap(find.text('Events'));
     expect(picked, AppTab.events);
   });

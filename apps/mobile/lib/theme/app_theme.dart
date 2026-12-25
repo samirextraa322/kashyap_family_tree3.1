@@ -23,6 +23,8 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.green,
     required this.branch,
     required this.shadow,
+    required this.bar,
+    required this.barInk,
   });
 
   static const light = AppColors(
@@ -43,6 +45,8 @@ class AppColors extends ThemeExtension<AppColors> {
     green: AppTheme.dhakaGreen,
     branch: Color(0xFFCDB583),
     shadow: Color(0xFF211B1D),
+    bar: Color(0xF7FFFFFF),
+    barInk: Color(0xFF554A4D),
   );
 
   /// Warm near-black, never pure black or pure white.
@@ -64,6 +68,8 @@ class AppColors extends ThemeExtension<AppColors> {
     green: Color(0xFF92CBB0),
     branch: Color(0xFF8A7750),
     shadow: Colors.black,
+    bar: Color(0xF72D2524),
+    barInk: Color(0xFFD0C5C7),
   );
 
   /// The page, and cards and bars lying on it.
@@ -104,6 +110,9 @@ class AppColors extends ThemeExtension<AppColors> {
 
   final Color shadow;
 
+  /// The floating bottom bar, nearly solid, and the words of a tab not chosen.
+  final Color bar, barInk;
+
   @override
   AppColors copyWith() => this;
 
@@ -129,6 +138,8 @@ class AppColors extends ThemeExtension<AppColors> {
       green: mix(green, other.green),
       branch: mix(branch, other.branch),
       shadow: mix(shadow, other.shadow),
+      bar: mix(bar, other.bar),
+      barInk: mix(barInk, other.barInk),
     );
   }
 }
@@ -143,6 +154,9 @@ extension AppColorsContext on BuildContext {
 class AppTheme {
   /// The one action colour. White on it is 7.4:1.
   static const sindoor = Color(0xFFA8182D);
+
+  /// Words and icons on the red, in both modes.
+  static const onSindoor = Color(0xFFFFFFFF);
 
   /// Decoration only, never text: thin arch lines and tree branches.
   static const gold = Color(0xFFB98A2F);
@@ -423,16 +437,6 @@ class AppTheme {
       listTileTheme: ListTileThemeData(
           iconColor: colors.text,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4)),
-      navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: colors.background,
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: Colors.transparent,
-          height: 74,
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            final selected = states.contains(WidgetState.selected);
-            return style(13, selected ? strong : FontWeight.w500, 1.2, 1.35,
-                color: selected ? colors.accent : colors.muted);
-          })),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: colors.accent),
       dialogTheme: DialogThemeData(
           backgroundColor: colors.sheet,

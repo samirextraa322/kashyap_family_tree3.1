@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
@@ -489,10 +491,36 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
               actions: _topActions(),
             )
           : null,
+      // The page runs behind the floating bar. Its height reaches every page
+      // as bottom padding, and keeps each page's own buttons above it.
+      extendBody: true,
       bottomNavigationBar: HeritageNavigation(
           selected: _tab, onSelect: _selectTab, tabs: widget.tabs),
-      body: _tab == AppTab.home ? _homeBody() : _tabBody(),
+      body: Builder(builder: _aboveBar),
     ));
+  }
+
+  Widget _aboveBar(BuildContext context) {
+    final media = MediaQuery.of(context);
+    var page = _tab == AppTab.home ? _homeBody() : _tabBody();
+    // The drawn tree ends above the bar: nobody is left under it.
+    if (_tab == AppTab.tree && _treeId != null) {
+      page = Padding(
+          padding: EdgeInsets.only(bottom: media.padding.bottom),
+          child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
+              child: MediaQuery.removeViewPadding(
+                  context: context, removeBottom: true, child: page)));
+      return page;
+    }
+    // A page's own round button listens to the view padding only.
+    return MediaQuery(
+        data: media.copyWith(
+            viewPadding: media.viewPadding.copyWith(
+                bottom: math.max(
+                    media.viewPadding.bottom, media.padding.bottom))),
+        child: page);
   }
 
   /// The tree view owns its app bar, so room for the Messages icon is reserved
@@ -875,8 +903,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                   builder: (_) => CulturalContentScreen(
                       apiService: widget.apiService))));
     }
-    return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+    return Builder(builder: (below) => ListView(
+        padding: pageInsets(below, const EdgeInsets.fromLTRB(20, 12, 20, 20)),
         children: [
           if (discovery) ...[
             HeritageHeading(
@@ -914,6 +942,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           searchField,
           const SizedBox(height: 16),
           ...searchResultWidgets,
-        ]);
+        ]));
   }
 }

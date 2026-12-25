@@ -190,63 +190,134 @@ class HeritageEmpty extends StatelessWidget {
       ])));
 }
 
-/// The bottom bar, built from [visibleAppTabs] in `config/app_layout.dart`.
+/// The bottom bar, built from [visibleAppTabs] in `config/app_layout.dart`: a
+/// rounded bar floating over the page, the chosen tab a red pill.
+///
+/// The shell lays the page behind it ([Scaffold.extendBody]), so a page learns
+/// the bar's height from the bottom padding of its [MediaQuery].
 class HeritageNavigation extends StatelessWidget {
   final AppTab selected;
   final ValueChanged<AppTab> onSelect;
   final List<AppTabConfig>? tabs;
   const HeritageNavigation(
       {super.key, required this.selected, required this.onSelect, this.tabs});
+
+  static const _side = 10.0, _inset = 4.0, _padding = 8.0, _least = 48.0;
+
+  /// The name's size before the phone's text setting.
+  static const _size = 13.0;
+
   @override
   Widget build(BuildContext context) {
     final shown = tabs ?? visibleAppTabs;
-    // NavigationBar needs two destinations; hiding all but one hides the bar.
-    if (shown.length < 2) return const SizedBox.shrink();
-    final position = shown.indexWhere((entry) => entry.tab == selected);
-    return MediaQuery.withClampedTextScaling(
-        maxScaleFactor: _largest(context, shown),
-        child: Builder(builder: (context) => _bar(context, shown, position)));
-  }
-
-  /// Names grow with the phone's text until the longest fills its place; a
-  /// name is never broken over two lines.
-  static double _largest(BuildContext context, List<AppTabConfig> shown) {
-    final style = NavigationBarTheme.of(context)
-        .labelTextStyle
-        ?.resolve(const {WidgetState.selected});
-    var widest = 1.0;
-    for (final entry in shown) {
-      final label = TextPainter(
-          text: TextSpan(
-              text: context.launchText(ne: entry.labelNe, en: entry.labelEn),
-              style: style),
-          textDirection: TextDirection.ltr)
-        ..layout();
-      if (label.width > widest) widest = label.width;
-      label.dispose();
+    // A bar with one place in it leads nowhere. While typing it makes way.
+    if (shown.length < 2 || MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return const SizedBox.shrink();
     }
-    final place = MediaQuery.sizeOf(context).width / shown.length - 4;
-    return (place / widest).clamp(.85, 1.3);
+    final colors = context.colors;
+    final names = [
+      for (final entry in shown)
+        context.launchText(ne: entry.labelNe, en: entry.labelEn)
+    ];
+    final base = Theme.of(context).textTheme.labelSmall!;
+    final bottom = MediaQuery.viewPaddingOf(context).bottom;
+    return Padding(
+        padding: EdgeInsets.fromLTRB(
+            _side, 4, _side, bottom + 4 > _side ? bottom + 4 : _side),
+        child: DecoratedBox(
+            decoration: BoxDecoration(
+                color: colors.bar,
+                borderRadius: BorderRadius.circular(34),
+                boxShadow: [
+                  BoxShadow(
+                      color: colors.shadow.withValues(alpha: .16),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8))
+                ]),
+            child: Material(
+                type: MaterialType.transparency,
+                child: Padding(
+                    padding: const EdgeInsets.all(_inset),
+                    child: LayoutBuilder(
+                        builder: (context, box) => _row(
+                            context, shown, names, base, box.maxWidth))))));
   }
 
-  Widget _bar(BuildContext context, List<AppTabConfig> shown, int position) {
-    return Container(
-        decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: context.colors.outline))),
-        child: NavigationBar(
-            selectedIndex: position < 0 ? 0 : position,
-            onDestinationSelected: (index) => onSelect(shown[index].tab),
-            height: MediaQuery.textScalerOf(context).scale(13) > 16 ? 84 : 74,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: [
-              for (final entry in shown)
-                NavigationDestination(
-                    icon: AppIcon(entry.glyph,
-                        size: 25, color: context.colors.muted),
-                    selectedIcon: AppIcon(entry.glyph,
-                        size: 25, color: context.colors.accent),
-                    label: context.launchText(
-                        ne: entry.labelNe, en: entry.labelEn)),
-            ]));
+  /// Each tab is as wide as its name needs, and the room left over is shared.
+  /// The names follow the phone's text size until they fill the bar.
+  Widget _row(BuildContext context, List<AppTabConfig> shown,
+      List<String> names, TextStyle base, double room) {
+    final style = base.copyWith(fontSize: _size, height: 1.35);
+    final widths = [
+      for (final name in names)
+        (TextPainter(
+                text: TextSpan(
+                    text: name,
+                    style: style.copyWith(fontWeight: FontWeight.w700)),
+                textDirection: TextDirection.ltr,
+                maxLines: 1)
+              ..layout())
+            .width
+    ];
+    var scale = MediaQuery.textScalerOf(context).scale(_size) / _size;
+    double need(double at) => widths.fold(
+        0, (sum, w) => sum + _atLeast(w * at + _padding));
+    while (scale > .7 && need(scale) > room) {
+      scale -= .01;
+    }
+    final spare = (room - need(scale)) / shown.length;
+    final localizations = MaterialLocalizations.of(context);
+    return Row(children: [
+      for (var i = 0; i < shown.length; i++)
+        SizedBox(
+            width: _atLeast(widths[i] * scale + _padding) + spare,
+            child: _tab(
+                context,
+                shown[i],
+                names[i],
+                style.copyWith(fontSize: _size * scale),
+                localizations.tabLabel(
+                    tabIndex: i + 1, tabCount: shown.length))),
+    ]);
+  }
+
+  static double _atLeast(double width) => width < _least ? _least : width;
+
+  Widget _tab(BuildContext context, AppTabConfig entry, String name,
+      TextStyle style, String place) {
+    final chosen = entry.tab == selected;
+    final ink = chosen ? AppTheme.onSindoor : context.colors.barInk;
+    return Semantics(
+        key: ValueKey('tab-${entry.tab.name}'),
+        container: true,
+        button: true,
+        selected: chosen,
+        label: '$name\n$place',
+        onTap: () => onSelect(entry.tab),
+        excludeSemantics: true,
+        child: Material(
+            color: chosen ? AppTheme.sindoor : Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: () => onSelect(entry.tab),
+                child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AppIcon(entry.glyph, size: 22, color: ink),
+                          const SizedBox(height: 2),
+                          Text(name,
+                              maxLines: 1,
+                              softWrap: false,
+                              textScaler: TextScaler.noScaling,
+                              style: style.copyWith(
+                                  color: ink,
+                                  fontWeight: chosen
+                                      ? FontWeight.w700
+                                      : FontWeight.w600)),
+                        ])))));
   }
 }

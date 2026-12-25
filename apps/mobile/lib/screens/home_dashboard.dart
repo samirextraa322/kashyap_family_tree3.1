@@ -1143,6 +1143,11 @@ class _HomeDashboardState extends State<HomeDashboard>
               )
             else
               const SliverPadding(padding: EdgeInsets.only(bottom: 20)),
+            // The last line ends above the floating bar.
+            SliverToBoxAdapter(
+                child: Builder(
+                    builder: (context) => SizedBox(
+                        height: MediaQuery.paddingOf(context).bottom))),
           ],
         ),
           if (_feed.hasPendingUpdates && !widget.searching)
