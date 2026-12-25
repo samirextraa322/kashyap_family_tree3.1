@@ -174,7 +174,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Family calendar'), findsOneWidget);
 
-    final manage = find.text('Manage events').hitTestable();
+    final manage = find.text('Add or change events').hitTestable();
     await tester.scrollUntilVisible(manage, 180,
         scrollable: find
             .descendant(

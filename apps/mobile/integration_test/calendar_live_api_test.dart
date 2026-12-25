@@ -83,7 +83,7 @@ void main() {
       final month = find.byType(NepaliCalendarScreen);
       await until(tester, month);
       await snapshot('nepali-calendar-home');
-      final manageEvents = find.text('Manage events').hitTestable();
+      final manageEvents = find.text('Add or change events').hitTestable();
       await tester.scrollUntilVisible(manageEvents, 180,
           scrollable:
               find.descendant(of: month, matching: find.byType(Scrollable)));

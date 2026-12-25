@@ -115,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('calendar-more')));
     await tester.pumpAndSettle();
-    expect(find.text('Browse all events'), findsOneWidget);
+    expect(find.text('Find events by year and month'), findsOneWidget);
     expect(find.text(calendarLabels()['resolveCreate']!), findsNothing);
   });
 
