@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
 import { ApplicationSettingsService } from '../application-settings/application-settings.service';
 import { CalendarAudienceService } from './calendar-audience.service';
+import { dropRemovedGuests, followEventReply } from '../chat';
 import { bsInstantRange,calendarPeriod,periodCursor } from './calendar-period';
 import { validateViewerTimeZone,withDeviceLocal } from './calendar-local-time';
 import { BS_CALENDAR_DATASET_VERSION, adToBs, bsToAd, bsToAdApproved, getBsYearConfidence, isValidBsDate } from '@kashyap/localization';
@@ -275,6 +276,8 @@ export class CalendarService {
         [eventId,unclaimedPersonIds],
       );
     }
+    // Whoever this change took off the list leaves the event's chat.
+    if(!isNewEvent)await dropRemovedGuests(client as PoolClient,eventId);
   }
   private async revision(event:any,action:string,actorId:string,client:any,knownInvitedUserIds?:string[],isNewEvent=false){
     const ids=knownInvitedUserIds??(await client.query('SELECT invited_user_id FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL AND invited_user_id IS NOT NULL ORDER BY invited_user_id',[event.id])).rows.map((x:any)=>x.invited_user_id);
@@ -498,6 +501,7 @@ export class CalendarService {
         await this.saveInvitations(e.id,users,client,waiting,true);
         await this.audiences.consume(confirmed,e,actor.id,client);
       }
+      if(removed.length)await dropRemovedGuests(client,e.id);
       if(e.audience_preview_id)await this.rememberGuests(e,client);
       if(addedUsers.length){
         for(const userId of addedUsers)await this.applyRsvpReminders(e,client,userId,'INVITED');
@@ -997,6 +1001,7 @@ export class CalendarService {
             revoked_at=NULL,responded_at=NOW(),updated_at=NOW()`,[e.id,userId,dto.response,dto.note??null,nextPartySize,keepExistingParty]);
       }
       await this.applyRsvpReminders(e,client,userId,dto.response);
+      await followEventReply(client,e.id,userId,previous?.rsvp_status??null,dto.response,this.privacy);
       if(previous?.rsvp_status!==dto.response){
         await this.delivery.recordRsvpChange(e,userId,previous?.rsvp_status??null,dto.response,client);
       }
