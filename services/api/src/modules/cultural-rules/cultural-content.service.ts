@@ -176,8 +176,8 @@ export class CulturalContentService {
       for (const q of PREPARED_QUESTIONS) {
         const added = await c.query<{ id: string }>(
           `INSERT INTO cultural_weekly_questions(text_nepali,text_english,topic,is_active,sort_order,updated_by)
-           SELECT $1,$2,$3,FALSE,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$4
-            WHERE NOT EXISTS(SELECT 1 FROM cultural_weekly_questions WHERE topic=$3) RETURNING id`,
+           SELECT $1::text,$2::text,$3::text,FALSE,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$4::uuid
+            WHERE NOT EXISTS(SELECT 1 FROM cultural_weekly_questions WHERE topic=$3::text) RETURNING id`,
           [q.textNepali, q.textEnglish, q.topic, u.id]);
         if (!added.rowCount) continue;
         questions++;
