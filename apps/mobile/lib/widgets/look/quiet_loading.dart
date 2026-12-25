@@ -216,12 +216,17 @@ class StartPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        // The colour of the phone's opening screen and of the page after it.
+        backgroundColor: AppTheme.tabLook(Theme.of(context))
+            .scaffoldBackgroundColor,
         body: Center(
           child: Semantics(
             label: context.launchText(ne: 'खुल्दै छ…', en: 'Opening…'),
-            child: ClipOval(
+            // Shaped and sized like the icon the phone has just shown.
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(44),
               child: Image.asset('assets/heritage/app_icon.png',
-                  width: 160, height: 160, excludeFromSemantics: true),
+                  width: 150, height: 150, excludeFromSemantics: true),
             ),
           ),
         ),

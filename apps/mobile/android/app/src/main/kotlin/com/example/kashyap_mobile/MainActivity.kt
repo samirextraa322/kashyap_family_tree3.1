@@ -3,6 +3,7 @@ package com.example.kashyap_mobile
 import android.app.Activity
 import android.app.Dialog
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
@@ -320,6 +321,25 @@ class MainActivity : FlutterActivity() {
         voiceChannel.setMethodCallHandler(voiceAudio::handle)
         familyBook = FamilyBookChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         joinLink = JoinLinkChannel(flutterEngine.dartExecutor.binaryMessenger, intent)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/appearance")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "setNightMode") {
+                    result.notImplemented()
+                } else {
+                    // The look chosen in the app, kept by Android for the screen
+                    // it draws before the app starts. Older phones follow the phone.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+                            when (call.arguments as? String) {
+                                "light" -> UiModeManager.MODE_NIGHT_NO
+                                "dark" -> UiModeManager.MODE_NIGHT_YES
+                                else -> UiModeManager.MODE_NIGHT_AUTO
+                            }
+                        )
+                    }
+                    result.success(null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/share").setMethodCallHandler { call, result ->
             when (call.method) {
                 "shareImage" -> handleShareImage(call, result)
