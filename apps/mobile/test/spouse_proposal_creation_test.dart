@@ -78,6 +78,8 @@ void main() {
       await choose(tester, 'spouse-gender', 'Unknown');
       await choose(tester, 'spouse-living-status', state.value);
       await submit(tester);
+      expect(sent?['clientRequestId'], isA<String>());
+      sent?.remove('clientRequestId');
       expect(sent, {
         'targetPersonId': 'target-person',
         'type': 'ADD_SPOUSE',

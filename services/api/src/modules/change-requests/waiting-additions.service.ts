@@ -44,30 +44,48 @@ export class WaitingAdditionsService {
     if (EXISTING_RELATIVE_KEYS.some((key) => changes[key])) {
       throw new BadRequestException('Someone already in the family tree cannot be added to a waiting person');
     }
-    return this.db.transaction(async (client) => {
-      await this.familyAdd.assertUnderLimit(client, userId);
-      const first = await this.lockChain(client, firstId, userId);
-      await this.familyAdd.assertNotWaiting(client, userId, dto.type, undefined, changes, first.id);
-      const row = (await client.query<ChangeRequestRecord>(
-        `INSERT INTO genealogy_change_requests (
-           requester_user_id, request_type, status, base_version, version, proposed_changes, reason, resubmission_count, waits_for_id
-         ) VALUES ($1, $2, 'ON_HOLD', 0, 1, $3, $4, 0, $5) RETURNING *`,
-        [userId, dto.type, JSON.stringify(changes), dto.reason, first.id],
-      )).rows[0];
-      await client.query(
-        `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-         VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'ON_HOLD', $2, 'Waits for another addition by the same member')`,
-        [row.id, userId],
-      );
-      await this.audit.recordAuditIntent(
-        {
-          action: 'FAMILY_ADD_ON_HOLD', entityType: 'CHANGE_REQUEST', entityId: row.id, actorId: userId, actorRole: 'MEMBER',
-          oldValue: null, newValue: { type: dto.type, waitsFor: first.id },
-        },
-        client,
-      );
-      return row;
-    });
+    const clientRequestId = dto.clientRequestId ? dto.clientRequestId.toLowerCase() : null;
+    const replayExisting = async (client: PoolClient) => {
+      if (!clientRequestId) return null;
+      return (await client.query<ChangeRequestRecord>(
+        'SELECT * FROM genealogy_change_requests WHERE requester_user_id = $1 AND client_request_id = $2',
+        [userId, clientRequestId],
+      )).rows[0] ?? null;
+    };
+    try {
+      return await this.db.transaction(async (client) => {
+        const replayed = await replayExisting(client);
+        if (replayed) return replayed;
+        await this.familyAdd.assertUnderLimit(client, userId);
+        const first = await this.lockChain(client, firstId, userId);
+        await this.familyAdd.assertNotWaiting(client, userId, dto.type, undefined, changes, first.id);
+        const row = (await client.query<ChangeRequestRecord>(
+          `INSERT INTO genealogy_change_requests (
+             requester_user_id, request_type, status, base_version, version, proposed_changes, reason, resubmission_count, waits_for_id, client_request_id
+           ) VALUES ($1, $2, 'ON_HOLD', 0, 1, $3, $4, 0, $5, $6) RETURNING *`,
+          [userId, dto.type, JSON.stringify(changes), dto.reason, first.id, clientRequestId],
+        )).rows[0];
+        await client.query(
+          `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+           VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'ON_HOLD', $2, 'Waits for another addition by the same member')`,
+          [row.id, userId],
+        );
+        await this.audit.recordAuditIntent(
+          {
+            action: 'FAMILY_ADD_ON_HOLD', entityType: 'CHANGE_REQUEST', entityId: row.id, actorId: userId, actorRole: 'MEMBER',
+            oldValue: null, newValue: { type: dto.type, waitsFor: first.id },
+          },
+          client,
+        );
+        return row;
+      });
+    } catch (error: unknown) {
+      if (clientRequestId && (error as { code?: string })?.code === '23505') {
+        const replayed = await this.db.transaction(replayExisting);
+        if (replayed) return replayed;
+      }
+      throw error;
+    }
   }
 
   /**

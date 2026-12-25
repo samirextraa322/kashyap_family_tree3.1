@@ -363,11 +363,20 @@ export class ElderAnswersService {
       }
 
       const existing = (
-        await client.query<{ id: string }>('SELECT id FROM elder_question_answers WHERE answer_message_id = $1 FOR UPDATE', [
-          answerMessageId,
-        ])
+        await client.query<{ id: string; audience: ElderAnswerAudience; kept_at: Date | null }>(
+          'SELECT id, audience, kept_at FROM elder_question_answers WHERE answer_message_id = $1 FOR UPDATE',
+          [answerMessageId],
+        )
       ).rows[0];
       if (existing) {
+        if (existing.audience === audience) {
+          return {
+            id: existing.id,
+            audience: existing.audience,
+            keptAt: existing.kept_at ? new Date(existing.kept_at).toISOString() : null,
+            alreadyDecided: true,
+          };
+        }
         throw new ConflictException('You already chose whether to keep this answer');
       }
 

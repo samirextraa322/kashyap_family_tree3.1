@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +9,7 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/own_profile_avatar.dart';
+import '../widgets/stale_notice.dart';
 import 'profile_privacy_screen.dart';
 import 'access_invite_screen.dart';
 import 'my_claims_screen.dart';
@@ -48,6 +50,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   late final GenealogyApiService _api;
   late final int _session;
   Map<String, dynamic>? _profile;
+  DateTime? _staleAt;
   bool _loadFailed = false;
   bool _showPhone = false;
   bool get _current =>
@@ -79,6 +82,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     if (mounted && !_current) {
       setState(() {
         _profile = null;
+        _staleAt = null;
         _showPhone = false;
         _loadFailed = false;
       });
@@ -91,18 +95,40 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
 
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
+    if (_profile == null) {
+      final saved = await widget.api.lastSeen.get('/profile/me');
+      if (!_current) return;
+      if (saved?.value is Map) {
+        setState(() => _profile = Map<String, dynamic>.from(saved!.value as Map));
+      }
+    }
     try {
       final profile = await widget.api.getMyProfile();
       if (_current) {
         setState(() {
           _profile = profile;
+          _staleAt = null;
           _loadFailed = false;
         });
       }
-    } catch (_) {
-      if (_current) {
-        setState(() => _loadFailed = true);
-      }
+    } catch (error) {
+      final status = failureStatus(error);
+      final refused = status == 401 || status == 403 || status == 404;
+      final saved =
+          refused ? null : await widget.api.lastSeen.get('/profile/me');
+      if (!_current) return;
+      setState(() {
+        if (refused) {
+          _profile = null;
+          _staleAt = null;
+          _loadFailed = true;
+        } else if (saved != null && _profile != null) {
+          _staleAt = saved.at;
+          _loadFailed = false;
+        } else {
+          _loadFailed = _profile == null;
+        }
+      });
     }
   }
 
@@ -325,6 +351,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                       : ListView(
                           padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 6, 20, 32)),
                           children: [
+                            if (_staleAt != null)
+                              StaleNotice(
+                                retryKey: 'member-account',
+                                savedAt: _staleAt!,
+                                onRetry: _load,
+                              ),
                             Center(
                               child: ArchFrame(
                                 child: OwnProfileAvatar(

@@ -13,6 +13,7 @@ import '../widgets/event_photos_section.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/stale_notice.dart';
+import '../services/event_rsvp_outbox.dart';
 import '../services/friendly_error.dart';
 import 'calendar_event_card.dart';
 import 'calendar_events_screen.dart';
@@ -59,6 +60,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   String? _newsKey;
   bool _onTop = true;
   DateTime? _staleAt;
+  QueuedEventRsvp? _queuedRsvp;
+  StreamSubscription<void>? _rsvpOutboxSub;
   bool _busy = false;
   String? _errorKey;
   int? _eventGroupErrorStatus;
@@ -111,11 +114,31 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.api.eventNotices.addListener(_reload);
+    _rsvpOutboxSub =
+        widget.api.eventRsvpOutbox.changes.listen((_) => _syncQueuedRsvp());
+    unawaited(_syncQueuedRsvp());
     _load();
+  }
+
+  Future<void> _syncQueuedRsvp() async {
+    if (!mounted || !calendarSessionCurrent) return;
+    final previous = _queuedRsvp;
+    final next = await widget.api.eventRsvpOutbox.forEvent(widget.eventId);
+    if (!mounted || !calendarSessionCurrent) return;
+    setState(() => _queuedRsvp = next);
+    // Just sent successfully in the background: refresh the event from server.
+    if (previous != null && previous.isPending && next == null && !_busy) {
+      unawaited(_load());
+    }
+    // Event changed or cancelled while offline: fetch the latest details.
+    if (next != null && next.needsConfirm && previous?.needsConfirm != true && !_busy) {
+      unawaited(_load());
+    }
   }
 
   @override
   void dispose() {
+    _rsvpOutboxSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.api.eventNotices.removeListener(_reload);
     super.dispose();
@@ -181,6 +204,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     _epoch++;
     _event = null;
     _staleAt = null;
+    _queuedRsvp = null;
     _clearRoster();
     _errorKey = 'sessionChanged';
     _eventGroupErrorStatus = null;
@@ -444,21 +468,45 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     setState(() {
       _busy = true;
       _newsKey = null;
+      _errorKey = null;
     });
+    final seenVersion = _event?['version'] as int?;
     try {
       await widget.api.rsvpEvent(
         widget.eventId,
         response,
-        seenVersion: _event?['version'] as int?,
+        seenVersion: seenVersion,
         partySize: partySize,
         clearPartySize: clearPartySize,
       );
-      if (checkCalendarSession()) await _load();
+      await widget.api.eventRsvpOutbox.discard(widget.eventId);
+      if (checkCalendarSession()) {
+        setState(() => _queuedRsvp = null);
+        await _load();
+      }
     } catch (error) {
+      if (isConnectionProblem(error) && widget.api.chatAccountId != null) {
+        final queued = await widget.api.eventRsvpOutbox.enqueue(
+          eventId: widget.eventId,
+          response: response,
+          seenVersion: seenVersion,
+          partySize: partySize,
+          clearPartySize: clearPartySize,
+        );
+        if (checkCalendarSession()) {
+          setState(() {
+            _queuedRsvp = queued;
+            _busy = false;
+          });
+        }
+        return;
+      }
       final status = error is ApiRequestException ? error.statusCode : null;
       // Refused: the event is not what this page shows. Read it and say what.
       if (status == 409 || status == 403 || status == 404) {
+        await widget.api.eventRsvpOutbox.discard(widget.eventId);
         if (!checkCalendarSession()) return;
+        setState(() => _queuedRsvp = null);
         await _load();
         final code = (error as ApiRequestException).errorCode;
         if (checkCalendarSession() && _event != null) {
@@ -857,6 +905,87 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     ];
   }
 
+  Widget _buildQueuedRsvpNotice(BuildContext context, QueuedEventRsvp queued) {
+    final copy = context.launchText;
+    final theme = Theme.of(context);
+    if (queued.isPending) {
+      return Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const ValueKey('event-rsvp-will-be-sent'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: context.colors.marigoldSoft,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule,
+                      size: 18, color: context.colors.marigoldInk),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      copy(ne: 'पठाइनेछ', en: 'Will be sent'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: context.colors.marigoldInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                onPressed: () async {
+                  await widget.api.eventRsvpOutbox.discard(widget.eventId);
+                  if (mounted) setState(() => _queuedRsvp = null);
+                },
+                child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final text = switch (queued.reasonCode) {
+      'EVENT_CANCELLED' => copy(
+          ne: 'तपाईंको जवाफ पठाउनुअघि नै यो कार्यक्रम रद्द गरियो।',
+          en: 'This event was cancelled before your answer was sent.',
+        ),
+      'EVENT_OVER' => copy(
+          ne: 'तपाईंको जवाफ पठाउनुअघि नै यो कार्यक्रम सकियो।',
+          en: 'This event ended before your answer was sent.',
+        ),
+      _ => copy(
+          ne: 'तपाईंको जवाफ पठाउनुअघि यो कार्यक्रम फेरियो। एक पटक हेरेर फेरि जवाफ दिनुहोस्।',
+          en: 'This event changed before your answer was sent. Look again, then reply.',
+        ),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('event-rsvp-needs-confirm'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: context.colors.softPeach,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          text,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: context.colors.text,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Only the answers someone gave; a row of zeros tells nobody anything.
   String _attendance(BuildContext context, Map<dynamic, dynamic> counts) {
     final copy = context.launchText;
@@ -920,7 +1049,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
               event['createdByUserId'] == widget.api.chatAccountId)) ...[
         const SizedBox(height: 18),
         EventReplyButtons(
-            selected: event['myRsvp'], onSelected: _busy ? null : _rsvp),
+            selected: _queuedRsvp?.isPending == true
+                ? _queuedRsvp!.response
+                : event['myRsvp'],
+            onSelected: _busy ? null : _rsvp),
+        if (_queuedRsvp case final queued?) ...[
+          const SizedBox(height: 8),
+          _buildQueuedRsvpNotice(context, queued),
+        ],
         if (event['askPartySize'] == true && event['myRsvp'] == 'GOING') ...[
           const SizedBox(height: 10),
           EventPartySizePicker(

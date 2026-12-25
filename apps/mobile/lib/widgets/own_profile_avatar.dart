@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import 'heritage.dart';
 
@@ -66,17 +67,33 @@ class _OwnProfileAvatarState extends State<OwnProfileAvatar> {
   Future<void> _load() async {
     final serial = _serial, owner = _owner, asset = widget.assetId;
     if (owner == null || asset == null) return;
+    final diskKey = 'own:$asset:thumbnail';
+    try {
+      final cached = await widget.api.photoDiskCache.get(diskKey);
+      if (_current(serial) && cached != null && cached.isNotEmpty) {
+        setState(() => _bytes = cached);
+        return;
+      }
+    } catch (_) {}
     try {
       final result = await widget.api
           .profilePhotoRequest('/media/$asset/processing', owner);
       if (!_current(serial)) return;
       if (result['status'] == 'READY') {
         final response = await widget.api.downloadProfilePhoto(asset, owner);
-        if (_current(serial)) setState(() => _bytes = response.bodyBytes);
+        if (_current(serial)) {
+          setState(() => _bytes = response.bodyBytes);
+          unawaited(widget.api.photoDiskCache
+              .put(diskKey, response.bodyBytes, subject: asset));
+        }
       } else if (result['status'] == 'PENDING') {
         _timer = Timer(const Duration(seconds: 3), () => unawaited(_load()));
       }
-    } catch (_) {
+    } catch (error) {
+      final status = failureStatus(error);
+      if (status == 403 || status == 404) {
+        unawaited(widget.api.photoDiskCache.forget(asset));
+      }
       // Initials stay; a photo is never required.
     }
   }

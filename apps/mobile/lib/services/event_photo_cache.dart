@@ -61,6 +61,7 @@ class EventPhotoCache {
     _photos.remove(_key(eventId, photoId, 'display'));
     _pending.remove(_key(eventId, photoId, 'thumbnail'));
     _pending.remove(_key(eventId, photoId, 'display'));
+    unawaited(_api.photoDiskCache.remove('event:$eventId:$photoId:thumbnail'));
   }
 
   Future<Uint8List?> _download(
@@ -71,6 +72,19 @@ class EventPhotoCache {
     String owner,
     int epoch,
   ) async {
+    final diskKey = 'event:$eventId:$photoId:$variant';
+    if (variant == 'thumbnail') {
+      try {
+        final cached = await _api.photoDiskCache.get(diskKey);
+        if (epoch == _epoch && cached != null && cached.isNotEmpty) {
+          _photos[key] = cached;
+          if (_photos.length > maxEntries) {
+            _photos.remove(_photos.keys.first);
+          }
+          return cached;
+        }
+      } catch (_) {}
+    }
     if (_active < maxDownloads) {
       _active++;
     } else {
@@ -88,12 +102,23 @@ class EventPhotoCache {
         owner,
         variant: variant,
       );
-      if (epoch != _epoch || response.statusCode != 200) {
+      if (epoch != _epoch) {
+        return null;
+      }
+      if (response.statusCode == 403 || response.statusCode == 404) {
+        removePhoto(eventId, photoId);
+        return null;
+      }
+      if (response.statusCode != 200) {
         return null;
       }
       _photos[key] = response.bodyBytes;
       if (_photos.length > maxEntries) {
         _photos.remove(_photos.keys.first);
+      }
+      if (variant == 'thumbnail') {
+        unawaited(_api.photoDiskCache
+            .put(diskKey, response.bodyBytes, subject: eventId));
       }
       return response.bodyBytes;
     } catch (_) {

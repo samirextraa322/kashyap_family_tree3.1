@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/person.dart';
 import '../../models/tree_node.dart';
 import '../../services/family_dates.dart';
+import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/relative_invitations.dart';
 import '../link_requests_screen.dart';
@@ -398,7 +399,8 @@ class HomeFeedController extends ChangeNotifier {
   }
 
   Future<void> _loadTree(int epoch, String personId) async {
-    final path = '/genealogy/people/$personId/tree?ancestors=2&descendants=2';
+    final path =
+        '/genealogy/people/$personId/tree?ancestorGenerations=2&descendantGenerations=2';
     try {
       final tree = await api.getTree(personId, ancestors: 2, descendants: 2);
       if (!_current || epoch != _requestEpoch) return;
@@ -508,8 +510,9 @@ class HomeFeedController extends ChangeNotifier {
     }
   }
 
-  /// Answers an event directly inside the feed. Returns true when saved so
-  /// the caller can update its upcomingDates list (and the item leaves).
+  /// Answers an event directly inside the feed. Returns true when confirmed
+  /// by the server; offline replies are queued as "Will be sent" and return false
+  /// (so the card keeps showing it as pending until sent).
   Future<bool> answerEvent(String eventId, String response,
       {int? seenVersion}) async {
     if (!_current || _busyEventRsvps.contains(eventId)) return false;
@@ -518,8 +521,17 @@ class HomeFeedController extends ChangeNotifier {
     _notify();
     try {
       await api.rsvpEvent(eventId, response, seenVersion: seenVersion);
+      await api.eventRsvpOutbox.discard(eventId);
       return true;
-    } catch (_) {
+    } catch (error) {
+      if (isConnectionProblem(error) && api.chatAccountId != null) {
+        await api.eventRsvpOutbox.enqueue(
+          eventId: eventId,
+          response: response,
+          seenVersion: seenVersion,
+        );
+        return false;
+      }
       if (_current) _inlineError = 'rsvp_failed';
       return false;
     } finally {

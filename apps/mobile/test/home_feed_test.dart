@@ -679,19 +679,20 @@ void main() {
   });
 
   group('Weak internet and lastSeen privacy', () {
-    test('caches safe feed endpoints and never caches messages', () {
+    test('caches safe feed endpoints and scrubs private fields from chat copies', () {
       expect(keepsLastSeen('/community/posts?limit=10'), isTrue);
       expect(keepsLastSeen('/genealogy/link-requests'), isTrue);
       expect(keepsLastSeen('/notifications/broadcasts'), isTrue);
       expect(keepsLastSeen('/cultural/content/published'), isTrue);
-      expect(keepsLastSeen('/chat/conversations'), isFalse);
-      expect(keepsLastSeen('/chat/conversations/abc/messages'), isFalse);
-      expect(
-        lastSeenCopy('/chat/conversations/abc/messages', [
-          {'content': 'private message'}
-        ]),
-        isNull,
-      );
+      // WEAK-SIGNAL keeps the conversation list and last 30 messages, scrubbed.
+      expect(keepsLastSeen('/chat/conversations'), isTrue);
+      expect(keepsLastSeen('/chat/conversations/abc/messages'), isTrue);
+      expect(keepsLastSeen('/chat/conversations/abc/messages?before=10'), isFalse);
+      final chatCopy = lastSeenCopy('/chat/conversations/abc/messages', [
+        {'content': 'hi', 'phone': '+9779800000000', 'audioUrl': 'https://x/a'}
+      ]) as List;
+      expect((chatCopy.first as Map).containsKey('phone'), isFalse);
+      expect((chatCopy.first as Map).containsKey('audioUrl'), isFalse);
       final scrubbed = lastSeenCopy('/community/posts?limit=10', {
         'items': [
           {'id': '1', 'title': 'Hi', 'contactPhone': '+9779800000000'}

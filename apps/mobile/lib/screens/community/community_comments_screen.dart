@@ -11,6 +11,7 @@ import '../../widgets/look/app_icon.dart';
 import '../blocked_people_screen.dart' show confirmBlockMember;
 import '../comment_cases_screen.dart';
 import 'community_format.dart';
+import 'community_photo.dart' show communityUploadId;
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
@@ -35,6 +36,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   List<dynamic> _comments = [];
   String? _error;
   Map? _replyTo;
+  String? _pendingCommentId;
+  String? _pendingCommentFingerprint;
   String? _before;
   bool _loadedOlder = false;
   bool _loading = false;
@@ -94,18 +97,29 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
 
   Future<void> _send() async {
     HapticFeedback.lightImpact();
+    final content = _text.text.trim();
+    if (content.isEmpty) return;
+    final parentId = _replyTo?['id'];
+    final fingerprint = '$parentId|$content';
+    if (_pendingCommentFingerprint != fingerprint) {
+      _pendingCommentFingerprint = fingerprint;
+      _pendingCommentId = communityUploadId();
+    }
     setState(() => _busy = true);
     try {
       await widget.api.requestJson(
         '/community/posts/${widget.post['id']}/comments',
         method: 'POST',
         data: {
-          'content': _text.text.trim(),
-          if (_replyTo != null) 'parentCommentId': _replyTo!['id'],
+          'content': content,
+          'clientCommentId': _pendingCommentId,
+          if (parentId != null) 'parentCommentId': parentId,
         },
       );
       if (!mounted) return;
       _text.clear();
+      _pendingCommentId = null;
+      _pendingCommentFingerprint = null;
       setState(() => _replyTo = null);
       await _load();
     } catch (e) {

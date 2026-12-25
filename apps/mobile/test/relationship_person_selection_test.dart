@@ -93,6 +93,8 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('new-proposal-reason')),
           '  Synthetic relationship for independent review  ');
       await submit(tester);
+      expect(sent?['clientRequestId'], isA<String>());
+      sent?.remove('clientRequestId');
       expect(sent, {
         'targetPersonId': 'target-person',
         'type': relation == 'parent' ? 'ADD_PARENT' : 'ADD_SPOUSE',

@@ -3,15 +3,26 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/refresh_coordinator.dart';
 import '../theme/app_theme.dart';
 
 /// One calm line while a screen shows the last-seen copy. It asks again when
-/// the app comes back and every little while, which covers a returned signal.
+/// the app comes back and on a staggered backoff, so several open screens
+/// never flood the server when the signal returns.
 class StaleNotice extends StatefulWidget {
-  const StaleNotice({super.key, required this.savedAt, required this.onRetry});
+  const StaleNotice({
+    super.key,
+    required this.savedAt,
+    required this.onRetry,
+    this.retryKey,
+  });
 
   final DateTime savedAt;
   final Future<void> Function() onRetry;
+
+  /// Optional identifier used by [RefreshCoordinator] to avoid duplicate or
+  /// simultaneous retries across screens.
+  final String? retryKey;
 
   static const every = Duration(seconds: 20);
 
@@ -23,18 +34,39 @@ class _StaleNoticeState extends State<StaleNotice> with WidgetsBindingObserver {
   Timer? _timer;
   bool _asking = false;
 
+  String get _coordKey =>
+      widget.retryKey ?? 'stale:${widget.key ?? hashCode}';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(StaleNotice.every, (_) => _ask());
+    RefreshCoordinator.instance.register(_coordKey);
+    _scheduleNext();
   }
 
-  Future<void> _ask() async {
+  void _scheduleNext() {
+    _timer?.cancel();
+    if (!mounted) return;
+    final delay = RefreshCoordinator.instance
+        .nextDelay(_coordKey, base: StaleNotice.every);
+    _timer = Timer(delay, () async {
+      await _ask();
+      if (mounted) _scheduleNext();
+    });
+  }
+
+  Future<void> _ask({bool force = false}) async {
     if (_asking || !mounted) return;
     _asking = true;
     try {
-      await widget.onRetry();
+      await RefreshCoordinator.instance.run(
+        _coordKey,
+        () => widget.onRetry(),
+        force: force,
+      );
+    } catch (_) {
+      // The screen keeps its saved copy and schedules a backed-off retry.
     } finally {
       _asking = false;
     }
@@ -42,12 +74,25 @@ class _StaleNoticeState extends State<StaleNotice> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _ask();
+    if (state == AppLifecycleState.resumed) {
+      final delay = RefreshCoordinator.instance.resumeDelay(_coordKey);
+      _timer?.cancel();
+      if (delay == Duration.zero) {
+        unawaited(_ask(force: true).whenComplete(_scheduleNext));
+      } else {
+        _timer = Timer(delay, () {
+          if (mounted) {
+            unawaited(_ask(force: true).whenComplete(_scheduleNext));
+          }
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    RefreshCoordinator.instance.unregister(_coordKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
