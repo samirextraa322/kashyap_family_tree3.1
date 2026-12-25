@@ -2,47 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/look/arch_frame.dart';
+import '../widgets/look/event_face.dart';
 import '../widgets/look/look_parts.dart';
-
-/// The greeting with the round buttons beside it. With large text the buttons
-/// move above the greeting so names keep the whole width.
-class HomeHeader extends StatelessWidget {
-  const HomeHeader(
-      {super.key, required this.greeting, this.leading, this.actions});
-
-  final Widget greeting;
-  final Widget? leading;
-  final List<Widget>? actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final start = leading;
-    final end = actions ?? const <Widget>[];
-    if (start == null && end.isEmpty) return greeting;
-    final buttons = [
-      for (final action in end)
-        Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Semantics(container: true, child: action)),
-    ];
-    if (MediaQuery.textScalerOf(context).scale(10) > 12) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          if (start != null) Semantics(container: true, child: start),
-          const Spacer(),
-          ...buttons,
-        ]),
-        greeting,
-      ]);
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (start != null)
-        Padding(padding: const EdgeInsets.only(right: 6), child: start),
-      Expanded(child: greeting),
-      ...buttons,
-    ]);
-  }
-}
 
 /// The big card at the top of Home: a few words, one button and, for a
 /// birthday, the person's round photo.
@@ -54,7 +15,11 @@ class HomeHeroCard extends StatelessWidget {
       required this.lines,
       required this.button,
       this.ask,
-      this.photo});
+      this.photo,
+      this.date});
+
+  /// An event's day, beside the words.
+  final Widget? date;
 
   final String label, title;
   final List<String> lines;
@@ -76,7 +41,8 @@ class HomeHeroCard extends StatelessWidget {
     final facts = [
       for (final line in lines) Text(line, style: theme.textTheme.bodySmall),
     ];
-    final words = Column(
+    final day = date;
+    final head = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -85,33 +51,49 @@ class HomeHeroCard extends StatelessWidget {
                   ?.copyWith(color: context.colors.accent)),
           const SizedBox(height: 4),
           Text(title,
-              style: large && ask != null
+              style: day != null || large && ask != null
                   ? theme.textTheme.titleLarge
                   : theme.textTheme.headlineMedium),
+          if (!(large && ask != null)) ...[
+            const SizedBox(height: 4),
+            ...facts,
+          ],
+        ]);
+    final words = Column(
+        crossAxisAlignment: day == null
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          day == null
+              ? head
+              // Large words: the answers come first, so no temple and no tile
+              // above them would help.
+              : large
+                  ? head
+                  : EventFace(date: day, words: head, temple: true),
           if (large && ask != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             ask,
             const SizedBox(height: 12),
             ...facts,
             const SizedBox(height: 4),
           ] else ...[
-            const SizedBox(height: 4),
-            ...facts,
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             if (ask != null) ask,
           ],
-          button,
+          Align(alignment: AlignmentDirectional.centerStart, child: button),
         ]);
-    return OnCard(
-        child: Container(
-      decoration: BoxDecoration(
-          color: context.colors.stone, borderRadius: BorderRadius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      padding: EdgeInsets.fromLTRB(20, 18, 16, person == null ? 20 : 0),
-      child: person == null
-          ? Align(alignment: Alignment.centerLeft, child: words)
-          : _withPhoto(context, words, person),
-    ));
+    return SoftCard(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, large ? 10 : 16, 16, person == null ? 14 : 0),
+          child: person == null
+              ? words
+              : _withPhoto(context, words, person),
+        ));
   }
 
   Widget _withPhoto(BuildContext context, Widget words, Widget person) {

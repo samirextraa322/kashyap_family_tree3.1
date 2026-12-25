@@ -10,6 +10,7 @@ import 'calendar_session_guard.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/page_header.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
@@ -249,29 +250,58 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   @override
   Widget build(BuildContext context) {
     final today = BsDay.today(nepalNow());
+    final todayButton = TextButton(
+      onPressed: today == null ? null : () => _select(today),
+      child: Text(context.launchText(ne: 'आज', en: 'Today')),
+    );
+    final title =
+        context.launchText(ne: 'पारिवारिक पात्रो', en: 'Family calendar');
+    // Inside the Events tab the page starts with the tab's own header.
+    final inTab = widget.header != null;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: widget.showBackButton,
-        // Smaller rather than cut, beside Today and messages on a narrow phone.
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(context.launchText(
-              ne: 'पारिवारिक पात्रो', en: 'Family calendar')),
-        ),
-        actions: [
-          TextButton(
-            onPressed: today == null ? null : () => _select(today),
-            child: Text(context.launchText(ne: 'आज', en: 'Today')),
-          ),
-          if (widget.messagesAction != null) widget.messagesAction!,
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Builder(builder: (below) => ListView(
-        padding: pageInsets(below, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
+      appBar: inTab
+          ? null
+          : AppBar(
+              automaticallyImplyLeading: widget.showBackButton,
+              // Smaller rather than cut, beside Today and messages.
+              title: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(title),
+              ),
+              actions: [
+                todayButton,
+                if (widget.messagesAction != null) widget.messagesAction!,
+                const SizedBox(width: 8),
+              ],
+            ),
+      body: StatusShade(child: Builder(builder: (below) => ListView(
+        padding: pageInsets(
+            below, EdgeInsets.fromLTRB(0, inTab ? 0 : 8, 0, 24)),
         children: [
-          if (widget.header != null) widget.header!,
+          if (inTab)
+            PageHeader(
+                leading: widget.showBackButton ? const HeaderBack() : null,
+                actions: [
+                  // The word fills its round button, whatever the text size.
+                  TextButton(
+                    style: TextButton.styleFrom(
+                        padding: const EdgeInsets.all(4),
+                        shape: const CircleBorder(),
+                        foregroundColor: context.colors.text),
+                    onPressed: today == null ? null : () => _select(today),
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child:
+                            Text(context.launchText(ne: 'आज', en: 'Today'))),
+                  ),
+                  if (widget.messagesAction != null) widget.messagesAction!
+                ],
+                child: PageTitle(title,
+                    subtitle: todayLine(context, widget.now?.call()))),
+          ...[
+          if (inTab) widget.header!,
+
           if (_staleAt != null)
             StaleNotice(
                 savedAt: _staleAt!,
@@ -304,8 +334,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               ),
             ]),
           ],
+        ].map((child) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: child)),
         ],
-      )),
+      ))),
     );
   }
 

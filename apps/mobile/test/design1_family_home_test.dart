@@ -24,6 +24,7 @@ import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/arch_frame.dart';
+import 'package:kashyap_mobile/widgets/look/page_header.dart';
 import 'package:kashyap_mobile/widgets/person_avatar.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
@@ -390,7 +391,7 @@ void main() {
     )));
     // Home is last here, and still the chosen one.
     expect(tester.getSemantics(find.byKey(const ValueKey('tab-home'))),
-        containsSemantics(isSelected: true, label: 'Home\nTab 5 of 5'));
+        isSemantics(isSelected: true, label: 'Home\nTab 5 of 5'));
     await tester.tap(find.text('Events'));
     expect(picked, AppTab.events);
   });
@@ -408,7 +409,7 @@ void main() {
     await tester.tap(all);
     await tester.pumpAndSettle();
     expect(find.byType(FamilyEventsScreen), findsOneWidget);
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _finish(tester);
   });
@@ -551,9 +552,22 @@ void main() {
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+      // One header, and no bar above it.
+      expect(find.byType(PageHeader), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+      await tester.scrollUntilVisible(find.text('On this day'), 200,
+          scrollable: find.descendant(
+              of: find.byType(NepaliCalendarScreen),
+              matching: find.byType(Scrollable)));
       expect(find.text('On this day'), findsOneWidget);
       expect(find.text('Day agenda'), findsNothing);
-      expect(find.byType(AppBar), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Upcoming'), -200,
+          scrollable: find.descendant(
+              of: find.byType(NepaliCalendarScreen),
+              matching: find.byType(Scrollable)));
+      await tester.ensureVisible(find.text('Upcoming'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsNothing);

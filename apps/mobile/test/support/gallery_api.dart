@@ -1231,6 +1231,21 @@ class GalleryApi extends GenealogyApiService {
         'bsConversionApproved': true,
       });
     }
+    if (path == '/our-roots') {
+      return _json({
+        'linked': true,
+        'vansha': {
+          'personId': fixture.myProfile['personId'],
+          'gotra': fixture._pick('Kashyap', 'कश्यप'),
+          'gotraConfirmed': true,
+          'branchNepali': 'कास्की शाखा',
+          'branchEnglish': 'Kaski branch',
+          'people': 12,
+          'generations': 4,
+        },
+        'topics': <Object>[],
+      });
+    }
     if (path == '/profile/me') {
       return _json(fixture.myProfile);
     }

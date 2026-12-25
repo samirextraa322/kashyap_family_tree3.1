@@ -13,6 +13,7 @@ const _allowed = <String, (int, String)>{
   'screens/change_request_screen.dart': (1, 'spinner on the red button'),
   'screens/chat_screen.dart': (8, 'red buttons and unread badges'),
   'screens/community/community_comments_screen.dart': (2, 'red send button'),
+  'screens/events/event_summary.dart': (1, 'the answer given, on Home'),
   'screens/family_events_screen.dart': (1, 'plus on the red button'),
   'screens/person_search_screen.dart': (1, 'red dot on the bell'),
   'screens/personal_profile_onboarding.dart': (1, 'tick on the red button'),

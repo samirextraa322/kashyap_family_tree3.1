@@ -15,7 +15,6 @@ import 'link_requests_screen.dart';
 import 'member_account_screen.dart';
 import 'my_claims_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
@@ -34,6 +33,7 @@ import 'start/waiting_screen.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/page_header.dart';
 import '../widgets/look/quiet_loading.dart';
 
 class PersonSearchScreen extends StatefulWidget {
@@ -450,31 +450,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         icon: const Icon(Icons.login));
   }
 
+  /// The round buttons of a header: notices, then messages.
   List<Widget> _topActions() {
     final account = _accountButton();
     return [
       if (account != null) account,
       _messagesButton(),
-      const SizedBox(width: 8),
     ];
   }
 
-  /// Home has no app bar: the greeting carries the buttons.
-  Widget _homeBody() => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: Theme.of(context).brightness == Brightness.dark
-            ? SystemUiOverlayStyle.light
-                .copyWith(systemNavigationBarColor: context.colors.background)
-            : SystemUiOverlayStyle.dark,
-        child: SafeArea(
-          bottom: false,
-          child: _tabBody(),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
-    final copy = context.launchText;
-    final chooser = _tab == AppTab.tree && _treeId == null;
     // Back returns to Home, and leaves the app only from there.
     return PopScope(
       canPop: _tab == AppTab.home || !_shows(AppTab.home),
@@ -482,15 +468,6 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
         if (!didPop) _selectTab(AppTab.home);
       },
       child: Scaffold(
-      appBar: chooser
-          ? AppBar(
-              title: Text(copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge),
-              actions: _topActions(),
-            )
-          : null,
       // The page runs behind the floating bar. Its height reaches every page
       // as bottom padding, and keeps each page's own buttons above it.
       extendBody: true,
@@ -502,7 +479,15 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   Widget _aboveBar(BuildContext context) {
     final media = MediaQuery.of(context);
-    var page = _tab == AppTab.home ? _homeBody() : _tabBody();
+    // All five wear the warm page; the tree keeps its own cards for now.
+    var page = Theme(
+        data: _tab == AppTab.tree
+            ? AppTheme.tabPage(Theme.of(context))
+            : AppTheme.tabLook(Theme.of(context)),
+        child: Builder(
+            builder: (context) => ColoredBox(
+                color: context.colors.background, child: _tabBody())))
+        as Widget;
     // The drawn tree ends above the bar: nobody is left under it.
     if (_tab == AppTab.tree && _treeId != null) {
       page = Padding(
@@ -529,7 +514,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       rootPersonId: rootPersonId,
       apiService: widget.apiService,
       myPersonId: _currentMyPersonId,
-      actions: [_messagesButton(), const SizedBox(width: 8)]);
+      asTab: true,
+      actions: [_messagesButton()]);
 
   /// Someone found through a relative's family code: their page is closed until
   /// the trees are joined, but a link can be asked for.
@@ -685,6 +671,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onLanguageSelected: widget.onLanguageSelected,
           onEnablePush: widget.onEnablePush,
           onDisablePush: widget.onDisablePush,
+          noticesAction: _accountButton(),
           selectedPerson: _selectedPerson);
     }
     if (_tab == AppTab.tree && _treeId != null) {
@@ -903,9 +890,16 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                   builder: (_) => CulturalContentScreen(
                       apiService: widget.apiService))));
     }
-    return Builder(builder: (below) => ListView(
-        padding: pageInsets(below, const EdgeInsets.fromLTRB(20, 12, 20, 20)),
+    return StatusShade(
+        child: Builder(builder: (below) => ListView(
+        padding: pageInsets(below, EdgeInsets.zero),
         children: [
+          PageHeader(
+              actions: _topActions(),
+              child: PageTitle(copy(ne: 'वंशवृक्ष', en: 'Family tree'))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (discovery) ...[
             HeritageHeading(
               context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'),
@@ -942,6 +936,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           searchField,
           const SizedBox(height: 16),
           ...searchResultWidgets,
-        ]));
+            ]),
+          ),
+        ])));
   }
 }

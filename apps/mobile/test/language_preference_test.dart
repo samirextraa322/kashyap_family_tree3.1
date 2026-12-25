@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kashyap_mobile/widgets/look/app_icon.dart';
-import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -12,8 +10,7 @@ import 'native_session_test.dart' show MemorySessionStore, jsonResponse;
 
 /// The one place in the app where the language is chosen.
 Future<void> openSettings(WidgetTester tester) async {
-  final settings =
-      find.byWidgetPredicate((w) => w is LinkRow && w.glyph == AppGlyph.settings);
+  final settings = find.byKey(const ValueKey('profile-settings'));
   await tester.scrollUntilVisible(settings, 200,
       scrollable: find.byType(Scrollable).first);
   await tester.pumpAndSettle();

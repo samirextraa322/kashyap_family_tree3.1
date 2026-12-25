@@ -60,7 +60,9 @@ void main() {
     await tester.pumpWidget(_app(MemberAccountScreen(api: _api())));
     await tester.pumpAndSettle();
     for (final label in [
-      'Change photo',
+      'My details',
+      'My photo',
+      'Privacy',
       'Edit profile',
       'Invite family',
       'My family',

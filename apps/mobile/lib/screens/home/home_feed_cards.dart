@@ -18,6 +18,7 @@ import '../../widgets/person_avatar.dart';
 import '../community/community_audience.dart';
 import '../community/community_post_card.dart';
 import '../events/event_summary.dart';
+import '../../widgets/look/event_face.dart';
 import '../home_cards.dart';
 import 'elder_question_source.dart';
 import 'home_feed_models.dart';
@@ -80,6 +81,7 @@ class HomeNeedsReplySection extends StatelessWidget {
                     item: item,
                     onTap: () => onTapItem(item),
                     onAnswer: onAnswerEvent,
+                    temple: identical(item, shown.first),
                   ),
           ),
       ],
@@ -94,7 +96,11 @@ class _NeedsReplyRow extends StatelessWidget {
     required this.item,
     required this.onTap,
     required this.onAnswer,
+    this.temple = false,
   });
+
+  /// The first card on Home carries the temple.
+  final bool temple;
 
   final GenealogyApiService api;
   final NeedsReplyItem item;
@@ -116,8 +122,7 @@ class _NeedsReplyRow extends StatelessWidget {
     final String actionLabel;
 
     if (isEvent || isProxy) {
-      leading =
-          eventDateTile(context, event, color: context.colors.marigoldSoft);
+      leading = eventDateTile(context, event, color: context.colors.field);
       title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
       final dateText = event.formattedDate(context, besideTile: true);
@@ -136,7 +141,8 @@ class _NeedsReplyRow extends StatelessWidget {
             title: title,
             subtitle: subtitle,
             onTap: onTap,
-            onAnswer: onAnswer);
+            onAnswer: onAnswer,
+            temple: temple);
       }
     } else {
       final fallbackName =
@@ -232,10 +238,12 @@ class _EventReplyCard extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     required this.onAnswer,
+    required this.temple,
   });
 
   final GenealogyApiService api;
   final FamilyDateItem event;
+  final bool temple;
   final Widget leading;
   final String title, subtitle;
   final VoidCallback onTap;
@@ -263,25 +271,7 @@ class _EventReplyCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(builder: (context, box) {
-                final narrow =
-                    box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
-                        210;
-                return narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          leading,
-                          const SizedBox(height: 8),
-                          words,
-                        ],
-                      )
-                    : Row(children: [
-                        leading,
-                        const SizedBox(width: 12),
-                        Expanded(child: words),
-                      ]);
-              }),
+              EventFace(date: leading, words: words, temple: temple),
               const SizedBox(height: 10),
               EventReplyBox(api: api, event: event, onAnswer: onAnswer),
             ],
@@ -391,6 +381,7 @@ class _EventReplyBoxState extends State<EventReplyBox> {
         EventReplyButtons(
           keyPrefix: 'home-rsvp-${widget.event.id}',
           compact: true,
+          red: true,
           selected: answer,
           onSelected: _busy ? null : _answer,
         ),
@@ -785,7 +776,7 @@ class HomeNewEventCard extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final tile = eventDateTile(context, item,
-                      color: context.colors.marigoldSoft);
+                      color: context.colors.field);
                   final textCol = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

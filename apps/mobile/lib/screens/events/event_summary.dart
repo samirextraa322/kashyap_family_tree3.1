@@ -141,7 +141,11 @@ class EventReplyButtons extends StatelessWidget {
     required this.onSelected,
     this.keyPrefix = 'detail-rsvp',
     this.compact = false,
+    this.red = false,
   });
+
+  /// The answer given is filled red, as on Home.
+  final bool red;
 
   final Object? selected;
   final ValueChanged<String>? onSelected;
@@ -164,15 +168,20 @@ class EventReplyButtons extends StatelessWidget {
         ChoiceChip(
           key: ValueKey('$keyPrefix-${option.key}'),
           label: Text(option.value),
+          // Before an answer all three look the same.
+          selectedColor: red ? AppTheme.sindoor : null,
           labelStyle: style?.copyWith(
-              color: selected == option.key
-                  ? context.colors.accent
-                  : context.colors.text),
+              color: selected != option.key
+                  ? context.colors.text
+                  : red
+                      ? AppTheme.onSindoor
+                      : context.colors.accent),
           padding: compact
               ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
               : const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           showCheckmark: true,
-          checkmarkColor: context.colors.accent,
+          checkmarkColor:
+              red ? AppTheme.onSindoor : context.colors.accent,
           selected: selected == option.key,
           materialTapTargetSize: MaterialTapTargetSize.padded,
           onSelected: select == null ? null : (_) => select(option.key),
