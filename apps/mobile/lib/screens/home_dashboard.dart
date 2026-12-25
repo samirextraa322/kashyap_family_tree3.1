@@ -14,6 +14,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/birthday_wishes.dart';
+import '../widgets/elder_stories.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -627,6 +628,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       personId: targetId,
       isCurrent: () => _current,
       initialDraft: question,
+      initialQuestionId: item.elderQuestionId,
     );
   }
 
@@ -900,6 +902,10 @@ class _HomeDashboardState extends State<HomeDashboard>
             child: section));
       }
       if (authenticated && linked) {
+        topBlocks.add(HomeElderStoryCard(
+          api: widget.api,
+          viewerPersonId: myPersonIdStr,
+        ));
         topBlocks.add(Padding(
           key: const ValueKey('home-feed-top'),
           padding: const EdgeInsets.only(bottom: 8),

@@ -201,6 +201,7 @@ class GenealogyApiService {
       final response=await _send('POST',Uri.parse('$baseUrl/chat/conversations/${message.conversationId}/${message.attachment==null?'messages':'attachments'}'),
         boundAccountId:owner,body:json.encode({'content':message.content,'clientMessageId':message.id,
           if(message.replyToMessageId!=null)'replyToMessageId':message.replyToMessageId,
+          if(message.questionId!=null)'questionId':message.questionId,
           ...?message.attachment}));
       if(response.statusCode<200||response.statusCode>=300){throw ChatSendFailure(response.statusCode);}
       final value=json.decode(response.body);
@@ -228,7 +229,8 @@ class GenealogyApiService {
       bytes: bytes, headers: {'Content-Type': voiceMimeType}));
     final sent = accepted(await _send('POST', Uri.parse('$conversation/attachments'), boundAccountId: owner,
       body: json.encode({'content': message.content, 'clientMessageId': message.id, 'intentId': id,
-        if (message.replyToMessageId != null) 'replyToMessageId': message.replyToMessageId})));
+        if (message.replyToMessageId != null) 'replyToMessageId': message.replyToMessageId,
+        if (message.questionId != null) 'questionId': message.questionId})));
     if (sent['id'] is! String) { throw const FormatException('Invalid committed message response'); }
   }
 
@@ -1058,6 +1060,19 @@ class GenealogyApiService {
   Future<http.Response> downloadChatAttachment(String conversationId,String messageId,String owner) async {
     final response=await _send('GET',Uri.parse('$baseUrl/chat/conversations/$conversationId/messages/$messageId/attachment'),boundAccountId:owner);
     if(response.statusCode!=200){throw Exception('Attachment unavailable (${response.statusCode})');}
+    return response;
+  }
+
+  /// Fetches a short-lived signed audio URL for a kept elder answer and
+  /// downloads its bytes with the current session.
+  Future<http.Response> downloadElderAnswerAudio(String answerId, String owner) async {
+    final urlResp = await _send('GET', Uri.parse('$baseUrl/elder-answers/$answerId/audio-url'), boundAccountId: owner);
+    if (urlResp.statusCode != 200) { throw Exception('Story audio unavailable (${urlResp.statusCode})'); }
+    final data = json.decode(urlResp.body);
+    final target = data is Map ? data['url'] : null;
+    if (target is! String || !target.startsWith('/elder-answers/')) { throw const FormatException('Invalid audio link'); }
+    final response = await _send('GET', Uri.parse(baseUrl).resolve(target), boundAccountId: owner);
+    if (response.statusCode != 200) { throw Exception('Story audio unavailable (${response.statusCode})'); }
     return response;
   }
 

@@ -8,8 +8,10 @@ import 'package:flutter/semantics.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/chat_connection.dart';
 import '../services/chat_outbox.dart';
+import '../services/elder_answers.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
+import '../widgets/elder_stories.dart';
 import '../widgets/voice_message.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
@@ -44,6 +46,7 @@ Future<void> openDirectChatWithPerson({
   required String personId,
   required bool Function() isCurrent,
   String? initialDraft,
+  String? initialQuestionId,
 }) async {
   try {
     final conversation = await _directConversation(api, personId, isCurrent);
@@ -66,6 +69,7 @@ Future<void> openDirectChatWithPerson({
           conversation: {...conversation, 'isParticipant': true},
           userId: userId,
           initialDraft: initialDraft,
+          initialQuestionId: initialQuestionId,
         ),
       ),
     );
@@ -743,6 +747,7 @@ class ChatConversationScreen extends StatefulWidget {
   final Map conversation;
   final String userId;
   final String? initialDraft;
+  final String? initialQuestionId;
   final String? initialTargetMessageId;
   final num? initialTargetSequence;
   /// The phone's recorder and player; tests pass a fake.
@@ -753,6 +758,7 @@ class ChatConversationScreen extends StatefulWidget {
     required this.conversation,
     required this.userId,
     this.initialDraft,
+    this.initialQuestionId,
     this.initialTargetMessageId,
     this.initialTargetSequence,
     this.voiceAudio,
@@ -767,6 +773,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   List<QueuedChatMessage> _pending=[];
   Timer? _reconnect;
   final _text=TextEditingController();
+  final _composerFocus=FocusNode();
+  String? _pendingQuestionId;
+  Set<String> _seenElderPrompts={};
+  bool _keepSheetOpen=false;
   late final VoiceController _voice=VoiceController(widget.voiceAudio??NativeVoiceAudio());
   bool _voiceCapability=false;
   RecorderState _recorderShown=RecorderState.idle;
@@ -930,10 +940,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     _scrollController.addListener(_onScroll);
     _voice.addListener(_voiceChanged);
     final draft=widget.initialDraft;
+    _pendingQuestionId=widget.initialQuestionId;
     if(draft!=null&&draft.isNotEmpty&&_text.text.isEmpty){
       _text.text=draft;
       _text.selection=TextSelection.collapsed(offset:draft.length);
     }
+    unawaited(_loadSeenPrompts());
     WidgetsBinding.instance.addObserver(this);
     _outboxSubscription=widget.api.chatOutbox.changes.listen((_)=>unawaited(_loadPending()));
     unawaited(_loadPending());
@@ -969,8 +981,73 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     _startCallPolling();
   }
 
-  bool get _voiceAllowed => _voiceCapability && NativeVoiceAudio.supported &&
+  bool get _voiceAllowed => _voiceCapability && (NativeVoiceAudio.supported || widget.voiceAudio != null) &&
       widget.conversation['isParticipant'] != false && _error != _accessEnded;
+
+  Future<void> _loadSeenPrompts() async {
+    final seen = await readSeenElderPrompts();
+    if (mounted) _seenElderPrompts = seen;
+  }
+
+  Future<void> _answerQuestionByVoice(Map<dynamic, dynamic> questionMessage) async {
+    _startReply(questionMessage);
+    if (!_voiceAllowed) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(context.launchText(
+            ne: 'यो फोनमा आवाज रेकर्ड उपलब्ध छैन। लेखेर जवाफ दिन सक्नुहुन्छ।',
+            en: 'Voice recording is not available on this phone. You can write your answer.',
+          )),
+        ));
+      }
+      return;
+    }
+    await _record();
+  }
+
+  void _answerQuestionByWrite(Map<dynamic, dynamic> questionMessage) {
+    _startReply(questionMessage);
+    _composerFocus.requestFocus();
+  }
+
+  bool _isElderQuestionCard(Map<dynamic, dynamic> m) =>
+      m['isDeleted'] != true &&
+      widget.conversation['type'] == 'DIRECT' &&
+      m['senderUserId'] != widget.userId &&
+      m['question'] is Map;
+
+  void _maybeAskKeepAnswer(List<dynamic> rows) {
+    if (_keepSheetOpen || !mounted || widget.conversation['type'] != 'DIRECT') return;
+    if (!_hasFirstSnapshot) return;
+    for (final raw in rows.reversed) {
+      if (raw is! Map) continue;
+      if (raw['senderUserId'] != widget.userId || raw['isDeleted'] == true) continue;
+      final ctx = raw['questionContext'];
+      if (ctx is! Map || ctx['decided'] == true) continue;
+      final id = raw['id'];
+      if (id is! String || _seenElderPrompts.contains(id)) continue;
+      _seenElderPrompts.add(id);
+      unawaited(markElderPromptSeen(id));
+      _keepSheetOpen = true;
+      final askerName = memberName(ctx, 'askerName', nepali: context.usesNepali) ??
+          memberName(widget.conversation, 'partnerName', nepali: context.usesNepali);
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          if (!mounted) return;
+          await showElderKeepAnswerSheet(
+            context: context,
+            api: widget.api,
+            answerMessageId: id,
+            askerName: askerName,
+            boundAccountId: widget.userId,
+          );
+        } finally {
+          _keepSheetOpen = false;
+        }
+      });
+      return;
+    }
+  }
 
   // The page only rebuilds when the recorder changes; bubbles listen for themselves.
   void _voiceChanged() {
@@ -1117,7 +1194,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
 
   Future<void> _stop() async {_epoch++;_reconnect?.cancel();await _subscription?.cancel();await _connection?.close();_connection=null;}
   @override
-  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_text.dispose();super.dispose();}
+  void dispose(){_highlightTimer?.cancel();_scrollController.dispose();_callPoll?.cancel();_active=false;widget.api.chatOutbox.stop();_voice.removeListener(_voiceChanged);_voice.dispose();unawaited(_outboxSubscription?.cancel());WidgetsBinding.instance.removeObserver(this);unawaited(_stop());_composerFocus.dispose();_text.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     _active=state==AppLifecycleState.resumed;
@@ -1158,7 +1235,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               }
             }
           }
+          final wasInitialized=_hasFirstSnapshot;
           setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
+          if(wasInitialized){_maybeAskKeepAnswer(incoming);}
           if(shouldAutoScroll){_scrollToBottom(animate:false);}
           if(_pendingInitialTarget){
             _isAtBottom=false;
@@ -1186,11 +1265,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     HapticFeedback.lightImpact();
     final attachmentFallback = context.launchText(ne: 'संलग्न फाइल', en: 'Attachment');
     final replyToId=_replyTo?['id'] as String?;
+    final questionId=_pendingQuestionId;
     setState(()=>_sending=true);
     try{
       if(widget.api.chatAccountId!=widget.userId){throw StateError('Message session changed');}
-      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment,replyToMessageId:replyToId);
-      if(mounted){_text.clear();setState((){_error=null;_attachment=null;_replyTo=null;});_scrollToBottom();}
+      await widget.api.chatOutbox.enqueue(widget.conversation['id'] as String,content.isEmpty?attachmentFallback:content,attachment:_attachment,replyToMessageId:replyToId,questionId:questionId);
+      if(mounted){_text.clear();setState((){_error=null;_attachment=null;_replyTo=null;_pendingQuestionId=null;});_scrollToBottom();}
       unawaited(_pump());
     }catch(e){if(mounted){setState(()=>_error=_storageError);}}
     finally{if(mounted){setState(()=>_sending=false);}}
@@ -1606,8 +1686,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       );
     }
     final content = m['content'] is String ? m['content'] as String : '';
+    if(_isElderQuestionCard(m)){
+      final q=m['question'] as Map;
+      final qNe=q['textNepali'] is String?q['textNepali'] as String:'';
+      final qEn=q['textEnglish'] is String&&(q['textEnglish'] as String).trim().isNotEmpty?q['textEnglish'] as String:qNe;
+      final qText=content.trim().isNotEmpty?content.trim():copy(ne:qNe,en:qEn);
+      return ElderQuestionChatCard(
+        messageId:m['id'] as String,
+        questionText:qText,
+        answeredByMe:q['answeredByMe']==true,
+        voiceAvailable:_voiceAllowed,
+        onAnswerByVoice:()=>unawaited(_answerQuestionByVoice(m)),
+        onWrite:()=>_answerQuestionByWrite(m),
+      );
+    }
     final attachment = m['attachment'] is Map ? m['attachment'] as Map : null;
-    final isVoice = attachment?['mimeType'] == voiceMimeType && NativeVoiceAudio.supported;
+    final isVoice = attachment?['mimeType'] == voiceMimeType && (NativeVoiceAudio.supported || widget.voiceAudio != null);
     final rawCard = m['eventCard'] is Map ? m['eventCard'] as Map : null;
     final rawReply = m['replyTo'] is Map ? m['replyTo'] as Map : null;
     // An event card is itself the bubble: no box around the box.
@@ -1702,10 +1796,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final meta = _metaLine(context, m);
     final highlighted = _highlightedMessageId == m['id'];
     final cardOnly = m['isDeleted'] != true &&
-        m['eventCard'] is Map &&
-        m['replyTo'] is! Map &&
-        m['attachment'] is! Map &&
-        '${m['content'] ?? ''}'.isEmpty;
+        (_isElderQuestionCard(m) ||
+            (m['eventCard'] is Map &&
+                m['replyTo'] is! Map &&
+                m['attachment'] is! Map &&
+                '${m['content'] ?? ''}'.isEmpty));
     final baseColor =
         own && !cardOnly ? context.colors.softPeach : context.colors.stone;
     final bubbleColor = highlighted
@@ -1997,6 +2092,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               Expanded(
                 child: TextField(
                   controller: _text,
+                  focusNode: _composerFocus,
                   maxLength: 4000,
                   minLines: 1,
                   maxLines: 4,
@@ -2299,6 +2395,35 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                 children: [
                   for (final row in _pending)
                     _buildPendingTile(context, row, outboxLabels),
+                ],
+              ),
+            ),
+          if (_pendingQuestionId != null)
+            Container(
+              key: const Key('composer-linked-question'),
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: context.colors.marigoldSoft,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  AppIcon(AppGlyph.chat, size: 16, color: context.colors.marigoldInk),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      copy(ne: 'पारिवारिक प्रश्न', en: 'Family question'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: context.colors.marigoldInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _pendingQuestionId = null),
+                    child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
+                  ),
                 ],
               ),
             ),

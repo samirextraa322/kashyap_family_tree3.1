@@ -10,13 +10,14 @@ import 'account_deletion_screen.dart';
 import 'blocked_people_screen.dart';
 import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
+import 'follow_manager_screen.dart';
 import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
 import '../widgets/look/look_parts.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen(
       {super.key,
       required this.api,
@@ -30,6 +31,84 @@ class SettingsScreen extends StatelessWidget {
   final Future<bool> Function()? onEnablePush;
   final Future<void> Function()? onDisablePush;
   final Future<void> Function()? onSignOut;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _showExtraSignInCheck = false;
+  late int _session;
+
+  GenealogyApiService get api => widget.api;
+  ValueChanged<Locale>? get onLanguageSelected => widget.onLanguageSelected;
+  Future<bool> Function()? get onEnablePush => widget.onEnablePush;
+  Future<void> Function()? get onDisablePush => widget.onDisablePush;
+  Future<void> Function()? get onSignOut => widget.onSignOut;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = api.pushSessionGeneration;
+    api.sessionChanges.addListener(_onSessionChanged);
+    _loadMfaVisibility();
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.api, widget.api)) {
+      oldWidget.api.sessionChanges.removeListener(_onSessionChanged);
+      _session = api.pushSessionGeneration;
+      api.sessionChanges.addListener(_onSessionChanged);
+      _showExtraSignInCheck = false;
+      _loadMfaVisibility();
+    }
+  }
+
+  @override
+  void dispose() {
+    api.sessionChanges.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    if (!mounted || api.pushSessionGeneration == _session) return;
+    _session = api.pushSessionGeneration;
+    setState(() => _showExtraSignInCheck = false);
+    _loadMfaVisibility();
+  }
+
+  bool _mfaShownFor(Object? value) =>
+      value is Map &&
+      (value['eligible'] == true || value['enrolled'] == true);
+
+  Future<void> _loadMfaVisibility() async {
+    final session = _session;
+    if (api.authToken == null) return;
+    try {
+      final saved = await api.lastSeen.get('/auth/mfa/status');
+      if (mounted && api.pushSessionGeneration == session && saved != null) {
+        final show = _mfaShownFor(saved.value);
+        if (show != _showExtraSignInCheck) {
+          setState(() => _showExtraSignInCheck = show);
+        }
+      }
+    } catch (_) {
+      // Ignore cache read failures; live check below decides.
+    }
+    try {
+      final status = await api.requestJson('/auth/mfa/status');
+      if (mounted && api.pushSessionGeneration == session) {
+        final show = _mfaShownFor(status);
+        if (show != _showExtraSignInCheck) {
+          setState(() => _showExtraSignInCheck = show);
+        }
+      }
+    } catch (_) {
+      // Leave hidden if status cannot be confirmed.
+    }
+  }
 
   Future<void> _logOut(BuildContext context) async {
     final copy = context.launchText;
@@ -115,6 +194,12 @@ class SettingsScreen extends StatelessWidget {
                   onEnablePush: onEnablePush,
                   onDisablePush: onDisablePush)),
             ),
+            LinkRow(
+              key: const ValueKey('settings-following'),
+              glyph: AppGlyph.people,
+              title: copy(ne: 'अनुसरण', en: 'Following'),
+              onTap: () => open(FollowManagerScreen(apiService: api)),
+            ),
           ]),
           RowsCard(title: copy(ne: 'गोपनीयता', en: 'Privacy'), children: [
             LinkRow(
@@ -157,11 +242,13 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => open(ChangePasswordScreen(api: api)),
               ),
             ],
-            LinkRow(
-              icon: Icons.verified_user_outlined,
-              title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
-              onTap: () => Navigator.push(context, securityRoute(api)),
-            ),
+            if (_showExtraSignInCheck)
+              LinkRow(
+                key: const ValueKey('settings-extra-sign-in-check'),
+                icon: Icons.verified_user_outlined,
+                title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
+                onTap: () => Navigator.push(context, securityRoute(api)),
+              ),
             LinkRow(
               icon: Icons.description_outlined,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
