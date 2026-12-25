@@ -99,6 +99,9 @@ export class ChangeRequestsService {
       });
     }
 
+    // Made only by /newcomers/ask, which checks who may ask and what they may name.
+    if ((dto.type as string) === 'ADD_ME') throw new BadRequestException('Unsupported request type');
+
     const clientRequestId =
       dto.clientRequestId !== undefined ? uuid(dto.clientRequestId, 'clientRequestId').toLowerCase() : null;
 
@@ -345,6 +348,7 @@ export class ChangeRequestsService {
       await this.validateBranchAuthority(client, actor, gcr.target_person_id);
       await this.validateFamilyRecusal(client, actor, gcr);
       this.assertActiveRequest(gcr.status);
+      if (gcr.request_type === 'ADD_ME') throw new BadRequestException('Answer by adding or refusing');
 
       const updatedRes = await client.query<ChangeRequestRecord>(
         `UPDATE genealogy_change_requests 
@@ -652,6 +656,8 @@ export class ChangeRequestsService {
       // APPROVAL FLOW with Concurrency Conflict & Graph Mutations
       const requestType = gcr.request_type || gcr.type;
       const changes = gcr.proposed_changes || {};
+      // Approving here would add nobody: the admin says where the newcomer belongs, at /newcomers/:id/add.
+      if (requestType === 'ADD_ME') throw new BadRequestException('Choose where to add this person first');
 
       let addedId: string | null = null;
       let targetPerson: any = null;

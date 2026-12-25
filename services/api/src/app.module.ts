@@ -16,6 +16,7 @@ import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { GenealogyModule } from './modules/genealogy/genealogy.module';
 import { ClaimsModule } from './modules/claims/claims.module';
+import { NewcomersModule } from './modules/newcomers/newcomers.module';
 import { ChangeRequestsModule } from './modules/change-requests/change-requests.module';
 import { CulturalRulesModule } from './modules/cultural-rules/cultural-rules.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -54,6 +55,7 @@ import { PrivacyRequestsModule } from './modules/privacy-requests';
     AuthModule,
     GenealogyModule,
     ClaimsModule,
+    NewcomersModule,
     ChangeRequestsModule,
     CulturalRulesModule,
     AuditModule,
