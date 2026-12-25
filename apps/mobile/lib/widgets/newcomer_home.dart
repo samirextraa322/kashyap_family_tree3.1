@@ -10,6 +10,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/newcomer.dart';
 import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
+import 'old_account.dart';
 
 /// Home for somebody not yet in the tree: what they asked for, and what the app
 /// already offers while they wait. No relatives and no names are shown here.
@@ -19,11 +20,13 @@ class NewcomerHome extends StatefulWidget {
       required this.api,
       required this.onCalendar,
       required this.onProfile,
+      this.onSignOut,
       this.stamp,
       this.now});
 
   final GenealogyApiService api;
   final VoidCallback onCalendar, onProfile;
+  final Future<void> Function()? onSignOut;
 
   /// Changes when Home was refreshed, so this asks again too.
   final Object? stamp;
@@ -35,6 +38,7 @@ class NewcomerHome extends StatefulWidget {
 
 class _NewcomerHomeState extends State<NewcomerHome> {
   List<WaitingItem>? _items;
+  DateTime? _movedAt;
 
   @override
   void initState() {
@@ -51,9 +55,12 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   Future<void> _load() async {
     final session = widget.api.pushSessionGeneration;
     try {
-      final items = await widget.api.waitingToJoin();
+      final state = await widget.api.joinState();
       if (mounted && widget.api.pushSessionGeneration == session) {
-        setState(() => _items = items);
+        setState(() {
+          _items = state.items;
+          _movedAt = state.movedAt;
+        });
       }
     } catch (_) {
       // The rest of the page does not depend on it.
@@ -78,6 +85,17 @@ class _NewcomerHomeState extends State<NewcomerHome> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
+          if (_movedAt case final moved?)
+            SoftCard(
+                key: const Key('newcomer-moved'),
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                        copy(
+                            ne: '${friendlyDate(moved.toLocal(), nepali: true)} मा व्यवस्थापकले वंशावलीमा तपाईंको ठाउँ अर्को खातामा सारे। त्यो तपाईंको नयाँ खाता हो भने त्यसैबाट साइन इन गर्नुहोस्। तपाईंले भन्नुभएको होइन भने परिवारको व्यवस्थापकलाई तुरुन्त भन्नुहोस्।',
+                            en: 'On ${friendlyDate(moved.toLocal(), nepali: false)} an admin moved your place in the family tree to another account. If that is your new account, sign in with it. If you did not ask for this, tell the family admin now.'),
+                        style: theme.textTheme.bodyLarge))),
           if (first != null)
             RowsCard(children: [
               LinkRow(
@@ -134,6 +152,19 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 icon: Icons.account_circle_outlined,
                 title: copy(ne: 'मेरो प्रोफाइल र फोटो', en: 'My profile and photo'),
                 onTap: widget.onProfile),
+            LinkRow(
+                key: const Key('newcomer-used-before'),
+                icon: Icons.history,
+                title: copy(
+                    ne: 'पहिले पनि एप चलाएको थिएँ', en: 'I used the app before'),
+                subtitle: copy(
+                    ne: 'यो खाता नयाँ हो। पुरानोमा फर्किने तरिका',
+                    en: 'This account is new. How to get back to the old one'),
+                onTap: () async {
+                  await showOldAccountHelp(context,
+                      api: widget.api, onSignOut: widget.onSignOut);
+                  if (mounted) await _load();
+                }),
           ]),
           Text(
               copy(

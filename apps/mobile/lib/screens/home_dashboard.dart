@@ -55,6 +55,7 @@ class HomeDashboard extends StatefulWidget {
   final ValueChanged<String?> onTree;
   final VoidCallback onCalendar, onNotices, onCulture, onProfile;
   final VoidCallback? onSignIn, onFindFamily, onViewVerification, onEvents;
+  final Future<void> Function()? onSignOut;
   final ValueChanged<String?>? onMyPersonId;
 
   /// The search box, placed where [HomeSection.search] is configured.
@@ -99,6 +100,7 @@ class HomeDashboard extends StatefulWidget {
       this.onSignIn,
       this.onFindFamily,
       this.onViewVerification,
+      this.onSignOut,
       this.onMyPersonId,
       this.onEvents,
       this.searchField,
@@ -552,6 +554,15 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// pulled to refresh.
   final _answeredOnCard = <String>{};
 
+  /// An invitation this member has not answered, or answered here just now.
+  bool _asksMe(FamilyDateItem item) =>
+      !item.isBirthday &&
+      !item.isPrivate &&
+      item.rawEvent?['createdByUserId'] != widget.api.chatAccountId &&
+      (item.myRsvp == null ||
+          item.myRsvp == 'INVITED' ||
+          _answeredOnCard.contains(item.id));
+
   Future<bool> _answerOnCard(FamilyDateItem item, String response) {
     _answeredOnCard.add(item.id);
     return _rsvpFromFeed(item, response);
@@ -890,6 +901,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 api: widget.api,
                 onCalendar: widget.onCalendar,
                 onProfile: widget.onProfile,
+                onSignOut: widget.onSignOut,
                 stamp: _checkingFamily,
                 now: widget.now),
           )));
@@ -1280,6 +1292,20 @@ class _HomeDashboardState extends State<HomeDashboard>
               isCurrent: () => _current,
               buttonKey: const ValueKey('home-next-action'),
               main: linked)
+          : linked && _asksMe(item)
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              EventReplyBox(
+                  key: ValueKey('home-next-reply-${item.id}'),
+                  api: widget.api,
+                  event: item,
+                  onAnswer: _answerOnCard),
+              TextButton(
+                  key: const ValueKey('home-next-action'),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => _openEvent(item),
+                  child: Text(
+                      copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event'))),
+            ])
           : _cardButton(
               key: const ValueKey('home-next-action'),
               linked: linked,

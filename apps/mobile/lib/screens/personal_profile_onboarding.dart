@@ -13,6 +13,7 @@ import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/relative_invitations.dart';
 import 'start/family_step.dart';
+import '../widgets/old_account.dart';
 import 'start/join_invitation_screen.dart';
 import 'member_account_screen.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -745,6 +746,24 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                                       : copy(
                                           ne: 'सुरक्षित गर्नुहोस्',
                                           en: 'Save'))),
+                          // Said before anything is typed: a new number or
+                          // e-mail has made a new, empty account.
+                          if (_step == 0) ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                                key: const Key('onboarding-used-before'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => showOldAccountHelp(context,
+                                        api: widget.api,
+                                        onSignOut: widget.onSignOut,
+                                        canAsk: false),
+                                child: Text(
+                                    copy(
+                                        ne: 'पहिले पनि एप चलाएको थिएँ',
+                                        en: 'I used the app before'),
+                                    textAlign: TextAlign.center)),
+                          ],
                           if (_step > 0) ...[
                             const SizedBox(height: 8),
                             TextButton.icon(
