@@ -341,15 +341,13 @@ class _MemorialHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        ArchFrame(
-          width: 140,
-          height: 174,
+        RoundFrame(
+          size: 140,
           child: HeritageAvatar(
             name: name,
             size: 140,
             photo: photo,
             deceased: true,
-            arch: true,
           ),
         ),
         const SizedBox(height: 20),

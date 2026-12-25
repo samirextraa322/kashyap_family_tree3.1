@@ -143,7 +143,6 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
       return HeritageAvatar(
         name: fallbackName,
         size: 88,
-        arch: true,
         photo: imageProvider,
       );
     }
@@ -272,13 +271,11 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Center(
-            child: ArchFrame(
-              width: 128,
-              height: 158,
+            child: RoundFrame(
+              size: 128,
               child: HeritageAvatar(
                 name: fallbackName,
                 size: 128,
-                arch: true,
                 photo: imageProvider,
               ),
             ),

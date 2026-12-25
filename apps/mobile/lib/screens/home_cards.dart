@@ -45,7 +45,7 @@ class HomeHeader extends StatelessWidget {
 }
 
 /// The big card at the top of Home: a few words, one button and, for a
-/// birthday, the person in the window arch.
+/// birthday, the person's round photo.
 class HomeHeroCard extends StatelessWidget {
   const HomeHeroCard(
       {super.key,
@@ -53,19 +53,19 @@ class HomeHeroCard extends StatelessWidget {
       required this.title,
       required this.lines,
       required this.button,
-      this.arch});
+      this.photo});
 
   final String label, title;
   final List<String> lines;
   final Widget button;
 
-  /// The birthday person's picture, 112 wide; null draws no arch.
-  final Widget? arch;
+  /// The birthday person's picture, 112 wide; null draws none.
+  final Widget? photo;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final person = arch;
+    final person = photo;
     final words = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -89,31 +89,31 @@ class HomeHeroCard extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(20, 18, 16, person == null ? 20 : 0),
       child: person == null
           ? Align(alignment: Alignment.centerLeft, child: words)
-          : _withArch(context, words, person),
+          : _withPhoto(context, words, person),
     ));
   }
 
-  Widget _withArch(BuildContext context, Widget words, Widget person) {
-    final arch = ArchFrame(
-        width: 112,
-        height: 156,
+  Widget _withPhoto(BuildContext context, Widget words, Widget person) {
+    final frame = RoundFrame(
+        size: 112,
         child: person);
     return LayoutBuilder(builder: (context, box) {
       final room = box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
-      // Narrow screens and large text: the arch sits under the words.
+      // Narrow screens and large text: the photo sits under the words.
       if (room < 290) {
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           words,
           const SizedBox(height: 16),
-          Align(alignment: Alignment.center, child: arch),
+          Align(alignment: Alignment.center, child: frame),
+          const SizedBox(height: 18),
         ]);
       }
-      return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Expanded(
             child: Padding(
                 padding: const EdgeInsets.only(bottom: 20), child: words)),
         const SizedBox(width: 12),
-        arch,
+        Padding(padding: const EdgeInsets.only(bottom: 16), child: frame),
       ]);
     });
   }

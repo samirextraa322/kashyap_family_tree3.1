@@ -536,14 +536,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     ].join(' · ');
     return Column(
       children: [
-        ArchFrame(
+        RoundFrame(
           child: PersonAvatar(
             api: _api,
             personId: p.id,
             photoVersion: p.photoVersion,
             name: displayName,
             size: 132,
-            arch: true,
             deceased: deceased,
           ),
         ),

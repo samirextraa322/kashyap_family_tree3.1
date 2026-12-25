@@ -1281,11 +1281,16 @@ class _HomeDashboardState extends State<HomeDashboard>
             onOpen: () => later.isBirthday
                 ? openBirthdayPerson(context, widget.api, later)
                 : _openEvent(later))
-      else if (!dates.eventsFailed && !waiting)
+      else if (!dates.eventsFailed)
         Text(
-            copy(
-                ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
-                en: 'No family dates in the next 30 days.'),
+            // An invitation above already shows a date, so this is about the rest.
+            waiting
+                ? copy(
+                    ne: 'अर्को ३० दिनमा अरू कुनै पारिवारिक मिति छैन।',
+                    en: 'No other family dates in the next 30 days.')
+                : copy(
+                    ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
+                    en: 'No family dates in the next 30 days.'),
             style: Theme.of(context).textTheme.bodySmall),
     ]);
   }
@@ -1319,14 +1324,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (item.yourTime(context) case final mine?) mine,
         if (venue != null) venue,
       ],
-      arch: item.isBirthday
+      photo: item.isBirthday
           ? PersonAvatar(
               api: widget.api,
               personId: item.id,
               photoVersion: item.photoVersion,
               name: title,
-              size: 112,
-              arch: true)
+              size: 112)
           : null,
       button: item.isBirthday
           ? BirthdayAction(

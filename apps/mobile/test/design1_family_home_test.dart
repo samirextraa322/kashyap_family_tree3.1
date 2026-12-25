@@ -691,20 +691,20 @@ void main() {
       });
     }
 
-    testWidgets('card with a birthday shows the person in the arch',
+    testWidgets('card with a birthday shows the round photo of the person',
         (tester) async {
       final backend = _Backend()
         ..birthdays = [_birthday('p-1', 'Hari Prasad', '2026-12-25')];
       await tester.pumpWidget(_home(backend.api()));
       await tester.pumpAndSettle();
-      expect(_inNext(find.byType(ArchFrame)), findsOneWidget);
+      expect(_inNext(find.byType(RoundFrame)), findsOneWidget);
       expect(_inNext(find.text('Tomorrow · Birthday')), findsOneWidget);
       // The day before there is nothing to wish yet.
       expect(_inNext(find.text('Send wishes')), findsNothing);
       expect(_inNext(find.text('See Hari')), findsOneWidget);
     });
 
-    testWidgets('the arch shows the real photo the server allowed',
+    testWidgets('the round frame shows the real photo the server allowed',
         (tester) async {
       final backend = _Backend()
         ..birthdays = [
@@ -715,7 +715,8 @@ void main() {
       final face = tester.widget<PersonAvatar>(_inNext(find.byType(PersonAvatar)));
       expect(face.personId, 'p-1');
       expect(face.photoVersion, 'v1');
-      expect(face.arch, isTrue);
+      final frame = tester.getSize(_inNext(find.byType(RoundFrame)));
+      expect(frame.width, frame.height);
     });
 
     testWidgets('family comes before the news, each with what they are to me',
@@ -757,7 +758,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
       expect(find.text('Fictional gathering'), findsOneWidget);
-      expect(find.byType(ArchFrame), findsNothing);
+      expect(find.byType(RoundFrame), findsNothing);
     });
 
     testWidgets('an empty month shows the Family news footer and composer',

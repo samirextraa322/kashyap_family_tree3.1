@@ -49,7 +49,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byType(ArchFrame), findsOneWidget);
+      expect(find.byType(RoundFrame), findsOneWidget);
       // Once, under the photo; the bar shows it only after scrolling past it.
       expect(find.text(language == 'ne' ? _ne : _en),
           findsOneWidget);
