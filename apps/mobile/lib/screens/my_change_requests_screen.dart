@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../widgets/date_typing.dart';
+import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../localization/record_labels.dart';
 import '../models/person.dart';
@@ -443,13 +444,15 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         }
       ),
       (
-        copy(ne: 'जन्म (वि.सं.)', en: 'Born (BS)'),
-        first(['birthDateBs', 'birthYearBs'])
+        copy(ne: 'जन्म', en: 'Born'),
+        birthDateWords(context,
+                bs: first(['birthDateBs', 'birthYearBs']),
+                ad: value('birthDateAd')) ??
+            ''
       ),
-      (copy(ne: 'जन्म (ई.सं.)', en: 'Born (AD)'), value('birthDateAd')),
       (
-        copy(ne: 'मृत्यु (वि.सं.)', en: 'Passed away (BS)'),
-        first(['deathDateBs', 'deathYearBs'])
+        copy(ne: 'मृत्यु', en: 'Passed away'),
+        birthDateWords(context, bs: first(['deathDateBs', 'deathYearBs'])) ?? ''
       ),
       (copy(ne: 'जन्मस्थान', en: 'Birth place'), value('birthPlace')),
       (copy(ne: 'पेशा', en: 'Occupation'), value('occupation')),

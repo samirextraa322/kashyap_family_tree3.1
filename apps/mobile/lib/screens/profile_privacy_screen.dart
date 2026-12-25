@@ -412,6 +412,10 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         builder: (_) => ChangeRequestScreen(
           personId: _profile!['personId'] as String,
           personName: _name(context) ?? '',
+          recordedName: (
+            nepali: _nameNepali ?? '',
+            english: _nameEnglish ?? '',
+          ),
           apiService: _api,
         ),
       ));

@@ -14,6 +14,7 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
+import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
 
 import 'chat_outbox_test.dart' show conversation;
@@ -338,5 +339,55 @@ void main() {
     await leaving.logout();
     await show(leaving);
     expect(line, findsNothing);
+  });
+
+  testWidgets('F3: asking to change a name opens the name only, filled in, and sends what is different',
+      (tester) async {
+    Object? sent;
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.method == 'POST') {
+        sent = jsonDecode(request.body);
+        return jsonResponse({'id': 'r1'}, 201);
+      }
+      if (request.url.path == '/profile/me') {
+        return jsonResponse({
+          'id': 'me',
+          'personId': 'p1',
+          'version': 1,
+          'person': {
+            'primaryNameNepali': 'माया नमूना',
+            'primaryNameEnglish': 'Maya Sampel',
+          },
+        });
+      }
+      return jsonResponse({}, 404);
+    }))
+      ..setAuthToken('h.eyJzdWIiOiJtZSJ9.s');
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: ProfilePrivacyScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    final ask = find.byKey(const Key('profile-name-change'));
+    await tester.scrollUntilVisible(ask, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(ask);
+    await tester.pumpAndSettle();
+    expect(find.text('Change name'), findsOneWidget);
+    expect(find.text('Add child'), findsNothing);
+    expect(find.text('Record a passing'), findsNothing);
+    final english = find.byKey(const ValueKey('edit-english-name'));
+    expect(tester.widget<TextField>(english).controller!.text, 'Maya Sampel');
+    final send = find.byKey(const ValueKey('new-proposal-submit'));
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Write the right name.'), findsOneWidget);
+    expect(sent, isNull);
+    await tester.enterText(english, 'Maya Sample');
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect((sent as Map)['proposedChanges'],
+        {'primaryNameEnglish': 'Maya Sample'});
   });
 }

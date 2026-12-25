@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../localization/birth_date_words.dart';
 import '../../localization/launch_copy.dart';
 import '../../models/person.dart';
 import '../../services/bs_calendar.dart';
@@ -406,8 +407,8 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                   key: const Key('ask-birth'),
                   onPressed: _busy || _profile == null ? null : _pickBirth,
                   child: Text(
-                      '${copy(ne: 'जन्ममिति', en: 'Birth date')}: $_birth'
-                      '${_birth.isEmpty ? '' : bs ? copy(ne: ' वि.सं.', en: ' BS') : copy(ne: ' ई.सं.', en: ' AD')}',
+                      '${copy(ne: 'जन्ममिति', en: 'Birth date')}: '
+                      '${birthDateWords(context, bs: bs ? _birth : null, ad: bs ? null : _birth) ?? ''}',
                       textAlign: TextAlign.center)),
               const SizedBox(height: 12),
               CheckboxListTile(
