@@ -126,6 +126,11 @@ export class ApiClient {
     const data=await response.json();if(!response.ok)throw new Error(data.message||'Cultural content request failed');return data;
   }
 
+  static async rootsCoverage<T>(token:string):Promise<T>{
+    const response=await apiFetch(`${API_BASE}/our-roots/coverage`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});
+    const data=await response.json();if(!response.ok)throw new Error(data.message||'The topics could not be loaded');return data;
+  }
+
   /** A story picture. Null while the server is still preparing it. */
   static async culturalPicture(documentId:string,token:string):Promise<Blob|null>{
     const response=await apiFetch(`${API_BASE}/cultural/content/documents/${documentId}/picture`,{headers:this.getHeaders(token),credentials:'include',cache:'no-store'});

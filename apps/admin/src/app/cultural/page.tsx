@@ -10,7 +10,9 @@ import {
   Alert, Badge, Button, Card, CardContent, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton, Tabs,
   type TabItem,
 } from '../../components/ui';
-import { ADMIN_ROLES, categoryLabel, WRITER_ROLES } from './stories';
+import { useAsk } from '../../components/confirm';
+import { ADMIN_ROLES, categoryLabel, FAMILY_TOPICS, familyAudience, WRITER_ROLES } from './stories';
+import { FamilyTopics } from './coverage';
 import { WeeklyQuestions } from './questions';
 
 interface Row {
@@ -22,12 +24,16 @@ interface Row {
   published_revision: number | null;
   published_title_nepali: string | null;
   published_at: string | null;
+  family_topic: string | null;
+  family_gotra: string | null;
+  family_branch: string | null;
 }
-type Tab = 'drafts' | 'waiting' | 'published' | 'questions';
+type Tab = 'drafts' | 'waiting' | 'published' | 'topics' | 'questions';
+type ListTab = Exclude<Tab, 'topics' | 'questions'>;
 
-const EMPTY: Record<Exclude<Tab, 'questions'>, { title: string; description: string }> = {
+const EMPTY: Record<ListTab, { title: string; description: string }> = {
   drafts: { title: 'No drafts', description: 'Stories being written appear here.' },
-  waiting: { title: 'Nothing is waiting for a check', description: 'When a writer sends a story, it appears here for someone else to check.' },
+  waiting: { title: 'Nothing is waiting for a check', description: 'When a writer sends a story, or a family member writes about their family in the app, it appears here for someone else to check.' },
   published: { title: 'No published stories yet', description: 'Checked stories appear here and in the app.' },
 };
 
@@ -44,9 +50,13 @@ export default function CulturalPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [nextPage, setNextPage] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState('');
+  const [problem, setProblem] = useState('');
+  const ask = useAsk();
 
   const load = useCallback(() => {
-    if (!accessToken || tab === 'questions') return () => {};
+    if (!accessToken || tab === 'questions' || tab === 'topics') return () => {};
     let current = true;
     setRows(null);
     setError('');
@@ -62,6 +72,32 @@ export default function CulturalPage() {
     };
   }, [accessToken, tab, page]);
   useEffect(load, [load]);
+
+  async function addPrepared() {
+    if (!accessToken) return;
+    const yes = await ask({
+      title: 'Add the prepared articles as drafts?',
+      message: 'Short articles about gotra, pravar, vansha, kuldevta, sanskars, Dashain and Tihar. They become drafts written by you, so a different person has to check each one. Five questions for elders are added too, switched off. Nothing appears in the app yet.',
+      confirmLabel: 'Add as drafts',
+    });
+    if (yes === null) return;
+    setAdding(true);
+    setNote('');
+    setProblem('');
+    try {
+      const added = await ApiClient.cultural<{ articles: number; questions: number }>('/documents/prepared', accessToken, 'POST', {});
+      setNote(added.articles + added.questions === 0
+        ? 'Everything was already here. Nothing was added.'
+        : `Added as drafts: ${added.articles} articles. Added switched off: ${added.questions} questions.`);
+      setTab('drafts');
+      setPage(0);
+      load();
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  }
 
   if (isLoading) {
     return (
@@ -87,7 +123,7 @@ export default function CulturalPage() {
     { id: 'drafts', label: 'Drafts' },
     { id: 'waiting', label: 'Waiting for check' },
     { id: 'published', label: 'Published' },
-    ...(admin ? [{ id: 'questions' as const, label: 'Weekly questions' }] : []),
+    ...(admin ? [{ id: 'topics' as const, label: 'Family topics' }, { id: 'questions' as const, label: 'Weekly questions' }] : []),
   ];
 
   return (
@@ -101,6 +137,9 @@ export default function CulturalPage() {
             <Link href="/cultural/rule-proposals" className={`${linkButton} border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
               Rule proposals
             </Link>
+            {admin && (
+              <Button size="sm" disabled={adding} onClick={() => void addPrepared()}>Add prepared articles</Button>
+            )}
             {writer && (
               <Link href="/cultural/new" className={`${linkButton} border-maroon-700 bg-maroon-700 text-white hover:bg-maroon-800`}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -110,6 +149,9 @@ export default function CulturalPage() {
           </>
         }
       />
+
+      {note && <Alert variant="success">{note}</Alert>}
+      {problem && <Alert variant="error">{problem}</Alert>}
 
       <Tabs
         items={tabs}
@@ -125,6 +167,8 @@ export default function CulturalPage() {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="space-y-3">
         {tab === 'questions' ? (
           <WeeklyQuestions token={accessToken} />
+        ) : tab === 'topics' ? (
+          <FamilyTopics token={accessToken} />
         ) : error ? (
           <ErrorState title="Could not load stories" message={error} onRetry={load} />
         ) : rows === null ? (
@@ -138,8 +182,8 @@ export default function CulturalPage() {
                 <CardContent>
                   <Link href={`/cultural/${row.id}`} className="block min-h-[44px] space-y-1.5">
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                      <span lang="ne" className="min-w-0 break-words text-base font-semibold text-slate-900">
-                        {tab === 'published' ? row.published_title_nepali : row.title_nepali}
+                      <span lang={row.family_topic ? undefined : 'ne'} className="min-w-0 break-words text-base font-semibold text-slate-900">
+                        {row.family_topic ? FAMILY_TOPICS[row.family_topic] : tab === 'published' ? row.published_title_nepali : row.title_nepali}
                       </span>
                       {tab === 'published' ? (
                         <Badge variant="success">Published</Badge>
@@ -150,10 +194,10 @@ export default function CulturalPage() {
                       )}
                     </span>
                     <span className="block text-xs text-slate-600">
-                      {categoryLabel(row.category)}
+                      {row.family_topic ? `Written by a family member · ${familyAudience(row.family_gotra, row.family_branch)}` : categoryLabel(row.category)}
                       {tab === 'published' && row.published_at ? ` · ${formatDateTimeNepal(row.published_at)}` : ''}
                       {tab !== 'published' && row.published_revision ? ' · An earlier version is published' : ''}
-                      {tab === 'published' && row.state !== 'PUBLISHED' ? ' · A newer change is not checked yet' : ''}
+                      {tab === 'published' && row.state !== 'PUBLISHED' && row.state !== 'FAMILY_PUBLISHED' ? ' · A newer change is not checked yet' : ''}
                     </span>
                   </Link>
                 </CardContent>
