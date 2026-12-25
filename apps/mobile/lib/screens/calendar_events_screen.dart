@@ -231,13 +231,34 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           .whereType<Map>()
           .where((event) => event['id'] == eventId)
           .firstOrNull;
+      final seenVersion = shown?['version'] as int?;
       await widget.apiService.rsvpEvent(eventId, response,
-          seenVersion: shown?['version'] as int?);
+          seenVersion: seenVersion);
+      await widget.apiService.eventRsvpOutbox.discard(eventId);
       if (!checkCalendarSession()) return;
       await _loadEvents();
     } catch (error) {
+      if (isConnectionProblem(error) && widget.apiService.chatAccountId != null) {
+        final shown = _events
+            .whereType<Map>()
+            .where((event) => event['id'] == eventId)
+            .firstOrNull;
+        await widget.apiService.eventRsvpOutbox.enqueue(
+          eventId: eventId,
+          response: response,
+          seenVersion: shown?['version'] as int?,
+        );
+        if (mounted && checkCalendarSession()) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(context.launchText(
+                  ne: 'पठाइनेछ। इन्टरनेट आएपछि पठाइनेछ।',
+                  en: 'Will be sent when you have internet.'))));
+        }
+        return;
+      }
       // Refused because the event moved on: show how it is now.
       if (error is ApiRequestException && error.statusCode == 409) {
+        await widget.apiService.eventRsvpOutbox.discard(eventId);
         await _loadEvents();
       }
       if (mounted && checkCalendarSession()) {
