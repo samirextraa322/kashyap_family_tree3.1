@@ -101,11 +101,22 @@ export class ChatAttachmentsService {
  async downloadReported(reportId:string,user:AuthenticatedUser,variant='original'){
   member(user);uuid(reportId,'report');if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
   return this.db.transaction(async client=>{
-   const row=(await client.query(`SELECT a.* FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
-    JOIN chat_message_attachments link ON link.message_id=m.id JOIN media_assets a ON a.id=link.asset_id
+   const row=(await client.query(`SELECT a.*,
+     ea.id AS elder_answer_id, ea.audience AS elder_audience, ea.withdrawn_at AS elder_withdrawn_at,
+     ea.hidden_at AS elder_hidden_at, (rq.question_id IS NOT NULL) AS replies_to_question
+    FROM chat_message_reports r
+    JOIN chat_messages m ON m.id=r.message_id
+    LEFT JOIN chat_messages rq ON rq.id=m.reply_to_message_id
+    LEFT JOIN elder_question_answers ea ON ea.answer_message_id=m.id
+    JOIN chat_message_attachments link ON link.message_id=m.id
+    JOIN media_assets a ON a.id=link.asset_id
     WHERE r.id=$1 AND m.deleted_at IS NULL AND a.bucket='private-chat' AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN'
     FOR SHARE OF m,a`,[reportId])).rows[0];
    if(!row)throw new NotFoundException('Reported attachment not available');
+   // Admins cannot listen to private, unshared, withdrawn, hidden or close-family-only elder answers.
+   if((row.replies_to_question || row.elder_answer_id) && (!row.elder_answer_id || row.elder_audience!=='RELATIVES' || row.elder_withdrawn_at || row.elder_hidden_at)){
+    throw new NotFoundException('Reported attachment not available');
+   }
    return this.readFile(row,variant);
   });
  }

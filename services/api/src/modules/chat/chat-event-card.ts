@@ -54,6 +54,33 @@ export interface ChatMessageAttachment {
   durationSeconds?: number;
 }
 
+export interface ChatQuestionCard {
+  id: string;
+  textNepali: string;
+  textEnglish: string | null;
+  answeredByMe?: boolean;
+}
+
+export interface ChatElderAnswerSummary {
+  id: string;
+  audience: 'PRIVATE' | 'IMMEDIATE_FAMILY' | 'RELATIVES';
+  withdrawnAt: string | null;
+  hiddenAt: string | null;
+}
+
+export interface ChatQuestionContext {
+  questionMessageId: string;
+  questionId: string;
+  textNepali: string;
+  textEnglish: string | null;
+  askerUserId: string;
+  askerName: string | null;
+  askerNameNepali: string | null;
+  askerNameEnglish: string | null;
+  decided: boolean;
+  elderAnswer: ChatElderAnswerSummary | null;
+}
+
 export interface ChatMessageRecord {
   id: string;
   conversationId: string;
@@ -73,6 +100,9 @@ export interface ChatMessageRecord {
   deliveredToUserIds: string[];
   eventCard?: ChatEventCard;
   replyTo?: ChatReplyQuote;
+  question?: ChatQuestionCard;
+  /** Only populated for the elder who wrote the reply to a weekly question. */
+  questionContext?: ChatQuestionContext;
 }
 
 export interface VisibleEventCardRow {

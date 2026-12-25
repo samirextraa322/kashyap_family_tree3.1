@@ -13,7 +13,7 @@ import { allowedFields, textField, uuid } from '../../common/validation/request-
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
 import { eventManageability, eventViewableOrSuperAdmin, eventVisibility } from '../calendar';
-import { ChatMessageRecord, renderEventCard, VisibleEventCardRow } from './chat-event-card';
+import { ChatMessageRecord, ChatQuestionCard, ChatQuestionContext, renderEventCard, VisibleEventCardRow } from './chat-event-card';
 import {
   CHAT_SEARCH_PAGE_SIZE,
   ChatMuteState,
@@ -490,12 +490,13 @@ export class ChatService {
   await this.access(id,user);
   const cursors=[after>0,before>0,around>0].filter(Boolean).length;
   if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(before)||before<0||!Number.isSafeInteger(around)||around<0||cursors>1)throw new BadRequestException('Invalid message cursor');
-  type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null};
+  type ChatMessageQueryRow=Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'|'question'|'questionContext'>&{_eventId?:string|null;_replyToMessageId?:string|null;_questionId?:string|null};
   const selectCols=`SELECT m.id,m.conversation_id AS "conversationId",m.sender_id AS "senderUserId",m.sequence::float8 AS sequence,
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted",m.created_at AS "createdAt",
    CASE WHEN m.deleted_at IS NULL THEN (SELECT json_strip_nulls(json_build_object('id',a.id,'mimeType',a.mime_type,'byteSize',a.byte_size,'fileName',a.file_name,'durationSeconds',(SELECT u.duration_seconds FROM chat_attachment_uploads u WHERE u.asset_id=a.id))) FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND a.retention_status='ACTIVE' AND a.quarantine_status='CLEAN') ELSE NULL END AS attachment,
    CASE WHEN m.deleted_at IS NULL THEN m.event_id ELSE NULL END AS "_eventId",
    CASE WHEN m.deleted_at IS NULL THEN m.reply_to_message_id ELSE NULL END AS "_replyToMessageId",
+   CASE WHEN m.deleted_at IS NULL THEN m.question_id ELSE NULL END AS "_questionId",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id AND p.left_at IS NULL AND p.removed_at IS NULL AND p.last_read_sequence>=m.sequence AND m.sequence>p.history_from_sequence) AS "readByUserIds",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id
     AND p.left_at IS NULL AND p.removed_at IS NULL AND m.sequence>p.history_from_sequence
@@ -538,7 +539,7 @@ export class ChatService {
    hasMore,
   };
  }
- private async hydrateMessages(id:string,user:AuthenticatedUser,ordered:Array<Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'>&{_eventId?:string|null;_replyToMessageId?:string|null}>):Promise<ChatMessageRecord[]>{
+ private async hydrateMessages(id:string,user:AuthenticatedUser,ordered:Array<Omit<ChatMessageRecord,'senderName'|'senderNameNepali'|'senderNameEnglish'|'replyTo'|'question'|'questionContext'>&{_eventId?:string|null;_replyToMessageId?:string|null;_questionId?:string|null}>):Promise<ChatMessageRecord[]>{
   const eventIds=[...new Set(ordered.map(r=>r._eventId).filter((v):v is string=>typeof v==='string'))];
   const visibleEvents=new Map<string,VisibleEventCardRow>();
   if(eventIds.length>0){
@@ -564,15 +565,73 @@ export class ChatService {
       AND r.deleted_at IS NULL AND r.sequence>viewer.history_from_sequence`,[id,replyIds,user.id])).rows;
    for(const reply of replyRows)visibleReplies.set(reply.id,reply);
   }
-  // One lookup for every sender and visible reply author on the page.
-  const nameIds=[...new Set([...ordered.map(r=>r.senderUserId),...[...visibleReplies.values()].map(r=>r.senderUserId)])];
+  // Weekly question metadata for question messages and the elder's own answer messages.
+  const questionIds=[...new Set(ordered.map(r=>r._questionId).filter((v):v is string=>typeof v==='string'))];
+  const questionMap=new Map<string,{id:string;textNepali:string;textEnglish:string|null}>();
+  const answeredByMeSet=new Set<string>();
+  const questionMessageIds=ordered.filter(r=>typeof r._questionId==='string'&&r.senderUserId!==user.id).map(r=>r.id);
+  const myReplyIds=ordered.filter(r=>r.senderUserId===user.id&&!r.isDeleted&&typeof r._replyToMessageId==='string').map(r=>r.id);
+  const ownAnswerContexts=new Map<string,{questionMessageId:string;questionId:string;textNepali:string;textEnglish:string|null;askerUserId:string;answerId:string|null;audience:'PRIVATE'|'IMMEDIATE_FAMILY'|'RELATIVES'|null;withdrawnAt:Date|string|null;hiddenAt:Date|string|null}>();
+  if(questionIds.length>0){
+   const qRows=(await this.db.query<{id:string;textNepali:string;textEnglish:string|null}>(
+    `SELECT id,text_nepali AS "textNepali",text_english AS "textEnglish" FROM cultural_weekly_questions WHERE id=ANY($1::uuid[])`,[questionIds])).rows;
+   for(const q of qRows)questionMap.set(q.id,q);
+  }
+  if(questionMessageIds.length>0){
+   const ansRows=(await this.db.query<{reply_to_message_id:string}>(
+    `SELECT DISTINCT reply_to_message_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND deleted_at IS NULL AND reply_to_message_id=ANY($3::uuid[])`,
+    [id,user.id,questionMessageIds])).rows;
+   for(const r of ansRows)answeredByMeSet.add(r.reply_to_message_id);
+  }
+  if(myReplyIds.length>0){
+   const ctxRows=(await this.db.query<{
+    answer_message_id:string;question_message_id:string;question_id:string;text_nepali:string;text_english:string|null;asker_user_id:string;
+    ea_id:string|null;audience:'PRIVATE'|'IMMEDIATE_FAMILY'|'RELATIVES'|null;withdrawn_at:Date|string|null;hidden_at:Date|string|null;
+   }>(`SELECT m.id AS answer_message_id,rq.id AS question_message_id,rq.question_id,q.text_nepali,q.text_english,rq.sender_id AS asker_user_id,
+     ea.id AS ea_id,ea.audience,ea.withdrawn_at,ea.hidden_at
+     FROM chat_messages m
+     JOIN chat_messages rq ON rq.id=m.reply_to_message_id AND rq.conversation_id=m.conversation_id AND rq.question_id IS NOT NULL AND rq.sender_id<>$2
+     JOIN cultural_weekly_questions q ON q.id=rq.question_id
+     LEFT JOIN elder_question_answers ea ON ea.answer_message_id=m.id
+     WHERE m.conversation_id=$1 AND m.sender_id=$2 AND m.id=ANY($3::uuid[])`,[id,user.id,myReplyIds])).rows;
+   for(const c of ctxRows)ownAnswerContexts.set(c.answer_message_id,{
+    questionMessageId:c.question_message_id,questionId:c.question_id,textNepali:c.text_nepali,textEnglish:c.text_english,
+    askerUserId:c.asker_user_id,answerId:c.ea_id,audience:c.audience,withdrawnAt:c.withdrawn_at,hiddenAt:c.hidden_at,
+   });
+  }
+  // One lookup for every sender, visible reply author and asker on the page.
+  const nameIds=[...new Set([...ordered.map(r=>r.senderUserId),...[...visibleReplies.values()].map(r=>r.senderUserId),...[...ownAnswerContexts.values()].map(c=>c.askerUserId)])];
   const names=await memberNames(this.db,nameIds,user.id);
   const photos=await this.photos?.memberPhotos(ordered.map(r=>r.senderUserId),user);
-  return ordered.map(({_eventId,_replyToMessageId,...row}):ChatMessageRecord=>{
+  return ordered.map(({_eventId,_replyToMessageId,_questionId,...row}):ChatMessageRecord=>{
    const senderPhoto=photos?.get(row.senderUserId);
    const message:ChatMessageRecord={...row,...senderFields(names,row.senderUserId),...(senderPhoto?{senderPhoto}:{})};
    if(typeof _eventId==='string')message.eventCard=renderEventCard(_eventId,visibleEvents.get(_eventId)??null);
    if(typeof _replyToMessageId==='string')message.replyTo=renderReplyQuote(_replyToMessageId,visibleReplies.get(_replyToMessageId)??null,names);
+   if(typeof _questionId==='string'){
+    const q=questionMap.get(_questionId);
+    if(q){
+     const card:ChatQuestionCard={id:q.id,textNepali:q.textNepali,textEnglish:q.textEnglish};
+     if(row.senderUserId!==user.id)card.answeredByMe=answeredByMeSet.has(row.id);
+     message.question=card;
+    }
+   }
+   const ctx=ownAnswerContexts.get(row.id);
+   if(ctx){
+    const asker=names.get(ctx.askerUserId)??HIDDEN_NAME;
+    const questionContext:ChatQuestionContext={
+     questionMessageId:ctx.questionMessageId,questionId:ctx.questionId,
+     textNepali:ctx.textNepali,textEnglish:ctx.textEnglish,
+     askerUserId:ctx.askerUserId,askerName:asker.name,askerNameNepali:asker.nepali,askerNameEnglish:asker.english,
+     decided:ctx.answerId!==null,
+     elderAnswer:ctx.answerId&&ctx.audience?{
+      id:ctx.answerId,audience:ctx.audience,
+      withdrawnAt:ctx.withdrawnAt?new Date(ctx.withdrawnAt).toISOString():null,
+      hiddenAt:ctx.hiddenAt?new Date(ctx.hiddenAt).toISOString():null,
+     }:null,
+    };
+    message.questionContext=questionContext;
+   }
    return message;
   });
  }
@@ -590,15 +649,20 @@ export class ChatService {
   return conv;
  }
  async send(id:string,user:AuthenticatedUser,body:any,transactionClient?:PoolClient,voice=false) {
-  allowedFields(body,['content','clientMessageId','eventId','replyToMessageId']);
+  allowedFields(body,['content','clientMessageId','eventId','replyToMessageId','questionId']);
   const eventId=body.eventId===undefined?null:uuid(body.eventId,'event');
   const replyToMessageId=body.replyToMessageId===undefined||body.replyToMessageId===null?null:uuid(body.replyToMessageId,'reply message');
+  const questionId=body.questionId===undefined||body.questionId===null?null:uuid(body.questionId,'question');
   const content=eventId===null?textField(body.content,'Message',4000):body.content===undefined?'':textField(body.content,'Message',4000,0);
   const retry=uuid(body.clientMessageId,'client message');
   const work=async (client:PoolClient)=>{
    await this.assertCanPost(id,user,client);
-   const existing=(await client.query('SELECT id,message_text,event_id,reply_to_message_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
-   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId||(existing.reply_to_message_id??null)!==replyToMessageId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
+   const existing=(await client.query('SELECT id,message_text,event_id,reply_to_message_id,question_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3',[id,user.id,retry])).rows[0];
+   if(existing){if(existing.message_text!==content||(existing.event_id??null)!==eventId||(existing.reply_to_message_id??null)!==replyToMessageId||(existing.question_id??null)!==questionId)throw new ConflictException('A message retry must keep the original content');return {id:existing.id,alreadySent:true,...senderFields(await memberNames(this.db,[user.id],user.id,client),user.id)};}
+   if(questionId!==null){
+    const q=(await client.query('SELECT id FROM cultural_weekly_questions WHERE id=$1',[questionId])).rows[0];
+    if(!q)throw new NotFoundException('Question not found');
+   }
    if(eventId!==null){
     const visible=(await client.query(`SELECT e.id FROM calendar_events e JOIN user_accounts u ON u.id=$2 WHERE e.id=$1 AND ${eventVisibility('e','u')}`,[eventId,user.id])).rows[0];
     if(!visible)throw new ForbiddenException({errorCode:'EVENT_NOT_AVAILABLE',message:'Event is not available'});
@@ -609,7 +673,7 @@ export class ChatService {
        AND m.deleted_at IS NULL AND m.sequence>viewer.history_from_sequence FOR SHARE OF m`,[replyToMessageId,id,user.id])).rows[0];
     if(!replyTarget)throw new NotFoundException('Reply message is not available');
    }
-   const row=(await client.query(`INSERT INTO chat_messages(conversation_id,sender_id,message_text,client_message_id,event_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,sequence::float8 AS sequence`,[id,user.id,content,retry,eventId,replyToMessageId])).rows[0];
+   const row=(await client.query(`INSERT INTO chat_messages(conversation_id,sender_id,message_text,client_message_id,event_id,reply_to_message_id,question_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,sequence::float8 AS sequence`,[id,user.id,content,retry,eventId,replyToMessageId,questionId])).rows[0];
    await client.query('UPDATE chat_conversations SET updated_at=now() WHERE id=$1',[id]);
    // New activity brings back a conversation a member deleted for themselves; they only see messages after their cut-off.
    await client.query('UPDATE chat_participants SET conversation_deleted_at=NULL WHERE conversation_id=$1 AND conversation_deleted_at IS NOT NULL',[id]);
@@ -958,10 +1022,28 @@ export class ChatService {
   member(user);
   if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
   // Only the explicitly reported record is disclosed, never surrounding history.
+  // Private, withdrawn, unshared, or close-family-only elder answers never expose text or audio to admins.
   return (await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
-   EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
-   CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
-   FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
+   CASE
+    WHEN (ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
+      OR (ea.id IS NULL AND rq.question_id IS NOT NULL)
+    THEN FALSE
+    ELSE EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE')
+   END AS "hasAttachment",
+   CASE
+    WHEN m.deleted_at IS NOT NULL THEN ''
+    WHEN (ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
+      OR (ea.id IS NULL AND rq.question_id IS NOT NULL)
+    THEN ''
+    ELSE m.message_text
+   END AS content,
+   m.deleted_at IS NOT NULL AS "isDeleted",
+   ((ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
+     OR (ea.id IS NULL AND rq.question_id IS NOT NULL)) AS "isPrivateElderAnswer"
+   FROM chat_message_reports r
+   JOIN chat_messages m ON m.id=r.message_id
+   LEFT JOIN chat_messages rq ON rq.id=m.reply_to_message_id
+   LEFT JOIN elder_question_answers ea ON ea.answer_message_id=m.id
    ORDER BY r.created_at DESC,r.id LIMIT 100`)).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
@@ -976,7 +1058,11 @@ export class ChatService {
    if(report.reporter_id===user.id)throw new ForbiddenException('Another moderator must review your report');
    const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
-   if(body.decision==='REMOVED')await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
+   if(body.decision==='REMOVED'){
+    await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
+    await client.query(`UPDATE elder_question_answers SET hidden_at=coalesce(hidden_at,NOW()),hidden_by=coalesce(hidden_by,$2),
+     audio_access_version=audio_access_version+1,updated_at=NOW() WHERE answer_message_id=$1`,[report.message_id,user.id]);
+   }
    await client.query('UPDATE chat_message_reports SET status=$2,resolved_by=$3,resolved_at=NOW(),resolution_note=$4 WHERE id=$1',[reportId,body.decision,user.id,note]);
    await this.audit.recordAuditIntent({action:'CHAT_REPORT_RESOLVED',entityType:'chat_report',entityId:reportId,actorId:user.id,newValue:{decision:body.decision}},client);
    return {success:true};

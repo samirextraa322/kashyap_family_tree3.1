@@ -132,9 +132,10 @@ export class ChatAttachmentUploadsService {
 
   /** Step 3: attach a clean, own, same-conversation upload to a new message. */
   async attach(conversationId: string, user: AuthenticatedUser, body: Record<string, unknown>) {
-    allowedFields(body, ['content', 'clientMessageId', 'intentId', 'replyToMessageId']);
+    allowedFields(body, ['content', 'clientMessageId', 'intentId', 'replyToMessageId', 'questionId']);
     const content = textField(body.content, 'Message', 4000), clientMessageId = uuid(body.clientMessageId, 'client message'), intentId = uuid(body.intentId, 'upload');
     const replyToMessageId = body.replyToMessageId === undefined || body.replyToMessageId === null ? null : uuid(body.replyToMessageId, 'reply message');
+    const questionId = body.questionId === undefined || body.questionId === null ? null : uuid(body.questionId, 'question');
     let linked = false;
     const result = await this.db.transaction(async client => {
       await this.chat.assertCanPost(conversationId, user, client);
@@ -154,7 +155,7 @@ export class ChatAttachmentUploadsService {
       }
       if (intent.state !== 'UPLOADED' || !intent.asset_id || intent.bucket !== 'private-chat' || intent.quarantine_status !== 'CLEAN' || intent.retention_status !== 'ACTIVE'
         || intent.created_at.getTime() + ATTACH_WINDOW_HOURS * 3600_000 < Date.now()) throw new ConflictException('Attachment is not ready to send');
-      const message = await this.chat.send(conversationId, user, { content, clientMessageId, ...(replyToMessageId ? { replyToMessageId } : {}) }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
+      const message = await this.chat.send(conversationId, user, { content, clientMessageId, ...(replyToMessageId ? { replyToMessageId } : {}), ...(questionId ? { questionId } : {}) }, client, intent.mime_type === CHAT_AUDIO_MIME_TYPE);
       await client.query('INSERT INTO chat_message_attachments(message_id,asset_id) VALUES($1,$2)', [message.id, intent.asset_id]);
       await client.query("UPDATE chat_attachment_uploads SET state='ATTACHED' WHERE id=$1", [intentId]);
       if (this.images && intent.mime_type.startsWith('image/')) await this.images.enqueue(client, intent.asset_id);
