@@ -526,6 +526,53 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     if (failed && _current) setState(() => _errorKey = 'withdrawFailed');
   }
 
+  /// Those sent together on "Add my close family" stand as one.
+  List<List<Map<String, dynamic>>> _groups() {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final item in _items) {
+      if (_putAway(item)) continue;
+      (groups['${item['familySendingId'] ?? item['id']}'] ??= []).add(item);
+    }
+    return groups.values.toList();
+  }
+
+  Widget _familyCard(BuildContext context, List<Map<String, dynamic>> items) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    return SoftCard(
+      key: ValueKey('request-family-${items.first['familySendingId']}'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(
+              '${copy(ne: 'नजिकको परिवार', en: 'Close family')} · '
+              '${friendlyDateTime(items.first['createdAt'], nepali: context.usesNepali)}',
+              style: theme.titleMedium),
+        ),
+        for (final item in items)
+          ListTile(
+              key: ValueKey('request-family-person-${item['id']}'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: Text(_title(context, item)),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 4),
+                  SoftPill(_status(context, item),
+                      background: context.colors.raised),
+                  if (_closedBecause(context, item) case final why?) Text(why),
+                ],
+              ),
+              trailing: const AppIcon(AppGlyph.next),
+              onTap: () {
+                _id = item['id'] as String;
+                _load();
+              }),
+        const SizedBox(height: 8),
+      ]),
+    );
+  }
+
   Widget _card(BuildContext context, Map<String, dynamic> item) =>
       SoftCard(
                 child: ListTile(
@@ -627,8 +674,11 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-          for (final item in _items)
-            if (!_putAway(item)) _card(context, item),
+          for (final group in _groups())
+            if (group.length == 1)
+              _card(context, group.single)
+            else
+              _familyCard(context, group),
           if (_items.any(_putAway)) ...[
             Align(
               alignment: AlignmentDirectional.centerStart,

@@ -19,6 +19,7 @@ import '../widgets/person_avatar.dart';
 import '../widgets/relation_line.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/add_relative.dart';
+import 'add_close_family_screen.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/waiting_person.dart';
 import 'change_request_screen.dart';
@@ -598,7 +599,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
     final canAdd =
         widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
-    final room = MediaQuery.sizeOf(context).width - 32;
+    // Never below zero: the tree is built before the view has a size.
+    final room = math.max(0.0, MediaQuery.sizeOf(context).width - 32);
     return Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -611,6 +613,27 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
                   en: 'Tap twice to make it bigger'),
               style: Theme.of(context).textTheme.bodySmall),
+        // Nobody around the member yet: the one page for all of them.
+        if (canAdd &&
+            _treeRoot!.id == widget.myPersonId &&
+            _treeRoot!.spouses.isEmpty &&
+            _treeRoot!.children.isEmpty &&
+            _treeRoot!.ancestors.isEmpty)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: room),
+            child: FilledButton(
+              key: const ValueKey('tree-add-close'),
+              onPressed: () async {
+                await openAddCloseFamily(context, widget.apiService);
+                if (mounted && !_expired) await _loadTree();
+              },
+              child: Text(
+                  copy(
+                      ne: 'मेरो नजिकको परिवार थप्नुहोस्',
+                      en: 'Add my close family'),
+                  textAlign: TextAlign.center),
+            ),
+          ),
         if (canAdd)
           _hints
               ? ConstrainedBox(

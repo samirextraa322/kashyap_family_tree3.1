@@ -468,7 +468,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         };
       } else {
         final birth = _editBirth.text.trim();
-        if (birth.isNotEmpty && !_validBirth(birth, _editCalendar)) {
+        if (birth.isNotEmpty && !validBirthDate(birth, _editCalendar)) {
           throw FormatException(copy(
             ne: 'पूरा जन्म मिति लेख्नुहोस्: साल महिना दिन।',
             en: 'Write the whole birth date: year, month and day.',
@@ -1362,16 +1362,6 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                   ),
                 ),
     );
-  }
-
-  static bool _validBirth(String value, String calendar) {
-    final parts = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
-    if (parts == null) return false;
-    final month = int.parse(parts[2]!), day = int.parse(parts[3]!);
-    if (month < 1 || month > 12 || day < 1 || day > 32) return false;
-    if (calendar == 'BS') return true;
-    final date = DateTime.utc(int.parse(parts[1]!), month, day);
-    return date.month == month && date.day == day;
   }
 
   Future<void> _pickBirthDate() async {

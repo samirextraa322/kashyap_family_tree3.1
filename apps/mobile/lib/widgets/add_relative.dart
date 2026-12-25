@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../screens/add_close_family_screen.dart';
 import '../screens/change_request_screen.dart';
 import '../screens/link_request_create_screen.dart';
 import '../services/genealogy_api_service.dart';
@@ -24,10 +25,16 @@ Future<void> showAddRelative(
     useSafeArea: true,
     showDragHandle: true,
     builder: (_) => _AddRelativeSheet(
-        type: type, usesApp: waitsForId == null ? usesApp : false),
+        type: type,
+        usesApp: waitsForId == null ? usesApp : false,
+        closeFamily: type == null && waitsForId == null && usesApp == null),
   );
   if (picked == null || !context.mounted) return;
   final (relative, onApp) = picked;
+  if (relative == _closeFamily) {
+    await openAddCloseFamily(context, api);
+    return;
+  }
   if (!onApp) {
     await _open(
         context,
@@ -83,6 +90,9 @@ Future<void> showAddRelative(
   }
 }
 
+/// The sheet's answer for the whole close family at once.
+const _closeFamily = 'CLOSE_FAMILY';
+
 /// The worry of somebody who married in, answered in one line.
 class OwnFamilyStays extends StatelessWidget {
   const OwnFamilyStays({super.key, this.align});
@@ -103,9 +113,13 @@ Future<void> _open(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
 class _AddRelativeSheet extends StatefulWidget {
-  const _AddRelativeSheet({this.type, this.usesApp});
+  const _AddRelativeSheet(
+      {this.type, this.usesApp, this.closeFamily = false});
   final String? type;
   final bool? usesApp;
+
+  /// Offers the one page for the whole close family first.
+  final bool closeFamily;
   @override
   State<_AddRelativeSheet> createState() => _AddRelativeSheetState();
 }
@@ -145,6 +159,14 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                   style: title),
             ),
             if (_type == null) ...[
+              if (widget.closeFamily)
+                row(
+                    'add-close-family',
+                    Icons.groups_outlined,
+                    copy(
+                        ne: 'मेरो नजिकको परिवार थप्नुहोस्',
+                        en: 'Add my close family'),
+                    () => Navigator.pop(context, (_closeFamily, false))),
               row('add-parent', Icons.north, copy(ne: 'आमाबुबा', en: 'Parent'),
                   () => _choose('ADD_PARENT')),
               row('add-child', Icons.south, copy(ne: 'सन्तान', en: 'Child'),

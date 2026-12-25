@@ -43,6 +43,17 @@ class DateTypingFormatter extends TextInputFormatter {
 
 const dateTyping = [DateTypingFormatter()];
 
+/// A whole typed date that could be a real day.
+bool validBirthDate(String value, String calendar) {
+  final parts = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
+  if (parts == null) return false;
+  final month = int.parse(parts[2]!), day = int.parse(parts[3]!);
+  if (month < 1 || month > 12 || day < 1 || day > 32) return false;
+  if (calendar == 'BS') return true;
+  final date = DateTime.utc(int.parse(parts[1]!), month, day);
+  return date.month == month && date.day == day;
+}
+
 /// How to type a date, shown while the box is empty.
 String dateTypingHint(BuildContext context, {required bool bs}) => bs
     ? context.launchText(

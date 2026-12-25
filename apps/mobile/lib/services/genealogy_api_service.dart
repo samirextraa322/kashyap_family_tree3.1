@@ -12,6 +12,7 @@ import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
 import 'article_writing.dart';
+import 'family_sending.dart';
 import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
 import 'photo_disk_cache.dart';
@@ -19,11 +20,15 @@ import 'join_invitation.dart';
 import 'sign_in_draft.dart';
 
 class ApiRequestException implements Exception {
-  const ApiRequestException(this.statusCode, this.message, {this.errorCode});
+  const ApiRequestException(this.statusCode, this.message,
+      {this.errorCode, this.rowKey});
 
   final int statusCode;
   final String message;
   final String? errorCode;
+
+  /// The row of a family sending that was refused.
+  final String? rowKey;
 
   @override
   String toString() => 'Exception: $message';
@@ -43,6 +48,7 @@ class GenealogyApiService {
   final PhotoDiskStore _photoDiskStore;
   final EventRsvpOutboxStore _eventRsvpOutboxStore;
   final ArticleDraftStore _articleDraftStore;
+  final FamilyDraftStore _familyDraftStore;
   /// The copy of what was last on screen; see [LastSeenCache].
   late final LastSeenCache lastSeen = LastSeenCache(
       store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
@@ -76,6 +82,9 @@ class GenealogyApiService {
   /// Articles written on this phone and not sent yet.
   late final ArticleDrafts articleDrafts = ArticleDrafts(
       store: _articleDraftStore, server: baseUrl, owner: () => chatAccountId);
+  /// What was typed on "Add my close family" and not sent yet.
+  late final FamilyDraft familyDraft = FamilyDraft(
+      store: _familyDraftStore, server: baseUrl, owner: () => chatAccountId);
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
   /// Where signing in was left.
@@ -110,7 +119,10 @@ class GenealogyApiService {
     ArticleDraftStore? articleDraftStore,
     JoinInvitationStore? joinInvitationStore,
     SignInDraftStore? signInDraftStore,
-  }) : signInDraft = signInDraftStore ??
+    FamilyDraftStore? familyDraftStore,
+  }) : _familyDraftStore = familyDraftStore ??
+           (client == null ? SecureFamilyDraftStore() : MemoryFamilyDraftStore()),
+       signInDraft = signInDraftStore ??
            (client == null ? SecureSignInDraftStore() : MemorySignInDraftStore()),
        joinInvitation = JoinInvitation(joinInvitationStore ??
            (client == null ? SecureJoinInvitationStore() : MemoryJoinInvitationStore())),
@@ -295,7 +307,7 @@ class GenealogyApiService {
       _refreshToken = refresh;
       _nextRefreshToken = null;
       // Reading them removes the ones another account left here.
-      if (replacement) { unawaited(articleDrafts.get(null)); }
+      if (replacement) { unawaited(articleDrafts.get(null)); unawaited(familyDraft.read()); }
     });
   }
 
@@ -566,6 +578,7 @@ class GenealogyApiService {
     }
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
+    unawaited(familyDraft.clear());
     await _clearSession();
     if (_sessionGeneration != generation + 1 || _authToken != null) {
       throw StateError('Session changed');
@@ -582,6 +595,7 @@ class GenealogyApiService {
     }
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
+    unawaited(familyDraft.clear());
     await _clearSession();
   }
 
@@ -590,6 +604,7 @@ class GenealogyApiService {
     _chatOutbox?.stop();
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
+    unawaited(familyDraft.clear());
     try {
       if (_refreshing != null) { await _refreshing; }
       if (generation != _sessionGeneration) { throw StateError('Session changed during logout'); }
@@ -763,6 +778,7 @@ class GenealogyApiService {
         errorCode: decoded is Map
             ? (decoded['errorCode'] ?? decoded['code'])?.toString()
             : null,
+        rowKey: decoded is Map ? decoded['rowKey'] as String? : null,
       );
     }
     return decoded;

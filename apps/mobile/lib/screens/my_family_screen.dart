@@ -13,6 +13,7 @@ import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/stale_notice.dart';
 import 'access_invite_screen.dart';
+import 'add_close_family_screen.dart';
 import 'link_requests_screen.dart';
 import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
@@ -215,7 +216,21 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                   ),
                 ),
             ]),
-      const SizedBox(height: 8),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        key: const Key('my-family-add-close'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+        onPressed: () async {
+          await openAddCloseFamily(context, widget.api);
+          if (mounted) await _loadFamily();
+        },
+        icon: const AppIcon(AppGlyph.family, color: Colors.white),
+        label: Text(
+            copy(
+                ne: 'मेरो नजिकको परिवार थप्नुहोस्', en: 'Add my close family'),
+            textAlign: TextAlign.center),
+      ),
+      const SizedBox(height: 4),
       Center(
         child: TextButton.icon(
           key: const Key('my-family-add-relative'),
