@@ -450,25 +450,25 @@ export class PrivacyEngineService {
       }
     }
 
+    // Address visibility, the same after a death as in life:
+    // - PRIVATE: strictly isSelf
+    // - IMMEDIATE_FAMILY: isSelf, isImmediateFamily, or authorized admin
+    // - VERIFIED_COMMUNITY: verified member or authorized admin
+    // - Unverified guest: ALWAYS redacted when IMMEDIATE_FAMILY, VERIFIED_COMMUNITY, or PRIVATE
+    const addrVis = detail.privacy?.addressVisibility;
+    if (
+      addrVis === PrivacyVisibility.PRIVATE ||
+      (addrVis === PrivacyVisibility.IMMEDIATE_FAMILY && !this.isImmediateFamily(viewer, detail.id) && !isAdmin) ||
+      (addrVis === PrivacyVisibility.VERIFIED_COMMUNITY && !isVerified && !isAdmin) ||
+      (!isVerified && !isAdmin)
+    ) {
+      filtered.currentAddress = undefined;
+    }
+
     // Adult Living Person Visibility Rules (PRIV-FR-001, PRIV-FR-002):
     if (!isDeceased) {
       const isImmediateFamily = isSelf || this.isImmediateFamily(viewer, detail.id);
       const isClose = isSelf || this.circleOf(viewer, detail.id) === 'CLOSE';
-
-      // Address visibility:
-      // - PRIVATE: strictly isSelf
-      // - IMMEDIATE_FAMILY: isSelf, isImmediateFamily, or authorized admin
-      // - VERIFIED_COMMUNITY: verified member or authorized admin
-      // - Unverified guest: ALWAYS redacted when IMMEDIATE_FAMILY, VERIFIED_COMMUNITY, or PRIVATE
-      const addrVis = detail.privacy?.addressVisibility;
-      if (
-        addrVis === PrivacyVisibility.PRIVATE ||
-        (addrVis === PrivacyVisibility.IMMEDIATE_FAMILY && !isSelf && !isImmediateFamily && !isAdmin) ||
-        (addrVis === PrivacyVisibility.VERIFIED_COMMUNITY && !isVerified && !isAdmin) ||
-        (!isVerified && !isAdmin)
-      ) {
-        filtered.currentAddress = undefined;
-      }
 
       // DOB visibility:
       // - PRIVATE: strictly isSelf

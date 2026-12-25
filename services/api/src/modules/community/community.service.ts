@@ -267,12 +267,13 @@ export class CommunityService {
       },
       audience: privileged ? row.audience : undefined,
       // Told to the author, so the app only speaks of a review where one really happens.
-      changesAreReviewed: row.author_user_id === user.id ? row.status !== 'PUBLISHED' || !this.autoPublishes(row.category) || !!row.reel_info || !!row.escalated || (row.report_count ?? 0) > 0 : undefined,
+      // An open report or escalation is not mentioned: the author would learn that somebody reported them.
+      changesAreReviewed: row.author_user_id === user.id ? row.status !== 'PUBLISHED' || !this.autoPublishes(row.category) || !!row.reel_info : undefined,
       version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
       likesCount: row.reaction_count || 0, isLiked: !!row.is_liked, commentsCount: row.comment_count || 0,
       reportsCount: canModerate(user, row.branch_id) ? row.report_count || 0 : undefined,
       canViewReports: canModerate(user,row.branch_id) && row.author_user_id!==user.id,
-      escalated: privileged ? !!row.escalated : undefined,
+      escalated: canModerate(user, row.branch_id) && row.author_user_id !== user.id ? !!row.escalated : undefined,
       canEscalate: canModerate(user,row.branch_id) && row.author_user_id!==user.id && (row.status==='PENDING' || row.report_count>0) && !row.escalated,
       canModerate: canModerate(user, row.branch_id) && row.author_user_id !== user.id && (!row.escalated || globalAdmin(user)),
       moderationOutcome: row.author_user_id === user.id || canModerate(user,row.branch_id) ? row.outcome : undefined,

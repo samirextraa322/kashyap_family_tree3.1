@@ -90,7 +90,7 @@ export function AddMePanel({ token, request, mainAdmin, onDone }: {
     const chosen = person.primaryNameNepali || person.primaryNameEnglish || 'this person';
     const reason = await ask({
       title: `Move ${chosen} to the new account?`,
-      message: 'The old account loses its place in the family tree and can no longer see the family. Its messages and posts stay with it. Speak to the person first: anyone can type a name.',
+      message: 'The old account loses its place in the family tree and can no longer see the family. It leaves the family’s chats, and what it posted for relatives is taken away. Speak to the person first: anyone can type a name.',
       confirmLabel: 'Yes, move it',
       reason: { label: 'How do you know it is the same person?', minLength: 5 },
       danger: true,

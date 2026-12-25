@@ -262,6 +262,18 @@ describe('last gaps: who gets into the tree (integration)', () => {
       expect((await db.query('SELECT 1 FROM profile_claims WHERE target_person_id = $1', [personId])).rowCount).toBe(2);
     });
 
+    it('clears the old account out of the family, but keeps what the person truly wrote about themself', async () => {
+      const { old, personId, id } = await pair('Kept Name');
+      await db.query("UPDATE persons SET occupation = 'Fictional farmer' WHERE id = $1", [personId]);
+      await db.query(
+        `INSERT INTO audit_outbox (action, entity_type, entity_id, actor_id, old_value, new_value, status)
+         VALUES ('PROFILE_UPDATED', 'PERSON', $1, $2, '{}', '{"occupation": "Fictional farmer"}', 'PENDING')`, [personId, old.id]);
+      const written = await post(old, '/community/posts', { title: 'Made-up', content: 'Fictional news', category: 'DISCUSSION', audience: 'RELATIVES' }).expect(201);
+      await move(admin, id, personId);
+      expect((await db.query('SELECT occupation FROM persons WHERE id = $1', [personId])).rows[0].occupation).toBe('Fictional farmer');
+      expect((await db.query('SELECT status FROM community_posts WHERE id = $1', [written.body.id])).rows[0].status).toBe('DELETED');
+    });
+
     it('also moves a join that was made before every join had its own line', async () => {
       const old = await linkedMember('Invited Name');
       const id = await ask(await newcomer('Invited Name'));

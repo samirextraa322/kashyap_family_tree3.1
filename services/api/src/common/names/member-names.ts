@@ -47,7 +47,7 @@ export async function memberNames(
      WHERE u.id=ANY($1::uuid[]) AND u.deleted_at IS NULL AND person.is_archived=FALSE
        AND person.is_claimed=TRUE AND person.claimed_user_id=u.id
        AND (u.id=$2 OR (u.is_active=TRUE AND u.is_suspended=FALSE AND person.is_minor_protected=FALSE
-         AND ($3 OR person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY'))))`, [ids, viewerId, !!sees], client)).rows;
+         AND ($3 OR person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES'))))`, [ids, viewerId, !!sees], client)).rows;
   return new Map(rows.flatMap(r => {
     const seen = !sees ? 'NAME' : r.id === viewerId ? 'NEAR' : sees(r.person);
     if (!seen) return [];

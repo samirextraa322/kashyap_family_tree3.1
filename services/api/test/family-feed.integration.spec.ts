@@ -286,6 +286,20 @@ describe('FAMILY-FEED', () => {
   });
 
   describe('reports', () => {
+    it('the author is not told that somebody reported the post, or that it went to a higher admin', async () => {
+      const made = await post('RELATIVES', author.userId, { branchId: f.branchId });
+      const told = async () => {
+        const { version: _version, updatedAt: _updatedAt, ...rest } = (await call(author.userId, 'get', `posts/${made.id}`)).body;
+        return rest;
+      };
+      const before = await told();
+      expect((await flag(sister.userId, made.id)).status).toBe(201);
+      expect(await told()).toEqual(before);
+      expect((await call(moderator, 'post', `posts/${made.id}/escalate`, { version: made.version, reason: 'Fictional reason' })).status).toBe(201);
+      expect(await told()).toEqual(before);
+      expect((await call(admin, 'get', `posts/${made.id}`)).body).toMatchObject({ escalated: true });
+    });
+
     it('one report hides the post for that person only, and an admin can look at it', async () => {
       const made = await post('RELATIVES', author.userId, { branchId: f.branchId });
       expect((await flag(sister.userId, made.id)).status).toBe(201);

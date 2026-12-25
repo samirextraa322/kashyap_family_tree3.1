@@ -1,3 +1,4 @@
+import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Role } from '@kashyap/contracts';
@@ -101,13 +102,16 @@ export interface ApprovedJoin {
   tier2_reviewed_by?: string | null;
   /** The admin who added a newcomer in one step. */
   reviewed_by?: string | null;
+  created_at: Date | string;
 }
 
 /**
  * Takes an account off the Person an approved claim joined it to. The caller holds the claim row and has made
- * the authority and recusal checks.
+ * the authority and recusal checks. `samePerson`: the right person, who goes on with another account.
  */
-export async function undoApprovedJoin(client: PoolClient, claim: ApprovedJoin, actorId: string, notes: string): Promise<void> {
+export async function undoApprovedJoin(
+  client: PoolClient, claim: ApprovedJoin, actorId: string, notes: string, options: { samePerson?: boolean; since?: Date | string } = {},
+): Promise<void> {
   await lockAccountAndPerson(client, claim.claimant_user_id, claim.target_person_id);
   await client.query(
     `UPDATE profile_claims SET status = 'SUPERSEDED', version = version + 1, updated_at = NOW() WHERE id = $1`,
@@ -151,6 +155,9 @@ export async function undoApprovedJoin(client: PoolClient, claim: ApprovedJoin, 
      VALUES ('PROFILE_CLAIM', $1, $2, 'SUPERSEDED', $3, $4)`,
     [claim.id, claim.status, actorId, notes],
   );
+  await clearAfterSeparation(client, {
+    accountId: claim.claimant_user_id, personId: claim.target_person_id, since: options.since ?? claim.created_at, samePerson: options.samePerson,
+  });
 }
 
 /** When the account's personal details were finished, for the joining-time measure. */

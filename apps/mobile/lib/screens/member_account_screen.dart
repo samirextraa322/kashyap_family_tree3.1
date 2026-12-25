@@ -15,6 +15,7 @@ import 'my_claims_screen.dart';
 import 'person_invitation_screen.dart';
 import 'my_family_screen.dart';
 import 'my_requests_screen.dart';
+import 'help_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/arch_frame.dart';
@@ -183,6 +184,18 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           onSignOut: widget.onSignOut,
         )),
       ),
+      LinkRow(
+        key: const ValueKey('profile-help'),
+        icon: Icons.help_outline,
+        title: copy(ne: 'मद्दत', en: 'Help'),
+        onTap: () => _open(HelpScreen(
+          api: widget.api,
+          onLanguageSelected: widget.onLanguageSelected,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush,
+          onSignOut: widget.onSignOut,
+        )),
+      ),
     ]);
   }
 
@@ -283,6 +296,26 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                           ),
                         ]),
                       ],
+                      const SizedBox(height: 16),
+                      RowsCard(children: [
+                        LinkRow(
+                          key: const ValueKey('profile-help'),
+                          icon: Icons.help_outline,
+                          title: copy(ne: 'मद्दत', en: 'Help'),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => HelpScreen(
+                                api: widget.api,
+                                onLanguageSelected: widget.onLanguageSelected,
+                                onEnablePush: widget.onEnablePush,
+                                onDisablePush: widget.onDisablePush,
+                                onSignOut: widget.onSignOut,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
                     ],
                   ),
                 ),

@@ -33,7 +33,9 @@ When the old one is lost, a main admin may move the place. It is one undo and on
   verified, with saved details, and no other place; the record is living, not archived and has a branch.
 - A reason is written: how the admin knows it is the same person. The admin sees when the old account last signed in.
 - An old account that holds an admin role is refused until that role is taken away. Roles never move.
-- Afterwards the old account has no place and no member access. Its messages and posts stay with it.
+- Afterwards the old account has no place and no member access. As with any undone join it leaves the family's chats
+  and groups, its posts for relatives are taken away, and its event answers are asked again of the new account.
+- Because it was the right person, their stories and what they wrote about themself stay on their page.
 - Recorded twice: the old join as undone, the new one as approved, both with who and why.
 - The old account is told on its Home page for 30 days, so a wrong move is noticed. It can be undone as any join.
 - The newcomer is never told whose account holds the record. A branch admin is told only that one does.

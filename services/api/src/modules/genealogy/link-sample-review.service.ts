@@ -30,6 +30,7 @@ import {
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { AuthenticatedUser } from '../auth';
@@ -796,6 +797,10 @@ export class LinkSampleReviewService {
                AND person_id = $3`,
             [childAccountId, now.toISOString(), childPersonId],
           );
+
+          await clearAfterSeparation(tx, {
+            accountId: childAccountId, personId: childPersonId, since: linkReq.created_at, personArchived: true,
+          });
 
           // Remove VERIFIED_MEMBER role granted by this commit unless held from another source.
           const otherSourceRes = await tx.query<{ has_other_claim: boolean; has_other_link: boolean }>(

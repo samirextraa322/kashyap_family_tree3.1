@@ -2,12 +2,16 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { Role } from '@kashyap/contracts';
 import { AppModule } from '../src/app.module';
 import { DatabaseService } from '../src/database/database.service';
 import { AuditOutboxRepository } from '../src/database/repositories/audit-outbox.repository';
 import { UserRepository } from '../src/database/repositories/user.repository';
 import { SessionRepository } from '../src/database/repositories/session.repository';
+import { ClaimsService } from '../src/modules/claims/claims.service';
+import { MemberDisputesService } from '../src/modules/claims/member-disputes.service';
 import { PersonInvitationsService } from '../src/modules/claims/person-invitations.service';
 import { ProfileService } from '../src/modules/profile/profile.service';
 import { getJwtSecret, JWT_ISSUER, JWT_AUDIENCE, JWT_ALGORITHM } from '../src/modules/auth/auth.constants';
@@ -70,6 +74,27 @@ describe('Trusted exact-Person invitations in real PostgreSQL and HTTP', () => {
     expect(await service.redeem(member, { token: invitation.token })).toEqual({ ...result, alreadyRedeemed: true });
     const audit = (await db.query("SELECT new_value FROM audit_outbox WHERE entity_id=$1 AND action='PERSON_LINK_INVITATION_REDEEMED'", [invitation.id])).rows;
     expect(audit).toHaveLength(1); expect(JSON.stringify(audit)).not.toContain(invitation.token);
+  });
+  it('leaves a record of the join, so one made for the wrong person can be reported and undone', async () => {
+    const member = await account(), invitation = await issue(member), relative = await account(Role.VERIFIED_MEMBER, branchA), root = await account(Role.SUPER_ADMIN);
+    await service.redeem(member, { token: invitation.token });
+    const relativePerson = await person();
+    await db.query('UPDATE user_accounts SET person_id=$1 WHERE id=$2', [relativePerson, relative.id]);
+    await db.query('UPDATE persons SET claimed_user_id=$1,is_claimed=TRUE WHERE id=$2', [relative.id, relativePerson]);
+    await db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence) VALUES($1,$2,'BIOLOGICAL','VERIFIED')", [relativePerson, invitation.personId]);
+    const dispute = await app.get(MemberDisputesService).submit(invitation.personId, { ...relative, personId: relativePerson } as any, { submissionKey: randomUUID(), reason: 'Fictional: this is somebody else' });
+    await app.get(ClaimsService).resolveDispute(dispute.id, root as any, { decision: 'RESOLVED', notes: 'Fictional check' } as any);
+    expect((await db.query('SELECT person_id FROM user_accounts WHERE id=$1', [member.id])).rows[0].person_id).toBeNull();
+    expect((await db.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND role='VERIFIED_MEMBER'", [member.id])).rows).toEqual([]);
+  });
+  it('migration 142 gives joins from before it the same record, once', async () => {
+    const member = await account(), invitation = await issue(member);
+    await service.redeem(member, { token: invitation.token });
+    await db.query('DELETE FROM profile_claims WHERE claimant_user_id=$1', [member.id]);
+    const sql = readFileSync(resolve(__dirname, '../../../database/migrations/142_invitation_join_records.sql'), 'utf8');
+    await db.query(sql); await db.query(sql);
+    expect((await db.query('SELECT target_person_id,status,reviewed_by FROM profile_claims WHERE claimant_user_id=$1', [member.id])).rows)
+      .toEqual([{ target_person_id: invitation.personId, status: 'APPROVED', reviewed_by: issuer.id }]);
   });
   it('rejects a wrong verified recipient without consuming the invitation', async () => {
     const intended = await account(), wrong = await account(), invitation = await issue(intended);

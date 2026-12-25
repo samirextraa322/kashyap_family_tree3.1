@@ -11,6 +11,7 @@ import 'follow_manager_screen.dart';
 import 'blocked_people_screen.dart';
 import 'change_password_screen.dart';
 import 'device_sessions_screen.dart';
+import 'help_screen.dart';
 import 'notification_settings_screen.dart';
 import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
@@ -121,6 +122,18 @@ class SettingsScreen extends StatelessWidget {
               glyph: AppGlyph.follow,
               title: copy(ne: 'अनुसरण', en: 'Following'),
               onTap: () => open(FollowManagerScreen(apiService: api)),
+            ),
+            LinkRow(
+              key: const ValueKey('settings-help'),
+              icon: Icons.help_outline,
+              title: copy(ne: 'मद्दत', en: 'Help'),
+              onTap: () => open(HelpScreen(
+                api: api,
+                onLanguageSelected: onLanguageSelected,
+                onEnablePush: onEnablePush,
+                onDisablePush: onDisablePush,
+                onSignOut: onSignOut,
+              )),
             ),
           ]),
           RowsCard(title: copy(ne: 'गोपनीयता', en: 'Privacy'), children: [

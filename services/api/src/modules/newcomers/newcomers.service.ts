@@ -494,10 +494,11 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       await this.assertUsableAccount(tx, user);
 
       // A join made before claims were kept for every route gets its line now, so the history shows both accounts.
+      const since = claim?.created_at ?? old.created_at;
       claim ??= (await tx.query<ApprovedJoin>(
         `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth)
          VALUES ($1, $2, 'APPROVED', 'invitation', 'Joined earlier; written down when the place was moved', TRUE) RETURNING *`, [personId, oldId])).rows[0];
-      await undoApprovedJoin(tx, claim, actor.id, `${MOVED_NOTE}: ${reason}`);
+      await undoApprovedJoin(tx, claim, actor.id, `${MOVED_NOTE}: ${reason}`, { samePerson: true, since });
       // Nobody stands behind the old account any more, whoever gave it access.
       await tx.query("DELETE FROM user_roles WHERE user_id = $1 AND role = 'VERIFIED_MEMBER'", [oldId]);
       await this.audit.recordAuditIntent({
