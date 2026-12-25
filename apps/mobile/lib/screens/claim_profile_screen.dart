@@ -284,8 +284,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                           }
                         : null,
                     icon: const Icon(Icons.fact_check_outlined),
-                    label: Text(copy(
-                        ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')),
+                    label: Text(labels['check']!),
                   ),
                 ] else if (_taken) ...[
                   Semantics(
