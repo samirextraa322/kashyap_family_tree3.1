@@ -150,9 +150,9 @@ void main() {
     final api = GenealogyApiService(client: MockClient((_) async { reads++; return jsonResponse(browsePage()); }))..setAuthToken('old');
     addTearDown(api.dispose);
     await tester.pumpWidget(MaterialApp(home: CalendarBrowseScreen(api: api))); await tester.pumpAndSettle();
-    final older = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Older calendar events')).onPressed!;
+    final older = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Show more')).onPressed!;
     api.setAuthToken('new'); older(); await tester.pumpAndSettle();
-    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text('Older calendar events'), findsNothing);
+    expect(find.text('Private fictional invitation'), findsNothing); expect(find.text('Show more'), findsNothing);
     expect(find.text(calendarSessionChangedMessage()), findsOneWidget); expect(reads, 1);
   });
 
