@@ -321,4 +321,98 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     expect(await publishedIds()).not.toContain(d.id);
     await step(d, 'checker', 'APPROVE');
   });
+
+  const picture = async (actor: string) =>
+    (await post(actor, '/pictures', { clientUploadId: randomUUID(), mimeType: 'image/png', dataBase64: PNG }).expect(201)).body.assetId as string;
+  const mine = async (actor: string) => (await get(actor, '/mine').expect(200)).body.items;
+  const notices = async (actor: string) =>
+    (await request(app.getHttpServer()).get('/notifications').set({ Authorization: `Bearer ${who[actor].token}` }).expect(200)).body.items
+      .filter((n: { action: string }) => n.action.startsWith('CULTURE_ARTICLE_'));
+
+  it('an editor who is no admin writes and sends in one step, hears the result, and never publishes their own', async () => {
+    const roots = async (actor: string) =>
+      (await request(app.getHttpServer()).get('/our-roots').set({ Authorization: `Bearer ${who[actor].token}` }).expect(200)).body.canWriteArticles;
+    // Said by the server, also for an editor who has no family record; never for a member or an unverified editor.
+    expect([await roots('writer'), await roots('admin'), await roots('member'), await roots('unlinked'), await roots('unverified')])
+      .toEqual([true, true, false, false, false]);
+    await post('member', '/documents', story({ send: true })).expect(403);
+    await post('writer', '/documents', story({ send: 'yes' })).expect(400);
+
+    const slug = `story-${randomUUID()}`;
+    const sent = story({ slug, send: true, pictureAssetId: await picture('writer'), pictureDescription: 'Made-up lamp', pictureCredit: 'Test Photographer' });
+    const d: Doc = { ...(await post('writer', '/documents', sent).expect(201)).body, revision: 1 };
+    // Sending the same one again after a lost answer adds nothing.
+    await post('writer', '/documents', sent).expect(409);
+    expect(await mine('writer')).toContainEqual(expect.objectContaining({ id: d.id, state: 'WAITING', note: null }));
+    expect(await mine('member')).toEqual([]);
+    expect((await mine('checker')).map((x: Doc) => x.id)).not.toContain(d.id);
+    await move('writer', d, 'APPROVE').expect(403);
+
+    const before = (await notices('writer')).length;
+    await step(d, 'checker', 'RETURN', { reason: 'Made-up note' });
+    const back = (await mine('writer')).find((x: Doc) => x.id === d.id);
+    expect(back).toMatchObject({ state: 'SENT_BACK', note: 'Made-up note', version: d.version, picture_description: 'Made-up lamp' });
+    expect((await get('writer', '/documents?tab=drafts').expect(200)).body.items.find((x: Doc) => x.id === d.id).sent_back).toBe(true);
+    await post('writer', `/documents/${d.id}/revisions`, {
+      ...story({ contentNepali: 'मिलाइएको बनावटी पाठ' }), version: back.version, send: true,
+      pictureAssetId: back.picture_asset_id, pictureDescription: 'Made-up lamp', pictureCredit: 'Test Photographer',
+    }).expect(201);
+    d.version += 1;
+    d.revision = 2;
+    await move('writer', d, 'APPROVE').expect(403);
+    await step(d, 'checker', 'APPROVE');
+    expect(await publishedIds()).toContain(d.id);
+    expect((await mine('writer')).map((x: Doc) => x.id)).not.toContain(d.id);
+    const told = (await notices('writer')).slice(0, (await notices('writer')).length - before);
+    expect(told.map((n: { action: string }) => n.action)).toEqual(['CULTURE_ARTICLE_PUBLISHED', 'CULTURE_ARTICLE_RETURNED']);
+    expect(told[0]).toMatchObject({ messageEn: 'Your article is published.', messageNe: 'तपाईंको लेख प्रकाशित भयो।' });
+    expect(JSON.stringify(told)).not.toMatch(/Made-up|बनावटी/);
+    expect(await notices('checker')).toEqual([]);
+  });
+
+  it('puts pictures on untouched prepared drafts only, and never on an edited or published one', async () => {
+    const attach = (actor: string, slug: string, asset: string) => post(actor, '/documents/prepared/picture', {
+      slug, pictureAssetId: asset, pictureDescription: 'Made-up picture', pictureCredit: 'Test Photographer, CC0', pictureSource: 'https://example.test/picture',
+    });
+    const latest = async (slug: string) => (await db.query(
+      'SELECT d.id, d.version, r.* FROM cultural_documents d JOIN cultural_revisions r ON r.document_id=d.id WHERE d.slug=$1 ORDER BY r.revision DESC LIMIT 1', [slug])).rows[0];
+    const added = (await post('central', '/documents/prepared', {}).expect(201)).body;
+    const slugs = added.needPicture.map((x: { slug: string }) => x.slug);
+    expect(slugs).toHaveLength(added.articles);
+    expect(added.needPicture[0]).toEqual({ slug: 'learn-what-is-gotra', title: 'What is a gotra?' });
+    const [one, edited, published] = slugs;
+
+    await attach('writer', one, await picture('writer')).expect(403);
+    // Another admin's name on the draft would leave neither of the two to check it.
+    await attach('admin', one, await picture('admin')).expect(409);
+    await attach('central', one, await picture('admin')).expect(400); // somebody else's upload
+    await attach('central', 'story-something', await picture('central')).expect(400);
+    const text = (await latest(one)).content_nepali;
+    await attach('central', one, await picture('central')).expect(201);
+    const now = await latest(one);
+    expect(now).toMatchObject({ revision: 2, state: 'DRAFT', content_nepali: text, picture_description: 'Made-up picture', published_at: null });
+    expect(now.provenance).toMatch(/\nPicture: https:\/\/example\.test\/picture$/);
+    await attach('central', one, await picture('central')).expect(409);
+
+    const e = await latest(edited);
+    await post('central', `/documents/${e.id}/revisions`, story({ version: 1 })).expect(201);
+    await attach('central', edited, await picture('central')).expect(409);
+    const p = await latest(published);
+    const doc = { id: p.id as string, version: 1, revision: 1 };
+    await step(doc, 'central', 'SUBMIT');
+    await attach('central', published, await picture('central')).expect(409);
+    await step(doc, 'admin', 'APPROVE');
+    await attach('central', published, await picture('central')).expect(409);
+    expect((await latest(published)).picture_asset_id).toBeNull();
+
+    const again = (await post('central', '/documents/prepared', {}).expect(201)).body;
+    expect(again.articles).toBe(0);
+    expect(again.needPicture.map((x: { slug: string }) => x.slug)).toEqual(slugs.slice(3));
+    const other = (await post('admin', '/documents/prepared', {}).expect(201)).body;
+    expect(other).toMatchObject({ needPicture: [], othersNeedPicture: slugs.length - 3 });
+    // The other admin can still check the draft with its picture.
+    const ready = { id: now.id as string, version: 2, revision: 2 };
+    await step(ready, 'central', 'SUBMIT');
+    await step(ready, 'admin', 'APPROVE');
+  });
 });

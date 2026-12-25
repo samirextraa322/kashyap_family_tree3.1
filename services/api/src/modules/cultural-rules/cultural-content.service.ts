@@ -37,6 +37,11 @@ export interface DocumentRow {
   family_branch_id: string | null;
   family_gotra: string | null;
 }
+/** Told quietly in the app to whoever wrote an article: no phone alert, no title and no name of the checker. */
+const RESULTS: Record<string, { action: string; message: string }> = {
+  APPROVE: { action: 'CULTURE_ARTICLE_PUBLISHED', message: 'तपाईंको लेख प्रकाशित भयो। (Your article is published.)' },
+  RETURN: { action: 'CULTURE_ARTICLE_RETURNED', message: 'तपाईंको लेखमा केही मिलाउनुपर्छ। (Your article needs a change.)' },
+};
 const FAMILY_ONLY_WRITER = 'Only the family member who wrote this can change it. Send it back with a note instead.';
 export interface RevisionRow {
   revision: number;
@@ -64,7 +69,8 @@ export class CulturalContentService {
 
   private content(b: Body) {
     allowedFields(b, ['slug', 'titleNepali', 'titleEnglish', 'contentNepali', 'contentEnglish', 'category', 'keywords',
-      'provenance', 'toldBy', 'pictureAssetId', 'pictureDescription', 'pictureCredit', 'version', 'reason']);
+      'provenance', 'toldBy', 'pictureAssetId', 'pictureDescription', 'pictureCredit', 'version', 'reason', 'send']);
+    if (b.send !== undefined && typeof b.send !== 'boolean') throw new BadRequestException('Send must be yes or no');
     const optional = (value: unknown, label: string, max: number) =>
       value === undefined || value === null || value === '' ? null : textField(value, label, max);
     const keywords = b.keywords === undefined ? [] : b.keywords;
@@ -95,16 +101,30 @@ export class CulturalContentService {
     return b.version as number;
   }
 
-  async event(c: PoolClient, d: DocumentRow, revision: number, actor: string, action: string, reason: string) {
+  async event(c: PoolClient, d: DocumentRow, revision: number, actor: string, action: string, reason: string): Promise<string> {
     await c.query(
       `INSERT INTO cultural_revision_events(document_id,revision,action,actor_id,reason,document_version,designated_approver_id)
        VALUES($1,$2,$3,$4,$5,$6,$7)`,
       [d.id, revision, action, actor, reason, d.version, d.designated_approver_id || null],
     );
-    await this.audit.recordAuditIntent({
+    const intent = await this.audit.recordAuditIntent({
       action: 'CULTURAL_CONTENT_' + action, entityType: 'CULTURAL_DOCUMENT', entityId: d.id, actorId: actor,
       newValue: { revision, documentVersion: d.version, reason, designatedApproverId: d.designated_approver_id || null },
     }, c);
+    return intent.id;
+  }
+
+  private async tellWriter(c: PoolClient, outboxId: string, writerId: string, action: string) {
+    const result = RESULTS[action];
+    // The place is '/community' for app versions that do not know this notice; newer ones go by the action.
+    await c.query(
+      `INSERT INTO notification_inbox(outbox_id,recipient_user_id,category,action,message,destination)
+       SELECT $1::uuid,u.id,'WORKFLOW',$3::text,$4::text,'/community'
+         FROM user_accounts u LEFT JOIN notification_preferences np ON np.user_id=u.id
+        WHERE u.id=$2 AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
+          AND COALESCE(np.in_app_enabled,TRUE) AND COALESCE(np.workflow_enabled,TRUE)
+       ON CONFLICT (outbox_id,recipient_user_id) DO NOTHING`,
+      [outboxId, writerId, result.action, result.message]);
   }
 
   /** The row, locked. Anyone who is neither a writer nor its chosen checker is told it does not exist. */
@@ -148,8 +168,9 @@ export class CulturalContentService {
       const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug) VALUES($1) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug])).rows[0];
       if (!d) throw new ConflictException('Slug already exists');
       if (picture) await this.attachPicture(c, d.id, picture, u.id);
-      await this.insert(c, d.id, 1, u.id, values);
+      await this.insert(c, d.id, 1, u.id, values, b.send ? 'REVIEW' : 'DRAFT');
       await this.event(c, d, 1, u.id, 'CREATED', 'First draft');
+      if (b.send) await this.event(c, d, 1, u.id, 'SUBMIT', 'Sent for check');
       return d;
     });
   }
@@ -185,8 +206,69 @@ export class CulturalContentService {
           action: 'CULTURAL_QUESTION_ADDED', entityType: 'CULTURAL_QUESTION', entityId: added.rows[0].id, actorId: u.id, newValue: { ...q, isActive: false },
         }, c);
       }
-      return { articles, questions };
+      const bare = await this.untouchedPrepared(c);
+      const own = bare.filter((row) => row.author_id === u.id);
+      return { articles, questions, needPicture: own.map((row) => ({ slug: row.slug, title: row.title })), othersNeedPicture: bare.length - own.length };
     });
+  }
+
+  /** Prepared articles that are still the first draft exactly as added, never published, and without a picture. */
+  private async untouchedPrepared(c: PoolClient, slug?: string) {
+    return (await c.query<{ id: string; slug: string; title: string; author_id: string }>(
+      `SELECT d.id, d.slug, r.title_english AS title, r.author_id
+         FROM cultural_documents d JOIN cultural_revisions r ON r.document_id=d.id AND r.revision=1
+        WHERE d.slug=ANY($1::text[]) AND d.published_revision IS NULL AND r.state='DRAFT' AND r.picture_asset_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM cultural_revisions x WHERE x.document_id=d.id AND x.revision>1)
+        ORDER BY array_position($1::text[],d.slug::text)`,
+      [slug === undefined ? PREPARED_ARTICLES.map((a) => a.slug) : [slug]])).rows;
+  }
+
+  /**
+   * Puts an uploaded picture on a prepared draft. Only the admin who added the draft may: a second name on it
+   * would leave nobody of the two to check it. A draft somebody edited, sent or published is left alone.
+   */
+  async addPreparedPicture(u: AuthenticatedUser, b: Body) {
+    if (!isAdmin(u.roles)) throw new ForbiddenException('Only an admin can add the prepared articles');
+    allowedFields(b, ['slug', 'pictureAssetId', 'pictureDescription', 'pictureCredit', 'pictureSource']);
+    const slug = textField(b.slug, 'Slug', 120);
+    if (!PREPARED_ARTICLES.some((a) => a.slug === slug)) throw new BadRequestException('That is not a prepared article');
+    const picture = uuid(b.pictureAssetId, 'picture');
+    const description = textField(b.pictureDescription, 'Picture description', 300);
+    const credit = textField(b.pictureCredit, 'Who took the picture, or permission', 300);
+    const source = textField(b.pictureSource, 'Where the picture comes from', 1000);
+    return this.db.transaction(async (c) => {
+      await requireWriter(c, u.id);
+      await c.query('SELECT 1 FROM cultural_documents WHERE slug=$1 FOR UPDATE', [slug]);
+      const found = (await this.untouchedPrepared(c, slug))[0];
+      if (!found || found.author_id !== u.id) throw new ConflictException('This article already has a picture, or somebody has changed it. It was left as it is.');
+      const d = await this.document(c, found.id, u);
+      const r = (await c.query<RevisionRow>('SELECT * FROM cultural_revisions WHERE document_id=$1 AND revision=1', [d.id])).rows[0];
+      await this.attachPicture(c, d.id, picture, u.id);
+      await c.query("UPDATE cultural_revisions SET state='ARCHIVED' WHERE document_id=$1 AND revision=1", [d.id]);
+      await this.insert(c, d.id, 2, u.id, [r.title_nepali, r.title_english, r.content_nepali, r.content_english, r.category, r.keywords,
+        `${r.provenance as string}\nPicture: ${source}`, r.told_by, picture, description, credit]);
+      d.version++;
+      await c.query('UPDATE cultural_documents SET version=$2 WHERE id=$1', [d.id, d.version]);
+      await this.event(c, d, 1, u.id, 'DRAFT_REPLACED', 'Picture added');
+      await this.event(c, d, 2, u.id, 'REVISED', 'Picture added');
+      return { id: d.id };
+    });
+  }
+
+  /** What this person wrote that nobody else can read yet: waiting for a check, or sent back with a note. */
+  async mine(u: AuthenticatedUser) {
+    if (!isWriter(u.roles)) return { items: [] };
+    const items = (await this.db.query(
+      `SELECT d.id, d.version, CASE WHEN r.state='DRAFT' THEN 'SENT_BACK' ELSE 'WAITING' END AS state,
+          CASE WHEN r.state='DRAFT' THEN move.reason END AS note, r.title_nepali, r.title_english, r.content_nepali,
+          r.content_english, r.category, r.keywords, r.provenance, r.told_by, r.picture_asset_id, r.picture_description, r.picture_credit
+         FROM cultural_documents d
+         JOIN cultural_revisions r ON r.document_id=d.id AND r.author_id=$1 AND r.state IN ('DRAFT','REVIEW','APPROVED')
+         LEFT JOIN LATERAL (SELECT e.action, e.reason FROM cultural_revision_events e
+            WHERE e.document_id=d.id AND e.action IN ('RETURN','SUBMIT') ORDER BY e.sequence DESC LIMIT 1) move ON TRUE
+        WHERE d.family_topic IS NULL AND (r.state<>'DRAFT' OR move.action='RETURN')
+        ORDER BY r.created_at DESC, d.id LIMIT ${PAGE}`, [u.id])).rows;
+    return { items };
   }
 
   /** A change is a new revision. The older draft is kept and marked replaced. */
@@ -205,11 +287,12 @@ export class CulturalContentService {
       if (pending) await c.query("UPDATE cultural_revisions SET state='ARCHIVED' WHERE document_id=$1 AND revision=$2", [id, pending.revision]);
       const next = await this.nextRevision(c, id);
       if (picture) await this.attachPicture(c, id, picture, u.id);
-      await this.insert(c, d.id, next, u.id, values);
+      await this.insert(c, d.id, next, u.id, values, b.send ? 'REVIEW' : 'DRAFT');
       d.version++;
       await c.query('UPDATE cultural_documents SET version=$2 WHERE id=$1', [id, d.version]);
       if (pending) await this.event(c, d, pending.revision, u.id, 'DRAFT_REPLACED', reason);
       await this.event(c, d, next, u.id, 'REVISED', reason);
+      if (b.send) await this.event(c, d, next, u.id, 'SUBMIT', 'Sent for check');
       return d;
     });
   }
@@ -340,10 +423,9 @@ export class CulturalContentService {
       if (action === 'APPROVE') {
         if (previous) await this.event(c, d, previous, u.id, 'SUPERSEDED', reason);
         await this.event(c, d, r.revision, u.id, 'APPROVE', reason);
-        await this.event(c, d, r.revision, u.id, 'PUBLISH', reason);
-      } else {
-        await this.event(c, d, r.revision, u.id, action, reason);
       }
+      const told = await this.event(c, d, r.revision, u.id, action === 'APPROVE' ? 'PUBLISH' : action, reason);
+      if (RESULTS[action] && !d.family_topic && r.author_id !== u.id) await this.tellWriter(c, told, r.author_id, action);
       return { id, version: d.version };
     });
   }
@@ -353,7 +435,9 @@ export class CulturalContentService {
     const rows = (await this.db.query(
       `SELECT d.id, d.version, d.published_revision, r.revision, r.state, r.title_nepali, r.title_english, r.category,
           r.created_at, p.title_nepali AS published_title_nepali, p.published_at,
-          d.family_topic, d.family_gotra, fb.name_english AS family_branch
+          d.family_topic, d.family_gotra, fb.name_english AS family_branch,
+          (r.state='DRAFT' AND (SELECT e.action FROM cultural_revision_events e WHERE e.document_id=d.id
+            AND e.action IN ('RETURN','SUBMIT') ORDER BY e.sequence DESC LIMIT 1)='RETURN') AS sent_back
        FROM cultural_documents d
        JOIN cultural_revisions r ON r.document_id=d.id
          AND r.revision=(SELECT max(x.revision) FROM cultural_revisions x WHERE x.document_id=d.id)
