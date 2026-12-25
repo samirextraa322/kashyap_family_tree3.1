@@ -1681,7 +1681,7 @@ class HomeNextStep extends StatelessWidget {
       leading: photo
           ? HeritageAvatar(
               name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
-          : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
+          : AppIcon(AppGlyph.family, size: 36, color: context.colors.accent),
       title: photo
           ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
           : invite

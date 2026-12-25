@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
-import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
@@ -142,7 +141,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     final copy = context.launchText;
     return RowsCard(children: [
       LinkRow(
-        glyph: AppGlyph.people,
+        glyph: AppGlyph.family,
         title: copy(ne: 'मेरो परिवार', en: 'My family'),
         onTap: () => _open(MyFamilyScreen(
             api: widget.api,
@@ -386,18 +385,12 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineSmall,
                             ),
-                            if (personId == null ||
-                                person['generation'] != null)
+                            if (personId == null)
                               Text(
-                                personId == null
-                                    ? copy(
-                                        ne: 'वंशावलीमा जोडिन बाँकी',
-                                        en: 'Not in the family tree yet',
-                                      )
-                                    : copy(
-                                        ne: 'पुस्ता ${localDigits('${person['generation']}', nepali: true)}',
-                                        en: 'Generation ${person['generation']}',
-                                      ),
+                                copy(
+                                  ne: 'वंशावलीमा जोडिन बाँकी',
+                                  en: 'Not in the family tree yet',
+                                ),
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context)
                                     .textTheme

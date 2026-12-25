@@ -145,7 +145,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       'EVENT' || 'BIRTHDAY' => AppGlyph.event,
       'CHAT' => AppGlyph.chat,
       'REMEMBRANCE' => AppGlyph.diyo,
-      'COMMUNITY' => AppGlyph.people,
+      'COMMUNITY' => AppGlyph.post,
       'BROADCAST' => AppGlyph.bell,
       _ => AppGlyph.user,
     };

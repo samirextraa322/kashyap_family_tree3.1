@@ -118,7 +118,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             LinkRow(
               key: const ValueKey('settings-following'),
-              glyph: AppGlyph.people,
+              glyph: AppGlyph.follow,
               title: copy(ne: 'अनुसरण', en: 'Following'),
               onTap: () => open(FollowManagerScreen(apiService: api)),
             ),
