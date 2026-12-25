@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { JwtService } from '@nestjs/jwt';
 import * as request from 'supertest';
 import * as fs from 'fs';
@@ -80,7 +81,9 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     tempStorage = fs.mkdtempSync(path.join(os.tmpdir(), 'culture-'));
     process.env.STORAGE_PATH = tempStorage;
     module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = module.createNestApplication();
+    const express = module.createNestApplication<NestExpressApplication>();
+    express.useBodyParser('json', { limit: '16mb' }); // as in main.ts
+    app = express;
     await app.init();
     db = module.get(DatabaseService);
     await assertDatabaseIsolation(db, iso.dbName);
@@ -380,6 +383,11 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     expect(slugs).toHaveLength(added.articles);
     expect(added.needPicture[0]).toEqual({ slug: 'learn-what-is-gotra', title: 'What is a gotra?' });
     const [one, edited, published] = slugs;
+    // The photos that come with the portal pass the same scan and inspection as any other upload.
+    for (const slug of slugs) {
+      const dataBase64 = fs.readFileSync(path.resolve(__dirname, `../../../apps/admin/public/prepared-articles/${slug}.jpg`)).toString('base64');
+      await post('central', '/pictures', { clientUploadId: randomUUID(), mimeType: 'image/jpeg', dataBase64 }).expect(201);
+    }
 
     await attach('writer', one, await picture('writer')).expect(403);
     // Another admin's name on the draft would leave neither of the two to check it.
