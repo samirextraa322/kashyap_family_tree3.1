@@ -25,7 +25,7 @@ class CanConfirm {
 /// sends these to the member who asked and to nobody else.
 class WaitingAddition {
   const WaitingAddition._(this.id, this.type, this.personId, this.waitsForId,
-      this._names, this.deceased, this.waitingFor, this.canConfirm);
+      this._names, this.deceased, this.waitingFor, this.canConfirm, this.gender);
 
   static WaitingAddition? parse(Object? raw) {
     if (raw is! Map || raw['id'] is! String || raw['type'] is! String) {
@@ -44,7 +44,8 @@ class WaitingAddition {
             for (final person in people)
               if (person is Map && person['personId'] is String)
                 CanConfirm(person['personId'] as String, person['name']),
-        ]);
+        ],
+        '${raw['gender']}');
   }
 
   final String id;
@@ -56,6 +57,9 @@ class WaitingAddition {
   final String? personId, waitsForId;
   final Object? _names;
   final bool deceased;
+
+  /// `MALE`, `FEMALE` or neither, as it was said.
+  final String gender;
 
   /// `RELATIVE`, `ADMIN`, or `FIRST` while the one below them still waits.
   final String waitingFor;

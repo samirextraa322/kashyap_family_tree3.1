@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/add_relative.dart';
 import '../../widgets/family_code.dart';
 import '../../widgets/look/app_icon.dart';
+import '../add_close_family_screen.dart';
 import '../link_request_create_screen.dart';
 import '../link_requests_screen.dart';
 import 'ask_to_be_added_screen.dart';
@@ -163,6 +164,23 @@ class _FamilyStepState extends State<FamilyStep> {
                       ),
                 ),
                 const SizedBox(height: 28),
+                // Already in the tree: everybody close can go on one page.
+                if (widget.canAddChild) ...[
+                  FilledButton.icon(
+                    key: const Key('family-step-close'),
+                    style: FilledButton.styleFrom(minimumSize: size),
+                    onPressed: _opening
+                        ? null
+                        : () => openAddCloseFamily(context, widget.api),
+                    icon: const Icon(Icons.groups_outlined),
+                    label: Text(
+                        copy(
+                            ne: 'मेरो नजिकको परिवार थप्नुहोस्',
+                            en: 'Add my close family'),
+                        textAlign: TextAlign.center),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (!widget.canAddChild) ...[
                   FamilyCodeBox(
                       api: widget.api,
@@ -206,10 +224,10 @@ class _FamilyStepState extends State<FamilyStep> {
                 FilledButton.icon(
                   key: const Key('family-step-parent'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: !widget.canAddChild && widget.onFind != null
+                    backgroundColor: widget.canAddChild || widget.onFind != null
                         ? context.colors.stone
                         : AppTheme.sindoor,
-                    foregroundColor: !widget.canAddChild && widget.onFind != null
+                    foregroundColor: widget.canAddChild || widget.onFind != null
                         ? context.colors.text
                         : Colors.white,
                     minimumSize: size,

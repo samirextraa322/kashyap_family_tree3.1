@@ -17,12 +17,15 @@ import {
   ResubmitChangeRequestDto,
   ChangeRequestStatus,
   ConfirmAdditionsResultDto,
+  FamilyApprovalResultDto,
+  FamilySendingResultDto,
   MyWaitingAdditionDto,
   Role,
 } from '@kashyap/contracts';
 import { ChangeRequestsService } from './change-requests.service';
 import { FamilyAddService } from './family-add.service';
 import { WaitingAdditionsService } from './waiting-additions.service';
+import { FamilySendingService } from './family-sending.service';
 import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -37,6 +40,7 @@ export class ChangeRequestsController {
     private readonly storage: MediaStorageService,
     private readonly familyAdd: FamilyAddService,
     private readonly waiting: WaitingAdditionsService,
+    private readonly sending: FamilySendingService,
   ) {}
 
   @Post()
@@ -73,6 +77,19 @@ export class ChangeRequestsController {
   @Header('Cache-Control', 'private, no-store')
   async confirmMany(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown): Promise<ConfirmAdditionsResultDto> {
     return this.waiting.confirmMany(user.id, body);
+  }
+
+  /** "Add my close family": up to twelve additions in one sending, each checked like a single one. */
+  @Post('family-sending')
+  @Header('Cache-Control', 'private, no-store')
+  async familySending(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown): Promise<FamilySendingResultDto> {
+    return this.sending.send(user.id, body);
+  }
+
+  @Post('family-sending/approve')
+  @Roles(Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER, Role.SUPER_ADMIN)
+  async approveFamily(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown): Promise<FamilyApprovalResultDto> {
+    return this.sending.approveAll(user, body);
   }
 
   @Post('my-birth-date')

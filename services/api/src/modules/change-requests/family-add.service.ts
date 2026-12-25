@@ -98,9 +98,14 @@ export class FamilyAddService {
     private readonly links: LinkService,
   ) {}
 
+  /** One member's additions are taken one at a time. */
+  async lockRequester(client: PoolClient, requesterUserId: string): Promise<void> {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('family-add:' || $1))", [requesterUserId]);
+  }
+
   /** Held while a submit counts and inserts, so two at once cannot pass the limit. */
   async assertUnderLimit(client: PoolClient, requesterUserId: string): Promise<void> {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('family-add:' || $1))", [requesterUserId]);
+    await this.lockRequester(client, requesterUserId);
     const open = await client.query(
       `SELECT count(*)::int AS n FROM genealogy_change_requests
         WHERE requester_user_id = $1 AND request_type LIKE 'ADD%'
@@ -120,25 +125,33 @@ export class FamilyAddService {
     client: PoolClient, requesterUserId: string, type: string, targetPersonId: string | undefined, changes: Record<string, unknown>,
     waitsForId?: string,
   ): Promise<void> {
-    const name = (key: string) => String(changes[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-    const wanted = [name('primaryNameNepali'), name('primaryNameEnglish')];
-    if (!wanted.some(Boolean)) return;
-    const waiting = await client.query(
-      `SELECT proposed_changes FROM genealogy_change_requests
-        WHERE requester_user_id = $1 AND request_type = $2
-          AND ((target_person_id = $3 AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED'))
-            OR (waits_for_id = $4 AND status = 'ON_HOLD'))`,
-      [requesterUserId, type, targetPersonId ?? null, waitsForId ?? null],
-    );
-    const same = waiting.rows.some(({ proposed_changes: old }) =>
-      ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
-        String(old?.[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wanted[index]));
-    if (same) {
+    if (await this.findWaiting(client, requesterUserId, type, targetPersonId, changes, waitsForId)) {
       throw new ConflictException({
         errorCode: 'ADDITION_ALREADY_WAITING',
         message: 'You already asked to add this person. It is waiting to be confirmed.',
       });
     }
+  }
+
+  /** The member's own undecided request for the same new name in the same place, if there is one. */
+  async findWaiting(
+    client: PoolClient, requesterUserId: string, type: string, targetPersonId: string | undefined, changes: Record<string, unknown>,
+    waitsForId?: string,
+  ): Promise<string | null> {
+    const name = (key: string) => String(changes[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const wanted = [name('primaryNameNepali'), name('primaryNameEnglish')];
+    if (!wanted.some(Boolean)) return null;
+    const waiting = await client.query(
+      `SELECT id, proposed_changes FROM genealogy_change_requests
+        WHERE requester_user_id = $1 AND request_type = $2
+          AND ((target_person_id = $3 AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED'))
+            OR (waits_for_id = $4 AND status = 'ON_HOLD'))`,
+      [requesterUserId, type, targetPersonId ?? null, waitsForId ?? null],
+    );
+    const same = waiting.rows.find(({ proposed_changes: old }) =>
+      ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
+        String(old?.[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wanted[index]));
+    return same?.id ?? null;
   }
 
   /**
@@ -153,11 +166,7 @@ export class FamilyAddService {
       return (await this.onlyBirthDateMissing(client, proposal)) ? { ...admin, reason: BIRTH_DATE_MISSING } : admin;
     }
     if (!(await this.requesterMayPropose(client, requester, proposal.targetPersonId!))) return admin;
-    const similar = await this.similarPeople(client, proposal);
-    let visibleSimilar = false;
-    for (const id of similar) {
-      if (await this.links.canSeePerson(client, proposal.requesterUserId, id)) visibleSimilar = true;
-    }
+    const visibleSimilar = (await this.visibleSimilar(client, proposal)).length > 0;
     if (visibleSimilar || !(await this.allowedInTree(client, proposal))) {
       await client.query("UPDATE genealogy_change_requests SET relative_state = 'ADMIN' WHERE id = $1", [proposal.id]);
       return { confirmation: 'ADMIN', similarPersonExists: visibleSimilar };
@@ -188,6 +197,15 @@ export class FamilyAddService {
       client,
     );
     return { confirmation: 'RELATIVE', similarPersonExists: false };
+  }
+
+  /** People who look like the one proposed, only those this requester may see. */
+  async visibleSimilar(client: PoolClient, proposal: Proposal): Promise<string[]> {
+    const seen: string[] = [];
+    for (const id of await this.similarPeople(client, proposal)) {
+      if (await this.links.canSeePerson(client, proposal.requesterUserId, id)) seen.push(id);
+    }
+    return seen;
   }
 
   /**
@@ -743,7 +761,12 @@ export class FamilyAddService {
       .filter((id) => id !== p.targetPersonId);
   }
 
-  private async names(client: Query, personId: string): Promise<{ ne?: string; en?: string }> {
+  /** The single-addition visibility rule, for a person named by a family sending. */
+  canSee(client: PoolClient, userId: string, personId: string): Promise<boolean> {
+    return this.links.canSeePerson(client, userId, personId);
+  }
+
+  async names(client: Query, personId: string): Promise<{ ne?: string; en?: string }> {
     const rows = (await client.query(
       'SELECT language, full_name FROM person_names WHERE person_id = $1 AND is_primary = TRUE', [personId],
     )).rows;

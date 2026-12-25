@@ -25,6 +25,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/invite_relative.dart';
+import 'add_close_family_screen.dart';
 import '../services/relative_invitations.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/nepal_day.dart';
@@ -1531,6 +1532,21 @@ class _HomeDashboardState extends State<HomeDashboard>
                 : copy(
                     ne: 'वंशावलीमा जोडिएपछि तपाईंका आफन्त यहाँ देखिनेछन्।',
                     en: 'Your relatives appear here once you join the tree.')),
+      if (people.isEmpty && !_checkingFamily && linked && _familyKnown) ...[
+        FilledButton(
+            key: const ValueKey('home-add-close-family'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: () async {
+              await openAddCloseFamily(context, widget.api);
+              if (mounted) await _loadProfile();
+            },
+            child: Text(
+                copy(
+                    ne: 'मेरो नजिकको परिवार थप्नुहोस्',
+                    en: 'Add my close family'),
+                textAlign: TextAlign.center)),
+        const SizedBox(height: 16),
+      ],
       if (people.isNotEmpty || linked)
         // No fixed height: long names and large text make the row taller.
         // The faces run to the edges of the screen.

@@ -28,6 +28,8 @@ import {
   ClaimDisputeDetailDto,
   ResolveClaimDisputeDto,
   ChangeRequestDetailDto,
+  FamilyApprovalDto,
+  FamilyApprovalResultDto,
   CalendarEventDetailDto,
   UpdateProfileDto,
   PrivacySettingsDto,
@@ -576,6 +578,18 @@ export class ApiClient {
     });
     const data = await res.json();
     if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || data.messageNepali || 'Change request review failed');
+    return data;
+  }
+
+  static async approveFamilySending(token: string, dto: FamilyApprovalDto): Promise<FamilyApprovalResultDto> {
+    const res = await apiFetch(`${API_BASE}/change-requests/family-sending/approve`, {
+      method: 'POST',
+      headers: this.getHeaders(token),
+      credentials: 'include',
+      body: JSON.stringify(dto),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new ApiError(res.status, data.errorCode, data.message || 'Approval failed');
     return data;
   }
 

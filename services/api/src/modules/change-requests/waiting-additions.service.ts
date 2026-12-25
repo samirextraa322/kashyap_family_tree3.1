@@ -57,28 +57,7 @@ export class WaitingAdditionsService {
         if (clientRequestId) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clientRequestId]);
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
-        await this.familyAdd.assertUnderLimit(client, userId);
-        const first = await this.lockChain(client, firstId, userId);
-        await this.familyAdd.assertNotWaiting(client, userId, dto.type, undefined, changes, first.id);
-        const row = (await client.query<ChangeRequestRecord>(
-          `INSERT INTO genealogy_change_requests (
-             requester_user_id, request_type, status, base_version, version, proposed_changes, reason, resubmission_count, waits_for_id, client_request_id
-           ) VALUES ($1, $2, 'ON_HOLD', 0, 1, $3, $4, 0, $5, $6) RETURNING *`,
-          [userId, dto.type, JSON.stringify(changes), dto.reason, first.id, clientRequestId],
-        )).rows[0];
-        await client.query(
-          `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-           VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'ON_HOLD', $2, 'Waits for another addition by the same member')`,
-          [row.id, userId],
-        );
-        await this.audit.recordAuditIntent(
-          {
-            action: 'FAMILY_ADD_ON_HOLD', entityType: 'CHANGE_REQUEST', entityId: row.id, actorId: userId, actorRole: 'MEMBER',
-            oldValue: null, newValue: { type: dto.type, waitsFor: first.id },
-          },
-          client,
-        );
-        return row;
+        return this.addOntoInside(client, userId, dto, changes, { firstId, clientRequestId });
       });
     } catch (error: unknown) {
       if (clientRequestId && (error as { code?: string })?.code === '23505') {
@@ -87,6 +66,39 @@ export class WaitingAdditionsService {
       }
       throw error;
     }
+  }
+
+  /** The part of addOnto that stores it, in the caller's transaction, after the shape checks. */
+  async addOntoInside(
+    client: PoolClient,
+    userId: string,
+    dto: SubmitChangeRequestDto,
+    changes: Record<string, unknown>,
+    options: { firstId: string; clientRequestId: string | null; familySendingId?: string },
+  ): Promise<ChangeRequestRecord> {
+    const { firstId, clientRequestId } = options;
+    await this.familyAdd.assertUnderLimit(client, userId);
+    const first = await this.lockChain(client, firstId, userId);
+    await this.familyAdd.assertNotWaiting(client, userId, dto.type, undefined, changes, first.id);
+    const row = (await client.query<ChangeRequestRecord>(
+      `INSERT INTO genealogy_change_requests (
+         requester_user_id, request_type, status, base_version, version, proposed_changes, reason, resubmission_count, waits_for_id, client_request_id, family_sending_id
+       ) VALUES ($1, $2, 'ON_HOLD', 0, 1, $3, $4, 0, $5, $6, $7) RETURNING *`,
+      [userId, dto.type, JSON.stringify(changes), dto.reason, first.id, clientRequestId, options.familySendingId ?? null],
+    )).rows[0];
+    await client.query(
+      `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+       VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'ON_HOLD', $2, 'Waits for another addition by the same member')`,
+      [row.id, userId],
+    );
+    await this.audit.recordAuditIntent(
+      {
+        action: 'FAMILY_ADD_ON_HOLD', entityType: 'CHANGE_REQUEST', entityId: row.id, actorId: userId, actorRole: 'MEMBER',
+        oldValue: null, newValue: { type: dto.type, waitsFor: first.id },
+      },
+      client,
+    );
+    return row;
   }
 
   /**

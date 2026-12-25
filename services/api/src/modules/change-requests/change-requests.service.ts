@@ -63,6 +63,7 @@ export interface ChangeRequestRecord {
   relative_expires_at?: string | null;
   waits_for_id?: string | null;
   closed_because?: AdditionClosedBecause | null;
+  family_sending_id?: string | null;
   resubmission_count: number;
   review_notes?: string | null;
   reviewed_by?: string | null;
@@ -148,127 +149,7 @@ export class ChangeRequestsService {
         if (clientRequestId) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clientRequestId]);
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
-        // A hidden person is answered exactly like a person who does not exist, before anything else is checked.
-        if (dto.targetPersonId && !(await this.linkService.canSeePerson(client, requesterUserId, dto.targetPersonId))) {
-          throw new NotFoundException({
-            errorCode: ErrorCode.PERSON_NOT_FOUND,
-            message: `Target person record not found: ${dto.targetPersonId}`,
-          });
-        }
-        if (isAddRelativeType(dto.type)) {
-          const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
-          if (!account.rows[0]?.person_id) {
-            throw new ForbiddenException({
-              errorCode: 'REQUESTER_NOT_LINKED',
-              message: 'Join the family tree before adding a relative',
-            });
-          }
-          await this.familyAdd.assertUnderLimit(client, requesterUserId);
-          await this.familyAdd.assertNotWaiting(client, requesterUserId, dto.type, dto.targetPersonId, changes);
-        }
-        await this.validateEvidenceAssets(client, requesterUserId, dto.evidenceAssetIds);
-        if (memorialPayload) {
-          if (dto.targetPersonId) {
-            const target = await assertPersonCanTakeMemorial(client, dto.targetPersonId);
-            assertMemorialDatesAgainstPerson(memorialPayload, target);
-            // One memorial proposal at a time per Person (serialised so two submits cannot both pass).
-            await client.query("SELECT pg_advisory_xact_lock(hashtext('memorial-submit:' || $1))", [dto.targetPersonId]);
-            const pending = await client.query(
-              "SELECT 1 FROM genealogy_change_requests WHERE target_person_id = $1 AND request_type = 'MEMORIAL' AND status = 'PENDING' LIMIT 1",
-              [dto.targetPersonId],
-            );
-            if (pending.rows.length > 0) {
-              throw new ConflictException({ errorCode: 'MEMORIAL_ALREADY_PENDING', message: 'A memorial proposal for this person is already awaiting review' });
-            }
-          } else {
-            await this.assertNoLikelyDuplicate(client, memorialPayload);
-          }
-        }
-        let baseVersion = 0;
-        let snapshot: any = null;
-        let branchId = memorialPayload?.newPerson?.branchId || dto.branchId || null;
-
-        if (dto.targetPersonId) {
-          const personRes = await client.query('SELECT * FROM persons WHERE id = $1', [dto.targetPersonId]);
-          const person = personRes.rows[0];
-          if (!person) {
-            throw new NotFoundException({
-              errorCode: ErrorCode.PERSON_NOT_FOUND,
-              message: `Target person record not found: ${dto.targetPersonId}`,
-            });
-          }
-          baseVersion = person.version || 1;
-          branchId = person.branch_id || branchId;
-
-          snapshot = await personSnapshot(client, person);
-        }
-
-        const insertRes = await client.query<ChangeRequestRecord>(
-          `INSERT INTO genealogy_change_requests (
-            target_person_id, requester_user_id, request_type, status, base_version, version,
-            proposed_changes, current_snapshot, reason, resubmission_count, client_request_id
-          ) VALUES ($1, $2, $3, 'PENDING', $4, 1, $5, $6, $7, 0, $8) RETURNING *`,
-          [
-            dto.targetPersonId || null,
-            requesterUserId,
-            dto.type,
-            baseVersion,
-            JSON.stringify(memorialPayload ?? changes),
-            snapshot ? JSON.stringify(snapshot) : null,
-            dto.reason,
-            clientRequestId,
-          ],
-        );
-        const req = insertRes.rows[0];
-
-        if (dto.evidenceAssetIds && dto.evidenceAssetIds.length > 0) {
-          for (const assetId of dto.evidenceAssetIds) {
-            await client.query(
-              `INSERT INTO change_request_evidence_attachments (change_request_id, media_asset_id, document_type, description) VALUES ($1, $2, 'supporting_document', 'Supporting evidence')`,
-              [req.id, assetId],
-            );
-          }
-        }
-
-        await client.query(
-          `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-           VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'PENDING', $2, $3)`,
-          [req.id, requesterUserId, dto.reason],
-        );
-
-        await this.auditOutboxRepo.recordAuditIntent(
-          {
-            action: 'CHANGE_REQUEST_SUBMITTED',
-            entityType: 'CHANGE_REQUEST',
-            entityId: req.id,
-            actorId: requesterUserId,
-            actorRole: 'MEMBER',
-            oldValue: null,
-            newValue: {
-              requestId: req.id,
-              targetPersonId: req.target_person_id,
-              type: req.request_type || req.type,
-              baseVersion,
-            },
-          },
-          client,
-        );
-
-        const detail = await this.mapToDetailDto(req, branchId);
-        if (!isAddRelativeType(dto.type)) return detail;
-        const route = await this.familyAdd.route(client, {
-          id: req.id,
-          type: dto.type,
-          requesterUserId,
-          targetPersonId: dto.targetPersonId ?? null,
-          changes,
-        });
-        return {
-          ...detail,
-          confirmation: route.confirmation,
-          ...(route.reason ? { confirmationReason: route.reason } : {}),
-          ...(route.similarPersonExists ? { similarPersonExists: true } : {}),
-        };
+        return this.submitInside(client, requesterUserId, dto, changes, { memorialPayload, clientRequestId });
       });
     } catch (error: unknown) {
       if (clientRequestId && (error as { code?: string })?.code === '23505') {
@@ -277,6 +158,153 @@ export class ChangeRequestsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * One addition or correction, checked and stored in the caller's transaction. A single request and each
+   * person of a family sending go through here, so neither has checks the other lacks.
+   */
+  async submitInside(
+    client: PoolClient,
+    requesterUserId: string,
+    dto: SubmitChangeRequestDto,
+    changes: Record<string, unknown>,
+    options: {
+      memorialPayload?: ReturnType<typeof validateMemorialPayload> | null;
+      clientRequestId: string | null;
+      familySendingId?: string;
+    },
+  ): Promise<ChangeRequestDetailDto> {
+    const { memorialPayload = null, clientRequestId } = options;
+    // A hidden person is answered exactly like a person who does not exist, before anything else is checked.
+    if (dto.targetPersonId && !(await this.linkService.canSeePerson(client, requesterUserId, dto.targetPersonId))) {
+      throw new NotFoundException({
+        errorCode: ErrorCode.PERSON_NOT_FOUND,
+        message: `Target person record not found: ${dto.targetPersonId}`,
+      });
+    }
+    // The same for the relative a request names: nobody can link, or feel out, a person they may not see.
+    for (const key of ['childPersonId', 'parentPersonId', 'parentId', 'spousePersonId', 'spouseId']) {
+      const named = changes[key];
+      if (typeof named === 'string' && named && !(await this.linkService.canSeePerson(client, requesterUserId, named))) {
+        throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'That person was not found' });
+      }
+    }
+    if (isAddRelativeType(dto.type)) {
+      const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
+      if (!account.rows[0]?.person_id) {
+        throw new ForbiddenException({
+          errorCode: 'REQUESTER_NOT_LINKED',
+          message: 'Join the family tree before adding a relative',
+        });
+      }
+      await this.familyAdd.assertUnderLimit(client, requesterUserId);
+      await this.familyAdd.assertNotWaiting(client, requesterUserId, dto.type, dto.targetPersonId, changes);
+    }
+    await this.validateEvidenceAssets(client, requesterUserId, dto.evidenceAssetIds);
+    if (memorialPayload) {
+      if (dto.targetPersonId) {
+        const target = await assertPersonCanTakeMemorial(client, dto.targetPersonId);
+        assertMemorialDatesAgainstPerson(memorialPayload, target);
+        // One memorial proposal at a time per Person (serialised so two submits cannot both pass).
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('memorial-submit:' || $1))", [dto.targetPersonId]);
+        const pending = await client.query(
+          "SELECT 1 FROM genealogy_change_requests WHERE target_person_id = $1 AND request_type = 'MEMORIAL' AND status = 'PENDING' LIMIT 1",
+          [dto.targetPersonId],
+        );
+        if (pending.rows.length > 0) {
+          throw new ConflictException({ errorCode: 'MEMORIAL_ALREADY_PENDING', message: 'A memorial proposal for this person is already awaiting review' });
+        }
+      } else {
+        await this.assertNoLikelyDuplicate(client, memorialPayload);
+      }
+    }
+    let baseVersion = 0;
+    let snapshot: any = null;
+    let branchId = memorialPayload?.newPerson?.branchId || dto.branchId || null;
+
+    if (dto.targetPersonId) {
+      const personRes = await client.query('SELECT * FROM persons WHERE id = $1', [dto.targetPersonId]);
+      const person = personRes.rows[0];
+      if (!person) {
+        throw new NotFoundException({
+          errorCode: ErrorCode.PERSON_NOT_FOUND,
+          message: `Target person record not found: ${dto.targetPersonId}`,
+        });
+      }
+      baseVersion = person.version || 1;
+      branchId = person.branch_id || branchId;
+
+      snapshot = await personSnapshot(client, person);
+    }
+
+    const insertRes = await client.query<ChangeRequestRecord>(
+      `INSERT INTO genealogy_change_requests (
+        target_person_id, requester_user_id, request_type, status, base_version, version,
+        proposed_changes, current_snapshot, reason, resubmission_count, client_request_id, family_sending_id
+      ) VALUES ($1, $2, $3, 'PENDING', $4, 1, $5, $6, $7, 0, $8, $9) RETURNING *`,
+      [
+        dto.targetPersonId || null,
+        requesterUserId,
+        dto.type,
+        baseVersion,
+        JSON.stringify(memorialPayload ?? changes),
+        snapshot ? JSON.stringify(snapshot) : null,
+        dto.reason,
+        clientRequestId,
+        options.familySendingId ?? null,
+      ],
+    );
+    const req = insertRes.rows[0];
+
+    if (dto.evidenceAssetIds && dto.evidenceAssetIds.length > 0) {
+      for (const assetId of dto.evidenceAssetIds) {
+        await client.query(
+          `INSERT INTO change_request_evidence_attachments (change_request_id, media_asset_id, document_type, description) VALUES ($1, $2, 'supporting_document', 'Supporting evidence')`,
+          [req.id, assetId],
+        );
+      }
+    }
+
+    await client.query(
+      `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+       VALUES ('CHANGE_REQUEST', $1, 'SUBMITTED', 'PENDING', $2, $3)`,
+      [req.id, requesterUserId, dto.reason],
+    );
+
+    await this.auditOutboxRepo.recordAuditIntent(
+      {
+        action: 'CHANGE_REQUEST_SUBMITTED',
+        entityType: 'CHANGE_REQUEST',
+        entityId: req.id,
+        actorId: requesterUserId,
+        actorRole: 'MEMBER',
+        oldValue: null,
+        newValue: {
+          requestId: req.id,
+          targetPersonId: req.target_person_id,
+          type: req.request_type || req.type,
+          baseVersion,
+        },
+      },
+      client,
+    );
+
+    const detail = await this.mapToDetailDto(req, branchId);
+    if (!isAddRelativeType(dto.type)) return detail;
+    const route = await this.familyAdd.route(client, {
+      id: req.id,
+      type: dto.type,
+      requesterUserId,
+      targetPersonId: dto.targetPersonId ?? null,
+      changes,
+    });
+    return {
+      ...detail,
+      confirmation: route.confirmation,
+      ...(route.reason ? { confirmationReason: route.reason } : {}),
+      ...(route.similarPersonExists ? { similarPersonExists: true } : {}),
+    };
   }
 
   /** LIFE-03: search first. A likely duplicate in the tree blocks a new-person memorial unless the submitter confirms. */
@@ -582,7 +610,23 @@ export class ChangeRequestsService {
     reviewer: AuthenticatedUser,
     dto: ReviewChangeRequestDto,
   ): Promise<ChangeRequestDetailDto> {
-    const outcome = await this.db.transaction(async (client) => {
+    const outcome = await this.db.transaction((client) => this.reviewInside(client, id, reviewer, dto));
+
+    if (outcome.status === 'CONFLICT_DETECTED') {
+      throw new ConflictException({
+        errorCode: ErrorCode.STALE_UPDATE_DETECTED,
+        message: 'Stale update detected: target person was modified after this request was created.',
+        baseVersion: outcome.baseVersion,
+        currentVersion: outcome.currentVersion,
+        refreshedDiff: outcome.refreshedDiff,
+      });
+    }
+
+    return this.mapToDetailDto(outcome.gcr!, undefined, true);
+  }
+
+  /** One decision with all its checks, in the caller's transaction. "Approve all" runs it for each request. */
+  async reviewInside(client: PoolClient, id: string, reviewer: AuthenticatedUser, dto: ReviewChangeRequestDto) {
       // 1. Lineage graph advisory lock
       await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
 
@@ -976,19 +1020,6 @@ export class ChangeRequestsService {
       if (isAddRelativeType(requestType)) await this.familyAdd.releaseWaiting(client, gcr, addedId, reviewer.id);
 
       return { status: 'APPROVED', gcr: updated };
-    });
-
-    if (outcome.status === 'CONFLICT_DETECTED') {
-      throw new ConflictException({
-        errorCode: ErrorCode.STALE_UPDATE_DETECTED,
-        message: 'Stale update detected: target person was modified after this request was created.',
-        baseVersion: outcome.baseVersion,
-        currentVersion: outcome.currentVersion,
-        refreshedDiff: outcome.refreshedDiff,
-      });
-    }
-
-    return this.mapToDetailDto(outcome.gcr, undefined, true);
   }
 
   async getRequestById(id: string, actor?: AuthenticatedUser): Promise<ChangeRequestDetailDto> {
@@ -1246,6 +1277,7 @@ export class ChangeRequestsService {
         ? { confirmation: 'FIRST' as const, waitsForRequestId: req.waits_for_id }
         : {}),
       ...(req.closed_because ? { closedBecause: req.closed_because } : {}),
+      ...(req.family_sending_id ? { familySendingId: req.family_sending_id } : {}),
       ...(!includeReviewSnapshot && req.status === ChangeRequestStatus.PENDING && req.relative_state
         ? {
             confirmation: req.relative_state === 'OPEN' && new Date(req.relative_expires_at!) > new Date()
