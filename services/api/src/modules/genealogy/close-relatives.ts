@@ -44,9 +44,11 @@ export async function closeRelationTo(runner: Runner, personId: string, otherId:
   return (await closeRelatives(runner, personId, otherId))[0]?.relation ?? null;
 }
 
-/** Quiet: one line in the app for the other parents, children and spouse of someone who joined. No phone notification. */
+/** Quiet: one line in the app for the other parents, children, spouse, brothers and sisters of someone who joined. No phone notification. */
 export async function tellCloseFamily(tx: Runner, outboxId: string, personId: string, except: readonly string[]): Promise<void> {
-  const near = (await closeRelatives(tx, personId)).filter((relative) => relative.relation !== 'SIBLING').map((relative) => relative.personId);
+  // Someone who keeps their page to themselves is not announced to their brothers and sisters.
+  const hidden = (await tx.query<{ profile_visibility: string }>('SELECT profile_visibility FROM persons WHERE id = $1', [personId])).rows[0]?.profile_visibility === 'PRIVATE';
+  const near = (await closeRelatives(tx, personId)).filter((relative) => !hidden || relative.relation !== 'SIBLING').map((relative) => relative.personId);
   await tx.query(
     `INSERT INTO notification_inbox (outbox_id, recipient_user_id, category, action, message, destination)
      SELECT $1, u.id, 'WORKFLOW', 'RELATIVE_JOINED', $4, '/link-requests'

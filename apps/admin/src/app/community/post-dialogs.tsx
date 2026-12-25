@@ -26,6 +26,9 @@ export interface Sharing {
   contactVisibility: string;
   contactConsent: boolean;
 }
+/** A change waits for a check unless the server says it does not. */
+export const changesAreReviewed = (post: CommunityPost) => post.changesAreReviewed !== false;
+
 export interface CommunityPost {
   authorName?: string;
   author?: { name?: string; displayName?: string; primaryNameEnglish?: string };
@@ -45,6 +48,10 @@ export interface CommunityPost {
   createdAt: string;
   likesCount: number;
   isLiked: boolean;
+  /** Told to the author and to those who review the post. */
+  audience?: 'RELATIVES' | 'EVERYONE';
+  /** Told to the author: false when a change is shown at once. */
+  changesAreReviewed?: boolean;
   commentsCount: number;
   canModerate: boolean;
   canDelete: boolean;
@@ -148,7 +155,7 @@ export function CommunitySharingDialog({
             void runAction(async () => {
               await ApiClient.community(`/posts/${post.id}/sharing`, accessToken, 'PUT', {
                 version: post.version,
-                reason: sharingReason,
+                ...(changesAreReviewed(post) ? { reason: sharingReason } : {}),
                 locality: district.trim() || municipality.trim() ? { district, municipality } : null,
                 localityVisibility: shareLocality ? 'VERIFIED_COMMUNITY' : 'PRIVATE',
                 contactVisibility: shareContact ? 'VERIFIED_COMMUNITY' : 'PRIVATE',
@@ -202,10 +209,10 @@ export function CommunitySharingDialog({
           <p className="text-xs text-slate-600">
             Location/contact sharing also requires the corresponding current profile address/contact
             setting to allow the verified community, an active account, and an established adult
-            profile. Numbers are never copied into revision history. Changes require independent
-            review.
+            profile. Numbers are never copied into revision history.
+            {changesAreReviewed(post) ? ' This change is checked before others see it.' : ''}
           </p>
-          <Field label="Sharing change reason" htmlFor="share-reason" required>
+          {changesAreReviewed(post) && <Field label="Sharing change reason" htmlFor="share-reason" required>
             <Textarea
               id="share-reason"
               aria-label="Sharing change reason"
@@ -215,7 +222,7 @@ export function CommunitySharingDialog({
               value={sharingReason}
               onChange={(e) => setSharingReason(e.target.value)}
             />
-          </Field>
+          </Field>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel sharing changes
@@ -224,9 +231,9 @@ export function CommunitySharingDialog({
               variant="primary"
               size="sm"
               type="submit"
-              disabled={busy || sharingReason.trim().length < 5}
+              disabled={busy || (changesAreReviewed(post) && sharingReason.trim().length < 5)}
             >
-              Save sharing for review
+              {changesAreReviewed(post) ? 'Save sharing for review' : 'Save sharing'}
             </Button>
           </div>
         </form>
@@ -269,7 +276,7 @@ export function CommunityMediaDialog({
       open={Boolean(post)}
       onClose={onClose}
       title="Add community image"
-      description="PNG, JPEG or WebP, up to 5 MB. Image changes require independent review. Feed downloads remove image metadata."
+      description={`PNG, JPEG or WebP, up to 5 MB. Feed downloads remove image metadata.${post && changesAreReviewed(post) ? ' This change is checked before others see it.' : ''}`}
       variant="dialog"
       size="md"
       isDirty={Boolean(image || imageReason.trim())}
@@ -297,7 +304,7 @@ export function CommunityMediaDialog({
                 });
                 body = {
                   version: post.version,
-                  reason: imageReason,
+                  ...(changesAreReviewed(post) ? { reason: imageReason } : {}),
                   clientUploadId: crypto.randomUUID(),
                   mimeType: image.type,
                   dataBase64,
@@ -322,7 +329,7 @@ export function CommunityMediaDialog({
             onChange={(e) => setImage(e.target.files?.[0] || null)}
             onClear={() => setImage(null)}
           />
-          <Field label="Image change reason" htmlFor="community-image-reason" required>
+          {changesAreReviewed(post) && <Field label="Image change reason" htmlFor="community-image-reason" required>
             <Textarea
               id="community-image-reason"
               aria-label="Image change reason"
@@ -333,7 +340,7 @@ export function CommunityMediaDialog({
               value={imageReason}
               onChange={(e) => setImageReason(e.target.value)}
             />
-          </Field>
+          </Field>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel image upload
@@ -342,9 +349,9 @@ export function CommunityMediaDialog({
               variant="primary"
               size="sm"
               type="submit"
-              disabled={busy || (!uploadBody && (!image || imageReason.trim().length < 5))}
+              disabled={busy || (!uploadBody && (!image || (changesAreReviewed(post) && imageReason.trim().length < 5)))}
             >
-              {uploadBody ? 'Retry image upload' : 'Submit image for review'}
+              {uploadBody ? 'Retry image upload' : changesAreReviewed(post) ? 'Submit image for review' : 'Add image'}
             </Button>
           </div>
         </form>
@@ -385,7 +392,7 @@ export function CommunityEditDialog({
       open={Boolean(post)}
       onClose={onClose}
       title="Edit post"
-      description="Changes require independent review before publication."
+      description={post && changesAreReviewed(post) ? 'This change is checked before others see it.' : undefined}
       variant="dialog"
       size="md"
       isDirty={Boolean(editReason.trim())}
@@ -401,7 +408,7 @@ export function CommunityEditDialog({
                 content: editContent,
                 category: post.category,
                 version: post.version,
-                reason: editReason,
+                ...(changesAreReviewed(post) ? { reason: editReason } : {}),
               });
               onSuccess();
             });
@@ -426,7 +433,7 @@ export function CommunityEditDialog({
               onChange={(e) => setEditContent(e.target.value)}
             />
           </Field>
-          <Field label="Edit reason" htmlFor="edit-post-reason" required>
+          {changesAreReviewed(post) && <Field label="Edit reason" htmlFor="edit-post-reason" required>
             <Textarea
               id="edit-post-reason"
               required
@@ -435,7 +442,7 @@ export function CommunityEditDialog({
               value={editReason}
               onChange={(e) => setEditReason(e.target.value)}
             />
-          </Field>
+          </Field>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
@@ -444,9 +451,9 @@ export function CommunityEditDialog({
               variant="primary"
               size="sm"
               type="submit"
-              disabled={busy || editReason.trim().length < 5}
+              disabled={busy || (changesAreReviewed(post) && editReason.trim().length < 5)}
             >
-              Save for review
+              {changesAreReviewed(post) ? 'Save for review' : 'Save'}
             </Button>
           </div>
         </form>

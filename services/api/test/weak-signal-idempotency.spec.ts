@@ -143,7 +143,7 @@ describe('WEAK-SIGNAL idempotency', () => {
 
     it('replays an existing comment when clientCommentId already exists', async () => {
       const db = makeDb((sql) => {
-        if (sql.includes('FROM community_posts WHERE id = $1')) return { rows: [publishedPost] };
+        if (sql.includes('FROM community_posts p WHERE p.id = $1')) return { rows: [publishedPost] };
         if (sql.includes('WHERE post_id=$1 AND author_user_id=$2 AND client_comment_id=$3')) {
           return { rows: [{ id: COMMENT_ID, content: 'Namaste' }] };
         }

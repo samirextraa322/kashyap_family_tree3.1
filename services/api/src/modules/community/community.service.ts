@@ -14,6 +14,8 @@ import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { canSeeReactionCount, communityReactionConfig, storedReactionType } from '../../platform/config/community-reactions';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
+import { CommunityAnswersService } from './community-answers.service';
+import { hiddenForReporterSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
 
 const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'];
 /** COM-04: money or safety risk, so these are reviewed before publication even with auto-publish on. */
@@ -26,12 +28,43 @@ export class CommunityService {
   private readonly privacy=new PrivacyEngineService();
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository, @Optional() private readonly cohorts?: CapabilityCohortService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig, @Optional() private readonly photos?: PersonPhotoService,
-    @Optional() private readonly circles?: FamilyCirclesService) {}
+    @Optional() private readonly circles?: FamilyCirclesService, @Optional() private readonly answers?: CommunityAnswersService) {}
+
+  /** The reader with their family circles, read once per request. */
+  private async viewer(user: AuthenticatedUser, client?: PoolClient): Promise<ViewerContext> {
+    const base: ViewerContext = { userId: user.id, personId: user.personId, roles: user.roles, roleAssignments: user.roleAssignments, branchIds: user.branchIds, isVerifiedMember: true };
+    return this.circles ? this.circles.withCircles(base, client) : base;
+  }
+
+  /** Persons whose posts "for relatives" this reader is meant to see: the circles' own answer, nothing added. */
+  private nearPersons(viewer: ViewerContext): string[] {
+    return [...viewer.circles?.seen.keys() ?? []].filter(id => this.privacy.isNearRelative(viewer, id));
+  }
+
+  /** Why this member cannot post to their relatives, or null when they can. */
+  private async noRelatives(user: AuthenticatedUser, client?: PoolClient): Promise<NoRelativesReason | null> {
+    const page = (await this.db.query<{ profile_visibility: string }>(
+      `SELECT p.profile_visibility FROM user_accounts u JOIN persons p ON p.id=u.person_id AND p.claimed_user_id=u.id AND p.is_archived=FALSE WHERE u.id=$1`,
+      [user.id], client)).rows[0];
+    return !page ? 'NOT_IN_TREE' : page.profile_visibility === 'PRIVATE' ? 'PAGE_HIDDEN' : null;
+  }
+
+  async audienceChoice(user: AuthenticatedUser) {
+    member(user);
+    const reason = await this.noRelatives(user);
+    return { canChooseRelatives: !reason, ...(reason ? { reason } : {}) };
+  }
+
+  private async assertRelatives(user: AuthenticatedUser, client: PoolClient): Promise<void> {
+    const reason = await this.noRelatives(user, client);
+    if (reason) throw new ConflictException({ code: reason, message: reason === 'NOT_IN_TREE'
+      ? 'You are not on the family tree yet, so the app does not know who your relatives are'
+      : 'Your page is set to Only me, so your relatives could not see this post' });
+  }
 
   /** Whose name this member may read on a post or comment: the same family rule as everywhere else. */
-  private async sees(user: AuthenticatedUser, client?: PoolClient): Promise<SeesPerson> {
-    const base: ViewerContext = { userId: user.id, personId: user.personId, roles: user.roles, roleAssignments: user.roleAssignments, branchIds: user.branchIds, isVerifiedMember: true };
-    const viewer = this.circles ? await this.circles.withCircles(base, client) : base;
+  private async sees(user: AuthenticatedUser, client?: PoolClient, known?: ViewerContext): Promise<SeesPerson> {
+    const viewer = known ?? await this.viewer(user, client);
     return person => !this.privacy.isRecordVisible(person, viewer) ? false
       : this.privacy.isNearRelative(viewer, person.id) || this.privacy.isAuthorizedAdmin(viewer, person.branch_id) ? 'NEAR' : 'NAME';
   }
@@ -74,12 +107,32 @@ export class CommunityService {
     return row;
   }
 
-  async visiblePost(id: string, user: AuthenticatedUser, client?: PoolClient) {
+  /** Where this member moderates, as the lists and the audience rule ask it. */
+  private moderation(user: AuthenticatedUser) {
+    return { all: canModerate(user, undefined),
+      branches: user.roleAssignments.filter(a => canModerate({ ...user, roles: [a.role], roleAssignments: [a] }, a.branchId)).map(a => a.branchId).filter(Boolean) };
+  }
+
+  /**
+   * The one door to a single post; comments, hearts, photos, reports and changes all come through here.
+   * A post for relatives answers everybody outside exactly like a post that does not exist.
+   */
+  async visiblePost(id: string, user: AuthenticatedUser, client?: PoolClient, options: { reporterToo?: boolean } = {}) {
     member(user);
-    const result = await this.db.query('SELECT * FROM community_posts WHERE id = $1 AND deleted_at IS NULL' + (client ? ' FOR UPDATE' : ''), [uuid(id)], client);
+    const result = await this.db.query(`SELECT p.*, ${hiddenForReporterSql('p', '$2')} AS reported_by_me
+      FROM community_posts p WHERE p.id = $1 AND p.deleted_at IS NULL` + (client ? ' FOR UPDATE OF p' : ''), [uuid(id), user.id], client);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Post not found');
+    if (row.audience === 'RELATIVES') {
+      const { all, branches } = this.moderation(user);
+      const inside = await this.db.query(`SELECT 1 FROM community_posts p WHERE p.id=$1 AND ${inAudienceSql('p',
+        { me: '$2', near: '$3', moderatesAll: '$4::boolean', moderatedBranches: '$5' })}`,
+        [id, user.id, this.nearPersons(await this.viewer(user, client)), all, branches], client);
+      if (!inside.rows.length) throw new NotFoundException('Post not found');
+      if (row.branch_id && !globalAdmin(user) && !user.branchIds.includes(row.branch_id) && !canModerate(user, row.branch_id)) throw new NotFoundException('Post not found');
+    }
     branchAccess(user, row.branch_id);
+    if (row.reported_by_me && !options.reporterToo && row.author_user_id !== user.id && !canModerate(user, row.branch_id)) throw new NotFoundException('Post not found');
     if (row.status !== 'PUBLISHED' && row.author_user_id !== user.id && !canModerate(user, row.branch_id)) {
       throw new NotFoundException('Post not found');
     }
@@ -97,7 +150,7 @@ export class CommunityService {
   }
 
   /** Cursor/search-capable list: items plus an opaque nextCursor (null at the end). */
-  async feedPosts(user: AuthenticatedUser, options: { branchId?: string; queue?: boolean; page?: number; reels?: boolean; cursor?: string; category?: string; q?: string; limit?: string | number } = {}) {
+  async feedPosts(user: AuthenticatedUser, options: { branchId?: string; queue?: boolean; page?: number; reels?: boolean; cursor?: string; category?: string; q?: string; limit?: string | number; id?: string } = {}) {
     member(user);
     const reelsEnabled = this.cohorts ? await this.cohorts.communityReelsFor(user.id) : communityReelsEnabled();
     if (options.reels && !reelsEnabled) throw new NotFoundException('Reels unavailable');
@@ -109,9 +162,9 @@ export class CommunityService {
     const limit = feedLimit(options.limit);
     const cursor = options.cursor === undefined ? null : decodeCursor(options.cursor);
     const branches = user.branchIds;
-    const modBranches = user.roleAssignments.filter(a => canModerate({ ...user, roles: [a.role], roleAssignments: [a] }, a.branchId)).map(a => a.branchId).filter(Boolean);
-    const moderatorAll = canModerate(user, undefined);
+    const { all: moderatorAll, branches: modBranches } = this.moderation(user);
     if (options.queue && !moderatorAll && !modBranches.length) throw new ForbiddenException('Moderator authority required');
+    const viewer = await this.viewer(user);
     const result = await this.db.query(
       `SELECT p.*, u.phone_number AS author_phone,u.privacy_settings AS author_privacy,
          u.is_active AS author_active,u.is_suspended AS author_suspended,u.deleted_at AS author_deleted,
@@ -146,7 +199,10 @@ export class CommunityService {
        FROM community_posts p LEFT JOIN user_accounts u ON u.id=p.author_user_id LEFT JOIN persons person ON person.id=u.person_id WHERE p.deleted_at IS NULL
          AND ($2 OR p.branch_id IS NULL OR p.branch_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR p.branch_id = $4)
-         AND (CASE WHEN $5 THEN p.status = 'PENDING' AND ($6 OR p.branch_id = ANY($7::uuid[]))
+         AND ${inAudienceSql('p', { me: '$1', near: '$16', moderatesAll: '$6', moderatedBranches: '$7' })}
+         AND (p.author_user_id = $1 OR $6 OR p.branch_id = ANY($7::uuid[]) OR NOT ${hiddenForReporterSql('p', '$1')})
+         AND ($17::uuid IS NULL OR p.id = $17)
+         AND (CASE WHEN $5 THEN (p.status = 'PENDING' OR (p.status = 'PUBLISHED' AND EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN'))) AND ($6 OR p.branch_id = ANY($7::uuid[]))
               ELSE p.status = 'PUBLISHED' OR p.author_user_id = $1 OR ($6 OR p.branch_id = ANY($7::uuid[])) END)
          AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'p.author_user_id')})
          AND (CASE WHEN $9 THEN EXISTS (
@@ -169,12 +225,20 @@ export class CommunityService {
          AND ($13::timestamp IS NULL OR (p.created_at, p.id) < ($13::timestamp AT TIME ZONE 'UTC', $14::uuid))
        ORDER BY p.created_at DESC, p.id DESC LIMIT $15 OFFSET $8`,
       [user.id, globalAdmin(user) || moderatorAll, branches, options.branchId || null, !!options.queue, moderatorAll, modBranches, cursor ? 0 : (page - 1) * limit, !!options.reels, reelsEnabled,
-        options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1]);
+        options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1, this.nearPersons(viewer), options.id ?? null]);
     const rows = result.rows.slice(0, limit);
-    const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id, undefined, await this.sees(user));
+    const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id, undefined, await this.sees(user, undefined, viewer));
     const items = await this.withPhotos(rows.map(row => this.dto(row, user, names)), names, user);
     const last = rows[rows.length - 1];
     return { items, nextCursor: result.rows.length > limit && last ? encodeCursor({ ts: last.cursor_ts, id: last.id }) : null };
+  }
+
+  /** One post, for a notice that leads to it. */
+  async getPost(id: string, user: AuthenticatedUser) {
+    const post = await this.visiblePost(id, user);
+    const item = (await this.feedPosts(user, { id: post.id })).items[0];
+    if (!item) throw new NotFoundException('Post not found');
+    return item;
   }
 
   private dto(row: any, user: AuthenticatedUser, names: ReadonlyMap<string, MemberName>) {
@@ -201,12 +265,15 @@ export class CommunityService {
         ...(row.reel_info.durationSeconds == null ? {} : { durationSeconds: Number(row.reel_info.durationSeconds) }),
         ...(row.reel_info.errorCode ? { errorCode: row.reel_info.errorCode } : {}),
       },
+      audience: privileged ? row.audience : undefined,
+      // Told to the author, so the app only speaks of a review where one really happens.
+      changesAreReviewed: row.author_user_id === user.id ? row.status !== 'PUBLISHED' || !this.autoPublishes(row.category) || !!row.reel_info || !!row.escalated || (row.report_count ?? 0) > 0 : undefined,
       version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
       likesCount: row.reaction_count || 0, isLiked: !!row.is_liked, commentsCount: row.comment_count || 0,
       reportsCount: canModerate(user, row.branch_id) ? row.report_count || 0 : undefined,
       canViewReports: canModerate(user,row.branch_id) && row.author_user_id!==user.id,
       escalated: privileged ? !!row.escalated : undefined,
-      canEscalate: canModerate(user,row.branch_id) && row.author_user_id!==user.id && row.status==='PENDING' && !row.escalated,
+      canEscalate: canModerate(user,row.branch_id) && row.author_user_id!==user.id && (row.status==='PENDING' || row.report_count>0) && !row.escalated,
       canModerate: canModerate(user, row.branch_id) && row.author_user_id !== user.id && (!row.escalated || globalAdmin(user)),
       moderationOutcome: row.author_user_id === user.id || canModerate(user,row.branch_id) ? row.outcome : undefined,
       appealReason: row.author_user_id === user.id || canModerate(user,row.branch_id) ? row.appeal_reason : undefined,
@@ -217,7 +284,8 @@ export class CommunityService {
   }
 
   async createPost(user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId']);
+    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId', 'audience']);
+    const audience = postAudience(body.audience);
     const branchId = body.branchId ? uuid(body.branchId, 'branch') : null;
     branchAccess(user, branchId);
     const title = textField(body.title, 'Title', 180);
@@ -239,10 +307,11 @@ export class CommunityService {
       return await this.db.transaction(async client => {
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
-        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id)
-          VALUES ($1,$2,$3,$4,$5,'PENDING',$6) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId])).rows[0];
+        if (audience === 'RELATIVES') await this.assertRelatives(user, client);
+        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience)
+          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
-        await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
+        await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId, audience } }, client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);
         if (!this.autoPublishes(row.category)) return this.dto(row, user, names);
         // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
@@ -270,7 +339,7 @@ export class CommunityService {
     allowedFields(body, ['title','content','category','version','reason']);
     const title = textField(body.title, 'Title', 180);
     const content = textField(body.content, 'Content', 10000);
-    const reason = textField(body.reason, 'Edit reason', 1000, 5);
+    const reason = body.reason === undefined ? NO_REASON_GIVEN : textField(body.reason, 'Edit reason', 1000, 5);
     if (!Number.isSafeInteger(body.version) || body.version < 1) throw new BadRequestException('Invalid version');
     if (!['ANNOUNCEMENT','DISCUSSION','RITUAL','ACHIEVEMENT','MISSING_PERSON','PROPERTY_ROOM','ASSISTANCE','COMMUNITY_PROGRAM'].includes(body.category)) throw new BadRequestException('Invalid category');
     return this.db.transaction(async client => {
@@ -288,6 +357,26 @@ export class CommunityService {
       await this.audit.recordAuditIntent({action:'COMMUNITY_POST_EDITED',entityType:'community_post',entityId:id,actorId:user.id,
         oldValue:{version:post.version,status:post.status},newValue:{version:updated.version,status,reason,...(status==='PUBLISHED'?{automatic:true}:{})}},client);
       return this.dto(updated,user,names);
+    });
+  }
+
+  /**
+   * The author changes who a post is for. It counts from the next request, for photos too, because nothing about
+   * it is kept anywhere else. The words did not change, so neither the version nor the review state does.
+   */
+  async changeAudience(id: string, user: AuthenticatedUser, body: Record<string, unknown>) {
+    allowedFields(body, ['audience']);
+    if (body.audience === undefined) throw new BadRequestException({ code: 'INVALID_AUDIENCE', message: 'Choose who can see the post' });
+    const audience = postAudience(body.audience);
+    return this.db.transaction(async client => {
+      const post = await this.visiblePost(id, user, client);
+      if (post.author_user_id !== user.id) throw new ForbiddenException('Only the author may change who sees this post');
+      if (post.audience === audience) return { audience };
+      if (audience === 'RELATIVES') await this.assertRelatives(user, client);
+      await client.query('UPDATE community_posts SET audience=$2 WHERE id=$1', [id, audience]);
+      await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_AUDIENCE_CHANGED', entityType: 'community_post', entityId: id, actorId: user.id,
+        oldValue: { audience: post.audience }, newValue: { audience } }, client);
+      return { audience };
     });
   }
 
@@ -351,9 +440,12 @@ export class CommunityService {
       const post = await this.visiblePost(id, user, client);
       if (post.status !== 'PUBLISHED') throw new ConflictException('Only published posts accept reactions');
       const reactionType = communityReactionConfig().type;
-      if (liked) await client.query(
-        `INSERT INTO community_reactions(post_id,user_id,reaction_type) VALUES($1,$2,$3)
-         ON CONFLICT (post_id,user_id) DO UPDATE SET reaction_type=EXCLUDED.reaction_type`, [id, user.id, storedReactionType(reactionType)]);
+      if (liked) {
+        await client.query(
+          `INSERT INTO community_reactions(post_id,user_id,reaction_type) VALUES($1,$2,$3)
+           ON CONFLICT (post_id,user_id) DO UPDATE SET reaction_type=EXCLUDED.reaction_type`, [id, user.id, storedReactionType(reactionType)]);
+        await this.answers?.answered(post, user.id, 'HEART', client);
+      }
       else await client.query('DELETE FROM community_reactions WHERE post_id=$1 AND user_id=$2', [id, user.id]);
       const count = (await client.query('SELECT count(*)::int AS count FROM community_reactions WHERE post_id=$1', [id])).rows[0].count;
       return { likesCount: count, isLiked: liked, reactionType };
@@ -434,6 +526,7 @@ export class CommunityService {
           AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
         const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [id, user.id, parent, content, clientCommentId])).rows[0];
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
+        await this.answers?.answered(post, user.id, 'COMMENT', client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);
         return { ...row, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content };
       });
@@ -544,12 +637,18 @@ export class CommunityService {
   async report(id: string, user: AuthenticatedUser, reason: string) {
     reason = textField(reason, 'Reason', 1000, 5);
     return this.db.transaction(async client => {
-      const post=await this.visiblePost(id, user, client);
+      const post=await this.visiblePost(id, user, client, { reporterToo: true });
+      // Sent twice (a second tap, a slow line): the first one stands.
+      if (post.reported_by_me) return { success: true };
       await assertReportQuota(client, user.id);
       const inserted=await client.query(`INSERT INTO community_reports(post_id,reporter_user_id,reason,reported_version) VALUES($1,$2,$3,$4)
         ON CONFLICT(post_id,reporter_user_id) WHERE status='OPEN' DO NOTHING`, [id,user.id,reason,post.version]);
       if(!inserted.rowCount) return {success:true};
-      await client.query("UPDATE community_posts SET status='PENDING', version=version+1, updated_at=now() WHERE id=$1", [id]);
+      // One person's report hides the post for that person and puts it before an admin. Only reports by different
+      // people take it away from everybody; the post's row lock keeps two reports at once from both counting as first.
+      const reporters=(await client.query(`SELECT count(DISTINCT reporter_user_id)::int AS n FROM community_reports
+        WHERE post_id=$1 AND status='OPEN' AND reporter_user_id IS DISTINCT FROM $2`, [id,post.author_user_id])).rows[0].n;
+      if(post.status==='PUBLISHED'&&reporters>=REPORTS_THAT_HIDE) await client.query("UPDATE community_posts SET status='PENDING', version=version+1, updated_at=now() WHERE id=$1", [id]);
       await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_REPORTED', entityType: 'community_post', entityId: id, actorId: user.id }, client);
       return { success: true };
     });
@@ -577,7 +676,8 @@ export class CommunityService {
     return this.db.transaction(async client=>{
       const post=await this.visiblePost(id,user,client);
       if(!canModerate(user,post.branch_id)||post.author_user_id===user.id) throw new ForbiddenException('Independent scoped moderator authority required');
-      if(post.version!==body.version||post.status!=='PENDING') throw new ConflictException('Reload the pending post before escalating');
+      const reported=post.status==='PUBLISHED'&&(await client.query("SELECT 1 FROM community_reports WHERE post_id=$1 AND status='OPEN' LIMIT 1",[id])).rows.length>0;
+      if(post.version!==body.version||(post.status!=='PENDING'&&!reported)) throw new ConflictException('Reload the pending post before escalating');
       if((await client.query("SELECT sequence FROM community_escalations WHERE post_id=$1 AND status='OPEN'",[id])).rows.length) throw new ConflictException('Case already escalated');
       await client.query('INSERT INTO community_escalations(post_id,submitted_by,submitted_version,reason) VALUES($1,$2,$3,$4)',[id,user.id,post.version,reason]);
       await client.query('UPDATE community_posts SET version=version+1,updated_at=now() WHERE id=$1',[id]);

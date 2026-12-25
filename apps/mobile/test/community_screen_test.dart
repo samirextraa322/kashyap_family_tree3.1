@@ -400,7 +400,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0),'Kaski');await tester.enterText(find.byType(TextField).at(1),'Pokhara');
     await tester.tap(find.text('Share approximate locality with verified post readers'));await tester.pump();
     await tester.enterText(find.byType(TextField).at(2),'Share approximate locality');await tester.pump();
-    await tester.ensureVisible(find.text('Save sharing'));await tester.tap(find.text('Save sharing'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save sharing'));await tester.pumpAndSettle();await tester.tap(find.text('Save sharing'));await tester.pumpAndSettle();
     expect(submitted,{'version':5,'reason':'Share approximate locality','locality':{'district':'Kaski','municipality':'Pokhara'},'localityVisibility':'VERIFIED_COMMUNITY','contactVisibility':'PRIVATE','contactConsent':false});
     expect(submitted!.containsKey('phoneNumber'),isFalse);
     expect(find.text('Sent for review. It will appear once approved.'), findsOneWidget);
@@ -515,7 +515,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CommunityScreen(apiService: service)));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Create post')); await tester.pumpAndSettle();
-    expect(find.text('What would you like to share?'), findsOneWidget);
+    expect(find.text('Share with your family'), findsOneWidget);
     expect(find.byType(TextFormField), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     await tester.enterText(find.byType(TextFormField), text);

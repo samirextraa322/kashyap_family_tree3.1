@@ -10,6 +10,7 @@ import 'genealogy_api_service.dart';
 class CommunityPostMediaCache {
   CommunityPostMediaCache._(this._api) {
     _api.sessionChanges.addListener(_clear);
+    _api.droppedPostPhotos.listen(forget);
   }
 
   static final _caches = Expando<CommunityPostMediaCache>();
@@ -23,6 +24,7 @@ class CommunityPostMediaCache {
   final GenealogyApiService _api;
   final _photos = <String, Uint8List>{};
   final _pending = <String, Future<Uint8List?>>{};
+  final _dropped = <String, int>{};
   final _waiting = Queue<Completer<void>>();
   int _active = 0;
   int _epoch = 0;
@@ -30,6 +32,14 @@ class CommunityPostMediaCache {
 
   String _key(String postId, String assetId, String variant) =>
       '$postId $assetId $variant';
+
+  /// The viewer may no longer see this post: its photos leave the memory, also
+  /// one that is still on its way.
+  void forget(String postId) {
+    _dropped[postId] = (_dropped[postId] ?? 0) + 1;
+    _photos.removeWhere((key, _) => key.startsWith('$postId '));
+    _pending.removeWhere((key, _) => key.startsWith('$postId '));
+  }
 
   Uint8List? peek(String postId, String assetId, {String variant = 'display'}) {
     _followAccount();
@@ -64,11 +74,13 @@ class CommunityPostMediaCache {
     String owner,
     int epoch,
   ) async {
+    final drops = _dropped[postId];
+    bool stale() => epoch != _epoch || _dropped[postId] != drops;
     final diskKey = 'community:$postId:$assetId:$variant';
     if (variant == 'thumbnail') {
       try {
         final cached = await _api.photoDiskCache.get(diskKey);
-        if (epoch == _epoch && cached != null && cached.isNotEmpty) {
+        if (!stale() && cached != null && cached.isNotEmpty) {
           _photos[key] = cached;
           if (_photos.length > maxEntries) {
             _photos.remove(_photos.keys.first);
@@ -85,14 +97,14 @@ class CommunityPostMediaCache {
       await turn.future;
     }
     try {
-      if (epoch != _epoch) {
+      if (stale()) {
         return null;
       }
       final response = await _api.communityMedia(
         '/posts/${Uri.encodeComponent(postId)}/media/${Uri.encodeComponent(assetId)}?variant=${Uri.encodeQueryComponent(variant)}',
         owner,
       );
-      if (epoch != _epoch || response.statusCode != 200) {
+      if (stale() || response.statusCode != 200) {
         return null;
       }
       final Uint8List bytes = response.bodyBytes;
@@ -108,7 +120,7 @@ class CommunityPostMediaCache {
     } catch (error) {
       final status = failureStatus(error);
       if (status == 403 || status == 404) {
-        _photos.remove(key);
+        forget(postId);
         unawaited(_api.photoDiskCache.forget(postId));
       }
       return null;
@@ -118,7 +130,7 @@ class CommunityPostMediaCache {
       } else {
         _waiting.removeFirst().complete();
       }
-      if (epoch == _epoch) {
+      if (!stale()) {
         unawaited(_pending.remove(key));
       }
     }

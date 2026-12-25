@@ -34,6 +34,7 @@ import {
   CommunityReviewReportDialog,
   CommunitySharingDialog,
   type CasePage,
+  changesAreReviewed,
   type CommunityPost,
   type DecisionPage,
   type Media,
@@ -373,6 +374,9 @@ export default function CommunityPage() {
                           )}
                           <span>{formatDateTimeNepal(p.createdAt)}</span>
                           <Badge variant="neutral">{formatEnumLabel(p.category)}</Badge>
+                          {p.audience && (
+                            <span>{p.audience === 'RELATIVES' ? 'For relatives only' : 'For everyone in the app'}</span>
+                          )}
                         </div>
                       </div>
                       <Badge
@@ -480,7 +484,7 @@ export default function CommunityPage() {
                           </Button>
                         </>
                       )}
-                      {p.canModerate && p.moderationStatus === 'PENDING' && (
+                      {p.canModerate && (p.moderationStatus === 'PENDING' || (p.moderationStatus === 'PUBLISHED' && (p.reportsCount ?? 0) > 0)) && (
                         <Button
                           size="sm"
                           variant="primary"
@@ -626,14 +630,14 @@ export default function CommunityPage() {
                             variant="danger"
                             disabled={busy}
                             onClick={async () => {
-                              const reason = await ask({ title: 'Remove this image?', confirmLabel: 'Remove image', danger: true, reason: { label: 'Why remove it?', minLength: 5 } });
+                              const reason = await ask({ title: 'Remove this image?', confirmLabel: 'Remove image', danger: true, ...(changesAreReviewed(p) ? { reason: { label: 'Why remove it?', minLength: 5 } } : {}) });
                               if (reason !== null) {
                                 void action(async () => {
                                   await ApiClient.community(
                                     `/posts/${p.id}/media`,
                                     accessToken,
                                     'DELETE',
-                                    { version: p.version, reason },
+                                    { version: p.version, ...(reason ? { reason } : {}) },
                                   );
                                 });
                               }
@@ -968,8 +972,8 @@ export default function CommunityPage() {
         setSharingReason={setSharingReason}
         onClose={() => setSharingPost(null)}
         onSuccess={() => {
+          setNotice(sharingPost && !changesAreReviewed(sharingPost) ? 'Sharing changes saved.' : 'Sharing changes sent for review.');
           setSharingPost(null);
-          setNotice('Sharing changes submitted for independent review.');
         }}
         runAction={action}
       />
@@ -987,8 +991,8 @@ export default function CommunityPage() {
         setUploadBody={setUploadBody}
         onClose={() => setMediaPost(null)}
         onSuccess={() => {
+          setNotice(mediaPost && !changesAreReviewed(mediaPost) ? 'Image added.' : 'Image sent for review.');
           setMediaPost(null);
-          setNotice('Image submitted for independent review.');
         }}
         runAction={action}
       />
@@ -1005,8 +1009,8 @@ export default function CommunityPage() {
         setEditReason={setEditReason}
         onClose={() => setEditing(null)}
         onSuccess={() => {
+          setNotice(editing && !changesAreReviewed(editing) ? 'Changes saved.' : 'Changes sent for review.');
           setEditing(null);
-          setNotice('Changes submitted for independent moderation.');
         }}
         runAction={action}
       />

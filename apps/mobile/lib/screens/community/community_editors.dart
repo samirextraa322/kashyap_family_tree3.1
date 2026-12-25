@@ -8,7 +8,9 @@ import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/post_audience.dart';
 import '../../theme/app_theme.dart';
+import 'community_audience.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 import '../../widgets/look/look_parts.dart';
@@ -17,9 +19,28 @@ import '../../widgets/look/app_icon.dart';
 
 const communityReelChannel = MethodChannel('kashyap/chat_attachments');
 
-class CommunityPostEditor extends StatefulWidget {
-  const CommunityPostEditor({super.key, this.post});
+/// True when a change to this post waits for a check before others see it.
+/// The server says so; a server from before that answer always checked.
+bool communityChangesAreReviewed(Map post) =>
+    post['changesAreReviewed'] != false;
 
+/// Said only where the check really happens.
+class CommunityReviewNote extends StatelessWidget {
+  const CommunityReviewNote({super.key});
+
+  @override
+  Widget build(BuildContext context) => Text(
+        context.launchText(
+          ne: 'यो परिवर्तन अरूले देख्नुअघि जाँच गरिन्छ।',
+          en: 'This change is checked before others see it.',
+        ),
+      );
+}
+
+class CommunityPostEditor extends StatefulWidget {
+  const CommunityPostEditor({super.key, required this.api, this.post});
+
+  final GenealogyApiService api;
   final Map? post;
 
   @override
@@ -47,8 +68,16 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
       if (communityShowsTitle(post)) _title.text = post['title'] as String;
       _content.text = post['content'] as String;
       _category = post['category'] as String;
+    } else {
+      PostAudienceChoice.of(widget.api).load().ignore();
     }
   }
+
+  /// Also when the new kind of post is one that is always checked.
+  bool get _reviewed =>
+      widget.post != null &&
+      (communityChangesAreReviewed(widget.post!) ||
+          isReviewedCommunityCategory(_category));
 
   @override
   void dispose() {
@@ -79,12 +108,15 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     if (!_form.currentState!.validate()) return;
     final content = _content.text.trim();
     final title = _title.text.trim();
+    final audience = PostAudienceChoice.of(widget.api);
     Navigator.pop(context, <String, dynamic>{
       'title': title.isEmpty ? communityTitleFrom(content) : title,
       'content': content,
       'category': _category,
       if (widget.post != null) 'version': widget.post!['version'],
-      if (widget.post != null) 'reason': _reason.text.trim(),
+      if (_reviewed) 'reason': _reason.text.trim(),
+      if (widget.post == null && audience.supported)
+        'audience': audience.selected.code,
       if (_photo != null) 'photo': _photo,
     });
   }
@@ -186,27 +218,24 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
           children: [
             // The question sits above the box, so large text never cuts it.
             Text(
-              copy(
-                ne: 'के साझा गर्न चाहनुहुन्छ?',
-                en: 'What would you like to share?',
-              ),
+              editing
+                  ? copy(ne: 'के लेख्ने?', en: 'What should it say?')
+                  : copy(
+                      ne: 'परिवारसँग साझा गर्नुहोस्',
+                      en: 'Share with your family',
+                    ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (!editing) ...[
-              const SizedBox(height: 4),
-              Text(
-                key: const ValueKey('new-post-audience'),
-                copy(
-                  ne: 'एपका सबै सदस्यले यो देख्नेछन्।',
-                  en: 'All members of the app will see this.',
+            if (!editing)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: NewPostAudienceLine(
+                  key: const ValueKey('new-post-audience'),
+                  api: widget.api,
                 ),
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: context.colors.muted),
-              ),
-            ],
-            const SizedBox(height: 12),
+              )
+            else
+              const SizedBox(height: 12),
             TextFormField(
               key: const ValueKey('new-post-content'),
               controller: _content,
@@ -229,13 +258,8 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             ),
             const SizedBox(height: 12),
             if (!editing) _photoArea(context),
-            if (editing) ...[
-              Text(
-                copy(
-                  ne: 'परिवर्तनहरू प्रकाशनअघि स्वतन्त्र समीक्षा आवश्यक हुन्छ।',
-                  en: 'Changes require independent review before publication.',
-                ),
-              ),
+            if (_reviewed) ...[
+              const CommunityReviewNote(),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _reason,
@@ -811,6 +835,8 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
   String? _owner;
   bool _busy = false;
 
+  late final bool _reviewed = communityChangesAreReviewed(widget.post);
+
   @override
   void initState() {
     super.initState();
@@ -864,7 +890,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         _body = {
           ..._file!,
           'version': widget.post['version'],
-          'reason': _reason.text.trim(),
+          if (_reviewed) 'reason': _reason.text.trim(),
           'clientUploadId': id,
         };
       }
@@ -900,10 +926,11 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
         children: [
           Text(
             copy(
-              ne: '५ MB सम्मको PNG, JPEG वा WebP। तस्बिर परिवर्तनमा स्वतन्त्र समीक्षा आवश्यक हुन्छ।',
-              en: 'PNG, JPEG or WebP up to 5 MB. Image changes require independent review. Feed downloads remove image metadata.',
+              ne: '५ MB सम्मको तस्बिर छान्नुहोस्।',
+              en: 'Choose a photo up to 5 MB.',
             ),
           ),
+          if (_reviewed) const CommunityReviewNote(),
           if (_error != null) Text(_error!),
           TextButton(
             onPressed: _busy || _body != null ? null : _pick,
@@ -913,7 +940,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
                   : copy(ne: 'तस्बिर चयन गरियो', en: 'Image selected'),
             ),
           ),
-          TextField(
+          if (_reviewed) TextField(
             controller: _reason,
             enabled: !_busy && _body == null,
             maxLength: 1000,
@@ -928,15 +955,18 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
           FilledButton(
             onPressed: _busy ||
                     (_body == null &&
-                        (_file == null || _reason.text.trim().length < 5))
+                        (_file == null ||
+                            _reviewed && _reason.text.trim().length < 5))
                 ? null
                 : _submit,
             child: Text(
               _body == null
-                  ? copy(
-                      ne: 'समीक्षाको लागि पठाउनुहोस्',
-                      en: 'Submit image for review',
-                    )
+                  ? _reviewed
+                      ? copy(
+                          ne: 'जाँचका लागि पठाउनुहोस्',
+                          en: 'Submit image for review',
+                        )
+                      : copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photo')
                   : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry image upload'),
             ),
           ),
@@ -959,6 +989,7 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
   final _district = TextEditingController();
   final _municipality = TextEditingController();
   final _reason = TextEditingController();
+  late final bool _reviewed = communityChangesAreReviewed(widget.post);
   bool _shareLocality = false;
   bool _shareContact = false;
 
@@ -984,9 +1015,6 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    final needsPreReviewNote = isReviewedCommunityCategory(
-      widget.post['category'] as String?,
-    );
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -1042,17 +1070,12 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
               en: 'Your address and phone number follow your own privacy settings. Old versions of the post do not keep the phone number.',
             ),
           ),
-          if (needsPreReviewNote)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                copy(
-                  ne: 'सुरक्षाका लागि यो प्रकारका पोस्ट प्रकाशित हुनुअघि जाँच गरिन्छ।',
-                  en: 'Posts in this category are checked before they appear.',
-                ),
-              ),
+          if (_reviewed)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: CommunityReviewNote(),
             ),
-          TextField(
+          if (_reviewed) TextField(
             controller: _reason,
             maxLength: 1000,
             onChanged: (_) => setState(() {}),
@@ -1061,11 +1084,11 @@ class _CommunitySharingEditorState extends State<CommunitySharingEditor> {
             ),
           ),
           FilledButton(
-            onPressed: _reason.text.trim().length < 5
+            onPressed: _reviewed && _reason.text.trim().length < 5
                 ? null
                 : () => Navigator.pop(context, {
                       'version': widget.post['version'],
-                      'reason': _reason.text.trim(),
+                      if (_reviewed) 'reason': _reason.text.trim(),
                       'locality': _district.text.trim().isEmpty &&
                               _municipality.text.trim().isEmpty
                           ? null

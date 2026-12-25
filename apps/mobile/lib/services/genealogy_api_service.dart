@@ -485,6 +485,24 @@ class GenealogyApiService {
     return response;
   }
 
+  final _gonePosts = StreamController<String>.broadcast(sync: true);
+  final _dropPhotos = StreamController<String>.broadcast(sync: true);
+
+  /// Posts this viewer may no longer see, for the pages that show them.
+  Stream<String> get gonePosts => _gonePosts.stream;
+
+  /// Posts whose photos must leave the memory of this phone.
+  Stream<String> get droppedPostPhotos => _dropPhotos.stream;
+
+  /// Removes every copy of a post this phone keeps: its words, its photos and,
+  /// when it is [gone] for this viewer, the post on the open pages.
+  Future<void> forgetPost(String postId, {bool gone = true}) async {
+    _dropPhotos.add(postId);
+    if (gone) _gonePosts.add(postId);
+    await photoDiskCache.forget(postId);
+    if (gone) await lastSeen.forget(postId);
+  }
+
   /// Keeps the answers a screen can draw again later, and drops at once what
   /// the server now refuses.
   Future<void> _remember(String method, Uri uri, http.Response response) async {
@@ -502,6 +520,11 @@ class GenealogyApiService {
         if (subject != null) {
           await lastSeen.forget(subject);
           await photoDiskCache.forget(subject);
+        } else if (postSubject(path) case final post?) {
+          // Only 404 hides a post; 403 may just mean "not yours to change".
+          if (status == 404 || method == 'GET') {
+            await forgetPost(post, gone: refusesWholePost(path));
+          }
         } else if (method == 'GET' && keepsLastSeen(path)) {
           await lastSeen.remove(path);
         }

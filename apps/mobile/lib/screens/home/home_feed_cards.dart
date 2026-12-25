@@ -12,6 +12,8 @@ import '../../widgets/heritage.dart';
 import '../../widgets/invite_relative.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/person_avatar.dart';
+import '../community/community_audience.dart';
 import '../community/community_post_card.dart';
 import '../events/event_summary.dart';
 import '../home_cards.dart';
@@ -472,14 +474,14 @@ class HomeComposerBar extends StatelessWidget {
     super.key,
     required this.authorName,
     required this.onCompose,
-    this.api,
+    required this.api,
     this.personId,
     this.photoVersion,
   });
 
   final String authorName;
   final VoidCallback onCompose;
-  final GenealogyApiService? api;
+  final GenealogyApiService api;
   final String? personId;
   final String? photoVersion;
 
@@ -516,8 +518,8 @@ class HomeComposerBar extends StatelessWidget {
                     Expanded(
                       child: Text(
                         copy(
-                          ne: 'परिवारसँग केही साझा गर्नुहोस्',
-                          en: 'Share something with family',
+                          ne: 'परिवारसँग साझा गर्नुहोस्',
+                          en: 'Share with your family',
                         ),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: context.colors.muted,
@@ -537,18 +539,102 @@ class HomeComposerBar extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.only(left: 14, top: 6),
-          child: Text(
-            copy(
-              // The post carries no branch, so the server shows it to all.
-              ne: 'एप चलाउने सबै सदस्यले यो देख्नेछन्।',
-              en: 'All members of the app will see this.',
-            ),
+          padding: const EdgeInsets.only(left: 14),
+          child: NewPostAudienceLine(
             key: const ValueKey('home-composer-audience'),
-            style: theme.textTheme.bodySmall,
+            api: api,
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Sita joined", with one step: say hello.
+class HomeNewlyJoinedCard extends StatelessWidget {
+  const HomeNewlyJoinedCard({
+    super.key,
+    required this.api,
+    required this.relative,
+    required this.onGreet,
+    required this.onClose,
+  });
+
+  final GenealogyApiService api;
+  final NewlyJoinedRelative relative;
+  final VoidCallback onGreet;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final name = relative.name(context.usesNepali);
+    return SoftCard(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 4, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: PersonAvatar(
+                    api: api,
+                    personId: relative.personId,
+                    photoVersion: relative.photoVersion,
+                    name: name,
+                    size: 44,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          copy(ne: '$name जोडिनुभयो', en: '$name joined'),
+                          style: theme.titleMedium,
+                        ),
+                        Text(
+                          copy(
+                            ne: 'उहाँ अब एपमा हुनुहुन्छ',
+                            en: 'They are in the app now',
+                          ),
+                          style: theme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('home-joined-close'),
+                  tooltip: copy(ne: 'बन्द गर्नुहोस्', en: 'Close'),
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: onClose,
+                  icon: AppIcon(AppGlyph.close,
+                      size: 20, color: context.colors.muted),
+                ),
+              ],
+            ),
+            if (relative.canMessage)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 10, end: 10),
+                child: OutlinedButton(
+                  key: const ValueKey('home-joined-greet'),
+                  onPressed: onGreet,
+                  child: Text(copy(ne: 'नमस्ते भन्नुहोस्', en: 'Say namaste')),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -623,7 +709,6 @@ class HomePostCard extends StatelessWidget {
       edge: 0,
       onLike: onLike,
       onComments: onComments,
-      onMenuSelected: (_) {},
       onPlayReel: () {},
       now: now,
     );
