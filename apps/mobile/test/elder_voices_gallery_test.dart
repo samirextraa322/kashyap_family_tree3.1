@@ -139,6 +139,7 @@ void main() {
       )..setAuthToken(_token('elder-1'));
       await tester.pumpWidget(_shell(
         Scaffold(
+          key: ValueKey('keep-$name'),
           body: Builder(
             builder: (context) => Center(
               child: FilledButton(
@@ -162,6 +163,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await _savePng(tester, name);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
       api.dispose();
     }
   });
@@ -224,6 +227,7 @@ void main() {
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: PersonStoriesSection(
+              key: ValueKey('stories-$name'),
               api: api,
               personId: 'p-1',
               voiceAudio: FakeVoiceAudio(),
@@ -275,6 +279,7 @@ void main() {
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: HomeElderStoryCard(
+              key: ValueKey('home-$name'),
               api: api,
               viewerPersonId: 'p-sita',
               voiceAudio: FakeVoiceAudio(),
@@ -306,7 +311,7 @@ void main() {
           return _json({});
         }),
       )..setAuthToken(_token(eligible ? 'admin-1' : 'member-1'));
-      await tester.pumpWidget(_shell(SettingsScreen(api: api), locale: 'en'));
+      await tester.pumpWidget(_shell(SettingsScreen(key: ValueKey('settings-$name'), api: api), locale: 'en'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await _savePng(tester, name);

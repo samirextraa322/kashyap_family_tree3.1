@@ -53,6 +53,8 @@ void main() {
       150,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.byKey(const Key('settings-delete-account')));
+    await tester.pumpAndSettle();
     expect(find.text('Delete my account'), findsOneWidget);
     await tester.tap(find.byKey(const Key('settings-delete-account')));
     await tester.pumpAndSettle();
