@@ -9,6 +9,7 @@ import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, birthdayNoticePersonId, birthdayNoti
 import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { relativeJoinedTexts } from './relative-joined-notices';
+import { requestNotices } from './request-notices';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
@@ -98,6 +99,31 @@ export function chatLineTexts(unread: number, voice: boolean): { message: string
   const messageNe = unread === 0 ? 'सन्देशहरू' : unread === 1 && voice ? 'नयाँ आवाज सन्देश' : `${digits} नयाँ सन्देश`;
   const messageEn = unread === 0 ? 'Messages' : unread === 1 ? (voice ? 'New voice message' : '1 new message') : `${unread} new messages`;
   return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+
+/**
+ * "Suresh changed this event. Time: ..." The event's title is the subject beside it. Without a name the
+ * reader may see, only what happened is said. Null keeps the stored line.
+ */
+export function eventNoticeTexts(
+  action: string, member: MemberName | undefined, detail: { ne: string; en: string } | null | undefined,
+): { ne: string; en: string } | null {
+  const nameNe = member?.nepali ?? member?.name ?? member?.english;
+  const nameEn = member?.english ?? member?.name ?? member?.nepali;
+  const said = (by: { ne: string; en: string }, plain: { ne: string; en: string }) => nameNe && nameEn ? by : plain;
+  if (action === 'CALENDAR_EVENT_UPDATED') {
+    const what = said({ ne: `${nameNe}ले यो कार्यक्रम बदल्नुभयो।`, en: `${nameEn} changed this event.` },
+      { ne: 'यो कार्यक्रम बदलियो।', en: 'This event was changed.' });
+    return detail ? { ne: `${what.ne} ${detail.ne}`, en: `${what.en} ${detail.en}` } : what;
+  }
+  if (action === 'CALENDAR_EVENT_CREATED') return said(
+    { ne: `${nameNe}ले यो कार्यक्रम थप्नुभयो।`, en: `${nameEn} added this event.` },
+    { ne: 'नयाँ कार्यक्रम थपियो।', en: 'This event was added.' });
+  if (action === 'CALENDAR_EVENT_CANCELLED') return detail ?? { ne: 'यो कार्यक्रम रद्द भयो।', en: 'This event was cancelled.' };
+  if (action === 'CALENDAR_EVENT_PHOTOS_ADDED') return said(
+    { ne: `${nameNe}ले नयाँ फोटो थप्नुभयो।`, en: `${nameEn} added new photos.` },
+    { ne: 'नयाँ फोटो थपिए।', en: 'New photos were added.' });
+  return null;
 }
 
 /** How many people answered a post; never who. */
@@ -276,6 +302,7 @@ export class NotificationInboxService {
       ev.calendar_event_id,
       ev.rsvp_actor_id,
       ev.rsvp_response,
+      ev.event_actor_id,
       CASE WHEN n.category='EVENT' THEN ev.calendar_event_title
       WHEN n.action='COMMUNITY_POST_MODERATED' THEN (
         SELECT p.title FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
@@ -297,7 +324,8 @@ export class NotificationInboxService {
         SELECT e.id AS calendar_event_id,
                e.title AS calendar_event_title,
                CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.actor_id END AS rsvp_actor_id,
-               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.new_value->>'response' END AS rsvp_response
+               CASE WHEN n.action='CALENDAR_EVENT_RSVP_CHANGED' AND ${eventManageability('e', 'u')} THEN o.new_value->>'response' END AS rsvp_response,
+               o.actor_id AS event_actor_id
         FROM calendar_notification_recipients nr JOIN audit_outbox o ON o.id=nr.outbox_id
         JOIN calendar_events e ON e.id=nr.event_id JOIN user_accounts u ON u.id=nr.user_id
         WHERE n.category='EVENT' AND nr.outbox_id=n.outbox_id AND nr.user_id=n.recipient_user_id
@@ -316,7 +344,9 @@ export class NotificationInboxService {
     const rsvpActorIds = pageRows
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
       .map(r => r.rsvp_actor_id as string);
-    const rsvpNames = rsvpActorIds.length ? await memberNames(this.db, rsvpActorIds, userId) : new Map<string, MemberName>();
+    const actorIds = pageRows.filter(r => ['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_PHOTOS_ADDED'].includes(r.action) && r.event_actor_id)
+      .map(r => r.event_actor_id as string);
+    const eventNames = rsvpActorIds.length + actorIds.length ? await memberNames(this.db, [...rsvpActorIds, ...actorIds], userId) : new Map<string, MemberName>();
     // What changed, or why it was cancelled, read now for this recipient; the lock screen keeps its plain line.
     const eventDetails = new Map<string, {ne:string;en:string}>();
     for (const r of pageRows) {
@@ -327,7 +357,8 @@ export class NotificationInboxService {
     }
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
-    const remembered = await this.remembranceNames(userId, pageRows.flatMap(r => r.remembrance_person_id ?? []));
+    const requests = await requestNotices(this.db, pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action)).map(r => r.id as string), userId);
+    const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
     const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
@@ -336,13 +367,16 @@ export class NotificationInboxService {
       const subjectEn = r.chat ? (r.chat.type==='DIRECT' ? sender?.english ?? sender?.name : r.chat.title) : null;
       const chatTexts = r.chat ? chatLineTexts(r.chat_unread as number, String(r.message).includes('voice')) : null;
       const rsvpTexts = r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id
-        ? formatRsvpNoticeTexts(rsvpNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
+        ? formatRsvpNoticeTexts(eventNames.get(r.rsvp_actor_id as string), r.rsvp_response as string | null)
         : null;
       const join = joined.get(r.id as string);
-      const detail = eventDetails.get(r.id);
+      const detail = r.calendar_event_id ? eventNoticeTexts(r.action, eventNames.get(r.event_actor_id as string), eventDetails.get(r.id)) : null;
+      const asked = requests.get(r.id as string);
+      const about = asked?.personId ? remembered.get(asked.personId) : undefined;
       const answer = r.action === POST_ANSWERED_ACTION ? answers.get(r.outbox_id as string) : undefined;
       const texts = chatTexts ?? rsvpTexts ?? (answer ? postAnsweredTexts(answer.userIds.length) : null)
         ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
+        ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
@@ -357,6 +391,7 @@ export class NotificationInboxService {
         // The deep link is rechecked on every list/open (NTF-04): the id disappears once access is gone.
         ...(r.category==='BIRTHDAY'&&r.birthday_person_id ? {personId:r.birthday_person_id} : {}),
         // Named only while this member still sees the person.
+        ...(about?.subject ? {subject:about.subject,subjectNe:about.subjectNe,subjectEn:about.subjectEn} : {}),
         ...(remembered.get(r.remembrance_person_id) ?? {})};
     });
     const last = rows.rows[number-1];

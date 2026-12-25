@@ -4,6 +4,8 @@ import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/content_report_dialog.dart'
+    show minReasonLetters, reasonTooShort;
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -26,7 +28,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _review(Map c,String decision) async {
-  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReportEditor(review:true)));
+  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReviewEditor()));
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comment-reports/${c['sequence']}/review',method:'POST',data:{'decision':decision,'notes':result['reason']});if(mounted){await _load();}}
@@ -34,7 +36,7 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   finally{if(mounted){setState(()=>_busy=false);}}
  }
  Future<void> _restore(Map c) async {
-  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReportEditor(restoration:true)));
+  final result=await Navigator.push<Map>(context,MaterialPageRoute(builder:(_)=>const CommentReviewEditor(restoration:true)));
   if(!mounted||result==null){return;}
   setState(()=>_busy=true);
   try{await widget.api.requestJson('/community/posts/${widget.postId}/comments/${c['commentId']}/restore',method:'POST',data:{'version':c['moderationVersion'],'reason':result['reason']});if(mounted){await _load();}}
@@ -155,14 +157,14 @@ class _CommentCasesScreenState extends State<CommentCasesScreen>{
   );
  }
 }
-class CommentReportEditor extends StatefulWidget {
- final bool review; final bool restoration;
- const CommentReportEditor({super.key,this.review=false,this.restoration=false});
+class CommentReviewEditor extends StatefulWidget {
+ final bool restoration;
+ const CommentReviewEditor({super.key,this.restoration=false});
  @override
- State<CommentReportEditor> createState()=>_CommentReportEditorState();
+ State<CommentReviewEditor> createState()=>_CommentReviewEditorState();
 }
-class _CommentReportEditorState extends State<CommentReportEditor>{
- final _reason=TextEditingController();String _category='OTHER';
+class _CommentReviewEditorState extends State<CommentReviewEditor>{
+ final _reason=TextEditingController();
  @override
  void dispose(){_reason.dispose();super.dispose();}
  @override
@@ -179,34 +181,21 @@ class _CommentReportEditorState extends State<CommentReportEditor>{
           : null,
       title: Text(widget.restoration
           ? copy(ne: 'टिप्पणी फेरि राख्नुहोस्', en: 'Restore comment')
-          : widget.review
-              ? copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')
-              : copy(ne: 'टिप्पणी रिपोर्ट गर्नुहोस्', en: 'Report comment')),
+          : copy(ne: 'रिपोर्ट समीक्षा', en: 'Review report')),
     ),
     body: ListView(padding: pageInsets(context, const EdgeInsets.all(20)), children: [
-      if (!widget.review && !widget.restoration) ...[
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: _category,
-          decoration: InputDecoration(labelText: copy(ne: 'किन रिपोर्ट गर्दै हुनुहुन्छ?', en: 'Reason type')),
-          items: ['ABUSE', 'PRIVACY', 'SPAM', 'OTHER']
-              .map((c) => DropdownMenuItem(value: c, child: Text(communityReportText(c, nepali: context.usesNepali))))
-              .toList(),
-          onChanged: (v) => setState(() => _category = v!),
-        ),
-        const SizedBox(height: 14),
-      ],
       TextField(
         controller: _reason,
         maxLength: 1000,
         maxLines: 3,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
+          helperText: _reason.text.trim().length < minReasonLetters
+              ? reasonTooShort(context)
+              : null,
           labelText: widget.restoration
               ? copy(ne: 'फेरि राख्नुको कारण', en: 'Why restore this comment?')
-              : widget.review
-                  ? copy(ne: 'समीक्षा टिप्पणी', en: 'Review notes')
-                  : copy(ne: 'छोटो कारण लेख्नुहोस्', en: 'Short reason'),
+              : copy(ne: 'समीक्षा टिप्पणी', en: 'Review notes'),
         ),
       ),
       const SizedBox(height: 16),
@@ -215,13 +204,10 @@ class _CommentReportEditorState extends State<CommentReportEditor>{
             ? null
             : () => Navigator.pop(context, {
                   'reason': _reason.text.trim(),
-                  if (!widget.review && !widget.restoration) 'category': _category,
                 }),
         child: Text(widget.restoration
             ? copy(ne: 'फेरि राख्नुहोस्', en: 'Restore comment')
-            : widget.review
-                ? copy(ne: 'समीक्षा पठाउनुहोस्', en: 'Send review')
-                : copy(ne: 'रिपोर्ट पठाउनुहोस्', en: 'Send report')),
+            : copy(ne: 'समीक्षा पठाउनुहोस्', en: 'Send review')),
       ),
     ]),
   );

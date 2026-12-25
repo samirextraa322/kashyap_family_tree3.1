@@ -289,8 +289,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: MemberAccountScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('Not in the family tree yet'), findsOneWidget);
-    expect(find.text('Accept family invitation'), findsOneWidget);
-    expect(find.text('Check family link requests'), findsOneWidget);
+    expect(find.text('Use invitation code'), findsOneWidget);
+    expect(find.text('Check my request'), findsOneWidget);
     expect(find.text('Invite family', skipOffstage: false), findsNothing);
     final settings = find.text('Settings');
     await tester.scrollUntilVisible(
@@ -685,10 +685,12 @@ void main() {
       final api = await open(tester, editDetails: true);
       expect(find.text('Edit profile'), findsOneWidget);
       expect(tester.getTopLeft(find.byType(ProfilePhotoEditor)).dy,
-          lessThan(tester.getTopLeft(find.text('Who can see what?')).dy));
+          lessThan(tester.getTopLeft(find.text('Who can see my details')).dy));
+      // The choices themselves have their own page.
+      expect(find.text('Who can see what?'), findsNothing);
       // The last thing on the page, in words.
       expect(tester.getTopLeft(find.text('Delete my account')).dy,
-          greaterThan(tester.getTopLeft(find.text('My birthday')).dy));
+          greaterThan(tester.getTopLeft(find.text('Who can see my details')).dy));
       await tester.enterText(
           find.widgetWithText(TextField, 'Occupation'), 'Not kept');
       await tester.pump();

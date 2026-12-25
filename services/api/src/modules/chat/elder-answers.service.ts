@@ -61,6 +61,8 @@ export interface ElderChoices {
   eldest: boolean;
   elders: ElderChoiceDto[];
   others: ElderChoiceDto[];
+  /** Questions this member asked and got an answer to, or told a story on: Home stops asking them. */
+  answeredQuestionIds: string[];
 }
 
 type Birth = { day: string | null; year: number } | null;
@@ -347,9 +349,19 @@ export class ElderAnswersService {
    * message can reach. `eldest` is true when nobody living in the viewer's circle is older.
    */
   async elders(user: AuthenticatedUser): Promise<ElderChoices> {
-    const none: ElderChoices = { eldest: false, elders: [], others: [] };
     return this.db.transaction(async (client) => {
       const viewer = await this.viewerContext(user, client);
+      const answeredQuestionIds = (await client.query<{ question_id: string }>(
+        `SELECT q.question_id FROM chat_messages q
+          WHERE q.sender_id = $1 AND q.question_id IS NOT NULL AND q.deleted_at IS NULL
+            AND EXISTS(SELECT 1 FROM chat_messages a WHERE a.conversation_id = q.conversation_id AND a.reply_to_message_id = q.id
+              AND a.sender_id <> $1 AND a.deleted_at IS NULL)
+         UNION
+         SELECT ea.question_id FROM elder_question_answers ea JOIN chat_messages a ON a.id = ea.answer_message_id
+          WHERE (ea.elder_user_id = $1 OR ea.asker_user_id = $1) AND a.deleted_at IS NULL`,
+        [user.id],
+      )).rows.map((r) => r.question_id);
+      const none: ElderChoices = { eldest: false, elders: [], others: [], answeredQuestionIds };
       const myId = viewer.personId;
       if (!myId) return none;
       const circle = [...(viewer.circles?.seen.keys() ?? [])].filter((id) => id !== myId);
@@ -414,6 +426,7 @@ export class ElderAnswersService {
         eldest: mine !== null && living.some((p) => circle.includes(p.id)) && !living.some(older),
         elders: elders.slice(0, 30).map(dto),
         others: others.slice(0, 30).map(dto),
+        answeredQuestionIds,
       };
     });
   }

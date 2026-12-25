@@ -810,6 +810,7 @@ export class AuthService {
 
       throw new UnauthorizedException({
         errorCode: ErrorCode.REFRESH_TOKEN_REUSED,
+        reason: rotationResult.endReason,
         message: 'Security Alert: Refresh token reuse detected. All sessions terminated. Please log in again.',
         messageNepali: 'सुरक्षा सूचना: टोकन पुन: प्रयोग भएको पाइयो। सबै सत्रहरू बन्द गरिएका छन्।',
       });
@@ -818,6 +819,7 @@ export class AuthService {
     if (rotationResult.status === 'EXPIRED') {
       throw new UnauthorizedException({
         errorCode: ErrorCode.SESSION_EXPIRED,
+        reason: rotationResult.endReason,
         message: 'Session has expired. Please log in again.',
       });
     }

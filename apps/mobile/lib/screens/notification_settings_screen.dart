@@ -41,11 +41,66 @@ class _NotificationSettingsScreenState
   /// turn off what is already on.
   bool? _deviceOn;
 
+  /// Whether the phone itself lets the app show notices; null if unknown.
+  bool? _phoneAllows;
+  late final AppLifecycleListener _back;
+
   @override
   void initState() {
     super.initState();
+    // The answer may have been changed in the phone's settings meanwhile.
+    _back = AppLifecycleListener(onResume: _askPhone);
+    _askPhone();
     _load();
     if (widget.onEnablePush != null) _loadDevice();
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Future<void> _askPhone() async {
+    final allowed = await _oemService.noticesAllowed();
+    if (mounted) setState(() => _phoneAllows = allowed);
+  }
+
+  /// Asks in the app first; a phone that no longer asks opens its own page.
+  Future<void> _allow() async {
+    if (widget.onEnablePush != null) {
+      await _enable();
+      await _askPhone();
+    }
+    if (mounted && _phoneAllows == false) {
+      await _oemService.openNoticeSettings();
+    }
+  }
+
+  Widget _notAllowed(BuildContext context) {
+    final copy = context.launchText;
+    return Container(
+      key: const Key('phone-blocks-notices'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      decoration: BoxDecoration(
+        color: context.colors.softPeach,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(copy(
+              ne: 'यो फोनले एपलाई सूचना देखाउन दिएको छैन। एप नखोली खबर आउँदैन।',
+              en: 'This phone does not let the app show notifications. No news will reach you unless you open the app.')),
+          TextButton(
+            key: const Key('allow-notices'),
+            onPressed: _busy ? null : _allow,
+            child: Text(copy(ne: 'अनुमति दिनुहोस्', en: 'Allow notifications')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadDevice() async {
@@ -188,6 +243,7 @@ class _NotificationSettingsScreenState
       body: ListView(
         padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 28)),
         children: [
+          if (_phoneAllows == false) _notAllowed(context),
           if (widget.onEnablePush != null) ...[
             SwitchListTile(
               key: const Key('device-notifications'),
@@ -204,12 +260,14 @@ class _NotificationSettingsScreenState
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : null,
-              value: _deviceOn ?? false,
+              value: _deviceOn == true && _phoneAllows != false,
               onChanged: _busy ||
                       _deviceOn == null ||
-                      (_deviceOn! && widget.onDisablePush == null)
+                      (_deviceOn! &&
+                          _phoneAllows != false &&
+                          widget.onDisablePush == null)
                   ? null
-                  : (on) => on ? _enable() : _disable(),
+                  : (on) => on ? _allow() : _disable(),
             ),
             if (pushStatus != null)
               Padding(

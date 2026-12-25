@@ -1026,7 +1026,9 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             onRetry: () async {
               if (!_busy) await _load();
             }),
-      if (_news(context) case final news?) ...[
+      // The summary already says it is cancelled.
+      if (!cancelled || _newsKey != 'cancelled')
+        if (_news(context) case final news?) ...[
         Semantics(
           liveRegion: true,
           child: Container(

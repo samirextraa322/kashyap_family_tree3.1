@@ -12,6 +12,8 @@ import '../services/post_audience.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
+import '../localization/member_name.dart';
+import '../widgets/content_report_dialog.dart';
 import 'blocked_people_screen.dart' show confirmBlockMember;
 import 'community/community_audience.dart';
 import 'community/community_comments_screen.dart';
@@ -77,7 +79,22 @@ class _CommunityScreenState extends State<CommunityScreen>
   SocialAccess _access = SocialAccess.checking;
   int _loadRevision = 0;
   late final int _session;
-  final List<_Outgoing> _outgoing = [];
+
+  /// Posts not sent yet. The tab is rebuilt whenever another one was open, so
+  /// its own are kept beside the session; a page opened for one draft keeps
+  /// them itself.
+  late final List<_Outgoing> _outgoing;
+  static final _unsent = Expando<(int, List<_Outgoing>)>('unsent posts');
+
+  List<_Outgoing> _keptOutgoing() {
+    if (widget.draft != null) return [];
+    final kept = _unsent[widget.apiService];
+    if (kept != null && kept.$1 == _session) return kept.$2;
+    final fresh = <_Outgoing>[];
+    _unsent[widget.apiService] = (_session, fresh);
+    return fresh;
+  }
+
   final Map<String, Uint8List> _photoCache = {};
 
   bool get _current =>
@@ -87,6 +104,7 @@ class _CommunityScreenState extends State<CommunityScreen>
   void initState() {
     super.initState();
     _session = widget.apiService.pushSessionGeneration;
+    _outgoing = _keptOutgoing();
     widget.apiService.sessionChanges.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
     _gone = widget.apiService.gonePosts.listen(_dropPost);
@@ -96,6 +114,13 @@ class _CommunityScreenState extends State<CommunityScreen>
     _load();
     final draft = widget.draft;
     if (draft != null) unawaited(_send(draft));
+    // On its way when the tab was left: the same post again, never a second one.
+    for (final waiting in [..._outgoing]) {
+      if (draft == null && waiting.error == null) {
+        waiting.tried = true;
+        unawaited(_deliver(waiting));
+      }
+    }
   }
 
   /// The server no longer shows this post to the person holding the phone.
@@ -766,6 +791,24 @@ class _CommunityScreenState extends State<CommunityScreen>
     });
   }
 
+  Future<void> _report(Map post) async {
+    final reported = await askReport(
+      context,
+      titleNe: 'यो पोस्ट रिपोर्ट गर्ने?',
+      titleEn: 'Report this post?',
+    );
+    if (reported == null || !mounted) return;
+    await _action(() async {
+      await widget.apiService.requestJson(
+        '/community/posts/${post['id']}/flag',
+        method: 'POST',
+        data: {'reason': reported.reason},
+      );
+      await widget.apiService.forgetPost('${post['id']}');
+      if (_current) setState(() => _noticeKey = 'reported');
+    });
+  }
+
   Future<void> _reason(
     Map post, {
     bool review = false,
@@ -786,16 +829,10 @@ class _CommunityScreenState extends State<CommunityScreen>
     if (result == null || !mounted) return;
     await _action(() async {
       await widget.apiService.requestJson(
-        '/community/posts/${post['id']}/${review ? 'moderate' : escalate ? 'escalate' : appeal ? 'appeal' : 'flag'}',
+        '/community/posts/${post['id']}/${review ? 'moderate' : escalate ? 'escalate' : 'appeal'}',
         method: 'POST',
-        data: review || appeal || escalate
-            ? {...result, 'version': post['version']}
-            : result,
+        data: {...result, 'version': post['version']},
       );
-      if (!review && !appeal && !escalate) {
-        await widget.apiService.forgetPost('${post['id']}');
-        if (_current) setState(() => _noticeKey = 'reported');
-      }
     });
   }
 
@@ -835,7 +872,7 @@ class _CommunityScreenState extends State<CommunityScreen>
       case CommunityPostMenuAction.appeal:
         await _reason(post, appeal: true);
       case CommunityPostMenuAction.report:
-        await _reason(post);
+        await _report(post);
       case CommunityPostMenuAction.review:
         await _reason(post, review: true);
       case CommunityPostMenuAction.reportEvidence:
@@ -894,7 +931,8 @@ class _CommunityScreenState extends State<CommunityScreen>
   Future<void> _confirmBlock(Map post) async {
     final authorUserId = post['authorUserId'];
     if (authorUserId is! String || authorUserId.isEmpty) return;
-    if (!await confirmBlockMember(context) || !mounted) return;
+    final name = memberName(post, 'authorName', nepali: context.usesNepali);
+    if (!await confirmBlockMember(context, name: name) || !mounted) return;
     await _action(() async {
       await widget.apiService.requestJson(
         '/chat/blocks',
@@ -1064,10 +1102,13 @@ class _CommunityScreenState extends State<CommunityScreen>
           );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return PopScope(
-        // As a tab the page is kept; as a page of its own it would be lost.
+        // The tab keeps what is unsent; a page of its own would lose it.
         canPop: widget.draft == null || _outgoing.isEmpty,
         onPopInvokedWithResult: (popped, _) {
-          if (!popped) _leaveUnsent();
+          // A frame around the tab may hold Back for reasons of its own.
+          if (!popped && widget.draft != null && _outgoing.isNotEmpty) {
+            _leaveUnsent();
+          }
         },
         child: Scaffold(
           body: SafeArea(
@@ -1235,6 +1276,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                                   photoCache: _photoCache,
                                   post: _posts[i] as Map,
                                   busy: _busy,
+                                  checksPosts: _canModerate,
                                   showReels: _reelsEnabled || widget.reelsOnly,
                                   onLike: () => _action(() async {
                                     final post = _posts[i] as Map;

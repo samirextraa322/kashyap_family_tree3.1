@@ -537,7 +537,10 @@ class HomeComposerBar extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    HeritageAvatar(
+                    PersonAvatar(
+                      api: api,
+                      personId: personId ?? '',
+                      photoVersion: personId == null ? null : photoVersion,
                       name: authorName.isEmpty
                           ? copy(ne: 'म', en: 'Me')
                           : authorName,
@@ -1507,7 +1510,7 @@ class HomeUnlinkedSection extends StatelessWidget {
     final buttonLabel = sent
         ? copy(ne: 'अनुरोध हेर्नुहोस्', en: 'View request')
         : pending
-        ? copy(ne: 'समीक्षा स्थिति', en: 'View review status')
+        ? copy(ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')
         : copy(ne: 'परिवार खोज्नुहोस्', en: 'Find my family');
     final buttonAction = invited
         ? null

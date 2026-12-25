@@ -24,6 +24,7 @@ import 'social_membership.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../localization/member_name.dart';
+import 'blocked_people_screen.dart' show confirmBlockMember;
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../widgets/chat_parts.dart';
@@ -708,7 +709,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : Text(
             today
                 ? friendlyClock(date, nepali: context.usesNepali)
-                : friendlyDate(date, nepali: context.usesNepali),
+                : DateUtils.isSameDay(
+                        date, DateUtils.addDaysToDate(DateTime.now(), -1))
+                    ? context.launchText(ne: 'हिजो', en: 'Yesterday')
+                    : friendlyDate(date, nepali: context.usesNepali),
             style: Theme.of(context).textTheme.bodySmall,
           );
     final count = unread > 0
@@ -760,8 +764,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             children: [
               group
                   ? Container(
-                      width: 52,
-                      height: 52,
+                      // The same as a person's photo, so names start in line.
+                      width: 46,
+                      height: 46,
                       decoration: BoxDecoration(
                         color: context.colors.field,
                         shape: BoxShape.circle,
@@ -883,6 +888,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Map<String,String>? _attachment;
   Map<dynamic,dynamic>? _replyTo;
   late bool _isMuted=widget.conversation['isMuted']==true;
+  /// Only one's own block: the other person's is never told.
+  late bool _blockedByMe=widget.conversation['blockedByMe']==true;
   num? _initialLastReadSequence;
   bool _initializedReadBoundary=false;
   final _scrollController=ScrollController();
@@ -1151,6 +1158,42 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             attachment is Map && attachment['mimeType'] == voiceMimeType);
   }
 
+  /// The question an ordinary message answers: the last thing the other person
+  /// sent, not answered yet. A greeting of a word or two is not an answer.
+  Map<dynamic, dynamic>? _answeredInPassing(Map<dynamic, dynamic> m) {
+    final after = _storyAfter;
+    final sequence = m['sequence'];
+    final attachment = m['attachment'];
+    final voice =
+        attachment is Map && attachment['mimeType'] == voiceMimeType;
+    if (after == null ||
+        sequence is! num ||
+        sequence <= after ||
+        m['replyTo'] != null ||
+        m['eventCard'] != null ||
+        attachment != null && !voice) {
+      return null;
+    }
+    final words = '${m['content'] ?? ''}'.trim().split(RegExp(r'\s+'));
+    if (!voice && words.length < 3) return null;
+    for (final before in _messages.whereType<Map>().toList().reversed) {
+      if ((before['sequence'] as num) >= sequence ||
+          before['senderUserId'] == widget.userId) {
+        continue;
+      }
+      return _isElderQuestionCard(before) &&
+              (before['question'] as Map)['answeredByMe'] != true &&
+              (before['question'] as Map)['id'] is String &&
+              !_seenElderPrompts.contains('question:${before['id']}')
+          ? before
+          : null;
+    }
+    return null;
+  }
+
+  /// How far the server says this member has read; null before the first answer.
+  num? _readTo;
+
   void _maybeAskKeepAnswer(List<dynamic> rows) {
     if (_keepSheetOpen || !mounted || widget.conversation['type'] != 'DIRECT') return;
     if (!_hasFirstSnapshot) return;
@@ -1158,7 +1201,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if (raw is! Map) continue;
       if (raw['senderUserId'] != widget.userId || raw['isDeleted'] == true) continue;
       final story = _isNewStory(raw);
-      final ctx = story ? const <String, Object?>{} : raw['questionContext'];
+      final passing = story || raw['questionContext'] is Map
+          ? null
+          : _answeredInPassing(raw);
+      final ctx = story || passing != null
+          ? const <String, Object?>{}
+          : raw['questionContext'];
       if (ctx is! Map || ctx['decided'] == true) continue;
       final id = raw['id'];
       if (id is! String || _seenElderPrompts.contains(id)) continue;
@@ -1166,19 +1214,34 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       unawaited(markElderPromptSeen(id));
       _keepSheetOpen = true;
       if (story) _storyOffered = true;
+      if (passing != null) {
+        final asked = 'question:${passing['id']}';
+        _seenElderPrompts.add(asked);
+        unawaited(markElderPromptSeen(asked));
+      }
+      final question = passing?['question'] as Map?;
       final askerName = memberName(ctx, 'askerName', nepali: context.usesNepali) ??
           memberName(widget.conversation, 'partnerName', nepali: context.usesNepali);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
           if (!mounted) return;
-          await showElderKeepAnswerSheet(
+          final chosen = await showElderKeepAnswerSheet(
             context: context,
             api: widget.api,
             answerMessageId: id,
             askerName: askerName,
             boundAccountId: widget.userId,
-            storyQuestionId: story ? widget.storyQuestionId : null,
+            storyQuestionId:
+                story ? widget.storyQuestionId : question?['id'] as String?,
+            questionText: question == null
+                ? null
+                : context.launchText(
+                    ne: '${question['textNepali'] ?? ''}',
+                    en: '${question['textEnglish'] ?? question['textNepali'] ?? ''}'),
           );
+          if (mounted && chosen != null && question != null) {
+            setState(() => question['answeredByMe'] = true);
+          }
         } finally {
           _keepSheetOpen = false;
         }
@@ -1374,6 +1437,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               }
             }
           }
+          num readTo=_readTo??0;
+          for(final m in rows){
+            if(m['senderUserId']!=widget.userId&&m['readByUserIds'] is List&&(m['readByUserIds'] as List).contains(widget.userId)&&(m['sequence'] as num)>readTo){readTo=m['sequence'] as num;}
+          }
+          if(_readTo!=null&&readTo>_readTo!){widget.api.chatReads.value++;}
+          _readTo=readTo;
           final wasInitialized=_hasFirstSnapshot;
           setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_staleAt=null;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
           // Keep the last 30 messages (scrubbed by lastSeenCopy) for offline opening.
@@ -1506,21 +1575,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final title = action == 'Leave'
         ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave conversation?')
-        : action == 'Block'
-            ? copy(ne: 'सन्देश रोक्ने?', en: 'Block messages?')
             : action == 'Unblock'
             ? copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')
             : '$action conversation?';
     final confirmLabel = action == 'Leave'
         ? copy(ne: 'छोड्नुहोस्', en: 'Leave')
-        : action == 'Block'
-            ? copy(ne: 'रोक्नुहोस्', en: 'Block')
             : action == 'Unblock'
             ? copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')
             : action;
-    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
+    final partner=memberName(widget.conversation,'partnerName',nepali:context.usesNepali);
+    final confirmed=action=='Block'?await confirmBlockMember(context,name:partner)
+      :await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
     if(confirmed!=true){return;}
-    try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(mounted){Navigator.pop(context);}}
+    try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(!mounted)return;
+      if(action=='Leave'){Navigator.pop(context);}
+      else{setState(()=>_blockedByMe=action=='Block');}}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   String _eventCardRsvpLabel(BuildContext context, String rsvp) {
@@ -2227,7 +2296,39 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     );
   }
 
+  /// In place of the box, for the one who blocked.
+  Widget _blockedLine(BuildContext context) {
+    final copy = context.launchText;
+    final name = memberName(widget.conversation, 'partnerName',
+        nepali: context.usesNepali);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        key: const Key('chat-blocked-line'),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            name == null
+                ? copy(
+                    ne: 'तपाईंले यो व्यक्तिलाई रोक्नुभएको छ।',
+                    en: 'You blocked this person.')
+                : copy(
+                    ne: 'तपाईंले $name लाई रोक्नुभएको छ।',
+                    en: 'You blocked $name.'),
+            textAlign: TextAlign.center,
+          ),
+          TextButton(
+            key: const Key('chat-unblock'),
+            onPressed: () => _action('Unblock'),
+            child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _buildComposer(BuildContext context) {
+    if (_blockedByMe) return _blockedLine(context);
     final copy = context.launchText;
     final canSend =
         !_sending && (_text.text.trim().isNotEmpty || _attachment != null);
@@ -2439,10 +2540,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
               if (widget.conversation['type'] == 'DIRECT')
                 PopupMenuItem(
-                  value: widget.conversation['blockedByMe'] == true
+                  value: _blockedByMe
                       ? 'Unblock'
                       : 'Block',
-                  child: Text(widget.conversation['blockedByMe'] == true
+                  child: Text(_blockedByMe
                       ? copy(
                           ne: 'सन्देश फेरि खोल्नुहोस्', en: 'Unblock messages')
                       : copy(ne: 'सन्देश रोक्नुहोस्', en: 'Block messages')),

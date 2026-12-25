@@ -60,7 +60,7 @@ const _claimLabelsEn = <String, String>{
   'otherPending': 'Open Profile requests to finish your earlier request.',
   'rejectedNext':
       'Read the review reason. Go back to search for the correct person, or contact a family admin for help.',
-  'check': 'See my request',
+  'check': 'Check my request',
   'retry': 'Send again',
   'retained': 'What you wrote is kept. Please send it again.',
   'session': 'Your sign-in changed. Open this page again.',

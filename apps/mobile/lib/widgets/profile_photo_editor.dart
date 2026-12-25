@@ -233,6 +233,7 @@ class _ProfilePhotoEditorState extends State<ProfilePhotoEditor> {
               spacing: 8,
               children: [
                 TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
                   onPressed: _busy ? null : _remove,
                   child: Text(
                     copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'),

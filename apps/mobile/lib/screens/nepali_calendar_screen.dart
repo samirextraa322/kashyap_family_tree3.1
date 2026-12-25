@@ -40,7 +40,7 @@ class NepaliCalendarScreen extends StatefulWidget {
   State<NepaliCalendarScreen> createState() => _NepaliCalendarScreenState();
 }
 
-typedef _AgendaEvent = ({String id, String title});
+typedef _AgendaEvent = ({String id, String title, bool cancelled});
 
 class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     with CalendarSessionGuard<NepaliCalendarScreen>, NepalDayWatcher {
@@ -111,10 +111,16 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     );
   }
 
+  static _AgendaEvent _eventOf(Map row) => (
+        id: row['id'] as String,
+        title: row['title'] as String,
+        cancelled: row['lifecycleState'] == 'CANCELLED'
+      );
+
   static List<_AgendaEvent>? _agendaOf(Object? rows) => rows is List
       ? [
           for (final row in rows.whereType<Map>())
-            (id: row['id'] as String, title: row['title'] as String)
+            _eventOf(row)
         ]
       : null;
 
@@ -167,8 +173,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       for (final result in results.take(2)) {
         for (final event
             in (result['items'] as List).cast<Map<String, dynamic>>()) {
-          final id = event['id'] as String;
-          events[id] = (id: id, title: event['title'] as String);
+          events[event['id'] as String] = _eventOf(event);
         }
       }
       final markers = <String>{};
@@ -199,7 +204,11 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           ...?saved?.agendas,
           day.iso: [
             for (final event in events.values)
-              {'id': event.id, 'title': event.title}
+              {
+                'id': event.id,
+                'title': event.title,
+                if (event.cancelled) 'lifecycleState': 'CANCELLED'
+              }
           ],
         },
       });
@@ -335,9 +344,23 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               for (final event in _events)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: AppIcon(AppGlyph.event,
-                      color: context.colors.accent),
-                  title: Text(event.title),
+                  leading: event.cancelled
+                      ? Icon(Icons.event_busy, color: context.colors.muted)
+                      : AppIcon(AppGlyph.event, color: context.colors.accent),
+                  title: Text(event.title,
+                      style: event.cancelled
+                          ? TextStyle(
+                              color: context.colors.muted,
+                              decoration: TextDecoration.lineThrough)
+                          : null),
+                  subtitle: event.cancelled
+                      ? Text(
+                          context.launchText(
+                              ne: 'कार्यक्रम रद्द भयो', en: 'Cancelled'),
+                          style: TextStyle(
+                              color: context.colors.accent,
+                              fontWeight: FontWeight.w600))
+                      : null,
                   trailing: const AppIcon(AppGlyph.next),
                   onTap: () => _open(CalendarEventDetailScreen(
                       api: widget.api, eventId: event.id)),

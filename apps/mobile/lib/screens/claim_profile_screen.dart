@@ -269,8 +269,8 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                           ne: 'अनुरोध दर्ता भयो', en: 'Request received'),
                       icon: Icons.task_alt,
                       subtitle: copy(
-                          ne: 'समीक्षाको नतिजा हेर्न स्थिति खोल्नुहोस्।',
-                          en: 'Open review status to see whether your family link has been verified.'),
+                          ne: 'परिवारसँग जोडिनुभयो कि भनेर “मेरो अनुरोध हेर्नुहोस्” मा हेर्नुहोस्।',
+                          en: 'Open “Check my request” to see whether you are connected with your family.'),
                     ),
                   ),
                   OutlinedButton.icon(

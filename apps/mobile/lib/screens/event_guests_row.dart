@@ -111,8 +111,8 @@ class _EventGuestsRowState extends State<EventGuestsRow> {
       ),
       Text(
           copy(
-              ne: 'पाहुना थप्दा वा हटाउँदा तुरुन्तै सुरक्षित हुन्छ।',
-              en: 'Adding or removing guests is saved at once.'),
+              ne: 'पाहुना छुट्टै पृष्ठमा छानिन्छन्, र त्यहीँ सुरक्षित गरिन्छ।',
+              en: 'You choose guests on their own page, and save them there.'),
           style: theme.textTheme.bodySmall),
       if (_saved)
         Semantics(

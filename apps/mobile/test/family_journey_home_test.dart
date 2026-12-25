@@ -87,7 +87,7 @@ void main() {
     data.claims.add({'id': 'fictional-claim', 'status': 'PENDING_TIER1'});
     await tester.pumpWidget(screen(const ValueKey('pending')));
     await tester.pumpAndSettle();
-    final review = find.text('View review status');
+    final review = find.text('Check my request');
     expect(review, findsOneWidget);
     expect(findFamily, findsNothing);
     await tester.tap(review);

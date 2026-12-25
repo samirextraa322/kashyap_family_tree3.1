@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
+import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/relation_to_me.dart' show parentWordNepali;
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
@@ -198,8 +200,8 @@ String linkRequestSentMessage(BuildContext context, String status) {
   final copy = context.launchText;
   return switch (status) {
     'needs_review' => copy(
-        ne: 'अनुरोध प्रमाणीकरणकर्ताको समीक्षामा पठाइयो।',
-        en: 'Your request was sent to a verifier for review.'),
+        ne: 'पठाइयो। अब परिवारको व्यवस्थापकले हेर्नेछन्।',
+        en: 'Sent. A family admin will check it.'),
     'unconfirmed' => copy(
         ne: 'अनुरोध पठाइयो, तर तपाईंको पुष्टि बाँकी छ। तल पुष्टि गर्नुहोस्।',
         en: 'Sent, but your own confirmation is still needed. Confirm it below.'),
@@ -229,6 +231,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
   /// What came of the last yes to several people, one line for each.
   List<(String, String)> _outcomes = [];
   Map<String, Map<String, String>> _names = {};
+  Set<String> _confirmed = const {};
+  final _genders = <String, Gender>{};
   String? _personId;
   String? _myPhoto;
   String _myName = '';
@@ -266,6 +270,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _unticked.clear();
         _outcomes = [];
         _names = {};
+        _confirmed = const {};
+        _genders.clear();
         _personId = null;
         _error = null;
         _sent = null;
@@ -330,10 +336,16 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           if (request.otherPersonId != null) request.otherPersonId!,
       };
       final names = <String, Map<String, String>>{};
-      await Future.wait(ids.map((id) async {
-        final name = await _personName(id);
-        if (name.isNotEmpty) names[id] = name;
-      }));
+      var confirmed = const <String>{};
+      await Future.wait([
+        ...ids.map((id) async {
+          final name = await _personName(id);
+          if (name.isNotEmpty) names[id] = name;
+        }),
+        if (personId is String &&
+            [...incoming, ...outgoing].any((request) => request.open))
+          _closeFamily(personId).then((found) => confirmed = found),
+      ]);
       for (final request in [...incoming, ...outgoing]) {
         if (request.viewerSide == 'child' && request.parentNames.isNotEmpty) {
           names.putIfAbsent(request.parentPersonId, () => request.parentNames);
@@ -346,6 +358,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         _outgoing = outgoing;
         _toConfirm = toConfirm;
         _names = names;
+        _confirmed = confirmed;
         _loading = false;
         _loaded = true;
       });
@@ -359,6 +372,22 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     }
   }
 
+  /// Whom the tree has as my parents, children and spouses. Without an answer
+  /// every request simply stands as it is.
+  Future<Set<String>> _closeFamily(String personId) async {
+    try {
+      final me = await widget.api.getPerson(personId);
+      return {
+        for (final parent in me.parents) parent.targetPersonId,
+        for (final child in me.children) child.targetPersonId,
+        for (final spouse in me.spouses)
+          if (spouse.status == 'CURRENT') spouse.targetPersonId,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Empty when this account may not see the person or has no usable name.
   Future<Map<String, String>> _personName(String id) async {
     try {
@@ -366,6 +395,9 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           .requestJson('/genealogy/people/${Uri.encodeComponent(id)}');
       if (result is! Map) return const {};
       if (result['photoVersion'] case final String version) _photos[id] = version;
+      if (result['gender'] case final String gender) {
+        _genders[id] = parseGender(gender);
+      }
       final ne = result['primaryNameNepali'];
       final en = result['primaryNameEnglish'];
       return {
@@ -410,6 +442,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
         : name['en'] ?? name['ne'];
   }
 
+  /// Someone recorded already as my parent, child or spouse: a second request
+  /// is left over, whatever it asks for.
+  bool _alreadyFamily(LinkRequest request) =>
+      request.open && _confirmed.contains(request.otherPersonId);
+
   String _relationship(LinkRequest request) {
     final copy = context.launchText;
     final name = _name(request) ??
@@ -422,18 +459,19 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           ne: '$name तपाईंको दाजुभाइ वा दिदीबहिनी',
           en: '$name is your brother or sister');
     }
+    // In Nepali only what is out of the ordinary is said, as when asking.
     final role = switch (request.parentRole) {
-      'BIOLOGICAL' => copy(ne: 'जन्म दिने', en: 'biological'),
-      'ADOPTIVE' => copy(ne: 'दत्तक', en: 'adoptive'),
-      _ => copy(ne: 'प्रकार उपलब्ध छैन', en: 'type unavailable'),
+      'BIOLOGICAL' => copy(ne: '', en: ' (biological)'),
+      'ADOPTIVE' => copy(ne: ' (दत्तक)', en: ' (adoptive)'),
+      _ => copy(ne: ' (प्रकार थाहा छैन)', en: ' (type not known)'),
     };
     return request.viewerSide == 'child'
         ? copy(
-            ne: '$name तपाईंका आमाबुबा मध्ये एक ($role)',
-            en: '$name is your parent ($role)')
+            ne: '$name तपाईंको ${parentWordNepali(_genders[request.otherPersonId])}$role',
+            en: '$name is your parent$role')
         : copy(
-            ne: '$name तपाईंको सन्तान ($role)',
-            en: '$name is your child ($role)');
+            ne: '$name तपाईंको सन्तान$role',
+            en: '$name is your child$role');
   }
 
   String _statusLabel(LinkRequest request) {
@@ -446,7 +484,8 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           : copy(ne: 'तपाईंको पुष्टि बाँकी', en: 'Waiting for you to confirm'),
       'committing' => copy(ne: 'प्रक्रियामा', en: 'Being completed'),
       'needs_review' => copy(
-          ne: 'प्रमाणीकरणकर्ताको समीक्षामा', en: 'With a verifier for review'),
+          ne: 'परिवारको व्यवस्थापकले हेर्न बाँकी',
+          en: 'Waiting for a family admin'),
       'committed' => copy(ne: 'जोडियो', en: 'Connected'),
       'declined' => copy(ne: 'अस्वीकार गरियो', en: 'Declined'),
       'withdrawn' => copy(ne: 'फिर्ता लिइयो', en: 'Withdrawn'),
@@ -901,7 +940,9 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
 
   Widget _card(LinkRequest request, {required bool incoming}) {
     final copy = context.launchText;
-    final canConfirm = request.actionable && !request.viewerAccepted;
+    final already = _alreadyFamily(request);
+    final canConfirm =
+        request.actionable && !request.viewerAccepted && !already;
     final selfReported = _usesSelfReportedName(request);
     // Nobody is asked to confirm a relative the app cannot name.
     final unnamed = incoming && _name(request) == null;
@@ -910,7 +951,12 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
             padding: const EdgeInsets.all(16),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_relationship(request)),
+              if (already)
+                Text(copy(
+                    ne: '${_name(request) ?? 'उहाँ'} पहिल्यै तपाईंको परिवारमा जोडिनुभएको छ। यो अनुरोध चाहिँदैन।',
+                    en: '${_name(request) ?? 'This person'} is already connected with you. This request is not needed.'))
+              else
+                Text(_relationship(request)),
               // Advice for whoever is about to confirm, not for a finished one.
               if (selfReported && canConfirm)
                 Padding(
@@ -922,7 +968,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                 Padding(
                     padding: const EdgeInsets.only(top: 4), child: Text(note)),
               const SizedBox(height: 8),
-              _statusPill(request),
+              if (!already) _statusPill(request),
               const SizedBox(height: 8),
               if (canConfirm && unnamed)
                 Padding(
@@ -973,10 +1019,11 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
               child:
                   Text(copy(ne: 'तपाईंको साइन इन बदलियो।', en: 'Your sign-in changed.'))));
     }
-    final incoming = _incoming.where((r) => r.open).toList();
-    final outgoing = _outgoing.where((r) => r.open).toList();
-    final finishedIncoming = _incoming.where((r) => !r.open).toList();
-    final finishedOutgoing = _outgoing.where((r) => !r.open).toList();
+    bool waits(LinkRequest r) => r.open && !_alreadyFamily(r);
+    final incoming = _incoming.where(waits).toList();
+    final outgoing = _outgoing.where(waits).toList();
+    final finishedIncoming = _incoming.where((r) => !waits(r)).toList();
+    final finishedOutgoing = _outgoing.where((r) => !waits(r)).toList();
     return Scaffold(
         appBar: AppBar(
             title:

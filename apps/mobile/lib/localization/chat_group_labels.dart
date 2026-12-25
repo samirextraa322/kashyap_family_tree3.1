@@ -68,8 +68,8 @@ const _chatOutboxLabelsNe = <String, String>{
   'removeShort': 'हटाउनुहोस्',
   'retry': 'पुनः प्रयास',
   'discard': 'हटाउनुहोस्',
-  'confirmDiscard': 'पठाउन बाँकी सन्देश हटाउने?',
-  'discardNote': 'पहिले नै सर्भरमा पुगेको सन्देश यसले हटाउँदैन।',
+  'confirmDiscard': 'यो सन्देश हटाउने?',
+  'discardNote': 'यो अझै पठाइएको छैन। हटाएपछि पठाइने छैन।',
   'storage': 'सन्देश सुरक्षित गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
 };
 
@@ -84,10 +84,9 @@ const _chatOutboxLabelsEn = <String, String>{
   'again': 'Retry',
   'removeShort': 'Remove',
   'retry': 'Retry queued message',
-  'discard': 'Discard queued message',
-  'confirmDiscard': 'Discard queued message?',
-  'discardNote':
-      'This does not remove a message already received by the server.',
+  'discard': 'Remove',
+  'confirmDiscard': 'Remove this message?',
+  'discardNote': 'It has not been sent yet. If you remove it, it will not be sent.',
   'storage': 'The message could not be saved. Please try again.',
 };
 

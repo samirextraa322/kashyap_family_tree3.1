@@ -245,6 +245,19 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('is not for an event whose time has passed', (tester) async {
+      final early = _now.subtract(const Duration(hours: 1)).toIso8601String();
+      final family = _Family(events: [_event(rsvp: 'GOING')..['startsAt'] = early]);
+      await show(tester, _home(family.api()));
+      expect(find.byKey(const ValueKey('home-next-card')), findsNothing);
+      expect(find.text('Fictional gathering'), findsNothing);
+      family.events!.single['endsAt'] =
+          _now.add(const Duration(hours: 1)).toIso8601String();
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, _home(family.api()));
+      expect(find.byKey(const ValueKey('home-next-card')), findsOneWidget);
+    });
+
     for (final entry in {
       'answered before': (_event(rsvp: 'GOING'), true),
       'my own event': (_event(by: 'me'), true),

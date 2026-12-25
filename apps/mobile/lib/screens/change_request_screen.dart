@@ -41,6 +41,7 @@ class ChangeRequestScreen extends StatefulWidget {
     this.initialType = 'EDIT_PERSON',
     this.existingRelative = false,
     this.recordedBirth,
+    this.recordedName,
     this.waitsForId,
   });
 
@@ -51,6 +52,9 @@ class ChangeRequestScreen extends StatefulWidget {
   /// Set when the member came only to change their birth date: the recorded
   /// one, so nothing else is asked.
   final ({String value, bool bs})? recordedBirth;
+
+  /// Set when the member came only to change their name: the recorded one.
+  final ({String nepali, String english})? recordedName;
 
   /// Start on "they are already in the tree".
   final bool existingRelative;
@@ -156,6 +160,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       if (birth.value.length >= 10) {
         _editBirth.text = birth.value.substring(0, 10);
       }
+    }
+    if (widget.recordedName case final name?) {
+      _editNepali.text = name.nepali;
+      _editEnglish.text = name.english;
     }
     // Only once a correction is being written: it is what "now → new" needs.
     for (final c in [
@@ -476,8 +484,19 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             en: 'Write the right birth date.',
           ));
         }
-        final nepali = _editNepali.text.trim(),
+        var nepali = _editNepali.text.trim(),
             english = _editEnglish.text.trim();
+        if (widget.recordedName case final name?) {
+          // Only what is different is asked for.
+          if (nepali == name.nepali.trim()) nepali = '';
+          if (english == name.english.trim()) english = '';
+          if (nepali.isEmpty && english.isEmpty) {
+            throw FormatException(copy(
+              ne: 'सही नाम लेख्नुहोस्।',
+              en: 'Write the right name.',
+            ));
+          }
+        }
         if (_birthPlaceController.text.trim().isEmpty &&
             _occupationController.text.trim().isEmpty &&
             nepali.isEmpty &&
@@ -1145,9 +1164,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         copy(ne: 'अंग्रेजीमा नाम (ऐच्छिक)', en: 'Name in English (optional)');
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.recordedBirth == null
-            ? copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')
-            : copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')),
+        title: Text(widget.recordedBirth != null
+            ? copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')
+            : widget.recordedName != null
+                ? copy(ne: 'नाम सच्याउने', en: 'Change name')
+                : copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')),
         actions: [
           if (!_expired)
             IconButton(
@@ -1188,6 +1209,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       const SizedBox(height: 14),
                       if (widget.recordedBirth case final birth?)
                         ..._birthOnly(context, enabled, birth)
+                      else if (widget.recordedName != null)
+                        ..._nameFields(context)
                       else
                         FamilyChoice<String>(
                         key: const ValueKey('proposal-request-type'),
@@ -1218,8 +1241,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                                 })
                             : null,
                       ),
-                      if (_changeType == 'EDIT_PERSON' &&
-                          widget.recordedBirth == null) ...[
+                      if (_changeType == 'EDIT_PERSON' && !_oneThing) ...[
                         _field(null, _birthPlaceController,
                             copy(ne: 'जन्मस्थान', en: 'Birthplace')),
                         _field(null, _occupationController,
@@ -1317,8 +1339,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                           ),
                         ),
                       ],
-                      if (_changeType == 'EDIT_PERSON' &&
-                          widget.recordedBirth == null)
+                      if (_changeType == 'EDIT_PERSON' && !_oneThing)
                         _changeSummary(context),
                       const SizedBox(height: 20),
                       FilledButton(
@@ -1424,13 +1445,24 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     ];
   }
 
-  List<Widget> _personFields(BuildContext context, bool enabled) {
+  /// The member came for their name or their birth date only.
+  bool get _oneThing =>
+      widget.recordedBirth != null || widget.recordedName != null;
+
+  List<Widget> _nameFields(BuildContext context) {
     final copy = context.launchText;
     return [
       _field('edit-nepali-name', _editNepali,
           copy(ne: 'नेपालीमा सही नाम', en: 'Correct name in Nepali')),
       _field('edit-english-name', _editEnglish,
           copy(ne: 'अंग्रेजीमा सही नाम', en: 'Correct name in English')),
+    ];
+  }
+
+  List<Widget> _personFields(BuildContext context, bool enabled) {
+    final copy = context.launchText;
+    return [
+      ..._nameFields(context),
       FamilyChoice<String>(
         key: const ValueKey('edit-gender'),
         label: copy(ne: 'लिङ्ग', en: 'Gender'),

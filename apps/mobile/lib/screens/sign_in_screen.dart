@@ -63,6 +63,30 @@ class _SignInScreenState extends State<SignInScreen>
   DateTime? _sentAt;
   int _wrongCodes = 0;
 
+  String _whyEnded(String reason) {
+    final copy = context.launchText;
+    return switch (reason) {
+      'ADMIN_LIMIT' => copy(
+          ne: 'तपाईं व्यवस्थापक हुनुहुन्छ, त्यसैले हरेक घण्टा फेरि साइन इन गर्नुपर्छ।',
+          en: 'You help run this app, so you sign in again every hour.'),
+      'OWNER' => copy(
+          ne: 'यो फोन तपाईंको खाताबाट हटाइयो वा पासवर्ड फेरियो। फेरि साइन इन गर्नुहोस्।',
+          en: 'This phone was removed from your account, or the password was changed. Please sign in again.'),
+      'SECURITY' => copy(
+          ne: 'तपाईंको खाता सुरक्षित राख्न साइन आउट गरियो। फेरि साइन इन गर्नुहोस्।',
+          en: 'You were signed out to keep your account safe. Please sign in again.'),
+      'CLOSED' => copy(
+          ne: 'यो खाता अहिले चलाउन मिल्दैन। परिवारको व्यवस्थापकलाई सोध्नुहोस्।',
+          en: 'This account cannot be used now. Ask your family admin.'),
+      'OLD' => copy(
+          ne: 'धेरै दिनदेखि एप नखोलिएकाले साइन आउट भयो। फेरि साइन इन गर्नुहोस्।',
+          en: 'You were signed out because the app was not opened for a long time. Please sign in again.'),
+      _ => copy(
+          ne: 'तपाईंको साइन इन सकियो। फेरि साइन इन गर्नुहोस्।',
+          en: 'Your sign-in has ended. Please sign in again.'),
+    };
+  }
+
   bool get _usePasswordMode => widget.passwordSignIn && !widget.linkEmail;
 
   @override
@@ -947,6 +971,19 @@ class _SignInScreenState extends State<SignInScreen>
                                   nepali: context.usesNepali,
                                 )['done']!,
                                 key: const Key('account-deletion-confirmed'),
+                              ),
+                            ),
+                          ),
+                        if (!widget.linkEmail &&
+                            !widget.accountDeletionConfirmed &&
+                            widget.apiService.sessionEndReason != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _whyEnded(widget.apiService.sessionEndReason!),
+                                key: const Key('session-ended-reason'),
                               ),
                             ),
                           ),

@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../screens/person_detail_screen.dart';
 import '../services/elder_answers.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/content_report_dialog.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/voice_message.dart';
@@ -80,14 +82,28 @@ class ElderQuestionChatCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
-                copy(ne: 'तपाईंले जवाफ पठाइसक्नुभयो', en: 'Answered'),
+                copy(ne: 'तपाईंले जवाफ दिइसक्नुभयो', en: 'You have answered this'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: context.colors.marigoldInk,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          if (voiceAvailable) ...[
+          if (answeredByMe)
+            Wrap(spacing: 8, children: [
+              if (voiceAvailable)
+                TextButton(
+                  key: ValueKey('elder-answer-voice-$messageId'),
+                  onPressed: onAnswerByVoice,
+                  child: Text(copy(ne: 'अझै बोल्नुहोस्', en: 'Say more')),
+                ),
+              TextButton(
+                key: ValueKey('elder-answer-write-$messageId'),
+                onPressed: onWrite,
+                child: Text(copy(ne: 'अझै लेख्नुहोस्', en: 'Write more')),
+              ),
+            ]),
+          if (!answeredByMe && voiceAvailable) ...[
             FilledButton.icon(
               key: ValueKey('elder-answer-voice-$messageId'),
               style: FilledButton.styleFrom(
@@ -103,7 +119,7 @@ class ElderQuestionChatCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
-          OnCard(
+          if (!answeredByMe) OnCard(
             child: OutlinedButton(
               key: ValueKey('elder-answer-write-$messageId'),
               style: OutlinedButton.styleFrom(
@@ -132,6 +148,7 @@ Future<String?> showElderKeepAnswerSheet({
   required String? askerName,
   required String? boundAccountId,
   String? storyQuestionId,
+  String? questionText,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -143,6 +160,7 @@ Future<String?> showElderKeepAnswerSheet({
       askerName: askerName,
       boundAccountId: boundAccountId,
       storyQuestionId: storyQuestionId,
+      questionText: questionText,
     ),
   );
 }
@@ -154,10 +172,14 @@ class _ElderKeepAnswerSheet extends StatefulWidget {
     required this.askerName,
     required this.boundAccountId,
     this.storyQuestionId,
+    this.questionText,
   });
 
   final GenealogyApiService api;
   final String? storyQuestionId;
+
+  /// Said when the message was not sent from the question's own buttons.
+  final String? questionText;
   final String answerMessageId;
   final String? askerName;
   final String? boundAccountId;
@@ -169,6 +191,7 @@ class _ElderKeepAnswerSheet extends StatefulWidget {
 class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
   bool _saving = false;
   String? _errorText;
+  String? _kept;
 
   Future<void> _choose(String audience) async {
     if (_saving) return;
@@ -185,7 +208,15 @@ class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
         boundAccountId: widget.boundAccountId,
         storyQuestionId: widget.storyQuestionId,
       );
-      if (mounted) Navigator.pop(context, audience);
+      if (!mounted) return;
+      if (audience == elderAudiencePrivate) {
+        Navigator.pop(context, audience);
+      } else {
+        setState(() {
+          _saving = false;
+          _kept = audience;
+        });
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -203,8 +234,55 @@ class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
     }
   }
 
+  /// That it is kept, for whom, and where to find it again.
+  Widget _keptPage(BuildContext context, String audience) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final close = audience == elderAudienceClose;
+    return SafeArea(
+      child: SingleChildScrollView(
+        key: const Key('elder-kept'),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                close
+                    ? copy(
+                        ne: 'नजिकको परिवारका लागि राखियो',
+                        en: 'Kept for your close family')
+                    : copy(
+                        ne: 'पूरै परिवारका लागि राखियो',
+                        en: 'Kept for your whole family'),
+                style: theme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              copy(
+                ne: 'यो तपाईंको प्रोफाइलमा “मेरा कथाहरू” मा छ। त्यहीँबाट फिर्ता लिन सकिन्छ।',
+                en: 'You find it in your Profile, under “My stories”. You can take it back there.',
+              ),
+              style: theme.bodyLarge,
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              key: const Key('elder-kept-done'),
+              onPressed: () => Navigator.pop(context, audience),
+              child: Text(copy(ne: 'हुन्छ', en: 'OK')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_kept case final kept?) return _keptPage(context, kept);
     final copy = context.launchText;
     final theme = Theme.of(context);
     final name = widget.askerName?.trim();
@@ -280,6 +358,16 @@ class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
               ),
               style: theme.textTheme.bodySmall,
             ),
+            if (widget.questionText case final asked?) ...[
+              const SizedBox(height: 10),
+              Text(
+                copy(
+                  ne: 'यदि यो “$asked” को जवाफ हो भने।',
+                  en: 'If this is your answer to “$asked”',
+                ),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
             const SizedBox(height: 16),
             if (_errorText != null)
               Container(
@@ -501,10 +589,14 @@ class PersonStoriesSection extends StatefulWidget {
     required this.api,
     required this.personId,
     this.voiceAudio,
+    this.own = false,
   });
 
   final GenealogyApiService api;
   final String personId;
+
+  /// On the teller's own Profile.
+  final bool own;
   final VoiceAudio? voiceAudio;
 
   @override
@@ -636,10 +728,15 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(copy(ne: 'यो कथा फिर्ता लिने?', en: 'Take this story back?')),
-        content: Text(copy(
-          ne: 'यो तपाईंको पृष्ठ र होमबाट हटनेछ, र अरूले सुन्न सक्ने छैनन्।',
-          en: 'It will leave your page and Home, and others will no longer be able to listen.',
-        )),
+        content: Text(answer.isVoice
+            ? copy(
+                ne: 'यो तपाईंको पृष्ठ र होमबाट हट्नेछ, र अरूले सुन्न सक्ने छैनन्।',
+                en: 'It will leave your page and Home, and others will no longer be able to listen.',
+              )
+            : copy(
+                ne: 'यो तपाईंको पृष्ठ र होमबाट हट्नेछ, र अरूले पढ्न सक्ने छैनन्।',
+                en: 'It will leave your page and Home, and others will no longer be able to read it.',
+              )),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -676,42 +773,12 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
 
   Future<void> _report(ElderAnswer answer) async {
     final copy = context.launchText;
-    var reason = '';
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text(copy(ne: 'उजुरी', en: 'Report story')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(copy(
-                ne: 'तपाईंको कारण समीक्षकलाई पठाइनेछ।',
-                en: 'Your reason will be sent to a moderator.',
-              )),
-              TextField(
-                maxLength: 1000,
-                decoration: InputDecoration(
-                  labelText: copy(ne: 'कारण', en: 'Reason'),
-                ),
-                onChanged: (value) => update(() => reason = value),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(copy(ne: 'रद्द', en: 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: reason.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, reason.trim()),
-              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send')),
-            ),
-          ],
-        ),
-      ),
+    final submitted = await askContentReportReason(
+      context,
+      titleNe: 'यो कथा रिपोर्ट गर्ने?',
+      titleEn: 'Report this story?',
+      hintNe: 'व्यवस्थापकले यो हेर्नुहुनेछ।',
+      hintEn: 'An admin will look at it.',
     );
     if (submitted == null || !_current) return;
     try {
@@ -744,7 +811,9 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
           child: Semantics(
             header: true,
             child: Text(
-              copy(ne: 'कथाहरू', en: 'Stories'),
+              widget.own
+                  ? copy(ne: 'मेरा कथाहरू', en: 'My stories')
+                  : copy(ne: 'कथाहरू', en: 'Stories'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
@@ -787,10 +856,14 @@ class HomeElderStoryCard extends StatefulWidget {
     required this.api,
     this.viewerPersonId,
     this.voiceAudio,
+    this.asked = 0,
   });
 
   final GenealogyApiService api;
   final String? viewerPersonId;
+
+  /// Goes up when Home asks again: a pull, or coming back to it.
+  final int asked;
   final VoiceAudio? voiceAudio;
 
   @override
@@ -829,14 +902,38 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(HomeElderStoryCard old) {
+    super.didUpdateWidget(old);
+    if (old.asked != widget.asked) _load();
+  }
+
+  int _request = 0;
+
+  /// A story its teller took back leaves with the next answer.
   Future<void> _load() async {
     if (widget.api.authToken == null) return;
+    final request = ++_request;
+    bool latest() => _current && request == _request;
     try {
       final answer = await fetchHomeElderAnswer(widget.api);
-      if (_current) setState(() => _answer = answer);
-    } catch (_) {
-      // Quietly omit when unavailable.
+      if (latest()) _show(answer);
+    } catch (error) {
+      // No signal leaves what is shown; a refusal does not.
+      if (latest() && const {403, 404}.contains(failureStatus(error))) {
+        _show(null);
+      }
     }
+  }
+
+  void _show(ElderAnswer? answer) {
+    final before = _answer;
+    if (before != null &&
+        before.id != answer?.id &&
+        _voice.playingId == before.id) {
+      unawaited(_voice.stopPlayback());
+    }
+    setState(() => _answer = answer);
   }
 
   Future<void> _play(ElderAnswer answer) {

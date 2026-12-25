@@ -441,6 +441,8 @@ class AppTheme {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
       bottomSheetTheme: BottomSheetThemeData(
           backgroundColor: colors.sheet,
+          // As wide as the phone, also when the words inside are short.
+          constraints: const BoxConstraints(minWidth: 640, maxWidth: 640),
           surfaceTintColor: Colors.transparent,
           shape: const RoundedRectangleBorder(
               borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),

@@ -112,7 +112,7 @@ export async function eventNoticeDetail(
   if (!event) return null;
   if (action === 'CALENDAR_EVENT_CANCELLED') {
     const reason = event.reason?.trim();
-    return reason ? { ne: `कार्यक्रम रद्द भयो। कारण: ${reason}`, en: `An event was cancelled. Reason: ${reason}` } : null;
+    return reason ? { ne: `यो कार्यक्रम रद्द भयो। कारण: ${reason}`, en: `This event was cancelled. Reason: ${reason}` } : null;
   }
   return changeSentences(await eventChanges(db, event, viewerId, event.version));
 }

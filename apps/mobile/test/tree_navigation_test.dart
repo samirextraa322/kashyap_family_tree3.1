@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
+import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
@@ -14,8 +15,8 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 TreeNode node(String id, {List<TreeNode> ancestors = const [], List<TreeNode> children = const [],
-  List<TreeNode> spouses = const [], bool moreAncestors = false, bool moreDescendants = false}) => TreeNode(
-    id: id, nameNepali: id, gender: Gender.other, livingStatus: LivingStatus.living,
+  List<TreeNode> spouses = const [], bool moreAncestors = false, bool moreDescendants = false, Gender gender = Gender.other}) => TreeNode(
+    id: id, nameNepali: id, gender: gender, livingStatus: LivingStatus.living,
     ancestors: ancestors, children: children, spouses: spouses,
     hasMoreAncestors: moreAncestors, hasMoreDescendants: moreDescendants,
   );
@@ -219,7 +220,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'son');
     // Every word is now counted from the son, so the page says so.
-    expect(find.textContaining('Seen from son'), findsOneWidget);
+    expect(find.textContaining('counted from son'), findsOneWidget);
     expect(find.text('You'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('tree-back-to-me')));
     await tester.pumpAndSettle();
@@ -240,7 +241,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Your family'), findsNothing);
-    expect(find.textContaining('Seen from'), findsNothing);
+    expect(find.textContaining('counted from'), findsNothing);
+    // The buttons lie under the drawing, never on a name.
+    expect(tester.getTopLeft(find.byKey(const ValueKey('tree-find-me'))).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey('tree-double-tap'))).dy));
     // Nothing runs off the right edge.
     expect(tester.getBottomRight(find.byKey(const ValueKey('tree-find-me'))).dx, lessThanOrEqualTo(320));
     await listView(tester);
@@ -248,11 +252,31 @@ void main() {
       expect(find.text(heading), findsOneWidget, reason: heading);
     }
     await tapNode(tester, 'mother', 'tree-focus-mother');
-    expect(find.textContaining('Seen from mother'), findsOneWidget);
+    expect(find.textContaining('counted from mother'), findsOneWidget);
     expect(find.text('You · Child of mother'), findsOneWidget);
     await listView(tester);
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Child'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('T13: father, mother and grandfather as recorded, neutral where the gender is not known', (tester) async {
+    final api = TreeApi();
+    api.response = (id) async => node('me', ancestors: [
+          node('hari', gender: Gender.male, ancestors: [node('dev', gender: Gender.male), node('kin')]),
+          node('sita', gender: Gender.female),
+        ]);
+    await tester.pumpWidget(MaterialApp(home: ReadOnlyTreeScreen(rootPersonId: 'me', myPersonId: 'me', apiService: api)));
+    await tester.pumpAndSettle();
+    for (final word in ['Father', 'Mother', 'Grandfather', 'Grandparent']) {
+      expect(find.text(word), findsOneWidget, reason: word);
+    }
+    await listView(tester);
+    expect(find.text('Your father'), findsOneWidget);
+    expect(find.text('Father of hari'), findsOneWidget);
+    expect(find.text('Parent of hari'), findsOneWidget);
+    expect(kinshipStepLabel('parent', nepali: true, gender: Gender.male), 'बुबा');
+    expect(kinshipStepLabel('parent', nepali: true), 'आमाबुबा');
     await tester.pumpWidget(const SizedBox());
   });
 

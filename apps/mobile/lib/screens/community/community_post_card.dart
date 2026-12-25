@@ -46,7 +46,11 @@ class CommunityPostCard extends StatelessWidget {
     this.now,
     this.photoCache,
     this.edge = 20,
+    this.checksPosts = false,
   });
+
+  /// The viewer checks posts for others, so the histories are of use.
+  final bool checksPosts;
 
   /// The page's own margin, or 0 where the page already has it.
   final double edge;
@@ -69,13 +73,22 @@ class CommunityPostCard extends StatelessWidget {
     final copy = context.launchText;
     final status = post['moderationStatus'];
     final isPublished = status == 'PUBLISHED';
+    final mine = post['canEdit'] == true;
+    final history = post['canViewRevisions'] == true && (!mine || checksPosts);
+    final sharing = post['sharing'];
+    // Offered only to end what was shared before; nobody missed it otherwise.
+    final sharesPlace = post['locality'] != null ||
+        post['contactPhone'] != null ||
+        sharing is Map &&
+            (sharing['contactConsent'] == true ||
+                sharing['localityVisibility'] == 'VERIFIED_COMMUNITY');
     return [
       if (post['canAppeal'] == true)
         PopupMenuItem(
           value: CommunityPostMenuAction.appeal,
           child: Text(copy(ne: 'अपिल', en: 'Appeal')),
         ),
-      if (isPublished)
+      if (isPublished && !mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.report,
           child: Text(copy(ne: 'रिपोर्ट', en: 'Report')),
@@ -102,36 +115,42 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.edit,
           child: Text(copy(ne: 'सम्पादन', en: 'Edit')),
         ),
-      if (post['canEdit'] == true && PostAudience.of(post['audience']) != null)
+      if (post['reel'] == null && post['media'] == null && mine)
+        PopupMenuItem(
+          value: CommunityPostMenuAction.addImage,
+          child: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photo')),
+        ),
+      if (post['media'] != null && mine)
+        PopupMenuItem(
+          value: CommunityPostMenuAction.removeImage,
+          child: Text(copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove photo')),
+        ),
+      if (mine && PostAudience.of(post['audience']) != null)
         PopupMenuItem(
           value: CommunityPostMenuAction.audience,
           child: Text(copy(ne: 'कसले देख्ने', en: 'Who can see it')),
         ),
-      if (post['canViewRevisions'] == true)
+      if (history)
         PopupMenuItem(
           value: CommunityPostMenuAction.revisions,
           child: Text(copy(ne: 'संस्करण इतिहास', en: 'Revision history')),
         ),
-      if (post['canViewRevisions'] == true)
+      if (history)
         PopupMenuItem(
           value: CommunityPostMenuAction.moderationHistory,
           child: Text(copy(ne: 'समीक्षा इतिहास', en: 'Moderation history')),
         ),
-      if (post['media'] != null)
+      if (post['media'] != null && !mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.downloadImage,
-          child: Text(copy(ne: 'तस्बिर डाउनलोड', en: 'Download image')),
+          child: Text(copy(ne: 'तस्बिर फोनमा राख्नुहोस्', en: 'Save photo')),
         ),
-      if (post['media'] != null && post['canViewRevisions'] == true)
+      if (post['media'] != null && history)
         PopupMenuItem(
           value: CommunityPostMenuAction.originalImage,
           child: Text(copy(ne: 'मूल तस्बिर', en: 'Original image')),
         ),
-      if (post['media'] != null && post['canEdit'] == true) ...[
-        PopupMenuItem(
-          value: CommunityPostMenuAction.removeImage,
-          child: Text(copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')),
-        ),
+      if (mine && checksPosts && post['media'] != null)
         PopupMenuItem(
           value: CommunityPostMenuAction.retryImage,
           child: Text(
@@ -141,15 +160,7 @@ class CommunityPostCard extends StatelessWidget {
             ),
           ),
         ),
-      ],
-      if (post['reel'] == null &&
-          post['media'] == null &&
-          post['canEdit'] == true)
-        PopupMenuItem(
-          value: CommunityPostMenuAction.addImage,
-          child: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image')),
-        ),
-      if (post['canEdit'] == true)
+      if (mine && sharesPlace)
         PopupMenuItem(
           value: CommunityPostMenuAction.sharing,
           child: Text(

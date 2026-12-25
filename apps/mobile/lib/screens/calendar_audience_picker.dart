@@ -31,10 +31,17 @@ class AudienceChoice {
 /// who is invited, and only then uses that list for the event.
 class CalendarAudiencePicker extends StatefulWidget {
   const CalendarAudiencePicker(
-      {super.key, required this.api, this.initial, this.editingGuests = false});
+      {super.key,
+      required this.api,
+      this.initial,
+      this.startWithPeople = false,
+      this.editingGuests = false});
 
   final GenealogyApiService api;
   final AudienceChoice? initial;
+
+  /// Opened by "Choose people": that choice is marked already.
+  final bool startWithPeople;
 
   /// The guests of an event that exists: people only, and the result is the
   /// chosen list of person ids.
@@ -68,7 +75,10 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
   void initState() {
     super.initState();
     final choice = widget.initial;
-    if (choice == null) return;
+    if (choice == null) {
+      if (widget.startWithPeople) _type = 'PEOPLE';
+      return;
+    }
     _type = choice.type;
     _moreOpen = const {'BRANCH', 'GENERATION', 'DESCENDANTS'}.contains(_type);
     for (final person in choice.people) {
@@ -406,7 +416,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
             api: widget.api,
             personId: guest['personId'] as String? ?? '',
             name: personNameIn(guest, nepali, guest['name']) ?? '',
-            photoVersion: null,
+            photoVersion: _people[guest['personId']]?.photoVersion,
             size: 40,
           ),
           title: Text(personNameIn(guest, nepali, guest['name']) ?? ''),
