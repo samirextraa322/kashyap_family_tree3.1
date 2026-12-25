@@ -1282,7 +1282,11 @@ class HomeUnlinkedSection extends StatelessWidget {
     this.onStopWaiting,
     this.onDeclinedSeen,
     this.onExpiredSeen,
+    this.newcomer,
   });
+
+  /// What was asked and what there is to do meanwhile (`NewcomerHome`).
+  final Widget? newcomer;
 
   /// The relative who was asked whether an opened invitation is right.
   final String? waitingFor;
@@ -1442,6 +1446,7 @@ class HomeUnlinkedSection extends StatelessWidget {
             ],
           ),
         ),
+        if (newcomer case final panel?) panel,
         if (showWaitActions) ...[
           const SizedBox(height: 20),
           HomeSectionTitle(

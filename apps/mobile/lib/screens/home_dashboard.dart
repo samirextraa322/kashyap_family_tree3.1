@@ -32,6 +32,7 @@ import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community_screen.dart';
 import 'home/elder_question_source.dart';
+import '../widgets/newcomer_home.dart';
 import 'home/home_feed_cards.dart';
 import 'home/home_feed_controller.dart';
 import 'home/home_feed_models.dart';
@@ -858,6 +859,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ? () => _feed.dismissTreeGap('join:expired')
                 : null,
             onRefresh: _checkingFamily ? null : _refreshDashboard,
+            newcomer: NewcomerHome(
+                api: widget.api,
+                onCalendar: widget.onCalendar,
+                onProfile: widget.onProfile,
+                stamp: _checkingFamily,
+                now: widget.now),
           )));
     } else {
       for (final entry in homeSections) {

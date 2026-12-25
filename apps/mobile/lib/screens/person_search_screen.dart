@@ -26,6 +26,8 @@ import 'chat_screen.dart';
 import 'notification_inbox_screen.dart';
 import 'official_notices_screen.dart';
 import 'person_invitation_screen.dart';
+import 'start/ask_to_be_added_screen.dart';
+import 'start/waiting_screen.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/look/look_parts.dart';
@@ -600,6 +602,21 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     }
   }
 
+  /// Kept by the server as one request; sending again changes it.
+  Widget _askToBeAddedButton() => OutlinedButton.icon(
+      key: const Key('family-search-ask'),
+      onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute<bool>(
+              builder: (_) => AskToBeAddedScreen(api: widget.apiService))),
+      icon: const Icon(Icons.person_add_alt),
+      label: Text(context.launchText(
+          ne: 'म सूचीमा छैन, थपिदिनुहोस्',
+          en: 'I am not listed: ask to be added')));
+
+  void _openWaiting() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => WaitingScreen(api: widget.apiService)));
+
   Widget _tabBody() {
     final usesNepali = context.usesNepali;
     final copy = context.launchText;
@@ -687,18 +704,17 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
               action: discovery
                   ? Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                          context.launchText(
-                            ne: 'अझै भेटिएन भने परिवारका समीक्षकसँग पुरानो अभिलेख जाँच्न अनुरोध गर्नुहोस्। यसले दोहोरो अभिलेख बन्नबाट जोगाउँछ।',
-                            en: 'Still unsure? Ask a family reviewer to check the existing records. This helps avoid duplicates.',
-                          ),
-                          textAlign: TextAlign.center),
-                    )
+                      child: _askToBeAddedButton())
                   : widget.apiService.authToken != null && !_canFindFamily
                       ? FamilyCodeButton(
                           api: widget.apiService,
                           onRedeemed: () => _askForLink(codeAccepted: true))
                       : null),
+        // Several matches and none of them is them.
+        if (discovery && _results.isNotEmpty)
+          Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _askToBeAddedButton()),
         ..._results.map((person) => SoftCard(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -852,7 +868,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                   en: 'Use invitation code')),
             ),
             TextButton(
-              onPressed: _openVerification,
+              onPressed: _openWaiting,
               child: Text(context.launchText(
                   ne: 'मेरो अनुरोध कहाँ पुग्यो?', en: 'Check my request')),
             ),
