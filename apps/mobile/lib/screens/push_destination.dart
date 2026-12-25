@@ -4,6 +4,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/native_push_inbox_router.dart';
 import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
+import 'community/community_comments_screen.dart';
 import 'family_events_screen.dart';
 import 'link_requests_screen.dart';
 import 'my_change_requests_screen.dart';
@@ -49,6 +50,11 @@ Future<WidgetBuilder?> pushDestination(
               api: api,
               eventId: targetId,
               showPhotos: kind == PushKind.eventPhotos);
+        }
+        if (targetKind == 'post' && targetId != null) {
+          final post = await loadCommunityPost(api, targetId);
+          if (!stillCurrent()) return null;
+          return (_) => CommunityCommentsScreen(api: api, post: post);
         }
         if (targetKind == 'remembrance' && targetId != null) {
           return (_) =>
@@ -102,6 +108,7 @@ Future<WidgetBuilder?> pushDestination(
       case PushKind.other:
       // Without the server's answer there is no knowing whose: the inbox.
       case PushKind.remembrance:
+      case PushKind.postComment:
         return null;
       case PushKind.linkRequest:
         return (_) => LinkRequestsScreen(api: api);

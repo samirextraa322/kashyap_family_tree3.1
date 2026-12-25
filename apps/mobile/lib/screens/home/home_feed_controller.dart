@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../models/person.dart';
@@ -5,7 +7,9 @@ import '../../models/tree_node.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../services/post_audience.dart';
 import '../../services/relative_invitations.dart';
+import '../community/community_refresh.dart';
 import '../link_requests_screen.dart';
 import 'elder_question_source.dart';
 import 'home_feed_builder.dart';
@@ -26,6 +30,7 @@ class HomeFeedController extends ChangeNotifier {
     this.isScrolledDown,
   }) : _session = api.pushSessionGeneration {
     api.sessionChanges.addListener(_onSessionChanged);
+    _gone = api.gonePosts.listen(_dropPost);
   }
 
   final GenealogyApiService api;
@@ -35,11 +40,15 @@ class HomeFeedController extends ChangeNotifier {
   final bool Function()? isScrolledDown;
 
   final int _session;
+  late final StreamSubscription<String> _gone;
   bool _disposed = false;
 
   bool _feedLoading = false;
   bool _loadingOlder = false;
   bool _showingOlder = false;
+
+  /// Older pages were added to the list since it was last pulled to refresh.
+  bool _olderLoaded = false;
   bool _hasPendingUpdates = false;
   bool _postsFailed = false;
   bool _stale = false;
@@ -56,6 +65,7 @@ class HomeFeedController extends ChangeNotifier {
   TreeNode? _tree;
   Map<String, int> _dismissedGaps = const {};
   RelativeInvitations _invitations = RelativeInvitations.none;
+  List<NewlyJoinedRelative> _joined = const [];
 
   final Set<String> _busyPostLikes = {};
   final Set<String> _busyEventRsvps = {};
@@ -66,6 +76,7 @@ class HomeFeedController extends ChangeNotifier {
   String? _bufferedNextCursor;
   List<HomeNotice>? _bufferedNotices;
   List<CultureArticle>? _bufferedCulture;
+  final _waitingTop = <String, void Function()>{};
 
   int _requestEpoch = 0;
 
@@ -117,10 +128,12 @@ class HomeFeedController extends ChangeNotifier {
     _elderQuestion = null;
     _tree = null;
     _invitations = RelativeInvitations.none;
+    _joined = const [];
     _bufferedPosts = null;
     _bufferedNextCursor = null;
     _bufferedNotices = null;
     _bufferedCulture = null;
+    _waitingTop.clear();
     _hasPendingUpdates = false;
     _stale = false;
     _staleAt = null;
@@ -128,12 +141,39 @@ class HomeFeedController extends ChangeNotifier {
     _notify();
   }
 
+  /// The server no longer shows this post to the person holding the phone.
+  void _dropPost(String id) {
+    bool about(Map post) => post['id'] == id;
+    if (!_posts.any(about) && !(_bufferedPosts?.any(about) ?? false)) return;
+    _posts = [..._posts.where((post) => !about(post))];
+    _bufferedPosts = _bufferedPosts?.where((post) => !about(post)).toList();
+    _notify();
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
+  static Map<String, String> _linkStates(
+          Map<String, Map<String, dynamic>> links) =>
+      {for (final link in links.entries) link.key: '${link.value}'};
+
+  /// Takes news for the top of the page. When it would [move] the page under
+  /// somebody reading further down, it waits for the "new" button.
+  void _whenAtTop(String what, bool move, void Function() take) {
+    if (move && (isScrolledDown?.call() ?? false)) {
+      _waitingTop[what] = take;
+      _hasPendingUpdates = true;
+    } else {
+      _waitingTop.remove(what);
+      take();
+    }
+    _notify();
+  }
+
   /// Phase 1 (top): link requests for "Needs your reply". Tiny JSON call.
-  Future<void> loadLinkRequests({bool force = false}) async {
+  Future<void> loadLinkRequests(
+      {bool force = false, bool quiet = false}) async {
     if (!_current || api.authToken == null) return;
     final epoch = ++_linkEpoch;
     try {
@@ -155,10 +195,11 @@ class HomeFeedController extends ChangeNotifier {
       final raw = await asked;
       if (!_current || epoch != _linkEpoch) return;
       final parsed = parseLinkRequestsResponse(raw);
-      _incomingLinks = parsed.incoming;
-      _outgoingLinks = parsed.outgoing;
-      _rawLinks = parsed.rawById;
-      _notify();
+      _whenAtTop('links', quiet && !mapEquals(_linkStates(_rawLinks), _linkStates(parsed.rawById)), () {
+        _incomingLinks = parsed.incoming;
+        _outgoingLinks = parsed.outgoing;
+        _rawLinks = parsed.rawById;
+      });
     } catch (_) {
       if (!_current || epoch != _linkEpoch) return;
       final saved = await api.lastSeen.get(linkRequestsPath);
@@ -185,6 +226,32 @@ class HomeFeedController extends ChangeNotifier {
     }
   }
 
+  /// The relative whose card Home shows now: one at a time, until it is closed.
+  NewlyJoinedRelative? get newlyJoined => _joined
+      .where((relative) => promptDue(relative.promptId))
+      .firstOrNull;
+
+  Future<void> loadNewlyJoined({bool quiet = false}) async {
+    if (!_current || api.authToken == null) return;
+    try {
+      final raw = await api.requestJson('/chat/newly-joined',
+          boundAccountId: api.chatAccountId);
+      // Closed cards stay closed, also when Home has only just opened.
+      final dismissals = await treeGapStore.readDismissals();
+      if (!_current) return;
+      _dismissedGaps = {...dismissals, ..._dismissedGaps};
+      final joined = NewlyJoinedRelative.parse(raw);
+      final before = newlyJoined?.personId;
+      final after = joined
+          .where((relative) => promptDue(relative.promptId))
+          .firstOrNull
+          ?.personId;
+      _whenAtTop('joined', quiet && before != after, () => _joined = joined);
+    } catch (_) {
+      // Home keeps what it showed; nothing else depends on this.
+    }
+  }
+
   /// Phase 2 (feed): loads culture, and for linked members also posts,
   /// broadcasts, tree gap check, and weekly elder question.
   /// Unlinked members never request `/community/posts` or `/genealogy/*/tree`.
@@ -192,13 +259,18 @@ class HomeFeedController extends ChangeNotifier {
     required bool linked,
     String? myPersonId,
     bool userInitiated = false,
+    bool quiet = false,
   }) async {
     if (!_current || api.authToken == null) return;
+    // A load that is already on its way brings the same news.
+    if (quiet && _feedLoading) return;
     final epoch = ++_requestEpoch;
-    _feedLoading = true;
+    // Quiet: no loading card, which would push the page down.
+    _feedLoading = !quiet;
     _postsFailed = false;
     _inlineError = null;
     if (userInitiated) {
+      applyPendingUpdates();
       _hasPendingUpdates = false;
       _bufferedPosts = null;
       _bufferedNextCursor = null;
@@ -217,6 +289,8 @@ class HomeFeedController extends ChangeNotifier {
       _loadElderQuestion(epoch),
     ];
     if (linked) {
+      final audience = PostAudienceChoice.of(api);
+      if (!audience.known) futures.add(audience.load());
       futures.add(_loadPostsPage(epoch, userInitiated: userInitiated));
       futures.add(_loadNotices(epoch, userInitiated: userInitiated));
       if (myPersonId != null && myPersonId.isNotEmpty) {
@@ -238,6 +312,10 @@ class HomeFeedController extends ChangeNotifier {
 
   void applyPendingUpdates() {
     if (!_hasPendingUpdates) return;
+    for (final take in _waitingTop.values) {
+      take();
+    }
+    _waitingTop.clear();
     if (_bufferedPosts != null) {
       _posts = _bufferedPosts!;
       _postsNextCursor = _bufferedNextCursor;
@@ -286,17 +364,46 @@ class HomeFeedController extends ChangeNotifier {
       }
       final raw = await asked;
       if (!_current || epoch != _requestEpoch) return;
-      final parsed = parseCommunityPostsPage(raw);
+      var parsed = parseCommunityPostsPage(raw);
+      // Somebody reading further down keeps those older posts, but only the
+      // ones the server still shows them.
+      if (!userInitiated && (_olderLoaded || _shouldBuffer)) {
+        final waiting = {for (final post in _posts) post['id']};
+        for (var pages = 0; pages < 4; pages++) {
+          waiting.removeAll([for (final post in parsed.items) post['id']]);
+          final cursor = parsed.nextCursor;
+          if (waiting.isEmpty || cursor == null) break;
+          final next = parseCommunityPostsPage(await api.requestJson(
+            '/community/posts?cursor=${Uri.encodeQueryComponent(cursor)}&limit=50',
+            boundAccountId: api.chatAccountId,
+          ));
+          if (!_current || epoch != _requestEpoch) return;
+          parsed = (
+            items: [...parsed.items, ...next.items],
+            nextCursor: next.nextCursor,
+          );
+        }
+      }
+      if (userInitiated) _olderLoaded = false;
       _postsFailed = false;
       _stale = false;
       _staleAt = null;
-      if (!userInitiated && _shouldBuffer && _postsChanged(parsed.items)) {
+      final shown = _posts;
+      if (!userInitiated && _shouldBuffer && hasNewPosts(shown, parsed.items)) {
+        // What the server took away goes at once; only new posts wait.
+        _posts = refreshedInPlace(shown, parsed.items);
         _bufferedPosts = parsed.items;
         _bufferedNextCursor = parsed.nextCursor;
         _hasPendingUpdates = true;
       } else {
         _posts = parsed.items;
         _postsNextCursor = parsed.nextCursor;
+        _bufferedPosts = null;
+        _bufferedNextCursor = null;
+      }
+      for (final id in postsNoLongerShown(shown, parsed.items,
+          more: parsed.nextCursor != null)) {
+        unawaited(api.forgetPost(id));
       }
     } catch (_) {
       if (!_current || epoch != _requestEpoch) return;
@@ -313,14 +420,6 @@ class HomeFeedController extends ChangeNotifier {
         _postsFailed = true;
       }
     }
-  }
-
-  bool _postsChanged(List<Map<String, dynamic>> next) {
-    if (next.length != _posts.length) return true;
-    for (var i = 0; i < next.length; i++) {
-      if (next[i]['id'] != _posts[i]['id']) return true;
-    }
-    return false;
   }
 
   Future<void> _loadNotices(
@@ -457,6 +556,7 @@ class HomeFeedController extends ChangeNotifier {
           if (existingIds.add(p['id'])) p,
       ];
       _postsNextCursor = parsed.nextCursor;
+      _olderLoaded = true;
     } catch (_) {
       if (!_current) return;
       _inlineError = 'older_failed';
@@ -626,6 +726,7 @@ class HomeFeedController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_gone.cancel());
     api.sessionChanges.removeListener(_onSessionChanged);
     super.dispose();
   }

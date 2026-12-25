@@ -9,7 +9,8 @@ import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
 import { calendarPushResumeAt, nptDateString } from '../calendar/calendar-notification-time';
 import { BIRTHDAY_ACTION, BIRTHDAY_MESSAGE, CALENDAR_CLOCK, birthdayNoticeStillValid, birthdaySendWindow,
   REMEMBRANCE_MESSAGE, isRemembranceAction, remembranceNoticeStillValid } from '../calendar';
-import { communityNoticeEligibility } from '../community/community-notice-eligibility';
+import { communityNoticeEligibility, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
+import { FamilyCirclesService } from '../genealogy';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 import { notificationGatewayUrl } from './notification-gateway.policy';
 import { PushTokensService } from './push-tokens.service';
@@ -60,6 +61,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     @Optional() private readonly pushBatch?: PushBatchService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
     @Optional() @Inject(CALENDAR_CLOCK) private readonly clock?: () => Date,
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   private get reminderEdgesEnabled(): boolean {
@@ -226,6 +228,11 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const recipients=await this.db.query(`SELECT u.id FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
         JOIN user_accounts u ON u.id=p.author_user_id WHERE o.id=$1 AND ${communityNoticeEligibility()}`,[record.id]);
       recipientUserIds.push(...recipients.rows.map(r=>r.id));
+    } else if (action === POST_COMMENTED_ACTION) {
+      if (isUuid(record.entity_id)) {
+        const author = (await this.db.query<{ author_user_id: string | null }>('SELECT author_user_id FROM community_posts WHERE id=$1 AND deleted_at IS NULL', [record.entity_id])).rows[0]?.author_user_id;
+        if (author && await this.commentStands(author, record.id)) recipientUserIds.push(author);
+      }
     } else if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) {
       if (record.entity_type === 'PROFILE_CLAIM' && isUuid(record.entity_id)) {
         const claimRes = await this.db.query('SELECT claimant_user_id FROM profile_claims WHERE id = $1', [record.entity_id]);
@@ -390,8 +397,9 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
 
       const channels: ('PUSH' | 'SMS' | 'EMAIL')[] = [];
       if (prefs.push_enabled) channels.push('PUSH');
-      if (prefs.sms_enabled) channels.push('SMS');
-      if (prefs.email_enabled) channels.push('EMAIL');
+      // An answer to a post is worth a quiet word on the phone, never a paid message or a letter.
+      if (prefs.sms_enabled && action !== POST_COMMENTED_ACTION) channels.push('SMS');
+      if (prefs.email_enabled && action !== POST_COMMENTED_ACTION) channels.push('EMAIL');
 
       for (const channel of channels) {
         let dispatchId:string|undefined;
@@ -567,7 +575,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     // Recheck at the last delivery boundary, including retries and stranded jobs.
     // A saved job is not continuing permission to contact a former participant.
     const current = (await this.db.query(`SELECT u.id,p.push_enabled,p.sms_enabled,p.email_enabled,
-      p.workflow_enabled,p.chat_enabled,p.family_events_enabled,p.community_posts_enabled,p.birthdays_enabled,
+      p.workflow_enabled,p.chat_enabled,p.family_events_enabled,p.community_posts_enabled,p.birthdays_enabled,p.post_answers_enabled,
       p.quiet_hours_use_device_tz,p.quiet_hours_timezone
       FROM user_accounts u LEFT JOIN notification_preferences p ON p.user_id=u.id
       WHERE u.id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL`, [userId])).rows[0];
@@ -582,6 +590,13 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
       const allowed=await this.db.query(`SELECT 1 FROM audit_outbox o JOIN community_posts p ON p.id::text=o.entity_id
         JOIN user_accounts u ON u.id=$2 WHERE o.id=$1 AND ${communityNoticeEligibility()}`,[payload.outboxId,userId]);
       if(!allowed.rows.length)return {status:'SKIPPED',reason:'Community decision or access changed'};
+    }
+    if (payload.action === POST_COMMENTED_ACTION) {
+      if (channel !== 'PUSH' || !await this.commentStands(userId, payload.outboxId)) return { status: 'SKIPPED', reason: 'Comment or access changed' };
+      const edges = this.reminderEdgesEnabled;
+      const resume = eligibilityOnly ? null : calendarPushResumeAt(this.currentClock(explicitNow),
+        { useDeviceTimeZone: edges, timeZone: edges && current.quiet_hours_use_device_tz ? current.quiet_hours_timezone : null });
+      if (resume) throw new CalendarPushDeferred(resume);
     }
     if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER','CALENDAR_EVENT_RSVP_REMINDER','CALENDAR_EVENT_PHOTOS_ADDED'].includes(payload.action)) {
       const refNow=explicitNow??(this.clock?this.clock():undefined);
@@ -829,9 +844,16 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
     return recovered;
   }
 
+  /** Someone's comment is still there, and the author may still hear about it. */
+  private async commentStands(authorId: string, outboxId: string): Promise<boolean> {
+    return (await postAnswers(this.db, this.circles, authorId, 'ALERT', outboxId)).has(outboxId);
+  }
+
   private formatNotificationMessage(action: string, record: any): string {
     if(action==='COMMUNITY_POST_MODERATED') return 'A community post review update is available. Open the app to review it.';
     switch (action) {
+      case POST_COMMENTED_ACTION:
+        return 'तपाईंको पोस्टमा नयाँ टिप्पणी आएको छ। (There is a new comment on your post)';
       case 'NOTIFICATION_BROADCAST_CREATED':
         return 'प्रशासनिक सूचना उपलब्ध छ। (An official notice is available)';
       case 'CLAIM_SUBMIT':

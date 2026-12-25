@@ -7,6 +7,7 @@ import '../config/app_layout.dart';
 import '../models/person.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/away_time.dart';
 import '../services/close_family.dart';
 import '../services/relation_to_me.dart';
 import '../services/bs_calendar.dart';
@@ -151,6 +152,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   JoinProgress? _join;
   late final HomeFeedController _feed;
   final ScrollController _scrollController = ScrollController();
+  final _away = AwayTime();
   static const _openClaims = {
     'PENDING_TIER1',
     'PENDING_TIER2',
@@ -181,6 +183,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadDates();
       _feed.loadLinkRequests();
       _feed.loadInvitations();
+      _feed.loadNewlyJoined();
       unawaited(widget.api.eventRsvpOutbox.resume());
     }
   }
@@ -226,6 +229,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final long = _away.backAfterLong(state, nepalNow());
     // "Today" may have changed while the app was away.
     if (state == AppLifecycleState.resumed &&
         _current &&
@@ -235,6 +239,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       // The relative may have said yes meanwhile.
       if (_join?.status == 'WAITING') _loadProfile();
       _reloadFamily();
+      if (long) _refreshNews();
     }
   }
 
@@ -249,6 +254,37 @@ class _HomeDashboardState extends State<HomeDashboard>
       });
     }
     _onTop = onTop;
+  }
+
+  /// Posts, relatives' requests and who joined, without moving the page.
+  void _refreshNews() {
+    _feed.loadLinkRequests(quiet: true);
+    _feed.loadNewlyJoined(quiet: true);
+    final id = _profile?['personId'];
+    if (id is String && id.isNotEmpty) {
+      _feed.loadFeed(linked: true, myPersonId: id, quiet: true);
+    }
+  }
+
+  /// What waited may be at the top of Home as well as in the news.
+  void _showWaitingNews() {
+    _feed.applyPendingUpdates();
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  Future<void> _greet(NewlyJoinedRelative relative) async {
+    if (!_current) return;
+    await openDirectChatWithPerson(
+      context: context,
+      api: widget.api,
+      personId: relative.personId,
+      isCurrent: () => _current,
+      initialDraft: context.launchText(
+        ne: 'नमस्ते! परिवारको एपमा स्वागत छ।',
+        en: 'Namaste! Welcome to our family app.',
+      ),
+    );
+    if (_current) await _feed.dismissTreeGap(relative.promptId);
   }
 
   /// Reads the relatives again; a failure leaves what is shown.
@@ -424,6 +460,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadDates(),
       _feed.loadLinkRequests(force: true),
       _feed.loadInvitations(),
+      _feed.loadNewlyJoined(),
       if (_profile != null)
         _feed.loadFeed(
           linked: linked,
@@ -514,7 +551,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _composePost() async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
-      MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
+      MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.api)),
     );
     if (result == null || !mounted || !_current) return;
     // The news page sends it, photo and all, and keeps it if that fails.
@@ -960,6 +997,18 @@ class _HomeDashboardState extends State<HomeDashboard>
             padding: const EdgeInsets.only(bottom: 32),
             child: section));
       }
+      if (_feed.newlyJoined case final relative? when authenticated && linked) {
+        topBlocks.add(Padding(
+          key: const ValueKey('home-joined'),
+          padding: const EdgeInsets.only(bottom: 24),
+          child: HomeNewlyJoinedCard(
+            api: widget.api,
+            relative: relative,
+            onGreet: () => _greet(relative),
+            onClose: () => _feed.dismissTreeGap(relative.promptId),
+          ),
+        ));
+      }
       if (authenticated && linked) {
         topBlocks.add(HomeElderStoryCard(
           api: widget.api,
@@ -998,7 +1047,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (widget.useSliverList) {
       return RefreshIndicator(
         onRefresh: _refreshDashboard,
-        child: CustomScrollView(
+        child: Stack(fit: StackFit.expand, children: [
+          CustomScrollView(
           controller: _scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           physics: const AlwaysScrollableScrollPhysics(),
@@ -1046,6 +1096,11 @@ class _HomeDashboardState extends State<HomeDashboard>
               const SliverPadding(padding: EdgeInsets.only(bottom: 20)),
           ],
         ),
+          if (_feed.hasPendingUpdates && !widget.searching)
+            NewFamilyNewsButton(
+                key: const ValueKey('home-feed-new-updates'),
+                onPressed: _showWaitingNews),
+        ]),
       );
     }
 

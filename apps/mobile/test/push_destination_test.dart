@@ -53,6 +53,10 @@ void main() {
     expect(lines.length, greaterThan(8));
     for (final line in lines) {
       expect(pushKindOf(line), isNot(PushKind.other), reason: line);
+      // Sent in one language when the member chose one.
+      for (final half in line.split(' / ')) {
+        expect(pushKindOf(half), pushKindOf(line), reason: half);
+      }
     }
     expect(pushKindOf('नयाँ सन्देश / New message'), PushKind.chat);
     expect(pushKindOf('नयाँ जानकारी / You have a new update'), PushKind.other);
