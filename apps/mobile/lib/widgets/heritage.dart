@@ -202,7 +202,8 @@ class HeritageNavigation extends StatelessWidget {
   const HeritageNavigation(
       {super.key, required this.selected, required this.onSelect, this.tabs});
 
-  static const _side = 10.0, _inset = 4.0, _padding = 8.0, _least = 48.0;
+  /// Room between a name and the sides of its tab, and the pill's corners.
+  static const _nameSide = 3.0, _corner = 18.0;
 
   /// The name's size before the phone's text setting.
   static const _size = 13.0;
@@ -221,13 +222,16 @@ class HeritageNavigation extends StatelessWidget {
     ];
     final base = Theme.of(context).textTheme.labelSmall!;
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
+    // A narrow phone gives the room around the bar to the names.
+    final narrow = MediaQuery.sizeOf(context).width < 360;
+    final side = narrow ? 6.0 : 10.0, inset = narrow ? 3.0 : 4.0;
     // The page's own colour: the bar stands outside the tabs' theme.
     final page = AppTheme.tabLook(Theme.of(context))
         .extension<AppColors>()!
         .background;
     final floating = Padding(
         padding: EdgeInsets.fromLTRB(
-            _side, 4, _side, bottom + 4 > _side ? bottom + 4 : _side),
+            side, 4, side, bottom + 4 > side ? bottom + 4 : side),
         child: DecoratedBox(
             key: const ValueKey('nav-bar'),
             decoration: BoxDecoration(
@@ -242,7 +246,7 @@ class HeritageNavigation extends StatelessWidget {
             child: Material(
                 type: MaterialType.transparency,
                 child: Padding(
-                    padding: const EdgeInsets.all(_inset),
+                    padding: EdgeInsets.all(inset),
                     child: LayoutBuilder(
                         builder: (context, box) => _row(
                             context, shown, names, base, box.maxWidth))))));
@@ -263,45 +267,40 @@ class HeritageNavigation extends StatelessWidget {
     ]);
   }
 
-  /// Each tab is as wide as its name needs, and the room left over is shared.
-  /// The names follow the phone's text size until they fill the bar.
+  /// Every tab is as wide as the others, so the middle one is in the middle of
+  /// the screen. Each name follows the phone's text size until it fills its tab.
   Widget _row(BuildContext context, List<AppTabConfig> shown,
       List<String> names, TextStyle base, double room) {
     final style = base.copyWith(fontSize: _size, height: 1.35);
-    final widths = [
-      for (final name in names)
-        (TextPainter(
-                text: TextSpan(
-                    text: name,
-                    style: style.copyWith(fontWeight: FontWeight.w700)),
-                textDirection: TextDirection.ltr,
-                maxLines: 1)
-              ..layout())
-            .width
-    ];
-    var scale = MediaQuery.textScalerOf(context).scale(_size) / _size;
-    double need(double at) => widths.fold(
-        0, (sum, w) => sum + _atLeast(w * at + _padding));
-    while (scale > .7 && need(scale) > room) {
-      scale -= .01;
+    final asked = MediaQuery.textScalerOf(context).scale(_size) / _size;
+    final most = room / shown.length - _nameSide * 2;
+    // Measured bold, so a name does not grow or shrink when it is chosen.
+    double fit(String name) {
+      final painter = TextPainter(
+          text: TextSpan(
+              text: name,
+              style: style.copyWith(fontWeight: FontWeight.w700)),
+          textDirection: TextDirection.ltr,
+          maxLines: 1)
+        ..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width * asked <= most ? asked : most / width;
     }
-    final spare = (room - need(scale)) / shown.length;
+
     final localizations = MaterialLocalizations.of(context);
     return Row(children: [
       for (var i = 0; i < shown.length; i++)
-        SizedBox(
-            width: _atLeast(widths[i] * scale + _padding) + spare,
+        Expanded(
             child: _tab(
                 context,
                 shown[i],
                 names[i],
-                style.copyWith(fontSize: _size * scale),
+                style.copyWith(fontSize: _size * fit(names[i])),
                 localizations.tabLabel(
                     tabIndex: i + 1, tabCount: shown.length))),
     ]);
   }
-
-  static double _atLeast(double width) => width < _least ? _least : width;
 
   Widget _tab(BuildContext context, AppTabConfig entry, String name,
       TextStyle style, String place) {
@@ -317,7 +316,8 @@ class HeritageNavigation extends StatelessWidget {
         excludeSemantics: true,
         child: Material(
             color: chosen ? AppTheme.sindoor : Colors.transparent,
-            shape: const StadiumBorder(),
+            shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(_corner))),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
                 onTap: () => onSelect(entry.tab),

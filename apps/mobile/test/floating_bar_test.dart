@@ -276,9 +276,10 @@ void main() {
           final words = tester.getRect(name);
           expect(words.left, greaterThanOrEqualTo(rect.left));
           expect(words.right, lessThanOrEqualTo(rect.right));
-          // One line, and never smaller than it can be read.
+          // One line, and never smaller than it can be read. With five equal
+          // tabs "Community" alone has to give way a little on this phone.
           expect(words.height, lessThan(13 * scale * 1.6));
-          expect(words.height, greaterThanOrEqualTo(13 * 1.3));
+          expect(words.height, greaterThanOrEqualTo(10.5 * 1.3));
           expect(rect.height, greaterThanOrEqualTo(48));
           expect(rect.width, greaterThanOrEqualTo(48));
           expect(rect.left, greaterThanOrEqualTo(right - .01));
@@ -288,6 +289,43 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  }
+
+  // POLISH-28 11: the middle tab stands in the middle of the screen.
+  for (final (language, width, scale, dark) in [
+    for (final language in ['en', 'ne'])
+      for (final width in [390.0, 320.0])
+        for (final scale in [1.0, 1.3])
+          (language, width, scale, width == 320 && scale == 1.0),
+  ]) {
+    testWidgets('Tree is in the middle, $language $width ${scale}x',
+        (tester) async {
+      await _open(tester,
+          language: language, width: width, scale: scale, dark: dark);
+      final widths = <double>{};
+      for (final tab in AppTab.values) {
+        await _tab(tester, tab);
+        final tree = find.byKey(const ValueKey('tab-tree'));
+        expect(tester.getRect(tree).center.dx, closeTo(width / 2, 1),
+            reason: 'with ${tab.name} chosen');
+        final chosen = find.byKey(ValueKey('tab-${tab.name}'));
+        widths.add(tester.getSize(chosen).width.roundToDouble());
+        expect(tester.getSize(chosen).height, greaterThanOrEqualTo(48));
+        for (final entry in visibleAppTabs) {
+          final name = language == 'ne' ? entry.labelNe : entry.labelEn;
+          final box = tester.getRect(find.byKey(ValueKey('tab-${entry.tab.name}')));
+          final words = tester.getRect(find.descendant(
+              of: find.byKey(ValueKey('tab-${entry.tab.name}')),
+              matching: find.text(name)));
+          expect(words.left - box.left, greaterThanOrEqualTo(2), reason: name);
+          expect(box.right - words.right, greaterThanOrEqualTo(2), reason: name);
+        }
+        await picture(tester,
+            'bar-$language-${width.round()}-${scale}x${dark ? '-dark' : ''}-${tab.name}');
+      }
+      expect(widths, hasLength(1), reason: 'the pill keeps its width: $widths');
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('a screen reader hears the chosen tab and its place',
