@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/screens/access_invite_screen.dart';
+import 'package:kashyap_mobile/screens/person_invitation_screen.dart';
+import 'package:kashyap_mobile/widgets/invite_relative.dart';
+import 'package:kashyap_mobile/widgets/when_code_waits.dart';
 import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
@@ -338,5 +342,76 @@ void main() {
     expect((await source.fetchWeeklyQuestion())?.id, 'q-2');
     expect(asked, ['', 'q-1']);
     expect(await source.fetchWeeklyQuestion(), isNull);
+  });
+
+  group('7: invite family', () {
+    Server family(
+        {bool links = true, bool waiting = false, bool relatives = true}) {
+      final server = Server();
+      server.on = (request) => switch (request.url.path) {
+            '/capabilities' => jsonResponse(
+                {'relativeInvites': links, 'familyCodes': true}),
+            '/relative-invitations' => jsonResponse({
+                'relatives': relatives
+                    ? [
+                        {'personId': 'p-1', 'nameEn': 'Test Sister'}
+                      ]
+                    : [],
+                'replies': [],
+              }),
+            '/person-invitations/mine' => jsonResponse({'waiting': waiting}),
+            _ => null,
+          };
+      return server;
+    }
+
+    testWidgets('lists close relatives with an Invite each', (tester) async {
+      await show(tester, AccessInviteScreen(api: family().api()));
+      expect(find.text('Test Sister'), findsOneWidget);
+      expect(find.byKey(const Key('invite-list-p-1')), findsOneWidget);
+      expect(find.byKey(const Key('invite-links-off')), findsNothing);
+    });
+
+    testWidgets('says what still works when links are off', (tester) async {
+      await show(tester, AccessInviteScreen(api: family(links: false).api()));
+      expect(find.byKey(const Key('invite-links-off')), findsOneWidget);
+      expect(find.byKey(const Key('invite-list-p-1')), findsNothing);
+    });
+
+    test('the message speaks to a spouse, a brother or a sister', () {
+      final full = buildInviteShareText(
+          inviterName: 'Test Person', nepali: false, moreRelations: true);
+      expect(full, contains('My spouse'));
+      expect(full, contains('My brother or sister'));
+      final less =
+          buildInviteShareText(inviterName: 'Test Person', nepali: false);
+      expect(less, isNot(contains('"My spouse"')));
+      expect(less, contains('"My child"'));
+      expect(less, contains('wife, brother or sister'));
+    });
+
+    testWidgets("the admin's code page shows only when a code waits",
+        (tester) async {
+      await show(tester, PersonInvitationScreen(api: family().api()));
+      expect(find.byKey(const Key('person-invitation-none')), findsOneWidget);
+      expect(find.byKey(const Key('person-invitation-token')), findsNothing);
+      await show(
+          tester, PersonInvitationScreen(key: UniqueKey(), api: family(waiting: true).api()));
+      expect(find.byKey(const Key('person-invitation-token')), findsOneWidget);
+      expect(find.textContaining('reviewer'), findsNothing);
+    });
+
+    testWidgets('a stranger and a newcomer are offered no name and no code',
+        (tester) async {
+      // The server lists nobody for somebody who is not in the family.
+      final api = family(relatives: false).api();
+      await show(
+          tester,
+          Scaffold(
+              body: WhenCodeWaits(api: api, child: const Text('code-entry'))));
+      expect(find.text('code-entry'), findsNothing);
+      await show(tester, Scaffold(body: InviteList(api: api)));
+      expect(find.byType(OutlinedButton), findsNothing);
+    });
   });
 }

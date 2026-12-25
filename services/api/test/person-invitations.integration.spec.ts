@@ -96,6 +96,17 @@ describe('Trusted exact-Person invitations in real PostgreSQL and HTTP', () => {
     expect((await db.query('SELECT target_person_id,status,reviewed_by FROM profile_claims WHERE claimant_user_id=$1', [member.id])).rows)
       .toEqual([{ target_person_id: invitation.personId, status: 'APPROVED', reviewed_by: issuer.id }]);
   });
+  it('says only whether a code waits for the caller, never for somebody else', async () => {
+    const member = await account(), other = await account();
+    const ask = async (who: { token: string }) => (await (await fetch(`${url}/person-invitations/mine`, { headers: { authorization: `Bearer ${who.token}` } })).json());
+    expect(await ask(member)).toEqual({ waiting: false });
+    const invitation = await issue(member);
+    expect(await ask(member)).toEqual({ waiting: true });
+    expect(await ask(other)).toEqual({ waiting: false });
+    await service.redeem(member, { token: invitation.token });
+    expect(await ask(member)).toEqual({ waiting: false });
+  });
+
   it('rejects a wrong verified recipient without consuming the invitation', async () => {
     const intended = await account(), wrong = await account(), invitation = await issue(intended);
     await expect(service.redeem(wrong, { token: invitation.token })).rejects.toMatchObject({ status: 403 });

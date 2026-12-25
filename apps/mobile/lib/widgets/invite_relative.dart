@@ -359,6 +359,77 @@ class _InviteRelativeBoxState extends State<InviteRelativeBox> {
   }
 }
 
+/// Close living relatives who have not joined, each to be invited by name. The
+/// server decides who is listed; draws nothing when nobody is.
+class InviteList extends StatefulWidget {
+  const InviteList({super.key, required this.api});
+  final GenealogyApiService api;
+
+  @override
+  State<InviteList> createState() => _InviteListState();
+}
+
+class _InviteListState extends State<InviteList> {
+  late final int _session;
+  List<InvitableRelative> _relatives = const [];
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await widget.api.relativeInvitations();
+      if (_current) setState(() => _relatives = all.relatives);
+    } catch (_) {
+      // The general message below still works.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_current || _relatives.isEmpty) return const SizedBox.shrink();
+    final copy = context.launchText;
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+              copy(
+                  ne: 'अझै नजोडिएका नजिकका आफन्त',
+                  en: 'Close family not joined yet'),
+              style: Theme.of(context).textTheme.titleLarge),
+          for (final relative in _relatives)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                // Name above its button, so large words keep the width.
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(relative.name(context.usesNepali),
+                          style: Theme.of(context).textTheme.titleMedium),
+                      OutlinedButton(
+                          key: Key('invite-list-${relative.personId}'),
+                          onPressed: () async {
+                            final made = await showInviteRelative(context,
+                                api: widget.api,
+                                personId: relative.personId,
+                                name: relative.name(context.usesNepali));
+                            if (made && _current) await _load();
+                          },
+                          child: Text(relative.invitationId == null
+                              ? copy(ne: 'बोलाउनुहोस्', en: 'Invite')
+                              : copy(ne: 'फेरि पठाउनुहोस्', en: 'Send again'))),
+                    ])),
+        ]));
+  }
+}
+
 /// "Someone opened the invitation for Sita." Only a yes lets them in.
 class JoinReplyCard extends StatefulWidget {
   const JoinReplyCard(

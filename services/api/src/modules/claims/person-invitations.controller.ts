@@ -9,6 +9,12 @@ import { PersonInvitationsService } from './person-invitations.service';
 @UseGuards(JwtAuthGuard) // rate limit: global AppThrottlerGuard + @Throttle below
 export class PersonInvitationsController {
   constructor(private readonly invitations: PersonInvitationsService) {}
+  /** Whether a code waits for the caller's own verified phone or e-mail. */
+  @Get('mine')
+  mine(@CurrentUser() user: AuthenticatedUser) {
+    return this.invitations.waitingForMe(user);
+  }
+
   @Get('person/:personId')
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
