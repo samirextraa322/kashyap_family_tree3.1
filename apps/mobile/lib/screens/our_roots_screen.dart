@@ -234,15 +234,20 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     await _loadRoots();
   }
 
-  Future<void> _takeBack(RootsText text) async {
+  /// [seen] is false for words the family was never shown.
+  Future<void> _takeBack(RootsText text, {bool seen = true}) async {
     final copy = context.launchText;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(copy(ne: 'फिर्ता लिने?', en: 'Take this back?')),
-        content: Text(copy(
-            ne: 'यो कुरा यस पानाबाट हट्छ। परिवारका अरूले पनि देख्दैनन्।',
-            en: 'It goes away from this page, for everyone in the family.')),
+        content: Text(seen
+            ? copy(
+                ne: 'यो कुरा यस पानाबाट हट्छ। परिवारका अरूले पनि देख्दैनन्।',
+                en: 'It goes away from this page, for everyone in the family.')
+            : copy(
+                ne: 'यो तपाईं र जाँच्नेले मात्र देख्नुभएको छ। अब यो हट्छ।',
+                en: 'Only you and the checkers have seen this. It will be removed.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -419,7 +424,11 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
               style: theme.headlineMedium?.copyWith(
                   color: gotra == null ? null : context.colors.accent)),
           if (branch != null)
-            Text(copy(ne: 'शाखा: $branch', en: 'Branch: $branch'),
+            // "Kaski Branch" says what it is; no "Branch:" before it.
+            Text(
+                RegExp('branch|शाखा', caseSensitive: false).hasMatch(branch)
+                    ? branch
+                    : copy(ne: 'शाखा: $branch', en: 'Branch: $branch'),
                 textAlign: TextAlign.center, style: theme.bodyLarge),
         ]),
       ),
@@ -449,8 +458,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
             key: const Key('roots-ask-gotra'),
             onPressed: () => _askGotra(vansha),
             child: Text(gotra == null
-                ? copy(ne: 'मलाई मेरो गोत्र थाहा छ', en: 'I know my gotra')
-                : copy(ne: 'मेरो गोत्र बताउनुहोस्', en: 'Tell us your gotra'),
+                ? copy(ne: 'आफ्नो गोत्र लेख्नुहोस्', en: 'Write your gotra')
+                : copy(ne: 'के यो ठीक छ?', en: 'Is this right?'),
                 textAlign: TextAlign.center),
           ),
         ),
@@ -586,7 +595,10 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                           ne: 'अरू ${_number(hidden)} वटा पढ्नुहोस्',
                           en: 'Read $hidden more'))),
                 for (final waiting in entry.waiting)
-                  _waiting(context, topic, waiting),
+                  _waiting(context, topic, waiting,
+                      // New words for a text the family reads already: taking
+                      // back removes that one too.
+                      seen: entry.texts.any((t) => t.id == waiting.text.id)),
                 if (canWrite && entry.waiting.isEmpty)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -676,7 +688,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     );
   }
 
-  Widget _waiting(BuildContext context, RootsTopic topic, WaitingText entry) {
+  Widget _waiting(BuildContext context, RootsTopic topic, WaitingText entry,
+      {required bool seen}) {
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     return Padding(
@@ -710,7 +723,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
           TextButton(
               key: ValueKey('roots-take-back-${entry.text.id}'),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: () => _takeBack(entry.text),
+              onPressed: () => _takeBack(entry.text, seen: seen),
               child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
         ]),
       ]),

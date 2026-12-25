@@ -43,6 +43,10 @@ class OurRootsApi extends GalleryApi {
         'picture_credit': picture == null ? null : 'Test Photographer',
       };
 
+  /// Recorded but never confirmed, for the scenes that have no gotra.
+  String? recordedGotra;
+  String branchEnglish = 'Upper house';
+
   /// The next write is refused with this status.
   int? refuse;
 
@@ -68,11 +72,11 @@ class OurRootsApi extends GalleryApi {
           },
         _ => {
             'personId': GalleryFixture.mePersonId,
-            'gotra': null,
+            'gotra': recordedGotra,
             'gotraConfirmed': false,
             'gotraAsked': false,
             'branchNepali': 'माथिल्लो घर',
-            'branchEnglish': 'Upper house',
+            'branchEnglish': branchEnglish,
             'forefather': null,
             'recordedGeneration': null,
             'people': 1,

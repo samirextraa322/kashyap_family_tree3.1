@@ -224,6 +224,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('roots-take-back-wait-1')));
     await tester.pumpAndSettle();
+    // Nobody else had read it, so nothing is said about the family.
+    expect(find.text('Only you and the checkers have seen this. It will be removed.'),
+        findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Take back'));
     await tester.pumpAndSettle();
     expect(api.sent.last.$1, '/our-roots/texts/wait-1/withdraw');
@@ -235,6 +238,7 @@ void main() {
     final api = _api(tester, RootsScene.empty);
     await tester.pumpWidget(_app(OurRootsScreen(api: api)));
     await tester.pumpAndSettle();
+    expect(find.text('Write your gotra'), findsOneWidget);
     await tester.tap(find.byKey(const Key('roots-ask-gotra')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('gotra-name')), 'Example gotra');
@@ -245,6 +249,31 @@ void main() {
       'type': 'EDIT_PERSON',
       'gotra': 'Example gotra',
     });
+  });
+
+  for (final (locale, question, branch) in [
+    ('en', 'Is this right?', 'Branch: Upper house'),
+    ('ne', 'के यो ठीक छ?', 'शाखा: माथिल्लो घर'),
+  ]) {
+    testWidgets('A recorded, unconfirmed gotra is asked about ($locale)',
+        (tester) async {
+      _tall(tester);
+      final api = _api(tester, RootsScene.empty, nepali: locale == 'ne')
+        ..recordedGotra = 'नमुना';
+      await tester.pumpWidget(_app(OurRootsScreen(api: api), locale: locale));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+      expect(find.text(branch), findsOneWidget);
+    });
+  }
+
+  testWidgets('A branch named "… Branch" is not called Branch twice', (tester) async {
+    _tall(tester);
+    final api = _api(tester, RootsScene.empty)..branchEnglish = 'Kaski Branch';
+    await tester.pumpWidget(_app(OurRootsScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Kaski Branch'), findsOneWidget);
+    expect(find.textContaining('Branch: '), findsNothing);
   });
 
   testWidgets('Someone not in the tree still gets the page and the articles',
