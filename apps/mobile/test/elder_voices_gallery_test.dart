@@ -68,13 +68,15 @@ Widget _shell(Widget child, {required String locale, bool dark = false, double t
 Future<void> _savePng(WidgetTester tester, String name) async {
   if (_outDir.isEmpty) return;
   final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(_captureKey));
-  final image = await boundary.toImage(pixelRatio: 2.0);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
+  final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 2.0));
+  final data = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
+  image?.dispose();
   if (data == null) return;
   final file = File('$_outDir/$name.png');
-  await file.parent.create(recursive: true);
-  await file.writeAsBytes(data.buffer.asUint8List());
+  await tester.runAsync(() async {
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(data.buffer.asUint8List());
+  });
 }
 
 void _size(WidgetTester tester, double w, double h) {
@@ -84,7 +86,9 @@ void _size(WidgetTester tester, double w, double h) {
 }
 
 void main() {
-  setUpAll(_loadFonts);
+  setUpAll(() async {
+    if (_outDir.isNotEmpty) await _loadFonts();
+  });
 
   testWidgets('captures elder question card in en/ne, light/dark, and 320px 2x', (tester) async {
     for (final (name, locale, dark, w, scale) in [
