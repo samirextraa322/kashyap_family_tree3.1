@@ -261,7 +261,7 @@ describe('WEAK-SIGNAL idempotency', () => {
       });
       const svc = new ChangeRequestsService(
         db as never,
-        {} as never,
+        { findById: jest.fn(async () => ({ branch_id: null })) } as never,
         {} as never,
         {} as never,
         { recordAuditIntent: jest.fn() } as never,
