@@ -33,7 +33,7 @@ void main() {
     test('$count children of a couple hang from both, on a phone\'s width', () {
       final plan = check(TreeSpot('me',
           mates: const [TreeMate('spouse')], kids: kids('kid', count, mate: 0)));
-      expect(plan.size.width, 376);
+      expect(plan.size.width, 372);
       for (final line in plan.lines.where((l) => l.to.startsWith('kid'))) {
         expect(line.from, ['me', 'spouse']);
       }
@@ -101,7 +101,7 @@ void main() {
         ],
         kids: kids('kid', 2, mate: 0)));
     // Four generations on the width of two cards, as in the picture.
-    expect(small.size.width, 376);
+    expect(small.size.width, 372);
   });
 
   test('one known parent, on every side and height', () {

@@ -112,11 +112,8 @@ List<String> treeOrder(TreeSpot root) {
   return order;
 }
 
-/// Space between spouses, or between brothers and sisters standing in pairs.
-const treeGap = 28.0;
-
-/// Space between families beside each other.
-const _apart = 28.0;
+/// Space between two cards or two families beside each other.
+const treeGap = 24.0;
 
 /// Between two lines that run beside each other.
 const _lane = 10.0;
@@ -185,6 +182,9 @@ sealed class _Part {
 
   /// Where the line from above comes down.
   double get anchor;
+
+  /// Everywhere it is left again on the height of the first line across.
+  List<double> get anchors => [anchor];
 }
 
 /// A person with everybody below them.
@@ -212,6 +212,11 @@ class _Shelf extends _Part {
   double width = 0;
   @override
   double anchor = 0;
+  @override
+  List<double> get anchors => [
+        anchor,
+        for (final (at, kid) in rows.first) at + kid.row.face,
+      ];
 }
 
 /// The children of one couple, or of one parent alone.
@@ -278,7 +283,7 @@ class _Layout {
     final row = _Row(spot, _Side.both, w);
     if (_down.length == depth) _down.add(_Level());
     final level = _down[depth];
-    _measure(level, row, below: spot.kids.isNotEmpty);
+    if (depth == 0) _measure(level, row, below: true);
     final family = _Family(row, depth);
     // From left to right as the lines leave the couple, so none has to cross.
     final drops = <(int?, double)>[
@@ -294,7 +299,7 @@ class _Layout {
       if (kids.isEmpty) continue;
       final group = _Group(mate, drop);
       for (final part in _parts(kids, depth + 1)) {
-        if (x > 0) x += _apart;
+        if (x > 0) x += treeGap;
         group.parts.add((x, part));
         x += part.width;
       }
@@ -312,7 +317,10 @@ class _Layout {
     }
     final lanes = _lanes([
       for (final group in family.groups)
-        (group.drop, [for (final (at, part) in group.parts) at + part.anchor]),
+        (group.drop, [
+          for (final (at, part) in group.parts)
+            for (final anchor in part.anchors) at + anchor,
+        ]),
     ]);
     for (var i = 0; i < lanes.length; i++) {
       family.groups[i].lane = lanes[i];
@@ -326,10 +334,15 @@ class _Layout {
   List<_Part> _parts(List<_Family> kids, int level) {
     final parts = <_Part>[];
     var run = <_Family>[];
+    void add(_Family kid) {
+      parts.add(kid);
+      _measure(_down[level], kid.row, below: kid.groups.isNotEmpty);
+    }
+
     void close() {
       final singles = run.every((kid) => kid.row.spot.mates.isEmpty);
       if (run.length < 2 || singles && run.length == 2) {
-        parts.addAll(run);
+        run.forEach(add);
       } else {
         parts.add(_shelf(run, level, singles));
       }
@@ -341,7 +354,7 @@ class _Layout {
         run.add(kid);
       } else {
         close();
-        parts.add(kid);
+        add(kid);
       }
     }
     close();
@@ -352,7 +365,7 @@ class _Layout {
     final shelf = _Shelf(level);
     // Between couples the middle belongs to their own line: the stem of a
     // shelf with couples runs down on the left.
-    final left = singles ? 0.0 : 20.0;
+    final left = singles ? 0.0 : 12.0;
     for (final kid in kids) {
       final alone = kid.row.spot.mates.isEmpty;
       final last = shelf.rows.lastOrNull;
@@ -362,6 +375,10 @@ class _Layout {
         shelf.rows.add([(left, kid)]);
       }
     }
+    // The first row stands with the whole generation, the others by themselves.
+    for (final (_, kid) in shelf.rows.first) {
+      _measure(_down[level], kid.row, below: false);
+    }
     if (singles) {
       shelf.width = 2 * w + treeGap;
       shelf.anchor = shelf.width / 2;
@@ -369,7 +386,6 @@ class _Layout {
         shelf.rows.last[0] = ((w + treeGap) / 2, shelf.rows.last[0].$2);
       }
     } else {
-      shelf.anchor = 6;
       for (final row in shelf.rows) {
         shelf.width =
             math.max(shelf.width, row.last.$1 + row.last.$2.row.width);
@@ -416,23 +432,26 @@ class _Layout {
       _Shelf shelf, double x, List<String> from, List<Offset> stem) {
     final level = _down[shelf.level];
     var top = level.top;
-    var above = level.above + level.arches * _lane;
+    var above = level.above + level.arches * _lane, height = level.card;
     for (final row in shelf.rows) {
       if (row != shelf.rows.first) {
-        above = 0;
+        above = height = 0;
         for (final (_, kid) in row) {
           for (final cell in _people(kid.row)) {
             above = math.max(above, cell.above);
+            height = math.max(height, cell.card);
           }
         }
         above += _lane * row.map((kid) => kid.$2.row.arches).reduce(math.max);
         top += _rowGap + above;
       }
-      final across = top - above - 12;
+      // The first row hangs right on the line from above.
+      final across =
+          row == shelf.rows.first ? stem.last.dy : top - above - 12;
       for (final (at, kid) in row) {
         final own = kid.row;
         final chips = _people(own).map((cell) => cell.above).reduce(math.max);
-        _placeRow(own, x + at, top, level.card, chips);
+        _placeRow(own, x + at, top, height, chips);
         final face = x + at + own.face;
         _hang(from, kid, [
           ...stem,
@@ -441,7 +460,7 @@ class _Layout {
           Offset(face, top),
         ]);
       }
-      top += level.card;
+      top += height;
       var below = 0.0;
       for (final (_, kid) in row) {
         for (final cell in _people(kid.row)) {
@@ -567,7 +586,7 @@ class _Layout {
   /// each other, within the tree's width when there is room.
   static void _pack(List<_Parents> groups, double from, double to) {
     final need = groups.fold(0.0, (sum, group) => sum + group.width) +
-        _apart * (groups.length - 1);
+        treeGap * (groups.length - 1);
     if (need > to - from) {
       final middle = (from + to) / 2;
       from = middle - need / 2;
@@ -576,12 +595,12 @@ class _Layout {
     var next = from;
     for (final group in groups) {
       group.x = math.max(group.x, next);
-      next = group.x + group.width + _apart;
+      next = group.x + group.width + treeGap;
     }
     next = to;
     for (final group in groups.reversed) {
       group.x = math.min(group.x, next - group.width);
-      next = group.x - _apart;
+      next = group.x - treeGap;
     }
   }
 
