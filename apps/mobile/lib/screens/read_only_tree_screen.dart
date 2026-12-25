@@ -991,6 +991,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             ),
           ),
         ),
+        if (!_openPending)
+          Positioned.fill(child: TreeEdges(view: _transform, plan: () => _plan)),
       ]),
     );
   }
@@ -998,6 +1000,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   Widget _drawing(BuildContext context) {
     final drawing = _Drawing();
     final root = _spot(context, _treeRoot!, drawing, path: _me, level: 0);
+    drawing.alikeInRows(context, root);
     return TreeCanvas(
       key: _canvasKey,
       root: root,
@@ -1535,7 +1538,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     };
   }
 
-  Widget _person(
+  TreePerson _person(
     BuildContext context,
     TreeNode node, {
     int? level,
@@ -1792,11 +1795,39 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
 /// The cards and buttons of one drawing, by place.
 class _Drawing {
-  final _slots = <String, List<TreeSlot>>{};
+  final _places =
+      <String, ({TreePerson card, List<Widget> above, List<Widget> below})>{};
 
   /// [above] and [below] are buttons right above and below the card.
-  void put(String id, Widget card,
-      {List<Widget> above = const [], List<Widget> below = const []}) {
+  void put(String id, TreePerson card,
+          {List<Widget> above = const [], List<Widget> below = const []}) =>
+      _places[id] = (card: card, above: above, below: below);
+
+  /// Where one card of a row has its name under the face, all of them do.
+  void alikeInRows(BuildContext context, TreeSpot root) {
+    // Who shares a row does not depend on how high the cards are.
+    final drawn = layoutTree(
+        root, {for (final id in _places.keys) id: const TreeCell(100)},
+        width: treeCardWidth);
+    final rows = <double, List<String>>{};
+    for (final MapEntry(key: id, value: card) in drawn.cards.entries) {
+      rows.putIfAbsent(card.top, () => []).add(id);
+    }
+    for (final row in rows.values) {
+      if (!row.any((id) => _places[id]!.card.needsStack(context))) continue;
+      for (final id in row) {
+        final place = _places[id]!;
+        _places[id] = (
+          card: place.card.asStacked(),
+          above: place.above,
+          below: place.below,
+        );
+      }
+    }
+  }
+
+  List<TreeSlot> _slots(String id) {
+    final (:card, :above, :below) = _places[id]!;
     // Each its own layer: a photo that arrives repaints one card, and moving
     // the tree paints none.
     TreeSlot slot(TreePart part, int at, Widget child) => TreeSlot(
@@ -1804,7 +1835,7 @@ class _Drawing {
         id: id,
         part: part,
         child: RepaintBoundary(child: child));
-    _slots[id] = [
+    return [
       for (final (i, chip) in above.indexed) slot(TreePart.above, i, chip),
       slot(TreePart.card, 0, card),
       for (final (i, chip) in below.indexed) slot(TreePart.below, i, chip),
@@ -1816,7 +1847,7 @@ class _Drawing {
     var order = 0;
     return [
       for (final id in treeOrder(root))
-        for (final slot in _slots[id]!)
+        for (final slot in _slots(id))
           TreeSlot(
               key: slot.key,
               id: slot.id,

@@ -9,6 +9,8 @@ import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/screens/tree_layout.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
+import 'package:kashyap_mobile/widgets/person_avatar.dart';
 
 import 'native_session_test.dart' show jsonResponse;
 import 'support/pictures.dart';
@@ -228,6 +230,27 @@ final families = <String, Family Function()>{
   'long-names': longNames,
 };
 
+/// Tests paint every shadow as a solid black ring; a phone does not.
+Future<void> soft(Future<void> Function() body) async {
+  debugDisableShadows = false;
+  try {
+    await body();
+  } finally {
+    debugDisableShadows = true;
+  }
+}
+
+/// The header's photo is decoded outside the test clock.
+Future<void> decoded(WidgetTester tester) async {
+  if (pictureDir.isEmpty) return;
+  await tester.runAsync(() async {
+    for (final element in find.byType(Image).evaluate().toList()) {
+      await precacheImage((element.widget as Image).image, element);
+    }
+  });
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(loadFonts);
 
@@ -244,13 +267,17 @@ void main() {
     await pumpSmall(
         tester,
         // As on the Tree tab: the floating bar takes 84 at the bottom.
-        Padding(
-            padding: const EdgeInsets.only(bottom: 84),
-            child: ReadOnlyTreeScreen(
-                asTab: true,
-                rootPersonId: family.me,
-                myPersonId: family.me,
-                apiService: api)),
+        ColoredBox(
+            color: AppTheme.tabLook(dark ? AppTheme.dark : AppTheme.light)
+                .extension<AppColors>()!
+                .background,
+            child: Padding(
+                padding: const EdgeInsets.only(bottom: 84),
+                child: ReadOnlyTreeScreen(
+                    asTab: true,
+                    rootPersonId: family.me,
+                    myPersonId: family.me,
+                    apiService: api))),
         language: language,
         dark: dark,
         width: width,
@@ -364,6 +391,61 @@ void main() {
     noOverlap(tester);
   });
 
+  for (final (language, scale) in [('en', 1.0), ('ne', 1.0), ('en', 1.3)]) {
+    testWidgets('the cards of one row look alike ($language $scale)',
+        (tester) async {
+      await open(tester, withChildren(9), language: language, scale: scale);
+      final rows = <int, Set<bool>>{};
+      for (final element in find.byType(TreePerson).evaluate()) {
+        final card = find.byWidget(element.widget);
+        final face = find.descendant(
+            of: card, matching: find.byType(PersonAvatar));
+        // Under the face, or beside it.
+        final stacked = (tester.getCenter(face).dx - tester.getCenter(card).dx)
+                .abs() <
+            1;
+        rows
+            .putIfAbsent(tester.getRect(card).top.round(), () => {})
+            .add(stacked);
+      }
+      expect(rows.length, greaterThan(4));
+      for (final row in rows.values) {
+        expect(row, hasLength(1), reason: '$rows');
+      }
+    });
+  }
+
+  testWidgets('a soft sign says there is more to a side, only while there is',
+      (tester) async {
+    final family = twoMarriages();
+    await open(tester, family);
+    final left = find.byKey(const ValueKey('tree-more-left'));
+    final right = find.byKey(const ValueKey('tree-more-right'));
+    expect(left, findsOneWidget);
+    expect(right, findsOneWidget);
+    // Drag as far as it goes to one side, then to the other.
+    Future<void> drag(double by) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(find.byType(InteractiveViewer), Offset(by, 0),
+            warnIfMissed: false);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    await drag(300);
+    expect(left, findsNothing);
+    expect(right, findsOneWidget);
+    await drag(-300);
+    expect(left, findsOneWidget);
+    expect(right, findsNothing);
+  });
+
+  testWidgets('no sign where everybody is on the screen', (tester) async {
+    await open(tester, sample(), width: 900);
+    expect(find.byKey(const ValueKey('tree-more-left')), findsNothing);
+    expect(find.byKey(const ValueKey('tree-more-right')), findsNothing);
+  });
+
   testWidgets('moving the tree paints no card anew', (tester) async {
     await open(tester, withChildren(12));
     final layers = [
@@ -412,10 +494,13 @@ void main() {
 
   for (final name in ['wide', 'two-marriages', 'children-9']) {
     testWidgets('the whole drawing of $name', (tester) async {
-      await open(tester, families[name]!(), width: 2900, height: 1300);
-      if (name == 'wide') await showGenerations(tester, 3);
-      noOverlap(tester);
-      await picture(tester, 'whole-$name');
+      await soft(() async {
+        await open(tester, families[name]!(), width: 2900, height: 1300);
+        if (name == 'wide') await showGenerations(tester, 3);
+        noOverlap(tester);
+        await decoded(tester);
+        await picture(tester, 'whole-$name');
+      });
     });
   }
 
@@ -430,56 +515,59 @@ void main() {
       for (final look in looks) {
         testWidgets('$name opens on me, ${width.round()} at $scale (${look.name})',
             (tester) async {
-          final family = families[name]!();
-          await open(tester, family,
-              language: look.language,
-              dark: look.dark,
-              width: width,
-              height: height,
-              scale: scale);
-          expect(tester.takeException(), isNull);
-          noOverlap(tester);
-          lines(tester, family);
+          await soft(() async {
+            final family = families[name]!();
+            await open(tester, family,
+                language: look.language,
+                dark: look.dark,
+                width: width,
+                height: height,
+                scale: scale);
+            expect(tester.takeException(), isNull);
+            noOverlap(tester);
+            lines(tester, family);
 
-          // Whole, below the header and above the button.
-          final page = tester.getRect(find.byType(InteractiveViewer));
-          bool whole(String id) {
-            final at = card(tester, id);
-            return page.inflate(.5).contains(at.topLeft) &&
-                page.inflate(.5).contains(at.bottomRight);
-          }
-
-          expect(page.bottom,
-              lessThan(tester.getRect(find.byKey(const ValueKey('tree-add'))).top));
-          expect(whole(family.me), isTrue, reason: 'my own card');
-          final close = [
-            for (final (parent, child) in family.parents)
-              if (child == family.me) parent,
-            // Three cards beside each other cannot be read on a phone at once.
-            if (family.couples.where((c) => c.$1 == family.me).length == 1)
-              for (final (a, b) in family.couples)
-                if (a == family.me) b,
-          ];
-          if (scale == 1) {
-            for (final id in close) {
-              expect(whole(id), isTrue, reason: id);
+            // Whole, below the header and above the button.
+            final page = tester.getRect(find.byType(InteractiveViewer));
+            bool whole(String id) {
+              final at = card(tester, id);
+              return page.inflate(.5).contains(at.topLeft) &&
+                  page.inflate(.5).contains(at.bottomRight);
             }
-          }
-          // Read without zooming.
-          final zoom = tester
-              .widget<InteractiveViewer>(find.byType(InteractiveViewer))
-              .transformationController!
-              .value
-              .getMaxScaleOnAxis();
-          expect(TreePerson.nameSize * scale * zoom,
-              greaterThanOrEqualTo(scale == 1 ? 14 : 14 * scale * .85));
 
-          final size = '${width.round()}${scale == 1 ? '' : '-${scale}x'}';
-          await picture(tester, '$name-$size-${look.name}');
-          if (name == 'wide' && scale == 1) {
-            await showGenerations(tester, 3);
-            await picture(tester, '$name-3-$size-${look.name}');
-          }
+            expect(page.bottom,
+                lessThan(tester.getRect(find.byKey(const ValueKey('tree-add'))).top));
+            expect(whole(family.me), isTrue, reason: 'my own card');
+            final close = [
+              for (final (parent, child) in family.parents)
+                if (child == family.me) parent,
+              // Three cards beside each other cannot be read on a phone at once.
+              if (family.couples.where((c) => c.$1 == family.me).length == 1)
+                for (final (a, b) in family.couples)
+                  if (a == family.me) b,
+            ];
+            if (scale == 1) {
+              for (final id in close) {
+                expect(whole(id), isTrue, reason: id);
+              }
+            }
+            // Read without zooming.
+            final zoom = tester
+                .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+                .transformationController!
+                .value
+                .getMaxScaleOnAxis();
+            expect(TreePerson.nameSize * scale * zoom,
+                greaterThanOrEqualTo(scale == 1 ? 14 : 14 * scale * .85));
+
+            final size = '${width.round()}${scale == 1 ? '' : '-${scale}x'}';
+            await decoded(tester);
+            await picture(tester, '$name-$size-${look.name}');
+            if (name == 'wide' && scale == 1) {
+              await showGenerations(tester, 3);
+              await picture(tester, '$name-3-$size-${look.name}');
+            }
+          });
         });
       }
     }
