@@ -229,8 +229,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _send(Map<String, dynamic> result) async {
-    final photo = result.remove('photo') as CommunityPickedPhoto?;
-    final outgoing = _Outgoing(result, photo);
+    final copy = Map<String, dynamic>.from(result);
+    final photo = copy.remove('photo') as CommunityPickedPhoto?;
+    final outgoing = _Outgoing(copy, photo);
     setState(() {
       _noticeKey = null;
       _outgoing.insert(0, outgoing);
@@ -317,7 +318,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         final response = await api.requestJson(
           '/community/posts',
           method: 'POST',
-          data: outgoing.data,
+          data: {
+            ...outgoing.data,
+            'clientPostId': outgoing.clientPostId,
+          },
         );
         if (!_current) return;
         outgoing.noticeKey = communitySubmitNoticeKey(response);
@@ -1067,8 +1071,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
 /// A post on its way to the server.
 class _Outgoing {
-  _Outgoing(this.data, this.photo);
+  _Outgoing(this.data, this.photo) : clientPostId = communityUploadId();
 
+  final String clientPostId;
   final Map<String, dynamic> data;
   CommunityPickedPhoto? photo;
   String? postId;

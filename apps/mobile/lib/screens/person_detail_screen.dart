@@ -299,7 +299,33 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               : copy(ne: 'विवरण फेला परेन', en: 'Details not found');
       return Scaffold(
         appBar: AppBar(title: Text(copy(ne: 'त्रुटि', en: 'Error'))),
-        body: Center(child: Text(errorMessage)),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(errorMessage, textAlign: TextAlign.center),
+                if (!_expired) ...[
+                  const SizedBox(height: 12),
+                  TextButton(
+                    key: const ValueKey('person-retry'),
+                    onPressed: () {
+                      setState(() {
+                        _errorKey = null;
+                        _isLoading = true;
+                      });
+                      _fetchDetail();
+                    },
+                    child: Text(
+                      copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       );
     }
 

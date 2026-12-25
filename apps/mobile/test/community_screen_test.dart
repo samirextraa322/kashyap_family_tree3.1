@@ -182,13 +182,17 @@ void main() {
     expect(find.text('Replying to: Fictional parent'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'Fictional child'); await tester.pump();
     await tester.tap(find.byTooltip('Send comment')); await tester.pumpAndSettle();
-    expect(submitted,{'content':'Fictional child','parentCommentId':'parent-id'});
+    expect(submitted?['content'], 'Fictional child');
+    expect(submitted?['parentCommentId'], 'parent-id');
+    expect(submitted?['clientCommentId'], isA<String>());
     expect(find.text('Reply to: Fictional parent'),findsOneWidget);
     await tester.tap(find.text('Reply').first); await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel reply')); await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Top-level comment'); await tester.pump();
     await tester.tap(find.byTooltip('Send comment')); await tester.pumpAndSettle();
-    expect(submitted,{'content':'Top-level comment'});
+    expect(submitted?['content'], 'Top-level comment');
+    expect(submitted?.containsKey('parentCommentId'), isFalse);
+    expect(submitted?['clientCommentId'], isA<String>());
   });
   testWidgets('Comment pages append older records and reset to latest with parent context', (tester) async {
     tester.view.physicalSize = const Size(1200,1800); tester.view.devicePixelRatio = 1;
@@ -299,7 +303,10 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'Fictional body');
     await tester.ensureVisible(find.text('Post'));
     await tester.tap(find.text('Post'));await tester.pumpAndSettle();
-    expect(submitted, {'title':'Fictional body','content':'Fictional body','category':'DISCUSSION'});
+    expect(submitted?['title'], 'Fictional body');
+    expect(submitted?['content'], 'Fictional body');
+    expect(submitted?['category'], 'DISCUSSION');
+    expect(submitted?['clientPostId'], isA<String>());
     expect(submitted!.containsKey('authorUserId'), isFalse);
     expect(find.text('Sent for review. It will appear once approved.'), findsOneWidget);
   });

@@ -357,8 +357,10 @@ void main() {
       expect(_stale, findsOneWidget);
       await tester.tap(find.text('Going'));
       await tester.pumpAndSettle();
-      expect(find.text('You are offline. Try again when you have internet.'),
+      // WEAK-SIGNAL keeps an offline event reply and shows "Will be sent".
+      expect(find.byKey(const ValueKey('event-rsvp-will-be-sent')),
           findsOneWidget);
+      expect(find.text('Will be sent'), findsOneWidget);
       expect(backend.requests, contains('POST /calendar/events/e-1/rsvp'));
       // Refused later: the copy goes and nothing of the event stays on screen.
       backend.offline = false;
@@ -367,6 +369,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Fictional gathering'), findsNothing);
       expect(store.value, isNot(contains('Fictional gathering')));
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
     });
 
     testWidgets('tree and person open from the copy; a refusal removes them',

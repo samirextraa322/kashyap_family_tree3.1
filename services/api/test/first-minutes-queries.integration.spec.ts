@@ -136,7 +136,7 @@ describe('Everyday requests: database round trips (PostgreSQL)', () => {
   it('upcoming birthdays', async () => {
     const body = await get('birthdays', '/life/birthdays/upcoming');
     expect(body.items.length).toBeGreaterThan(0);
-    expect(results.birthdays.rounds).toBeLessThanOrEqual(7); // one to place the viewer in the family, one for the faces of the whole page
+    expect(results.birthdays.rounds).toBeLessThanOrEqual(8); // for the whole page: place the viewer in the family, the faces, who can be messaged
   });
 
   it('notifications', async () => {

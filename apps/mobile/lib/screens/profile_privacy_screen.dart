@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_visibility_choice.dart';
@@ -141,6 +142,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
   String? _avatarAsset, _nameNepali, _nameEnglish;
   Map<String, dynamic>? _profile;
   _Notice? _notice;
+  String? _saveErrorText;
 
   bool get _current =>
       mounted &&
@@ -347,6 +349,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       _notice = null;
     });
     var saved = false;
+    String? errorText;
     try {
       await _api.updateProfileDetails(
         currentAddress: sent['currentAddress'],
@@ -355,14 +358,15 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
         biography: sent['biography'],
       );
       saved = true;
-    } catch (_) {
-      // Said below.
+    } catch (error) {
+      if (mounted) errorText = friendlyError(error, nepali: context.usesNepali);
     }
     if (!_current) return false;
     setState(() {
       _saving = false;
       if (saved) _savedDetails.addAll(sent);
       _notice = saved ? _Notice.saved : _Notice.saveFailed;
+      _saveErrorText = saved ? null : errorText;
     });
     return saved;
   }
@@ -745,7 +749,9 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                 key: notice == _Notice.saved
                     ? const Key('profile-privacy-saved')
                     : null,
-                _noticeText(context, notice),
+                notice == _Notice.saveFailed && _saveErrorText != null
+                    ? _saveErrorText!
+                    : _noticeText(context, notice),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: notice == _Notice.saved
                           ? context.colors.green

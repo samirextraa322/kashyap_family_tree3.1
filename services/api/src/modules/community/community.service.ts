@@ -217,23 +217,45 @@ export class CommunityService {
   }
 
   async createPost(user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['title', 'content', 'category', 'branchId']);
+    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId']);
     const branchId = body.branchId ? uuid(body.branchId, 'branch') : null;
     branchAccess(user, branchId);
     const title = textField(body.title, 'Title', 180);
     const content = textField(body.content, 'Content', 10000);
+    const clientPostId = body.clientPostId !== undefined ? uuid(body.clientPostId, 'clientPostId').toLowerCase() : null;
     if (!['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'].includes(body.category)) throw new BadRequestException('Invalid category');
     if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId)) throw new ForbiddenException('Announcements require moderator authority');
-    return this.db.transaction(async client => {
-      const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status)
-        VALUES ($1,$2,$3,$4,$5,'PENDING') RETURNING *`, [user.id, branchId, title, content, body.category])).rows[0];
-      await this.saveRevision(row, user.id, 'Initial submission', client);
-      await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
+    const replayExisting = async (client: PoolClient) => {
+      if (!clientPostId) return null;
+      const existing = (await client.query(
+        'SELECT * FROM community_posts WHERE author_user_id=$1 AND client_post_id=$2 AND deleted_at IS NULL',
+        [user.id, clientPostId],
+      )).rows[0];
+      if (!existing) return null;
       const names = await memberNames(this.db, [user.id], user.id, client, () => false);
-      if (!this.autoPublishes(row.category)) return this.dto(row, user, names);
-      // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
-      return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user, names);
-    });
+      return { ...this.dto(existing, user, names), alreadyCreated: true };
+    };
+    try {
+      return await this.db.transaction(async client => {
+        const replayed = await replayExisting(client);
+        if (replayed) return replayed;
+        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id)
+          VALUES ($1,$2,$3,$4,$5,'PENDING',$6) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId])).rows[0];
+        await this.saveRevision(row, user.id, 'Initial submission', client);
+        await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId } }, client);
+        const names = await memberNames(this.db, [user.id], user.id, client, () => false);
+        if (!this.autoPublishes(row.category)) return this.dto(row, user, names);
+        // No reviewer exists, so there is no moderation decision row and no acting user in the audit.
+        return this.dto(await this.applyDecision(row, 'PUBLISHED', { actorId: null, actorRole: 'SYSTEM', details: { automatic: true } }, client), user, names);
+      });
+    } catch (error: unknown) {
+      if (clientPostId && (error as { code?: string })?.code === '23505') {
+        const replayed = await this.db.transaction(replayExisting);
+        if (replayed) return replayed;
+        throw new ConflictException('This post was already submitted and removed');
+      }
+      throw error;
+    }
   }
 
   async saveRevision(post: any, editorId: string, reason: string, client: PoolClient) {
@@ -387,20 +409,42 @@ export class CommunityService {
   }
 
   async addComment(id: string, user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['content', 'parentCommentId']);
+    allowedFields(body, ['content', 'parentCommentId', 'clientCommentId']);
     const content = textField(body.content, 'Comment', 2000);
     const parent = body.parentCommentId ? uuid(body.parentCommentId) : null;
-    return this.db.transaction(async client => {
-      const post = await this.visiblePost(id, user, client);
-      if (post.status !== 'PUBLISHED' || post.comments_enabled === false) throw new ConflictException('Comments are unavailable for this post');
-      const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
-      if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
-        AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
-      const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content) VALUES($1,$2,$3,$4) RETURNING id', [id, user.id, parent, content])).rows[0];
-      await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
+    const clientCommentId = body.clientCommentId !== undefined ? uuid(body.clientCommentId, 'clientCommentId').toLowerCase() : null;
+    const replayComment = async (client: PoolClient) => {
+      if (!clientCommentId) return null;
+      const existing = (await client.query(
+        'SELECT id, content FROM community_comments WHERE post_id=$1 AND author_user_id=$2 AND client_comment_id=$3 AND deleted_at IS NULL',
+        [id, user.id, clientCommentId],
+      )).rows[0];
+      if (!existing) return null;
       const names = await memberNames(this.db, [user.id], user.id, client, () => false);
-      return { ...row, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content };
-    });
+      return { id: existing.id, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content: existing.content, alreadyCreated: true };
+    };
+    try {
+      return await this.db.transaction(async client => {
+        const post = await this.visiblePost(id, user, client);
+        const replayed = await replayComment(client);
+        if (replayed) return replayed;
+        if (post.status !== 'PUBLISHED' || post.comments_enabled === false) throw new ConflictException('Comments are unavailable for this post');
+        const seesAll = globalAdmin(user) || canModerate(user, post.branch_id);
+        if (parent && !(await client.query(`SELECT id FROM community_comments WHERE id=$1 AND post_id=$2 AND deleted_at IS NULL
+          AND ($4 OR ${notBlockedSql('$3', 'author_user_id')})`, [parent, id, user.id, seesAll])).rows.length) throw new BadRequestException('Reply must belong to this post');
+        const row = (await client.query('INSERT INTO community_comments(post_id,author_user_id,parent_comment_id,content,client_comment_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [id, user.id, parent, content, clientCommentId])).rows[0];
+        await this.audit.recordAuditIntent({ action: 'COMMUNITY_COMMENT_CREATED', entityType: 'community_comment', entityId: row.id, actorId: user.id, newValue: { postId: id } }, client);
+        const names = await memberNames(this.db, [user.id], user.id, client, () => false);
+        return { ...row, postId: id, authorUserId: user.id, ...authorFields(names, user.id), content };
+      });
+    } catch (error: unknown) {
+      if (clientCommentId && (error as { code?: string })?.code === '23505') {
+        const replayed = await this.db.transaction(replayComment);
+        if (replayed) return replayed;
+        throw new ConflictException('This comment was already submitted and removed');
+      }
+      throw error;
+    }
   }
 
   async removeComment(id:string, commentId:string, user:AuthenticatedUser, body:any) {

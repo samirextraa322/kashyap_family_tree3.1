@@ -21,6 +21,7 @@ import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/nepal_day.dart';
+import '../widgets/stale_notice.dart';
 
 /// The last choice of who sees a new event, kept per account on this phone.
 /// Only "family or chosen people" and "private" are ever kept: "everyone" is
@@ -142,6 +143,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     _epoch++;
     _resolvingCreate = false;
     _events = [];
+    _staleAt = null;
     _savingRsvps.clear();
     _blockedEdits.clear();
     _errorKey = 'sessionChanged';
@@ -153,6 +155,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   }
   bool _loading = true;
   List<dynamic> _events = [];
+  DateTime? _staleAt;
   String? _errorKey;
   final Set<String> _savingRsvps = {};
   final Set<String> _blockedEdits = {};
@@ -198,9 +201,22 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
     if (widget._formOnly || !checkCalendarSession()) return;
     final epoch = ++_epoch;
     setState(() {
-      _loading = true;
+      _loading = _events.isEmpty;
       _errorKey = null;
     });
+    if (_events.isEmpty) {
+      final saved = await widget.apiService.lastSeen.get('/calendar/events');
+      if (epoch == _epoch && checkCalendarSession() && saved?.value is List) {
+        final rows = saved!.value as List;
+        setState(() {
+          _events = [
+            ...rows.where((e) => e is! Map || !calendarEventIsOver(e)),
+            ...rows.where((e) => e is Map && calendarEventIsOver(e)),
+          ];
+          _loading = false;
+        });
+      }
+    }
 
     try {
       final events = await widget.apiService.getCalendarEvents();
@@ -210,12 +226,26 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ...events.where((e) => e is! Map || !calendarEventIsOver(e)),
           ...events.where((e) => e is Map && calendarEventIsOver(e)),
         ];
+        _staleAt = null;
         _blockedEdits.clear();
       }); }
-    } catch (_) {
-      if (epoch == _epoch && checkCalendarSession()) { setState(() {
-        _errorKey = 'loadFailed';
-      }); }
+    } catch (error) {
+      final status = failureStatus(error);
+      final refused = status == 401 || status == 403 || status == 404;
+      final saved = refused
+          ? null
+          : await widget.apiService.lastSeen.get('/calendar/events');
+      if (epoch == _epoch && checkCalendarSession()) {
+        setState(() {
+          if (!refused && saved != null && _events.isNotEmpty) {
+            _staleAt = saved.at;
+            _errorKey = null;
+          } else {
+            _staleAt = null;
+            _errorKey = 'loadFailed';
+          }
+        });
+      }
     } finally {
       if (epoch == _epoch && checkCalendarSession()) { setState(() {
         _loading = false;
@@ -231,13 +261,34 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           .whereType<Map>()
           .where((event) => event['id'] == eventId)
           .firstOrNull;
+      final seenVersion = shown?['version'] as int?;
       await widget.apiService.rsvpEvent(eventId, response,
-          seenVersion: shown?['version'] as int?);
+          seenVersion: seenVersion);
+      await widget.apiService.eventRsvpOutbox.discard(eventId);
       if (!checkCalendarSession()) return;
       await _loadEvents();
     } catch (error) {
+      if (isConnectionProblem(error) && widget.apiService.chatAccountId != null) {
+        final shown = _events
+            .whereType<Map>()
+            .where((event) => event['id'] == eventId)
+            .firstOrNull;
+        await widget.apiService.eventRsvpOutbox.enqueue(
+          eventId: eventId,
+          response: response,
+          seenVersion: shown?['version'] as int?,
+        );
+        if (mounted && checkCalendarSession()) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(context.launchText(
+                  ne: 'पठाइनेछ। इन्टरनेट आएपछि पठाइनेछ।',
+                  en: 'Will be sent when you have internet.'))));
+        }
+        return;
+      }
       // Refused because the event moved on: show how it is now.
       if (error is ApiRequestException && error.statusCode == 409) {
+        await widget.apiService.eventRsvpOutbox.discard(eventId);
         await _loadEvents();
       }
       if (mounted && checkCalendarSession()) {
@@ -1336,7 +1387,20 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                     )
                   : RefreshIndicator(
                       onRefresh: _loadEvents,
-                      child: ListView.builder(
+                      child: Column(
+                        children: [
+                          if (_staleAt != null)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: StaleNotice(
+                                retryKey: 'calendar-events',
+                                savedAt: _staleAt!,
+                                onRetry: _loadEvents,
+                              ),
+                            ),
+                          Expanded(
+                            child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: _events.isEmpty ? 1 : _events.length,
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
@@ -1368,6 +1432,9 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             onAction: (action) => _act(event, action),
                           );
                         },
+                            ),
+                          ),
+                        ],
                       ),
                     ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'friendly_error.dart';
 import 'genealogy_api_service.dart';
 
 /// Community post photo bytes, held in memory only for the signed-in account.
@@ -63,6 +64,19 @@ class CommunityPostMediaCache {
     String owner,
     int epoch,
   ) async {
+    final diskKey = 'community:$postId:$assetId:$variant';
+    if (variant == 'thumbnail') {
+      try {
+        final cached = await _api.photoDiskCache.get(diskKey);
+        if (epoch == _epoch && cached != null && cached.isNotEmpty) {
+          _photos[key] = cached;
+          if (_photos.length > maxEntries) {
+            _photos.remove(_photos.keys.first);
+          }
+          return cached;
+        }
+      } catch (_) {}
+    }
     if (_active < maxDownloads) {
       _active++;
     } else {
@@ -86,8 +100,17 @@ class CommunityPostMediaCache {
       if (_photos.length > maxEntries) {
         _photos.remove(_photos.keys.first);
       }
+      if (variant == 'thumbnail') {
+        unawaited(_api.photoDiskCache
+            .put(diskKey, bytes, subject: postId));
+      }
       return bytes;
-    } catch (_) {
+    } catch (error) {
+      final status = failureStatus(error);
+      if (status == 403 || status == 404) {
+        _photos.remove(key);
+        unawaited(_api.photoDiskCache.forget(postId));
+      }
       return null;
     } finally {
       if (_waiting.isEmpty) {

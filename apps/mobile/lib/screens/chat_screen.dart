@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/last_seen.dart' show lastSeenCopy;
 import '../services/chat_connection.dart';
 import '../services/chat_outbox.dart';
 import '../services/elder_answers.dart';
@@ -34,6 +35,7 @@ import '../localization/chat_group_labels.dart';
 import 'access_invite_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/stale_notice.dart';
 import '../widgets/look/quiet_loading.dart';
 
 /// Opens (or creates) a direct conversation with [personId] and pushes
@@ -229,6 +231,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _conversations = [];
   final _query = TextEditingController();
   SocialAccess _access = SocialAccess.checking;
+  DateTime? _staleAt;
   String? _error;
   bool _busy = false;
   String _userId = '';
@@ -263,6 +266,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Quietly: no spinner, and a failure keeps the list already on screen.
   Future<void> _refresh() async {
     if (!_current || !_foreground || _refreshing || _busy ||
+        _staleAt != null ||
         _access != SocialAccess.admitted ||
         ModalRoute.of(context)?.isCurrent == false) {
       return;
@@ -273,9 +277,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final rows = await widget.apiService.requestJson('/chat/conversations',
           boundAccountId: widget.apiService.chatAccountId);
       if (!_current || revision != _loadRevision || rows is! List) return;
-      setState(() => _conversations = rows.cast<Map<String, dynamic>>());
-    } catch (_) {
-      // The next turn, or pulling down, asks again.
+      setState(() {
+        _conversations = rows.cast<Map<String, dynamic>>();
+        _staleAt = null;
+      });
+    } catch (error) {
+      final status = failureStatus(error);
+      if (!_current || revision != _loadRevision) return;
+      if (status == 401 || status == 403) {
+        await widget.apiService.lastSeen.remove('/chat/conversations');
+        await _load();
+      }
+      // Otherwise the next turn, or pulling down, asks again.
     } finally {
       _refreshing = false;
     }
@@ -286,6 +299,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _access = SocialAccess.signedOut;
       _conversations = [];
       _userId = '';
+      _staleAt = null;
       _error = null;
       _query.clear();
     });
@@ -304,11 +318,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!_current) return;
     final api = widget.apiService;
     final revision = ++_loadRevision;
+    if (api.authToken == null) {
+      setState(() {
+        _access = SocialAccess.signedOut;
+        _error = null;
+        _staleAt = null;
+      });
+      return;
+    }
     setState(() {
-      _access = api.authToken == null ? SocialAccess.signedOut : SocialAccess.checking;
+      if (_conversations.isEmpty) _access = SocialAccess.checking;
       _error = null;
     });
-    if (_access == SocialAccess.signedOut) return;
+
+    // Open at once from the last-seen copy while the server answers.
+    if (_conversations.isEmpty) {
+      final savedList = await api.lastSeen.get('/chat/conversations');
+      final savedProfile = await api.lastSeen.get('/profile/me');
+      if (!_current || revision != _loadRevision) return;
+      final savedRows = savedList?.value;
+      final savedUserId = savedProfile?.value is Map
+          ? (savedProfile!.value as Map)['id'] ?? api.chatAccountId
+          : api.chatAccountId;
+      if (savedRows is List && savedUserId is String && savedUserId.isNotEmpty) {
+        setState(() {
+          _conversations = [
+            for (final row in savedRows.whereType<Map>())
+              Map<String, dynamic>.from(row),
+          ];
+          _userId = savedUserId;
+          _access = SocialAccess.admitted;
+        });
+      }
+    }
 
     try {
       // Neither needs the other, so both are asked at once.
@@ -326,8 +368,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _conversations = (rows as List).cast<Map<String, dynamic>>();
         _userId = id;
         _access = SocialAccess.admitted;
+        _staleAt = null;
       });
     } catch (error) {
+      final status = failureStatus(error);
+      final refused = status == 401 || status == 403 || status == 404;
+      if (!refused && _conversations.isNotEmpty) {
+        final saved = await api.lastSeen.get('/chat/conversations');
+        if (!_current || revision != _loadRevision) return;
+        setState(() {
+          _staleAt = saved?.at ?? DateTime.now();
+          _access = SocialAccess.admitted;
+        });
+        return;
+      }
       var access = socialAccessFailure(error);
       if (!_current || revision != _loadRevision) return;
       if (access == SocialAccess.unknown) access = await readSocialMembership(api);
@@ -335,6 +389,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       setState(() {
         _conversations = [];
         _userId = '';
+        _staleAt = null;
         _access = access;
       });
     }
@@ -508,6 +563,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       onSignIn: widget.onSignIn,
                     )
                   else ...[
+                    if (_staleAt != null)
+                      StaleNotice(
+                        retryKey: 'chat-list',
+                        savedAt: _staleAt!,
+                        onRetry: _load,
+                      ),
                     if (_error != null)
                       _buildListErrorBanner(context),
                     if (_conversations.isNotEmpty)
@@ -826,6 +887,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   bool _pendingInitialTarget=false;
   bool _canLoadOlder=true;
   List<dynamic> _messages=[];
+  DateTime? _staleAt;
   String? _error;
   // Markers for our own errors. They are translated in build, because some are
   // set from initState (no inherited widgets yet) and must follow the language.
@@ -977,8 +1039,24 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     _outboxSubscription=widget.api.chatOutbox.changes.listen((_)=>unawaited(_loadPending()));
     unawaited(_loadPending());
     widget.api.chatOutbox.start();
+    unawaited(_loadSavedMessages());
     _connect();
     unawaited(_loadCallCapability());
+  }
+
+  /// Opens at once from the last-seen messages (up to 30) while connecting.
+  Future<void> _loadSavedMessages() async {
+    try {
+      final saved = await widget.api.lastSeen.get('$_path/messages');
+      if (!mounted || _messages.isNotEmpty || saved == null || saved.value is! List) return;
+      final rows = (saved.value as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+      if (rows.isEmpty) return;
+      setState(() {
+        _messages = rows;
+        if (rows.last['sequence'] is num) _maxSeenSequence = rows.last['sequence'] as num;
+      });
+      if (!_pendingInitialTarget) _scrollToBottom(animate: false);
+    } catch (_) {}
   }
   @override
   void didUpdateWidget(covariant ChatConversationScreen oldWidget){
@@ -1263,7 +1341,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             }
           }
           final wasInitialized=_hasFirstSnapshot;
-          setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
+          setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_staleAt=null;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
+          // Keep the last 30 messages (scrubbed by lastSeenCopy) for offline opening.
+          unawaited(widget.api.lastSeen.put('$_path/messages',
+            lastSeenCopy('$_path/messages', rows)));
           if(wasInitialized){_maybeAskKeepAnswer(incoming);}
           if(shouldAutoScroll){_scrollToBottom(animate:false);}
           if(_pendingInitialTarget){
@@ -1274,7 +1355,22 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
           if(incoming.isNotEmpty){connection.send({'type':'delivered','messageIds':incoming.map((m)=>m['id']).toList()});if(_active&&ModalRoute.of(context)?.isCurrent!=false){connection.send({'type':'read','sequence':incoming.last['sequence']});}}
         }
       },onDone:(){if(!mounted||epoch!=_epoch){return;}setState(()=>_live=false);if(connection.closeCode==4403){setState(()=>_error=_accessEnded);}else{_retry();}},onError:(Object e){if(mounted&&epoch==_epoch){setState((){_live=false;_error=_interrupted;});_retry();}});
-    }catch(e){if(mounted&&epoch==_epoch){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));_retry();}}
+    }catch(e){
+      if(!mounted||epoch!=_epoch)return;
+      final status=failureStatus(e);
+      if(status==403||status==404){
+        unawaited(widget.api.lastSeen.forget(widget.conversation['id'] as String));
+        setState((){_messages=[];_staleAt=null;_error=_accessEnded;});
+        return;
+      }
+      final saved=await widget.api.lastSeen.get('$_path/messages');
+      if(!mounted||epoch!=_epoch)return;
+      setState((){
+        if(saved!=null&&_messages.isNotEmpty){_staleAt=saved.at;_error=null;}
+        else{_error=friendlyError(e, nepali: context.usesNepali);}
+      });
+      _retry();
+    }
   }
   Future<void> _loadPending() async {
     try {
@@ -2342,6 +2438,15 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+              ),
+            ),
+          if (_staleAt != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: StaleNotice(
+                retryKey: 'chat-messages-${widget.conversation['id']}',
+                savedAt: _staleAt!,
+                onRetry: _connect,
               ),
             ),
           if (_error != null)

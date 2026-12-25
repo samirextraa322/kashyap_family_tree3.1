@@ -13,6 +13,8 @@ export interface SubmitChangeRequestDto {
   evidenceAssetIds?: string[];
   /** Instead of targetPersonId: one of the sender's own additions that is still waiting. */
   waitsForRequestId?: string;
+  /** Optional UUID so a retry after a lost reply never creates a second request. */
+  clientRequestId?: string;
 }
 
 export interface VisualDiffFieldDto {

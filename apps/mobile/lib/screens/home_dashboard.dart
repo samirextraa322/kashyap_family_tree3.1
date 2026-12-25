@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -177,6 +179,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       _loadDates();
       _feed.loadLinkRequests();
       _feed.loadInvitations();
+      unawaited(widget.api.eventRsvpOutbox.resume());
     }
   }
 

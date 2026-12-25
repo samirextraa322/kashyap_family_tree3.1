@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -70,6 +71,7 @@ class HomeNeedsReplySection extends StatelessWidget {
                     api: api, reply: item.joinReply!, onAnswered: onAnswered)
                 : _NeedsReplyRow(
                     key: ValueKey('needs-reply-${item.keyId}'),
+                    api: api,
                     item: item,
                     onTap: () => onTapItem(item),
                     onAnswer: onAnswerEvent,
@@ -83,11 +85,13 @@ class HomeNeedsReplySection extends StatelessWidget {
 class _NeedsReplyRow extends StatelessWidget {
   const _NeedsReplyRow({
     super.key,
+    required this.api,
     required this.item,
     required this.onTap,
     required this.onAnswer,
   });
 
+  final GenealogyApiService api;
   final NeedsReplyItem item;
   final VoidCallback onTap;
   final Future<bool> Function(FamilyDateItem, String) onAnswer;
@@ -127,6 +131,7 @@ class _NeedsReplyRow extends StatelessWidget {
       // else still opens the event page.
       if (isEvent) {
         return _EventReplyCard(
+            api: api,
             event: event,
             leading: leading,
             title: title,
@@ -225,6 +230,7 @@ class _NeedsReplyRow extends StatelessWidget {
 /// says what was sent, with "Change"; the rest of the card opens the event.
 class _EventReplyCard extends StatefulWidget {
   const _EventReplyCard({
+    required this.api,
     required this.event,
     required this.leading,
     required this.title,
@@ -233,6 +239,7 @@ class _EventReplyCard extends StatefulWidget {
     required this.onAnswer,
   });
 
+  final GenealogyApiService api;
   final FamilyDateItem event;
   final Widget leading;
   final String title, subtitle;
@@ -245,7 +252,19 @@ class _EventReplyCard extends StatefulWidget {
 
 class _EventReplyCardState extends State<_EventReplyCard> {
   String? _sent;
+  QueuedEventRsvp? _queued;
   bool _busy = false, _changing = false, _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncQueued();
+  }
+
+  Future<void> _syncQueued() async {
+    final q = await widget.api.eventRsvpOutbox.forEvent(widget.event.id);
+    if (mounted) setState(() => _queued = q);
+  }
 
   Future<void> _answer(String response) async {
     setState(() {
@@ -254,11 +273,13 @@ class _EventReplyCardState extends State<_EventReplyCard> {
     });
     // The event as it is on screen now: the server refuses an older one.
     final saved = await widget.onAnswer(widget.event, response);
+    final queued = await widget.api.eventRsvpOutbox.forEvent(widget.event.id);
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _failed = !saved;
-      if (saved) {
+      _queued = queued;
+      _failed = !saved && queued?.isPending != true;
+      if (saved || queued?.isPending == true) {
         _sent = response;
         _changing = false;
       }
@@ -347,7 +368,28 @@ class _EventReplyCardState extends State<_EventReplyCard> {
                   selected: answer,
                   onSelected: _busy ? null : _answer,
                 ),
-              if (_failed)
+              if (_queued?.isPending == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      copy(ne: 'पठाइनेछ', en: 'Will be sent'),
+                      key: ValueKey('home-rsvp-queued-${widget.event.id}'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: context.colors.marigoldInk,
+                        fontWeight: FontWeight.w600,
+                      )),
+                )
+              else if (_queued?.needsConfirm == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      copy(
+                          ne: 'यो कार्यक्रम फेरियो। एक पटक हेरेर फेरि जवाफ दिनुहोस्।',
+                          en: 'This event changed. Look again, then reply.'),
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: context.colors.accent)),
+                )
+              else if (_failed)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
@@ -412,6 +454,7 @@ class HomeAllNeedsReplySheet extends StatelessWidget {
                         })
                     : _NeedsReplyRow(
                         key: ValueKey('sheet-reply-${items[index].keyId}'),
+                        api: api,
                         item: items[index],
                         onTap: () {
                           Navigator.pop(context);
