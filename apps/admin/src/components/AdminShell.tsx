@@ -38,7 +38,7 @@ import {
 import { cn } from '../lib/format';
 import { AdminHeader } from './AdminHeader';
 import { useAuth } from '../context/auth-context';
-import { mayOpen } from '../lib/nav-roles';
+import { isEditorOnly, mayOpen } from '../lib/nav-roles';
 import {
   DashboardCountsProvider,
   useDashboardCounts,
@@ -180,7 +180,8 @@ function SidebarContent({
   const { user } = useAuth();
   const roles = user?.roles ?? [];
   const rolesKey = roles.join(',');
-  const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => mayOpen(item.href, roles)) }));
+  const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => mayOpen(item.href, roles)) }))
+    .filter((group) => group.items.length > 0);
   const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
@@ -342,6 +343,12 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
     router.replace(`/login${next}`);
   }, [needsSignIn, pathname, router]);
 
+  // The dashboard has nothing for somebody who only writes stories.
+  const toStories = pathname === '/' && !!user && isEditorOnly(user.roles);
+  useEffect(() => {
+    if (toStories) router.replace('/cultural');
+  }, [toStories, router]);
+
   useEffect(() => {
     const stored = readCollapsedGroups();
     const activeGroup = findActiveGroupId(pathname);
@@ -410,10 +417,10 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (needsSignIn) {
+  if (needsSignIn || toStories) {
     return (
       <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <p className="text-sm text-slate-600">Opening sign in...</p>
+        <p className="text-sm text-slate-600">{toStories ? 'Opening culture stories...' : 'Opening sign in...'}</p>
       </main>
     );
   }

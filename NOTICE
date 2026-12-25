@@ -3,3 +3,7 @@ Copyright 2026 Jyphra Technology Pvt. Ltd.
 
 Licensed under the Apache License, Version 2.0. See LICENSE.
 Third-party components retain their respective licenses and notices.
+
+The pictures in apps/admin/public/prepared-articles/ are from Wikimedia Commons and are not under the Apache License.
+Each keeps its own licence (public domain, CC BY or CC BY-SA). The author, licence and source page of each picture
+are in credits.json beside them; the pictures were made smaller, and two were cropped.

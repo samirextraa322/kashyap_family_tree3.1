@@ -14,6 +14,7 @@ import { useAsk } from '../../components/confirm';
 import { ADMIN_ROLES, categoryLabel, FAMILY_TOPICS, familyAudience, WRITER_ROLES } from './stories';
 import { FamilyTopics } from './coverage';
 import { WeeklyQuestions } from './questions';
+import { addPreparedPictures, type NeedsPicture } from './prepared-pictures';
 
 interface Row {
   id: string;
@@ -27,6 +28,7 @@ interface Row {
   family_topic: string | null;
   family_gotra: string | null;
   family_branch: string | null;
+  sent_back?: boolean;
 }
 type Tab = 'drafts' | 'waiting' | 'published' | 'topics' | 'questions';
 type ListTab = Exclude<Tab, 'topics' | 'questions'>;
@@ -77,7 +79,7 @@ export default function CulturalPage() {
     if (!accessToken) return;
     const yes = await ask({
       title: 'Add the prepared articles as drafts?',
-      message: 'Short articles about gotra, pravar, vansha, kuldevta, sanskars, Dashain and Tihar. They become drafts written by you, so a different person has to check each one. Five questions for elders are added too, switched off. Nothing appears in the app yet.',
+      message: 'Short articles about gotra, pravar, vansha, kuldevta, sanskars, Dashain and Tihar. Each comes with a photo. They become drafts written by you, so a different person has to check each one. Five questions for elders are added too, switched off. Nothing appears in the app yet.',
       confirmLabel: 'Add as drafts',
     });
     if (yes === null) return;
@@ -85,10 +87,21 @@ export default function CulturalPage() {
     setNote('');
     setProblem('');
     try {
-      const added = await ApiClient.cultural<{ articles: number; questions: number }>('/documents/prepared', accessToken, 'POST', {});
-      setNote(added.articles + added.questions === 0
-        ? 'Everything was already here. Nothing was added.'
-        : `Added as drafts: ${added.articles} articles. Added switched off: ${added.questions} questions.`);
+      const added = await ApiClient.cultural<{
+        articles: number; questions: number; needPicture?: NeedsPicture[]; othersNeedPicture?: number;
+      }>('/documents/prepared', accessToken, 'POST', {});
+      const waiting = added.needPicture ?? [];
+      const pictures = await addPreparedPictures(waiting, accessToken, (n) => setNote(`Adding photos: ${n} of ${waiting.length}. Please keep this page open.`));
+      setNote([
+        added.articles + added.questions > 0
+          ? `Added as drafts: ${added.articles} articles. Added switched off: ${added.questions} questions.`
+          : pictures.added || pictures.failed.length ? '' : 'Everything was already here. Nothing was added.',
+        pictures.added ? `Photos added: ${pictures.added}.` : '',
+      ].filter(Boolean).join(' '));
+      setProblem([
+        pictures.failed.length ? `No photo was added to: ${pictures.failed.join('; ')}. Press the button again to try only these.` : '',
+        added.othersNeedPicture ? `${added.othersNeedPicture} prepared drafts without a photo were added by another admin. Only that admin can add their photos with this button.` : '',
+      ].filter(Boolean).join(' '));
       setTab('drafts');
       setPage(0);
       load();
@@ -189,7 +202,7 @@ export default function CulturalPage() {
                         <Badge variant="success">Published</Badge>
                       ) : (
                         <Badge variant="neutral">
-                          {row.state === 'DRAFT' ? 'Draft' : row.state === 'REVIEW' || row.state === 'APPROVED' ? 'Waiting for check' : 'Taken down'}
+                          {row.sent_back ? 'Sent back with a note' : row.state === 'DRAFT' ? 'Draft' : row.state === 'REVIEW' || row.state === 'APPROVED' ? 'Waiting for check' : 'Taken down'}
                         </Badge>
                       )}
                     </span>

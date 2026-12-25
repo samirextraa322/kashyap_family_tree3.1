@@ -34,7 +34,7 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
 
     // 5. Assert bilingual Access Denied screen
     await expect(page.locator('text=Access denied')).toBeVisible();
-    await expect(page.locator('text=does not have an administrative role')).toBeVisible();
+    await expect(page.locator('text=cannot use this portal')).toBeVisible();
 
     // 6. Click "Try Another Account" to reset form
     await page.click('button:has-text("Try another account")');
