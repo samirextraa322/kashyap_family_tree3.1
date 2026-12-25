@@ -387,7 +387,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   assetId:
                                       _profile!['avatarAssetId'] as String?,
                                   name: name,
-                                  colorKey: personId,
                                   size: 140,
                                 ),
                               ),

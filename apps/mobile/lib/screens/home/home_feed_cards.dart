@@ -142,12 +142,8 @@ class _NeedsReplyRow extends StatelessWidget {
       final fallbackName =
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
-      // The colour this person has everywhere else.
       leading = HeritageAvatar(
           name: title,
-          colorKey: req?.viewerSide == 'parent'
-              ? req?.childPersonId
-              : req?.parentPersonId,
           size: 48);
       subtitle = req?.kind == 'spouse'
           ? copy(

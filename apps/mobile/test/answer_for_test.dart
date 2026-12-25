@@ -152,7 +152,7 @@ void main() {
       find.text('Laxmi does not use the app. You can answer for Laxmi.'),
       findsOneWidget,
     );
-    expect(find.textContaining('her'), findsNothing);
+    expect(find.textContaining(RegExp(r'\bher\b')), findsNothing);
     expect(find.textContaining('grandmother'), findsNothing);
     expect(find.text('Not replied yet'), findsOneWidget);
 
