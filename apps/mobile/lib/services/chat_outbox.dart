@@ -29,21 +29,25 @@ class QueuedChatMessage {
   final int? failureStatus;
   final Map<String,String>? attachment;
   final String? replyToMessageId;
+  final String? questionId;
   const QueuedChatMessage({required this.id, required this.conversationId, required this.content,
-    required this.createdAt, this.state = 'queued', this.attempts = 0, this.nextAttemptAt = 0, this.failureStatus,this.attachment,this.replyToMessageId});
+    required this.createdAt, this.state = 'queued', this.attempts = 0, this.nextAttemptAt = 0, this.failureStatus,this.attachment,this.replyToMessageId,this.questionId});
   Map<String,dynamic> toJson() => {'id':id,'conversationId':conversationId,'content':content,'createdAt':createdAt,
     'state':state,'attempts':attempts,'nextAttemptAt':nextAttemptAt,'failureStatus':failureStatus,
     if(attachment!=null)'attachment':attachment,
-    if(replyToMessageId!=null)'replyToMessageId':replyToMessageId};
+    if(replyToMessageId!=null)'replyToMessageId':replyToMessageId,
+    if(questionId!=null)'questionId':questionId};
   factory QueuedChatMessage.fromJson(Map value) {
     final row = QueuedChatMessage(id:value['id'] as String,conversationId:value['conversationId'] as String,
       content:value['content'] as String,createdAt:value['createdAt'] as int,state:value['state'] as String,
       attempts:value['attempts'] as int,nextAttemptAt:value['nextAttemptAt'] as int,failureStatus:value['failureStatus'] as int?,
       attachment:value['attachment']==null?null:Map<String,String>.unmodifiable(Map<String,String>.from(value['attachment'] as Map)),
-      replyToMessageId:value['replyToMessageId'] as String?);
+      replyToMessageId:value['replyToMessageId'] as String?,
+      questionId:value['questionId'] as String?);
     if (!_uuid.hasMatch(row.id) || !_uuid.hasMatch(row.conversationId) || row.content.trim().isEmpty || row.content.length>4000 ||
       !['queued','failed'].contains(row.state) || row.createdAt<0 || row.attempts<0 || row.nextAttemptAt<0 || !_validAttachment(row.attachment) ||
-      (row.replyToMessageId!=null && !_uuid.hasMatch(row.replyToMessageId!))) {
+      (row.replyToMessageId!=null && !_uuid.hasMatch(row.replyToMessageId!)) ||
+      (row.questionId!=null && !_uuid.hasMatch(row.questionId!))) {
       throw const FormatException('Invalid queued message');
     }
     return row;
@@ -53,8 +57,8 @@ class QueuedChatMessage {
   static const maxServerFailures = 5;
   QueuedChatMessage failed(int attempts, int next, int? status, bool retryable) => QueuedChatMessage(
     id:id,conversationId:conversationId,content:content,createdAt:createdAt,attempts:attempts,
-    nextAttemptAt:next,state:retryable&&!(status!=null&&status>=500&&status!=502&&status!=504&&attempts>=maxServerFailures)?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId);
-  QueuedChatMessage retry() => QueuedChatMessage(id:id,conversationId:conversationId,content:content,createdAt:createdAt,attachment:attachment,replyToMessageId:replyToMessageId);
+    nextAttemptAt:next,state:retryable&&!(status!=null&&status>=500&&status!=502&&status!=504&&attempts>=maxServerFailures)?'queued':'failed',failureStatus:status,attachment:attachment,replyToMessageId:replyToMessageId,questionId:questionId);
+  QueuedChatMessage retry() => QueuedChatMessage(id:id,conversationId:conversationId,content:content,createdAt:createdAt,attachment:attachment,replyToMessageId:replyToMessageId,questionId:questionId);
 }
 bool _validAttachment(Map<String,String>? value){
   if(value==null){return true;}
@@ -121,11 +125,11 @@ class ChatOutbox {
     final rows=await _read(owner);
     if(currentOwner()!=owner||generation!=_generation){throw StateError('Session changed');}return rows;
   });
-  Future<QueuedChatMessage> enqueue(String conversation,String content,{Map<String,String>? attachment,String? replyToMessageId}) => _locked(() async {
+  Future<QueuedChatMessage> enqueue(String conversation,String content,{Map<String,String>? attachment,String? replyToMessageId,String? questionId}) => _locked(() async {
     final owner=_owner(),generation=_generation;content=content.trim();
-    if(!_uuid.hasMatch(conversation)||content.isEmpty||content.length>4000||!_validAttachment(attachment)||(replyToMessageId!=null&&!_uuid.hasMatch(replyToMessageId))){throw ArgumentError('Invalid queued message');}
+    if(!_uuid.hasMatch(conversation)||content.isEmpty||content.length>4000||!_validAttachment(attachment)||(replyToMessageId!=null&&!_uuid.hasMatch(replyToMessageId))||(questionId!=null&&!_uuid.hasMatch(questionId))){throw ArgumentError('Invalid queued message');}
     final rows=await _read(owner);if(rows.length>=100){throw StateError('Message queue is full');}
-    final row=QueuedChatMessage(id:_messageId(),conversationId:conversation,content:content,createdAt:now(),attachment:attachment==null?null:Map<String,String>.unmodifiable(attachment),replyToMessageId:replyToMessageId);
+    final row=QueuedChatMessage(id:_messageId(),conversationId:conversation,content:content,createdAt:now(),attachment:attachment==null?null:Map<String,String>.unmodifiable(attachment),replyToMessageId:replyToMessageId,questionId:questionId);
     await _save(owner,[...rows,row],generation);_notify();return row;
   });
   Future<void> retry(String id) => _locked(() async {

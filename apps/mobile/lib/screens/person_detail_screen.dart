@@ -8,6 +8,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_relative.dart';
 import '../widgets/call_person_button.dart';
+import '../widgets/elder_stories.dart';
 import '../widgets/invite_relative.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/relation_line.dart';
@@ -369,6 +370,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   name: displayName,
                   photoVersion: p.photoVersion,
                   padding: const EdgeInsets.only(top: 16, bottom: 4)),
+            if (_api.authToken != null)
+              PersonStoriesSection(api: _api, personId: p.id),
             ..._family(context, p, displayName),
             if (infoRows.isNotEmpty) ...[
               _heading(context, copy(ne: 'विवरण', en: 'Details')),
