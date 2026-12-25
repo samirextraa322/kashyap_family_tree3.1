@@ -764,6 +764,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                             RelationLine(
                               key: ValueKey('search-relation-${person.id}'),
                               summary: relation,
+                              gender: person.gender,
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: context.colors.muted,
                                     fontWeight: FontWeight.w500,

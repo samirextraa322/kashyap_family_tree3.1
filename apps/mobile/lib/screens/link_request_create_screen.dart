@@ -511,7 +511,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                 else Text(_relation == 'PARENT_OF_ME'
                     ? copy(
                         ne: '${_name(selected)} तपाईंको ${parentWordNepali(selected.gender)}${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
-                        en: '${_name(selected)} is your parent (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
+                        en: '${_name(selected)} is your ${parentWord(selected.gender, nepali: false)?.toLowerCase() ?? 'parent'} (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
                     : copy(
                         ne: '${_name(selected)} तपाईंको सन्तान${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
                         en: '${_name(selected)} is your child (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')),

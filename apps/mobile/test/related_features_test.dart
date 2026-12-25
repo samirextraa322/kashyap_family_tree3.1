@@ -187,7 +187,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(relationCalls, 1);
-      expect(find.text('Your parent’s parent'), findsOneWidget);
+      expect(find.text('Your grandfather'), findsOneWidget);
       expect(find.text('A relative'), findsOneWidget);
     });
   });

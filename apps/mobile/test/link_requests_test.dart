@@ -116,7 +116,7 @@ void main() {
       await pick(tester, 'target-1');
       expect(
           find.text(relation == 'PARENT_OF_ME'
-              ? 'Ram Test is your parent (biological)'
+              ? 'Ram Test is your father (biological)'
               : 'Ram Test is your child (adoptive)'),
           findsOneWidget);
       expect(writes, isEmpty);
@@ -216,7 +216,7 @@ void main() {
       final button =
           Key('link-${action == 'accept' ? 'confirm' : action}-r1');
       await press(tester, button);
-      expect(find.text('Hari Test is your parent (biological)'),
+      expect(find.text('Hari Test is your father (biological)'),
           findsNWidgets(2));
       expect(paths, isEmpty);
       await tester.tap(find.text('Back'));

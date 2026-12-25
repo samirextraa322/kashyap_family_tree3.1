@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/start/ask_to_be_added_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
+import 'package:kashyap_mobile/services/relation_to_me.dart';
 import 'package:kashyap_mobile/widgets/my_gender.dart';
+import 'package:kashyap_mobile/widgets/relation_line.dart';
 
 import 'native_session_test.dart' show jsonResponse;
 import 'start_right_test.dart' show Server, found, press, show;
@@ -217,6 +221,91 @@ void main() {
       expect(server.posts.single.$1, '/change-requests/my-gender');
       expect(server.posts.single.$2, {'gender': 'FEMALE'});
       expect(find.byKey(const Key('my-gender-change')), findsOneWidget);
+    });
+  });
+
+  group('4: the family words, wherever the relation is said', () {
+    test('father, mother, grandfather, grandmother as recorded', () {
+      String say(RelationToMe relation, Gender? gender, [bool ne = true]) =>
+          relationToMeLabel(relation, nepali: ne, gender: gender);
+      expect(say(RelationToMe.parentsParent, Gender.female), 'तपाईंको हजुरआमा');
+      expect(say(RelationToMe.parentsParent, Gender.male, false),
+          'Your grandfather');
+      expect(say(RelationToMe.parent, Gender.female, false), 'Your mother');
+      expect(say(RelationToMe.parentsParent, Gender.other),
+          'तपाईंको आमाबुबाका आमाबुबा मध्ये एक');
+      // No new words.
+      expect(say(RelationToMe.child, Gender.female), 'तपाईंको सन्तान');
+      expect(
+          closeRoleLabel(RelationToMe.parent,
+              nepali: false, gender: Gender.male),
+          'Father');
+      const grand = RelationSummary.steps(['parent', 'parent']);
+      expect(formatRelationLabel(grand, nepali: true, gender: Gender.female),
+          'तपाईंको हजुरआमा');
+      expect(formatRelationLabel(grand, nepali: false),
+          'Your parent’s parent');
+      expect(
+          formatRelationLabel(const RelationSummary.steps(['spouse', 'parent']),
+              nepali: true, gender: Gender.male),
+          'तपाईंको जीवनसाथीको बुबा');
+    });
+
+    test('a gender nobody recorded is not read as male', () {
+      expect(parseGender(null), Gender.other);
+      expect(PersonSummary.parseGender(null), Gender.other);
+    });
+
+    Future<void> sheet(WidgetTester tester, List<String> steps,
+        String gender) async {
+      final server = Server();
+      server.on = (request) {
+        final path = request.url.path;
+        if (path == '/genealogy/people/gran/path') {
+          return jsonResponse({
+            'path': {
+              'nodes': [
+                {'personId': 'me'},
+                if (steps.length == 2) {'personId': 'dad'},
+                {'personId': 'gran'},
+              ],
+              'steps': steps,
+            }
+          });
+        }
+        if (path.startsWith('/genealogy/people/')) {
+          final id = path.split('/').last;
+          return jsonResponse({
+            'id': id,
+            'primaryNameNepali': id,
+            'primaryNameEnglish': id == 'gran' ? 'Devi Test' : 'Hari Test',
+            'gender': id == 'gran' ? gender : 'MALE',
+            'livingStatus': 'LIVING',
+          });
+        }
+        return null;
+      };
+      await show(
+          tester,
+          Scaffold(
+              body: KinshipPathSheet(
+                  api: server.api(),
+                  targetPersonId: 'gran',
+                  targetDisplayName: 'Devi Test',
+                  onOpenFamilyConnections: () {})));
+    }
+
+    testWidgets('How are we related? answers in one line', (tester) async {
+      await sheet(tester, ['parent', 'parent'], 'FEMALE');
+      expect(
+          tester.widget<Text>(find.byKey(const Key('kinship-answer'))).data,
+          'Devi Test is your grandmother');
+    });
+
+    testWidgets('and leaves the chain alone when the word is not known',
+        (tester) async {
+      await sheet(tester, ['parent', 'parent'], 'UNKNOWN');
+      expect(find.byKey(const Key('kinship-answer')), findsNothing);
     });
   });
 }

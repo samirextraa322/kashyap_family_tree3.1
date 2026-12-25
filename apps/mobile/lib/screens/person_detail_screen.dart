@@ -538,7 +538,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       if (relation != null)
         relationToMeLabel(relation,
             nepali: context.usesNepali, gender: p.gender),
-      if (p.generation != null)
+      // A generation number beside "your father" only puzzles.
+      if (p.generation != null &&
+          (relation == null || relation == RelationToMe.self))
         copy(
             ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
             en: 'Generation ${p.generation}'),
@@ -578,6 +580,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           AsyncRelationLine(
             api: _api,
             personId: p.id,
+            gender: p.gender,
             textAlign: TextAlign.center,
             padding: const EdgeInsets.only(top: 4),
           ),
