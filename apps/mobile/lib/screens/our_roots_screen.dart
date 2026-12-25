@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/calendar_time.dart';
 import '../services/elder_answers.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
@@ -397,15 +398,15 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
       if (first != null && back != null)
         Text(
             copy(
-                ne: 'सबैभन्दा पुराना थाहा भएका पुर्खा $first। उहाँलाई पहिलो गन्दा तपाईं ${_number(back + 1)} औँ पुस्ता हो।',
-                en: 'Our oldest known forefather is $first. Counting from there as the first, you are generation ${back + 1}.'),
+                ne: 'सबैभन्दा पुराना थाहा भएका पुर्खा $first। उहाँलाई पहिलो पुस्ता मान्दा तपाईं ${_number(back + 1)}औँ पुस्ताको हुनुहुन्छ।',
+                en: 'Our oldest known forefather is $first. Counting $first as the first, you are generation ${back + 1}.'),
             key: const Key('roots-generation'),
             textAlign: TextAlign.center,
             style: theme.bodyLarge)
       else if (recorded != null)
         Text(
             copy(
-                ne: 'वंशावलीमा तपाईं ${_number(recorded)} औँ पुस्ता लेखिएको छ।',
+                ne: 'वंशावलीमा तपाईंलाई ${_number(recorded)}औँ पुस्ता लेखिएको छ।',
                 en: 'The family record says you are generation $recorded.'),
             key: const Key('roots-generation'),
             textAlign: TextAlign.center,
@@ -457,13 +458,17 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                     header: true,
                     child: Text(rootsTopicTitle(context, topic),
                         style: theme.titleMedium)),
-                if (empty && entry.waiting.isEmpty)
+                if (entry.texts.isEmpty && entry.waiting.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                        copy(
-                            ne: 'यसबारे अहिलेसम्म कसैले लेखेको छैन।',
-                            en: 'Nobody has written this yet.'),
+                        elders.isEmpty
+                            ? copy(
+                                ne: 'यसबारे अहिलेसम्म कसैले लेखेको छैन।',
+                                en: 'Nobody has written this yet.')
+                            : copy(
+                                ne: 'घरका पाकाले सुनाएको कुरा तल छ।',
+                                en: 'What an elder told us is below.'),
                         style: theme.bodyMedium
                             ?.copyWith(color: context.colors.muted)),
                   ),
@@ -476,7 +481,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                           en: 'Read $hidden more'))),
                 for (final waiting in entry.waiting)
                   _waiting(context, topic, waiting),
-                if (canWrite && !entry.checking)
+                if (canWrite && entry.waiting.isEmpty)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton.icon(
@@ -524,9 +529,9 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
     final theme = Theme.of(context).textTheme;
     final nepali = context.usesNepali;
     final writer = text.writer(nepali: nepali);
-    final when = text.writtenAt == null
-        ? null
-        : friendlyDateTime(text.writtenAt, nepali: nepali);
+    final at = DateTime.tryParse(text.writtenAt ?? '');
+    final when =
+        at == null ? null : friendlyDate(nepalWallClock(at), nepali: nepali);
     final told = text.toldBy != null
         ? copy(ne: 'सुनाउनुभएको: ${text.toldBy}', en: 'Told by ${text.toldBy}')
         : text.mine

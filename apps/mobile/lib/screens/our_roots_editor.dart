@@ -185,7 +185,7 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
               textCapitalization: TextCapitalization.sentences,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                labelText: copy(ne: 'तपाईंलाई थाहा भएको कुरा', en: 'What you know'),
+                labelText: copy(ne: 'यहाँ लेख्नुहोस्', en: 'Write here'),
                 alignLabelWithHint: true,
               ),
             ),

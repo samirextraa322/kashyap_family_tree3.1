@@ -6,6 +6,7 @@ import 'package:kashyap_mobile/screens/member_account_screen.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/our_roots_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/services/our_roots.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/stale_notice.dart';
@@ -74,7 +75,7 @@ void main() {
     expect(find.byKey(const Key('roots-ask-gotra')), findsNothing);
     expect(
         find.text('Our oldest known forefather is Hari Adhikari. '
-            'Counting from there as the first, you are generation 4.'),
+            'Counting Hari Adhikari as the first, you are generation 4.'),
         findsOneWidget);
     expect(find.text('In the tree you can see 46 people from 5 generations.'),
         findsOneWidget);
@@ -181,6 +182,7 @@ void main() {
     expect(_in(RootsTopic.kuldevta, find.text('Being checked')), findsOneWidget);
     // One at a time: no second text on a topic that is being checked.
     expect(find.byKey(const ValueKey('roots-write-KULDEVTA')), findsNothing);
+    expect(find.byKey(const ValueKey('roots-write-VILLAGE')), findsNothing);
     expect(
         _in(RootsTopic.village, find.textContaining('Which village?')),
         findsOneWidget);
@@ -300,5 +302,18 @@ void main() {
     await tester.tap(find.byKey(const Key('person-gotra')));
     await tester.pumpAndSettle();
     expect(find.byType(OurRootsScreen), findsOneWidget);
+  });
+
+  testWidgets('Home has a quiet way in for a member, also with nothing written',
+      (tester) async {
+    _tall(tester);
+    final api = _api(tester, RootsScene.empty);
+    await tester.pumpWidget(_app(PersonSearchScreen(
+        apiService: api, onLanguageSelected: (_) {})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home-our-roots')));
+    await tester.pumpAndSettle();
+    expect(find.byType(OurRootsScreen), findsOneWidget);
+    await tester.pumpWidget(_app(const SizedBox()));
   });
 }
