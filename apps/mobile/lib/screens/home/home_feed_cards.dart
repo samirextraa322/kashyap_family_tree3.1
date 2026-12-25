@@ -1139,6 +1139,8 @@ class HomeElderQuestionCard extends StatelessWidget {
     required this.onAsk,
     this.personName,
     this.unlinked = false,
+    this.story = false,
+    this.onSomeoneElse,
   });
 
   final String questionId;
@@ -1148,15 +1150,21 @@ class HomeElderQuestionCard extends StatelessWidget {
   final bool unlinked;
   final VoidCallback? onAsk;
 
+  /// The reader is the eldest: the card asks them to tell, not to ask.
+  final bool story;
+  final VoidCallback? onSomeoneElse;
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final question = copy(ne: questionNe, en: questionEn);
     final targetName = personName?.trim();
-    final buttonLabel = targetName != null && targetName.isNotEmpty
-        ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
-        : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
+    final buttonLabel = story
+        ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
+        : targetName != null && targetName.isNotEmpty
+            ? copy(ne: '$targetName सँग सोध्नुहोस्', en: 'Ask $targetName')
+            : copy(ne: 'परिवारका जेष्ठसँग सोध्नुहोस्', en: 'Ask an elder');
     return Container(
       key: ValueKey('feed-elder-question-$questionId'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -1171,7 +1179,9 @@ class HomeElderQuestionCard extends StatelessWidget {
           Text(
             unlinked
                 ? copy(ne: 'आज घरमा सोध्नुहोस्', en: 'Ask at home tonight')
-                : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
+                : story
+                    ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
+                    : copy(ne: 'जेष्ठलाई सोध्नुहोस्', en: 'Ask an elder'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: context.colors.marigoldInk,
               fontWeight: FontWeight.w600,
@@ -1200,6 +1210,12 @@ class HomeElderQuestionCard extends StatelessWidget {
               icon: const AppIcon(AppGlyph.chat, size: 20),
               label: Text(buttonLabel),
             )),
+            if (onSomeoneElse != null)
+              TextButton(
+                key: const ValueKey('elder-someone-else'),
+                onPressed: onSomeoneElse,
+                child: Text(copy(ne: 'अरू कोही', en: 'Someone else')),
+              ),
           ],
         ],
       ),

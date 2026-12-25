@@ -50,6 +50,8 @@ Future<void> openDirectChatWithPerson({
   required bool Function() isCurrent,
   String? initialDraft,
   String? initialQuestionId,
+  String? storyQuestionId,
+  String? storyQuestion,
 }) async {
   try {
     final conversation = await _directConversation(api, personId, isCurrent);
@@ -73,6 +75,8 @@ Future<void> openDirectChatWithPerson({
           userId: userId,
           initialDraft: initialDraft,
           initialQuestionId: initialQuestionId,
+          storyQuestionId: storyQuestionId,
+          storyQuestion: storyQuestion,
         ),
       ),
     );
@@ -836,6 +840,10 @@ class ChatConversationScreen extends StatefulWidget {
   final String userId;
   final String? initialDraft;
   final String? initialQuestionId;
+
+  /// Set when the member came to tell a story on this question: their next
+  /// words or voice can be kept as the answer, if they choose to.
+  final String? storyQuestionId, storyQuestion;
   final String? initialTargetMessageId;
   final num? initialTargetSequence;
   /// The phone's recorder and player; tests pass a fake.
@@ -847,6 +855,8 @@ class ChatConversationScreen extends StatefulWidget {
     required this.userId,
     this.initialDraft,
     this.initialQuestionId,
+    this.storyQuestionId,
+    this.storyQuestion,
     this.initialTargetMessageId,
     this.initialTargetSequence,
     this.voiceAudio,
@@ -1121,19 +1131,41 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       m['senderUserId'] != widget.userId &&
       m['question'] is Map;
 
+  /// The last message there was before the story, and whether it was offered.
+  num? _storyAfter;
+  bool _storyOffered = false;
+
+  bool _isNewStory(Map<dynamic, dynamic> m) {
+    final after = _storyAfter;
+    final sequence = m['sequence'];
+    final attachment = m['attachment'];
+    return widget.storyQuestionId != null &&
+        !_storyOffered &&
+        after != null &&
+        sequence is num &&
+        sequence > after &&
+        m['senderUserId'] == widget.userId &&
+        m['isDeleted'] != true &&
+        m['eventCard'] == null &&
+        (attachment == null ||
+            attachment is Map && attachment['mimeType'] == voiceMimeType);
+  }
+
   void _maybeAskKeepAnswer(List<dynamic> rows) {
     if (_keepSheetOpen || !mounted || widget.conversation['type'] != 'DIRECT') return;
     if (!_hasFirstSnapshot) return;
     for (final raw in rows.reversed) {
       if (raw is! Map) continue;
       if (raw['senderUserId'] != widget.userId || raw['isDeleted'] == true) continue;
-      final ctx = raw['questionContext'];
+      final story = _isNewStory(raw);
+      final ctx = story ? const <String, Object?>{} : raw['questionContext'];
       if (ctx is! Map || ctx['decided'] == true) continue;
       final id = raw['id'];
       if (id is! String || _seenElderPrompts.contains(id)) continue;
       _seenElderPrompts.add(id);
       unawaited(markElderPromptSeen(id));
       _keepSheetOpen = true;
+      if (story) _storyOffered = true;
       final askerName = memberName(ctx, 'askerName', nepali: context.usesNepali) ??
           memberName(widget.conversation, 'partnerName', nepali: context.usesNepali);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -1145,6 +1177,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             answerMessageId: id,
             askerName: askerName,
             boundAccountId: widget.userId,
+            storyQuestionId: story ? widget.storyQuestionId : null,
           );
         } finally {
           _keepSheetOpen = false;
@@ -1329,6 +1362,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               _initializedReadBoundary=true;
             }
             if(rows.isNotEmpty){_maxSeenSequence=rows.last['sequence'] as num;shouldAutoScroll=!_pendingInitialTarget;}
+            _storyAfter=rows.isEmpty?0:rows.last['sequence'] as num;
             _hasFirstSnapshot=true;
           }else{
             for(final m in incoming){
@@ -2533,6 +2567,29 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   for (final row in _pending)
                     _buildPendingTile(context, row, outboxLabels),
                 ],
+              ),
+            ),
+          if (widget.storyQuestion != null && !_storyOffered)
+            Container(
+              key: const Key('composer-story-question'),
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.colors.marigoldSoft,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 96),
+                child: SingleChildScrollView(
+                  child: Text(
+                    '“${widget.storyQuestion}”',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: context.colors.marigoldInk),
+                  ),
+                ),
               ),
             ),
           if (_pendingQuestionId != null)

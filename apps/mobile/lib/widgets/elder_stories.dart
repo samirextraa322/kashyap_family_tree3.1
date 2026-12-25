@@ -131,6 +131,7 @@ Future<String?> showElderKeepAnswerSheet({
   required String answerMessageId,
   required String? askerName,
   required String? boundAccountId,
+  String? storyQuestionId,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -141,6 +142,7 @@ Future<String?> showElderKeepAnswerSheet({
       answerMessageId: answerMessageId,
       askerName: askerName,
       boundAccountId: boundAccountId,
+      storyQuestionId: storyQuestionId,
     ),
   );
 }
@@ -151,9 +153,11 @@ class _ElderKeepAnswerSheet extends StatefulWidget {
     required this.answerMessageId,
     required this.askerName,
     required this.boundAccountId,
+    this.storyQuestionId,
   });
 
   final GenealogyApiService api;
+  final String? storyQuestionId;
   final String answerMessageId;
   final String? askerName;
   final String? boundAccountId;
@@ -179,6 +183,7 @@ class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
         widget.answerMessageId,
         audience,
         boundAccountId: widget.boundAccountId,
+        storyQuestionId: widget.storyQuestionId,
       );
       if (mounted) Navigator.pop(context, audience);
     } catch (error) {

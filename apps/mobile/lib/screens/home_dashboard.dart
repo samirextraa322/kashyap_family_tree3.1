@@ -16,6 +16,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/birthday_wishes.dart';
+import '../widgets/elder_picker.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
@@ -637,22 +638,42 @@ class _HomeDashboardState extends State<HomeDashboard>
     );
   }
 
-  Future<void> _askElder(HomeFeedItem item) async {
+  /// The question goes to the suggested elder or one the member picks; the
+  /// eldest instead picks who to tell, and answers it themself.
+  Future<void> _askElder(HomeFeedItem item, {bool someoneElse = false}) async {
     if (!_current) return;
-    final targetId = item.elderPersonId ??
-        _family.where((p) => p.livingStatus == LivingStatus.living).firstOrNull?.id;
     final question = context.launchText(
       ne: item.elderQuestionNe ?? '',
       en: item.elderQuestionEn ?? '',
     );
-    if (targetId == null || question.isEmpty) return;
+    if (question.isEmpty) return;
+    final story = item.tellsStory;
+    final choices = item.elderChoices;
+    var targetId = item.elder?.personId ?? item.elderPersonId;
+    if (story || someoneElse) {
+      final picked = await pickElder(
+          context,
+          story
+              ? context.launchText(
+                  ne: 'कसलाई सुनाउने?', en: 'Who will you tell?')
+              : context.launchText(ne: 'कसलाई सोध्ने?', en: 'Who will you ask?'),
+          [
+            if (!story) ...?choices?.elders.skip(1),
+            ...?choices?.others,
+          ]);
+      if (!mounted) return;
+      targetId = picked?.personId;
+    }
+    if (targetId == null || !_current) return;
     await openDirectChatWithPerson(
       context: context,
       api: widget.api,
       personId: targetId,
       isCurrent: () => _current,
-      initialDraft: question,
-      initialQuestionId: item.elderQuestionId,
+      initialDraft: story ? null : question,
+      initialQuestionId: story ? null : item.elderQuestionId,
+      storyQuestionId: story ? item.elderQuestionId : null,
+      storyQuestion: story ? question : null,
     );
   }
 
