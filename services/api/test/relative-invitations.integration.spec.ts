@@ -358,7 +358,9 @@ describe('INVITE-LINK: a relative invites, a link asks, only the inviter lets in
     const inbox = app.get(NotificationInboxService);
     const joined = (await inbox.list(mother.id)).items.filter(i => i.action === 'RELATIVE_JOINED');
     expect(joined).toMatchObject([{ messageEn: 'Sita Fictional joined the family. Invited by Hari Fictional.', personId: f.sitaPerson }]);
-    for (const nobody of [brother, f.hari, sita]) expect((await inbox.list(nobody.id)).items.filter(i => i.action === 'RELATIVE_JOINED')).toEqual([]);
+    // The brother is told too, by name because they see each other in the family.
+    expect((await inbox.list(brother.id)).items.filter(i => i.action === 'RELATIVE_JOINED')).toMatchObject([{ messageEn: 'Sita Fictional joined the family. Invited by Hari Fictional.', personId: f.sitaPerson }]);
+    for (const nobody of [f.hari, sita]) expect((await inbox.list(nobody.id)).items.filter(i => i.action === 'RELATIVE_JOINED')).toEqual([]);
     const stored = JSON.stringify((await db.query('SELECT * FROM notification_inbox')).rows) + JSON.stringify((await db.query('SELECT * FROM notification_dispatches')).rows);
     expect(stored).not.toContain('Sita'); expect(stored).not.toContain(tokenOf(issued));
 
