@@ -1,4 +1,4 @@
-import { ChangeRequestStatus, FamilySendingPersonDto, Role } from '@kashyap/contracts';
+import { ChangeRequestStatus, ErrorCode, FamilySendingPersonDto, Role } from '@kashyap/contracts';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { ChangeRequestsService } from '../src/modules/change-requests/change-requests.service';
@@ -182,6 +182,31 @@ describe('FAMILY-TONIGHT (PostgreSQL)', () => {
     expect(stored).toHaveLength(4);
     expect(new Set(stored.map((r) => r.family_sending_id))).toEqual(new Set([id]));
     expect(byName(stored, `Hari${me.t} Father`).reason).toContain('somebody else');
+  });
+
+  it('a possible duplicate shows no year of birth of a living person', async () => {
+    const me = await loner();
+    const { husband } = await withMothersHusband(me, `Hari${me.t} Father`);
+    const year = async (living: string) => {
+      await f.db.query('UPDATE persons SET birth_year_bs = 2015, living_status = $2 WHERE id = $1', [husband, living]);
+      return (await send(me, [person('f', 'PARENT', `Hari${me.t} Father`, 'MALE', { birthYearBs: 2015 })])).people[0].candidates?.[0].birthYearBs;
+    };
+    expect(await year('LIVING')).toBeNull();
+    expect(await year('DECEASED')).toBe(2015);
+  });
+
+  it('a single request cannot name a hidden relative either; hidden and missing answer alike', async () => {
+    const me = await loner();
+    const hidden = await f.person(`Hidden${me.t} Relative`, { visibility: 'PRIVATE' });
+    for (const [type, key] of [['ADD_PARENT', 'parentPersonId'], ['ADD_PARENT_LINK', 'parentId'],
+      ['ADD_SPOUSE', 'spousePersonId'], ['ADD_CHILD', 'childPersonId']]) {
+      for (const personId of [hidden, randomUUID()]) {
+        await expect(cr.submitRequest(me.userId, {
+          type, targetPersonId: me.personId, proposedChanges: { [key]: personId }, reason: 'Fictional request',
+        } as never)).rejects.toMatchObject({ status: 404, response: { errorCode: ErrorCode.PERSON_NOT_FOUND } });
+      }
+    }
+    expect(await rows(me)).toHaveLength(0);
   });
 
   it('"that is them" asks for the existing person and an admin decides', async () => {

@@ -247,8 +247,9 @@ export class FamilySendingService {
     })).filter((id) => id !== ownPersonId).slice(0, 3);
     const found = [];
     for (const personId of similar) {
+      // A living person's year of birth follows their own privacy choice, which is not asked here: leave it out.
       const born = (await client.query<{ birth_year_bs: number | null }>(
-        'SELECT birth_year_bs FROM persons WHERE id = $1', [personId])).rows[0];
+        "SELECT birth_year_bs FROM persons WHERE id = $1 AND living_status = 'DECEASED'", [personId])).rows[0];
       found.push({ personId, name: await this.familyAdd.names(client, personId), birthYearBs: born?.birth_year_bs ?? null });
     }
     return found;

@@ -183,6 +183,13 @@ export class ChangeRequestsService {
         message: `Target person record not found: ${dto.targetPersonId}`,
       });
     }
+    // The same for the relative a request names: nobody can link, or feel out, a person they may not see.
+    for (const key of ['childPersonId', 'parentPersonId', 'parentId', 'spousePersonId', 'spouseId']) {
+      const named = changes[key];
+      if (typeof named === 'string' && named && !(await this.linkService.canSeePerson(client, requesterUserId, named))) {
+        throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'That person was not found' });
+      }
+    }
     if (isAddRelativeType(dto.type)) {
       const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
       if (!account.rows[0]?.person_id) {
