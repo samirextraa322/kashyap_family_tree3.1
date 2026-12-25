@@ -8,6 +8,7 @@ import '../widgets/family_visibility_choice.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/my_birth_date.dart';
+import '../widgets/my_gender.dart';
 import '../widgets/profile_photo_editor.dart';
 import 'account_deletion_screen.dart';
 import 'change_request_screen.dart';
@@ -792,6 +793,10 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
                   en: 'Save changes',
                 )),
         ),
+        if (_profile != null) ...[
+          const SizedBox(height: 20),
+          MyGenderCard(api: _api, profile: _profile!, enabled: _editable),
+        ],
         // Saved on its own button, apart from the details above.
         if (_linked && _profile != null) ...[
           const SizedBox(height: 28),

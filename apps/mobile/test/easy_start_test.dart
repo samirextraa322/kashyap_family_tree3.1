@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
@@ -5,6 +7,7 @@ import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
 import 'package:kashyap_mobile/screens/start/ask_to_be_added_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
+import 'package:kashyap_mobile/widgets/my_gender.dart';
 
 import 'native_session_test.dart' show jsonResponse;
 import 'start_right_test.dart' show Server, found, press, show;
@@ -128,6 +131,92 @@ void main() {
           find.byKey(const Key('family-search-query')), 'Sarita');
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(find.text('This is my record'), findsOneWidget);
+    });
+  });
+
+  group('3: man or woman, only as said', () {
+    Future<Server> signUp(WidgetTester tester, {String? choose}) async {
+      final server = Server();
+      final sent = <Map<String, dynamic>>[];
+      server.on = (request) {
+        if (request.url.path == '/profile/onboarding') {
+          sent.add(jsonDecode(request.body) as Map<String, dynamic>);
+          server.posts.add((request.url.path, sent.last));
+          return jsonResponse({
+            'onboarding': {'completed': true, 'familyStatus': 'UNLINKED'}
+          });
+        }
+        return null;
+      };
+      await show(
+          tester,
+          PersonalProfileOnboarding(
+              api: server.api(),
+              profile: const {},
+              onCompleted: (_) {},
+              onSignOut: () async {}));
+      await tester.enterText(
+          find.byKey(const Key('onboarding-name')), 'Sita Test');
+      if (choose != null) {
+        await press(tester, find.byKey(Key('gender-$choose')));
+      }
+      await press(tester, find.byKey(const Key('onboarding-next')));
+      await tester.enterText(
+          find.byKey(const Key('onboarding-birth')), '1998-04-02');
+      await press(tester, find.byKey(const Key('onboarding-save')));
+      return server;
+    }
+
+    testWidgets('sign-up sends it when chosen', (tester) async {
+      final server = await signUp(tester, choose: 'FEMALE');
+      expect(server.posts.single.$2['gender'], 'FEMALE');
+    });
+
+    testWidgets('and nothing when left alone', (tester) async {
+      final server = await signUp(tester);
+      expect(server.posts.single.$2, isNot(contains('gender')));
+    });
+
+    testWidgets('asking to be added saves it first', (tester) async {
+      final server = Server();
+      server.on = (request) => request.url.path == '/profile/onboarding'
+          ? () {
+              server.posts.add((
+                request.url.path,
+                jsonDecode(request.body) as Map<String, dynamic>
+              ));
+              return jsonResponse({
+                'onboarding': {'completed': true}
+              });
+            }()
+          : null;
+      await show(tester, AskToBeAddedScreen(api: server.api()));
+      await tester.enterText(
+          find.byKey(const Key('ask-father')), 'Hari Test');
+      await press(tester, find.byKey(const Key('gender-MALE')));
+      await press(tester, find.byKey(const Key('ask-send')));
+      expect(server.posts.first.$2['gender'], 'MALE');
+      expect(server.posts.last.$1, '/newcomers/ask');
+    });
+
+    testWidgets('a member whose record says nothing saves it once',
+        (tester) async {
+      final server = Server();
+      final api = server.api();
+      await show(
+          tester,
+          Scaffold(
+              body: MyGenderCard(api: api, profile: const {
+            'personId': 'me',
+            'person': {'gender': 'UNKNOWN'},
+          })));
+      expect(find.byKey(const Key('gender-UNKNOWN')), findsNothing);
+      await press(tester, find.byKey(const Key('gender-FEMALE')));
+      expect(server.posts, isEmpty);
+      await press(tester, find.byKey(const Key('my-gender-save')));
+      expect(server.posts.single.$1, '/change-requests/my-gender');
+      expect(server.posts.single.$2, {'gender': 'FEMALE'});
+      expect(find.byKey(const Key('my-gender-change')), findsOneWidget);
     });
   });
 }

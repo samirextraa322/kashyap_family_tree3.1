@@ -10,6 +10,7 @@ import '../localization/launch_copy.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_date_picker.dart';
+import '../widgets/gender_choice.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/relative_invitations.dart';
 import 'start/family_step.dart';
@@ -254,6 +255,9 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           : 'en';
   String _calendar = 'AD';
 
+  /// Null until the person says; never filled in from the name.
+  String? _gender;
+
   /// True once the server says it accepts Nepali birth dates.
   bool _bsApproved = false;
   String? _error;
@@ -284,6 +288,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         _father.text = draft['father']?.toString() ?? '';
         _mother.text = draft['mother']?.toString() ?? '';
         _calendar = draft['calendar'] == 'BS' ? 'BS' : 'AD';
+        _gender = draft['gender']?.toString();
         // The same step again, once the name before it is there.
         if (draft['step'] == 1 && _name.text.trim().isNotEmpty) _step = 1;
       });
@@ -298,7 +303,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
 
   void _storeDraft() {
     if (!_keepDraft || !_current) return;
-    if (_typed.every((field) => field.text.isEmpty)) {
+    if (_typed.every((field) => field.text.isEmpty) && _gender == null) {
       widget.api.lastSeen.remove(_draftKey);
       return;
     }
@@ -308,6 +313,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       'father': _father.text,
       'mother': _mother.text,
       'calendar': _calendar,
+      if (_gender != null) 'gender': _gender,
       'step': _step,
     });
   }
@@ -321,6 +327,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       _name.text = personal['fullName']?.toString() ?? '';
       _father.text = personal['fatherName']?.toString() ?? '';
       _mother.text = personal['motherName']?.toString() ?? '';
+      _gender = personal['gender']?.toString();
       final birth = personal['birthDate'];
       if (birth is Map) {
         _calendar = birth['calendar'] == 'BS' ? 'BS' : 'AD';
@@ -459,7 +466,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
           calendar: _calendar,
           birthDate: _birthValue(_birth.text),
           fatherName: _father.text.trim(),
-          motherName: _mother.text.trim());
+          motherName: _mother.text.trim(),
+          gender: _gender);
       _keepDraft = false;
       await widget.api.lastSeen.remove(_draftKey);
       if (_current) {
@@ -519,6 +527,15 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
                       ne: 'पूरा नाम आवश्यक छ',
                       en: 'Full name is required')
                   : null),
+      const SizedBox(height: 16),
+      GenderChoice(
+          value: _gender,
+          onChanged: _busy
+              ? null
+              : (value) {
+                  setState(() => _gender = value);
+                  _storeDraft();
+                }),
       const SizedBox(height: 16),
       ExpansionTile(
         title: Text(copy(

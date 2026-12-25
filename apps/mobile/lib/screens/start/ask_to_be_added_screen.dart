@@ -9,6 +9,7 @@ import '../../services/genealogy_api_service.dart';
 import '../../services/newcomer.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/family_date_picker.dart';
+import '../../widgets/gender_choice.dart';
 import '../../widgets/person_avatar.dart';
 import '../link_request_create_screen.dart';
 
@@ -52,6 +53,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
   bool _relativeUsesApp = false;
   Map<String, dynamic>? _profile;
   String _birth = '', _calendar = 'AD';
+  String? _gender;
   String? _error;
   bool _busy = false, _searched = false, _keepDraft = false;
 
@@ -105,6 +107,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
       setState(() {
         _profile = Map<String, dynamic>.from(personal);
         _name.text = '${personal['fullName'] ?? ''}';
+        _gender ??= personal['gender'] as String?;
         if (birth is Map) {
           _birth = '${birth['value'] ?? ''}';
           _calendar = birth['calendar'] == 'BS' ? 'BS' : 'AD';
@@ -220,7 +223,8 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
     final name = _name.text.trim();
     if (name == old['fullName'] &&
         _birth == birth['value'] &&
-        _calendar == birth['calendar']) {
+        _calendar == birth['calendar'] &&
+        _gender == old['gender']) {
       return;
     }
     await widget.api.completePersonalProfile(
@@ -229,7 +233,8 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
         calendar: _calendar,
         birthDate: _birth,
         fatherName: '${old['fatherName'] ?? ''}',
-        motherName: '${old['motherName'] ?? ''}');
+        motherName: '${old['motherName'] ?? ''}',
+        gender: _gender);
   }
 
   Future<void> _send() async {
@@ -435,6 +440,12 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                   decoration: InputDecoration(
                       counterText: '',
                       labelText: copy(ne: 'तपाईंको नाम', en: 'Your name'))),
+              const SizedBox(height: 12),
+              GenderChoice(
+                  value: _gender,
+                  onChanged: _busy || _profile == null
+                      ? null
+                      : (value) => setState(() => _gender = value)),
               const SizedBox(height: 12),
               OutlinedButton(
                   key: const Key('ask-birth'),
