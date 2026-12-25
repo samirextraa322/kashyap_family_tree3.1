@@ -363,14 +363,17 @@ export async function finalizeApproval(
     client,
   );
 
-  // Other additions waiting for a relative on the same person are not made stale by this one.
+  // Other additions waiting for a relative on the same person are not made stale by this one. Nor are the
+  // others of the same family sending, wherever they wait: else an admin could approve only one parent.
   if (gcr.target_person_id && /^ADD_(PARENT|CHILD|SPOUSE)/.test(requestType)) {
     await client.query(
       `UPDATE genealogy_change_requests r SET base_version = p.version
          FROM persons p
         WHERE p.id = r.target_person_id AND r.target_person_id = $1 AND r.id <> $2
-          AND r.status = 'PENDING' AND r.relative_state = 'OPEN' AND r.base_version = p.version - 1`,
-      [gcr.target_person_id, gcr.id],
+          AND r.base_version = p.version - 1
+          AND ((r.status = 'PENDING' AND r.relative_state = 'OPEN')
+            OR (r.status IN ('PENDING', 'RESUBMITTED', 'ESCALATED') AND r.family_sending_id = $3 AND r.requester_user_id = $4))`,
+      [gcr.target_person_id, gcr.id, gcr.family_sending_id ?? null, gcr.requester_user_id],
     );
   }
   return updated;

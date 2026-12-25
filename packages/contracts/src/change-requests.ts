@@ -51,6 +51,8 @@ export interface ChangeRequestDetailDto {
   waitsForRequestId?: string;
   /** Closed without a decision of its own, because of the addition it hung on. */
   closedBecause?: AdditionClosedBecause;
+  /** The same for everyone the sender added together on "Add my close family". */
+  familySendingId?: string;
   /** Why an admin has it, when only the requester can fix that. */
   confirmationReason?: 'REQUESTER_BIRTH_DATE_MISSING';
   /** Set when a person they can already see looks like the one being added. */
@@ -110,4 +112,62 @@ export type AdditionConfirmStatus = 'CONFIRMED' | 'ALREADY_DONE' | 'NEEDS_ADMIN'
 /** The answer for each addition of one "yes". One that could not be added never undoes the others. */
 export interface ConfirmAdditionsResultDto {
   results: { id: string; status: AdditionConfirmStatus }[];
+}
+
+export const FAMILY_SENDING_LIMIT = 12;
+
+/** One row of "Add my close family". Without `of` it is the sender's own parent, spouse or child. */
+export interface FamilySendingPersonDto {
+  /** The row on the page; a mistake or a possible duplicate is reported against it. */
+  key: string;
+  relation: 'PARENT' | 'SPOUSE' | 'CHILD';
+  /** For a parent's parent: a row of this sending, a person in the tree, or one of the sender's waiting additions. */
+  of?: { key?: string; personId?: string; requestId?: string };
+  /** "That is them": a parent or spouse who is already in the tree. */
+  existingPersonId?: string;
+  /** "It is somebody else", after a possible duplicate was shown. */
+  notTheSame?: boolean;
+  primaryNameNepali?: string;
+  primaryNameEnglish?: string;
+  gender?: string;
+  livingStatus?: string;
+  birthDateBs?: string;
+  birthYearBs?: number;
+  birthDateAd?: string;
+}
+
+export interface FamilySendingDto {
+  /** Made by the app and kept until an answer arrives, so sending twice adds nobody twice. */
+  sendingId: string;
+  people: FamilySendingPersonDto[];
+}
+
+export type FamilySendingRowStatus = 'SENT' | 'DUPLICATE' | 'ALREADY_WAITING' | 'NEEDS_PARENT';
+
+export interface FamilySendingResultDto {
+  sendingId: string;
+  people: {
+    key: string;
+    status: FamilySendingRowStatus;
+    requestId?: string;
+    confirmation?: AdditionWaitsFor;
+    confirmationReason?: 'REQUESTER_BIRTH_DATE_MISSING';
+    /** People the sender can already see who look like this row. */
+    candidates?: { personId: string; name: { ne?: string; en?: string }; birthYearBs: number | null }[];
+  }[];
+}
+
+/** "Approve all" for one family sending, or with `dryRun` only whether each could be approved. */
+export interface FamilyApprovalDto {
+  requesterUserId: string;
+  sendingId: string;
+  ids: string[];
+  dryRun?: boolean;
+  reviewNotes?: string;
+}
+
+export interface FamilyApprovalResultDto {
+  approved: boolean;
+  approvable: boolean;
+  requests: { id: string; approvable: boolean; reason?: string }[];
 }
