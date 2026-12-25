@@ -120,7 +120,7 @@ void main() {
         find.byKey(const ValueKey('new-proposal-reason')), ' ');
     await submit(tester);
     expect(writes, 1);
-    expect(find.text('Sent'), findsOneWidget);
+    expect(find.textContaining('is sent'), findsOneWidget);
   });
   testWidgets(
       'switching other request drafts into parent does not leak fields or inferred identity',
