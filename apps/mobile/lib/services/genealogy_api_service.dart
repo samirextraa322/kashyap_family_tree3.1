@@ -118,12 +118,12 @@ class GenealogyApiService {
   DateTime? _lastAnswer;
 
   /// Every request has a firm time limit so a missing or stuck connection
-  /// never leaves a spinning screen behind. A sleeping server gets slightly
-  /// longer than a warm one.
+  /// never leaves a spinning screen behind. A sleeping server gets up to 80 s
+  /// to wake (e.g. cold sign-in); warm requests time out at 20 s.
   Duration get _patience {
     final last = _lastAnswer;
     return last == null || DateTime.now().difference(last) > const Duration(minutes: 10)
-        ? const Duration(seconds: 35)
+        ? const Duration(seconds: 80)
         : const Duration(seconds: 20);
   }
 
@@ -131,7 +131,7 @@ class GenealogyApiService {
   /// the person, and a failure changes nothing.
   static Future<void> wakeServer() async {
     try {
-      await http.get(Uri.parse('$mobileApiBaseUrl/health')).timeout(const Duration(seconds: 35));
+      await http.get(Uri.parse('$mobileApiBaseUrl/health')).timeout(const Duration(seconds: 80));
     } catch (_) {
       // The next real request reports the problem.
     }
