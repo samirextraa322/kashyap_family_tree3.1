@@ -334,7 +334,7 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
     const { answerMsgId } = await askAndReply(sita, elder, { voice: true });
 
     const inboxBefore = (await db.query('SELECT count(*)::int AS n FROM notification_inbox')).rows[0].n;
-    const outboxBefore = (await db.query('SELECT count(*)::int AS n FROM notification_outbox')).rows[0].n;
+    const dispatchBefore = (await db.query('SELECT count(*)::int AS n FROM notification_dispatches')).rows[0].n;
 
     // Concurrent decide calls commit exactly one decision.
     const results = await Promise.all(
@@ -351,7 +351,7 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
 
     // Rule 7: no new notifications created.
     expect((await db.query('SELECT count(*)::int AS n FROM notification_inbox')).rows[0].n).toBe(inboxBefore);
-    expect((await db.query('SELECT count(*)::int AS n FROM notification_outbox')).rows[0].n).toBe(outboxBefore);
+    expect((await db.query('SELECT count(*)::int AS n FROM notification_dispatches')).rows[0].n).toBe(dispatchBefore);
 
     // Asker cannot change audience or withdraw.
     await request(app.getHttpServer()).patch(`/elder-answers/${answerId}/audience`).set('Authorization', auth(sita)).send({ audience: 'IMMEDIATE_FAMILY' }).expect(403);
