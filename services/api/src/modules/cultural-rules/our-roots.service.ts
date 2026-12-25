@@ -4,11 +4,11 @@ import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import type { AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
-import { FamilyCirclesService, type FamilyCircles, NO_CIRCLES } from '../genealogy';
+import { FamilyCirclesService, type FamilyCircles, gotraConfirmedSql } from '../genealogy';
 import { CulturalContentService, type DocumentRow } from './cultural-content.service';
 import { isAdmin } from './cultural-people';
 import {
-  FAMILY_TEXT_MAX, FAMILY_TOPICS, FamilyPlace, FamilyTopic, GOTRA_CONFIRMED_SQL, TOPIC_TITLES,
+  FAMILY_TEXT_MAX, FAMILY_TOPICS, FamilyPlace, FamilyTopic, TOPIC_TITLES,
   familyCategory, familyPlace, isFamilyTopic, sharedGotra,
 } from './family-texts';
 import { type FamilyLink, forefatherOf, generationsIn } from './vansha';
@@ -102,7 +102,7 @@ export class OurRootsService {
     };
   }
 
-  private async topics(c: PoolClient, userId: string, place: FamilyPlace, circles: FamilyCircles = NO_CIRCLES) {
+  private async topics(c: PoolClient, userId: string, place: FamilyPlace, circles: FamilyCircles) {
     const texts = place.member ? (await c.query<TextRow>(
       `SELECT * FROM (
          SELECT d.id, d.family_topic AS topic, d.family_gotra IS NOT NULL AS "byGotra", r.content_nepali AS text,
@@ -243,10 +243,10 @@ export class OurRootsService {
          JOIN persons p ON p.branch_id = b.id AND p.is_archived = FALSE GROUP BY b.id ORDER BY b.name_english, b.id`)).rows;
     const gotras = (await this.db.query<{ name: string; people: number }>(
       `SELECT min(btrim(p.gotra)) AS name, count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND btrim(p.gotra) <> '' AND ${GOTRA_CONFIRMED_SQL} GROUP BY lower(btrim(p.gotra)) ORDER BY 1`)).rows;
+        WHERE p.is_archived = FALSE AND ${gotraConfirmedSql('p')} GROUP BY lower(btrim(p.gotra)) ORDER BY 1`)).rows;
     const unknown = (await this.db.query<{ people: number }>(
       `SELECT count(*)::int AS people FROM persons p
-        WHERE p.is_archived = FALSE AND NOT coalesce(btrim(p.gotra) <> '' AND ${GOTRA_CONFIRMED_SQL}, FALSE)`)).rows[0].people;
+        WHERE p.is_archived = FALSE AND NOT coalesce(${gotraConfirmedSql('p')}, FALSE)`)).rows[0].people;
     const topicsOf = (match: (row: (typeof counts)[number]) => boolean) => FAMILY_TOPICS.map((topic) => {
       const row = counts.find((x) => x.topic === topic && match(x));
       return { topic, written: row?.written ?? 0, waiting: row?.waiting ?? 0 };

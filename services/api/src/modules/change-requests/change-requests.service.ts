@@ -814,6 +814,8 @@ export class ChangeRequestsService {
                education = CASE WHEN $12 THEN $13 ELSE education END,
                biography = CASE WHEN $14 THEN $15 ELSE biography END,
                current_address = CASE WHEN $16 THEN $17 ELSE current_address END,
+               gotra = COALESCE($20, gotra),
+               gotra_checked_at = CASE WHEN $20::text IS NULL THEN gotra_checked_at ELSE NOW() END,
                version = version + 1,
                updated_at = NOW()
            WHERE id = $7`,
@@ -831,6 +833,8 @@ export class ChangeRequestsService {
             Object.prototype.hasOwnProperty.call(changes, 'biography'), changes.biography ?? null,
             Object.prototype.hasOwnProperty.call(changes, 'currentAddress'), changes.currentAddress ?? null,
             newBirthDay, changes.birthDateAd || null,
+            // An approved gotra has been said by a person and checked by another, so it is no longer the old default.
+            typeof changes.gotra === 'string' ? changes.gotra.trim() || null : null,
           ],
         );
       } else if (requestType === 'MEMORIAL') {

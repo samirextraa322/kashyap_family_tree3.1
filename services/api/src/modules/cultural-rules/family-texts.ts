@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { gotraConfirmedSql } from '../genealogy';
 import { isMemberRole, standings } from './cultural-people';
 
 /** What a family can write about itself on "Our roots". The order is the order on the page. */
@@ -15,13 +16,6 @@ export const TOPIC_TITLES: Record<FamilyTopic, { ne: string; en: string }> = {
 };
 export const isFamilyTopic = (value: unknown): value is FamilyTopic => FAMILY_TOPICS.includes(value as FamilyTopic);
 export const familyCategory = (topic: FamilyTopic) => `FAMILY_${topic}`;
-
-/**
- * Before migration 126 everybody without a gotra was recorded as कश्यप. Such a value counts as recorded, but
- * nobody ever said it, so it opens no gotra's texts until an admin has confirmed it.
- */
-export const GOTRA_CONFIRMED_SQL = `(p.gotra_checked_at IS NOT NULL OR p.gotra <> 'कश्यप'
-  OR p.created_at >= (SELECT applied_at FROM schema_migrations WHERE version = '126'))`;
 
 /** Where a member's own family record stands. This alone decides which family texts are theirs. */
 export interface FamilyPlace {
@@ -43,7 +37,7 @@ export async function familyPlace(client: PoolClient, userId: string, lock = fal
   const row = (await client.query<Omit<FamilyPlace, 'member'>>(
     `SELECT p.id AS "personId", p.branch_id AS "branchId", b.name_nepali AS "branchNepali", b.name_english AS "branchEnglish",
             nullif(btrim(p.gotra), '') AS gotra, p.generation,
-            coalesce(btrim(p.gotra) <> '' AND ${GOTRA_CONFIRMED_SQL}, FALSE) AS "gotraConfirmed"
+            coalesce(${gotraConfirmedSql('p')}, FALSE) AS "gotraConfirmed"
        FROM user_accounts u JOIN persons p ON p.id = u.person_id AND p.is_archived = FALSE
        LEFT JOIN branches b ON b.id = p.branch_id
       WHERE u.id = $1 ${lock ? 'FOR SHARE OF p' : ''}`, [userId])).rows[0];

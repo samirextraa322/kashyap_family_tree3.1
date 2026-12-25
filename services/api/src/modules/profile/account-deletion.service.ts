@@ -98,6 +98,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       const claims = await this.closeClaims(client, userId);
       await this.releaseMedia(client, userId);
       await this.removeMessages(client, userId);
+      await this.removeUncheckedFamilyTexts(client, userId);
       const content = await this.removeCommunityContent(client, userId);
 
       await client.query("UPDATE household_locations SET map_consent=false,approx_latitude=NULL,approx_longitude=NULL,status='WITHDRAWN',version=version+1,updated_at=now() WHERE owner_user_id=$1", [userId]);
@@ -210,6 +211,17 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
         await client.query(`INSERT INTO media_deletion_queue (asset_id, storage_path, status) VALUES ($1, $2, 'PENDING')`, [asset.id, asset.storage_path]);
       }
     }
+  }
+
+  /**
+   * What someone wrote about the family but nobody has checked yet goes with them. A text the family already reads
+   * stays, like a published story; it no longer names its writer, who is no longer linked to the tree.
+   */
+  private async removeUncheckedFamilyTexts(client: PoolClient, userId: string): Promise<void> {
+    await client.query(
+      `UPDATE cultural_revisions r SET state = 'ARCHIVED', content_nepali = '', told_by = NULL
+         FROM cultural_documents d WHERE d.id = r.document_id AND d.family_topic IS NOT NULL
+          AND r.author_id = $1 AND r.state <> 'FAMILY_PUBLISHED'`, [userId]);
   }
 
   private async removeMessages(client: PoolClient, userId: string): Promise<void> {

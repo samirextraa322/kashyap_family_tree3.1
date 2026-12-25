@@ -46,6 +46,12 @@ export class ElderAnswersController {
     return this.answers.forHome(user);
   }
 
+  @Get('topics')
+  @Header('Cache-Control', PRIVATE)
+  forTopics(@CurrentUser() user: AuthenticatedUser) {
+    return this.answers.forTopics(user);
+  }
+
   @Get('person/:personId')
   @Header('Cache-Control', PRIVATE)
   listForPerson(@Param('personId') personId: string, @CurrentUser() user: AuthenticatedUser) {
