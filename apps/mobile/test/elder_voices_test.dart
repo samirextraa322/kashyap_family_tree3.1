@@ -60,7 +60,7 @@ void main() {
     final api = ChatTestApi(
       chat,
       MockClient((r) async => _json({'id': 'm-new'}, 201)),
-    )..caps = Capabilities(chatVoiceMessages: true);
+    )..caps = const Capabilities(chatVoiceMessages: true);
     api.setAuthToken(_token('elder-id'));
     addTearDown(api.dispose);
 
@@ -107,7 +107,7 @@ void main() {
     final apiAsker = ChatTestApi(
       chatAsker,
       MockClient((r) async => _json({'id': 'm-new'}, 201)),
-    )..caps = Capabilities(chatVoiceMessages: true);
+    )..caps = const Capabilities(chatVoiceMessages: true);
     apiAsker.setAuthToken(_token('sita-id'));
     addTearDown(apiAsker.dispose);
 
@@ -149,7 +149,7 @@ void main() {
     final chat = FakeChatConnection();
     final voice = FakeVoiceAudio();
     final testApi = _FailingOutboxChatApi(chat, 'http://test', _FailingOutboxStore())
-      ..caps = Capabilities(chatVoiceMessages: true);
+      ..caps = const Capabilities(chatVoiceMessages: true);
     testApi.setAuthToken(_token('elder-id'));
     addTearDown(testApi.dispose);
 
@@ -348,8 +348,8 @@ void main() {
 }
 
 class _FailingOutboxChatApi extends ChatTestApi {
-  _FailingOutboxChatApi(super.connection, String baseUrl, ChatOutboxStore store)
-      : super(MockClient((_) async => _json({}))) {
+  _FailingOutboxChatApi(FakeChatConnection connection, String baseUrl, ChatOutboxStore store)
+      : super(connection, MockClient((_) async => _json({}))) {
     _failingOutbox = ChatOutbox(
       store: store,
       server: Uri.parse(baseUrl).toString(),
