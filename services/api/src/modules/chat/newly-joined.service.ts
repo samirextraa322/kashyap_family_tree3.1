@@ -45,12 +45,15 @@ export class NewlyJoinedService {
     const name = (language?: 'ne' | 'en') => `(SELECT n.full_name FROM person_names n WHERE n.person_id = p.id
       ${language ? `AND n.language = '${language}'` : ''} ORDER BY n.is_primary DESC, n.id LIMIT 1)`;
     const rows = (await this.db.query<JoinedRow>(
-      `SELECT p.id AS person_id, u.id AS account_id, max(c.reviewed_at) AS joined_at,
+      `SELECT p.id AS person_id, u.id AS account_id, max(c.joined_at) AS joined_at,
               ${name()} AS name, ${name('ne')} AS name_ne, ${name('en')} AS name_en
-         FROM profile_claims c
-         JOIN persons p ON p.id = c.target_person_id AND p.claimed_user_id = c.claimant_user_id AND p.is_claimed AND p.is_archived = FALSE
+         FROM (SELECT target_person_id AS person_id, claimant_user_id AS account_id, reviewed_at AS joined_at
+                 FROM profile_claims WHERE status = 'APPROVED' AND target_person_id = ANY($1::uuid[])
+               UNION ALL
+               SELECT target_person_id, consumed_by, consumed_at FROM person_link_invitations WHERE target_person_id = ANY($1::uuid[])) c
+         JOIN persons p ON p.id = c.person_id AND p.claimed_user_id = c.account_id AND p.is_claimed AND p.is_archived = FALSE
          JOIN user_accounts u ON u.id = p.claimed_user_id AND u.person_id = p.id
-        WHERE c.status = 'APPROVED' AND c.reviewed_at > NOW() - make_interval(days => $3) AND p.id = ANY($1::uuid[]) AND u.id <> $2
+        WHERE c.joined_at > NOW() - make_interval(days => $3) AND u.id <> $2
           AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))
         GROUP BY p.id, u.id ORDER BY joined_at DESC, p.id LIMIT ${LIMIT}`, [near, user.id, NEWLY_JOINED_DAYS])).rows.filter((row) => row.name);

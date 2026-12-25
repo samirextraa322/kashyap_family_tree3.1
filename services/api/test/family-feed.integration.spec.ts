@@ -438,6 +438,15 @@ describe('FAMILY-FEED', () => {
       await f.db.query("UPDATE persons SET birth_date_ad='1980-01-01' WHERE id=$1", [sister.personId]);
     });
 
+    it('someone who came in by an admin\'s invitation counts as well', async () => {
+      const seen = async () => (await joined(author.userId)).map((item) => item.personId);
+      expect(await seen()).not.toContain(cousin.personId);
+      await f.db.query(`INSERT INTO person_link_invitations(target_person_id,issuer_user_id,recipient_channel,recipient_hash,token_hash,creation_key,payload_hash,reason,expires_at,consumed_at,consumed_by)
+        VALUES($1,$2,'EMAIL',$3,$4,$5,$3,'Fictional',NOW()+INTERVAL '1 day',NOW(),$6)`,
+      [cousin.personId, author.userId, 'c'.repeat(64), 'd'.repeat(64), randomUUID(), cousin.userId]);
+      expect(await seen()).toContain(cousin.personId);
+    });
+
     it('brothers and sisters get the line that parents get, but not about someone who hides their page', async () => {
       const intent = async () => (await f.db.query(`INSERT INTO audit_outbox(action,entity_type,entity_id,status) VALUES('FICTIONAL_JOIN','RELATIVE_INVITATION',$1,'PENDING') RETURNING id`, [randomUUID()])).rows[0].id;
       const told = async (id: string) => (await f.db.query('SELECT recipient_user_id FROM notification_inbox WHERE outbox_id=$1', [id])).rows.map((r) => r.recipient_user_id).sort();
