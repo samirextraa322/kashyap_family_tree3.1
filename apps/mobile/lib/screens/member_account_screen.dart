@@ -20,7 +20,7 @@ import 'settings_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/arch_frame.dart';
 import '../widgets/language_choice.dart';
-import 'cultural_content_screen.dart';
+import 'our_roots_screen.dart';
 import '../models/person.dart';
 
 class MemberAccountScreen extends StatefulWidget {
@@ -89,10 +89,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     }
   }
 
-  late final Future<bool> _culture = widget.api.authToken == null
-      ? Future.value(false)
-      : widget.api.hasCultureStories();
-
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
     if (_profile == null) {
@@ -158,20 +154,10 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                 selectedPerson:
                     widget.selectedPerson)),
       ),
-      FutureBuilder<bool>(
-        future: _culture,
-        initialData: widget.api.cultureStoriesSeen,
-        builder: (context, snapshot) =>
-            snapshot.data == true
-                ? LinkRow(
-                    icon: Icons.menu_book_outlined,
-                    title: copy(
-                        ne: 'संस्कृति', en: 'Culture'),
-                    onTap: () => _open(
-                        CulturalContentScreen(
-                            apiService: widget.api)),
-                  )
-                : const SizedBox.shrink(),
+      LinkRow(
+        icon: Icons.temple_hindu_outlined,
+        title: copy(ne: 'हाम्रो वंश', en: 'Our roots'),
+        onTap: () => _open(OurRootsScreen(api: widget.api)),
       ),
       LinkRow(
         glyph: AppGlyph.settings,

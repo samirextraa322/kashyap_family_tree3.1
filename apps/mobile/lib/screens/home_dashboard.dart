@@ -45,6 +45,7 @@ import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
 import 'memorial/shraddha_card.dart';
 import 'memorial/shraddha_data.dart';
+import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
 import '../widgets/look/look_parts.dart';
@@ -954,7 +955,11 @@ class _HomeDashboardState extends State<HomeDashboard>
             _myFamily(context, people, linked: authenticated && linked),
           HomeSection.search => widget.searchField,
           HomeSection.notices => null,
-          HomeSection.culture => authenticated ? null : _culture(context),
+          HomeSection.culture => !authenticated
+              ? _culture(context)
+              : linked
+                  ? OurRootsCard(api: widget.api)
+                  : null,
         };
         // What waits for an answer, then a remembrance, then the birthdays and
         // events.

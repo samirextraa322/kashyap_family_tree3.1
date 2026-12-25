@@ -50,6 +50,8 @@ import 'package:kashyap_mobile/screens/my_requests_screen.dart';
 import 'package:kashyap_mobile/screens/notification_inbox_screen.dart';
 import 'package:kashyap_mobile/screens/notification_settings_screen.dart';
 import 'package:kashyap_mobile/screens/official_notices_screen.dart';
+import 'package:kashyap_mobile/screens/our_roots_editor.dart';
+import 'package:kashyap_mobile/screens/our_roots_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/screens/person_invitation_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
@@ -60,6 +62,7 @@ import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/settings_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
 import 'package:kashyap_mobile/screens/start/family_step.dart';
+import 'package:kashyap_mobile/services/our_roots.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/appearance.dart';
 import 'package:kashyap_mobile/widgets/family_date_picker.dart';
@@ -77,6 +80,7 @@ import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
 import 'support/fake_voice_audio.dart';
 import 'support/book_families.dart';
 import 'support/gallery_api.dart';
+import 'support/our_roots_api.dart';
 
 const _snapshotDir = String.fromEnvironment('UI_SNAPSHOT_DIR');
 const _captureKey = Key('gallery-capture');
@@ -1044,6 +1048,57 @@ void main() {
             _galleryShell(entry.value(fixture, api), locale: locale)),
       );
     }
+
+    // OUR-ROOTS: every state of the page, then the page where one writes.
+    for (final scene in RootsScene.values) {
+      for (final part in const [0, 1, 2]) {
+        if (part > 0 && scene == RootsScene.failing) continue;
+        _registerShot(
+          name: '90-roots-${scene.name}-$part',
+          code: code,
+          draw: (tester, fixture, _) async {
+            final api = OurRootsApi(fixture: fixture, scene: scene);
+            addTearDown(api.dispose);
+            await tester.pumpWidget(
+                _galleryShell(OurRootsScreen(api: api), locale: locale));
+            await _precacheAssets(
+                tester, const ['assets/heritage/temple.jpg']);
+            await tester.pumpAndSettle();
+            for (var i = 0; i < part; i++) {
+              await tester.drag(find.byType(ListView), const Offset(0, -600));
+              await tester.pumpAndSettle();
+            }
+          },
+        );
+      }
+    }
+    _registerShot(
+      name: '91-roots-write',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = OurRootsApi(fixture: fixture);
+        addTearDown(api.dispose);
+        final roots = OurRoots.parse(await api.requestJson('/our-roots'));
+        await tester.pumpWidget(_galleryShell(
+            RootsTextEditor(
+                api: api, topic: RootsTopic.kuldevta, vansha: roots.vansha!),
+            locale: locale));
+      },
+    );
+    _registerShot(
+      name: '92-roots-gotra',
+      code: code,
+      draw: (tester, fixture, _) async {
+        final api = OurRootsApi(fixture: fixture, scene: RootsScene.empty);
+        addTearDown(api.dispose);
+        await tester.pumpWidget(
+            _galleryShell(OurRootsScreen(api: api), locale: locale));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('roots-ask-gotra')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('roots-ask-gotra')));
+      },
+    );
 
     // JOIN-CODE: family codes.
     _registerShot(
