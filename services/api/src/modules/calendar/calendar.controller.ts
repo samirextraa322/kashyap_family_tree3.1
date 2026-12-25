@@ -118,8 +118,9 @@ export class CalendarController {
     @Query('branchId') branchId?: string,
     @Query('audienceScope') audienceScope?: EventAudienceScope,
     @Query('tz') tz?: string,
+    @Query('when') when?: string,
   ): Promise<CalendarEventDetailDto[]> {
-    return this.calendarService.listEvents(user, { branchId, audienceScope, tz, yearBs: yearBs === undefined ? undefined : Number(yearBs), monthBs: monthBs === undefined ? undefined : Number(monthBs) });
+    return this.calendarService.listEvents(user, { branchId, audienceScope, tz, when, yearBs: yearBs === undefined ? undefined : Number(yearBs), monthBs: monthBs === undefined ? undefined : Number(monthBs) });
   }
 
   @Get('period')

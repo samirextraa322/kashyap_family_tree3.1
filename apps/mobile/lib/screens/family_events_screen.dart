@@ -12,6 +12,7 @@ import '../widgets/nepal_day.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'nepali_calendar_screen.dart';
+import 'past_events_screen.dart';
 import 'person_detail_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -315,11 +316,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
       ));
     } else if (dates.isEmpty) {
+      // Events have no far edge, so this means nothing at all is coming.
       children.add(HeritageEmpty(
         icon: Icons.event_outlined,
         message: copy(
-            ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन',
-            en: 'No family dates in the next 30 days'),
+            ne: 'आउँदो पारिवारिक मिति अहिले कुनै छैन',
+            en: 'No family dates coming up'),
       ));
     }
     for (final item in dates.items) {
@@ -349,6 +351,18 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             : CalendarEventDetailScreen(api: widget.api, eventId: item.id)),
       ));
     }
+    children.add(Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          key: const ValueKey('events-past'),
+          onPressed: () =>
+              _open(PastEventsScreen(api: widget.api, now: widget.now)),
+          child: Text(copy(ne: 'बितेका कार्यक्रम', en: 'Past events')),
+        ),
+      ),
+    ));
     return children;
   }
 }

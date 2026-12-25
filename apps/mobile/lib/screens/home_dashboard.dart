@@ -118,6 +118,12 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// What is coming, counted from today.
   FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
+
+  /// The next 30 days. Only what waits for an answer looks further.
+  List<FamilyDateItem> get _soon => [
+        for (final item in _upcoming?.items ?? const <FamilyDateItem>[])
+          if (item.daysAway <= 30) item
+      ];
   List<PersonSummary> _family = [];
   Map<String, RelationToMe> _roles = const {};
 
@@ -718,7 +724,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Nothing today or tomorrow: the next date, unless it is asked about above.
     FamilyDateItem? later(Set<String> above) => todayOrTomorrowFirst != null
         ? null
-        : _upcoming?.items
+        : _soon
             .where((item) =>
                 item.isBirthday ||
                 !item.isPrivate &&
@@ -745,7 +751,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
-            upcomingDates: _upcoming?.items ?? const [],
+            upcomingDates: _soon,
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: shownAboveEventIds,
@@ -870,7 +876,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                   action: action,
                   caption: caption),
           HomeSection.nextInFamily =>
-            authenticated ? _nextInFamily(context, linked: linked, later: laterItem) : null,
+            authenticated
+                ? _nextInFamily(context,
+                    linked: linked,
+                    later: laterItem,
+                    waiting: waiting.isNotEmpty)
+                : null,
           HomeSection.myFamily =>
             _myFamily(context, people, linked: authenticated && linked),
           HomeSection.search => widget.searchField,
@@ -1147,7 +1158,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Widget _nextInFamily(BuildContext context,
-      {required bool linked, required FamilyDateItem? later}) {
+      {required bool linked,
+      required FamilyDateItem? later,
+      required bool waiting}) {
     final copy = context.launchText;
     final dates = _upcoming;
     if (dates == null) return const LoadingCard();
@@ -1182,7 +1195,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             onOpen: () => later.isBirthday
                 ? openBirthdayPerson(context, widget.api, later)
                 : _openEvent(later))
-      else if (!dates.eventsFailed)
+      else if (!dates.eventsFailed && !waiting)
         Text(
             copy(
                 ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',

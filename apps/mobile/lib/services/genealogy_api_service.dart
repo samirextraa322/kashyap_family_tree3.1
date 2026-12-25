@@ -1203,6 +1203,14 @@ class GenealogyApiService {
   }
 
   // Milestone 4: Calendar Events
+  /// Events whose day is over, newest first.
+  Future<List<dynamic>> getPastCalendarEvents() async {
+    final result = await requestJson('/calendar/events?when=past',
+        boundAccountId: chatAccountId);
+    if (result is! List) throw const FormatException('Malformed event list');
+    return result;
+  }
+
   Future<List<dynamic>> getCalendarEvents({int? yearBs, int? monthBs}) async {
     final params = {
       if (yearBs != null) 'yearBs': yearBs.toString(),

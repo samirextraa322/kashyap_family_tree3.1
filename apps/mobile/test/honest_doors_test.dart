@@ -1,0 +1,117 @@
+// HONEST-DOORS: every button leads where it says. Made-up family only.
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/family_events_screen.dart';
+import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/services/genealogy_api_service.dart';
+
+import 'native_session_test.dart' show jsonResponse;
+import 'support/gallery_api.dart' show galleryToken;
+
+final _now = DateTime.utc(2026, 12, 24, 6);
+DateTime _clock() => _now;
+
+Map<String, dynamic> _event(String id, String title, int days,
+        {String? rsvp}) =>
+    {
+      'id': id,
+      'title': title,
+      'eventType': 'GENERAL_EVENT',
+      'audienceScope': 'INVITED_ONLY',
+      'lifecycleState': 'ACTIVE',
+      'version': 1,
+      'createdByUserId': 'somebody-else',
+      'startsAt': _now.add(Duration(days: days)).toIso8601String(),
+      if (rsvp != null) 'myRsvp': rsvp,
+    };
+
+/// A server that answers the paths given and nothing else.
+GenealogyApiService _api(Map<String, Object? Function()> answers) {
+  final api = GenealogyApiService(client: MockClient((request) async {
+    final path = request.url.path.replaceFirst(RegExp(r'^.*?/api(/v1)?'), '');
+    final key = request.url.query.isEmpty ? path : '$path?${request.url.query}';
+    final answer = answers[key] ?? answers[path];
+    return answer == null
+        ? jsonResponse({}, 404)
+        : jsonResponse(answer() ?? {});
+  }))
+    ..setAuthToken(galleryToken('me'));
+  addTearDown(api.dispose);
+  return api;
+}
+
+Widget _app(Widget home, {String language = 'en'}) => MaterialApp(
+      locale: Locale(language),
+      supportedLocales: const [Locale('en'), Locale('ne')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: home,
+    );
+
+Widget _home(GenealogyApiService api) => Scaffold(
+    body: SingleChildScrollView(
+        child: HomeDashboard(
+      api: api,
+      now: _clock,
+      directory: const [],
+      onPerson: (_) {},
+      onTree: (_) {},
+      onCalendar: () {},
+      onNotices: () {},
+      onCulture: () {},
+      onProfile: () {},
+      onViewVerification: () {},
+    )));
+
+void _tall(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(390, 2400);
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  group('events', () {
+    testWidgets('Home asks for a reply however far away, and never says '
+        'there are no dates while one waits', (tester) async {
+      _tall(tester);
+      final api = _api({
+        '/profile/me': () => {'personId': 'me-person'},
+        '/calendar/events': () => [_event('far', 'Far wedding', 75)],
+      });
+      await tester.pumpWidget(_app(_home(api)));
+      await tester.pumpAndSettle();
+      expect(find.text('Needs your reply'), findsOneWidget);
+      expect(find.textContaining('Far wedding'), findsWidgets);
+      expect(find.textContaining('No family dates'), findsNothing);
+    });
+
+    testWidgets('Upcoming goes past 30 days under Later and ends at Past events',
+        (tester) async {
+      _tall(tester);
+      final api = _api({
+        '/calendar/events': () => [
+              _event('old', 'Old picnic', -9),
+              _event('older', 'Older picnic', -400),
+              _event('far', 'Far wedding', 75),
+            ],
+        '/calendar/events?when=past': () => [
+              _event('old', 'Old picnic', -9),
+              _event('older', 'Older picnic', -400),
+            ],
+      });
+      await tester.pumpWidget(
+          _app(FamilyEventsScreen(api: api, now: _clock)));
+      await tester.pumpAndSettle();
+      expect(find.text('Later'), findsOneWidget);
+      expect(find.text('Far wedding'), findsOneWidget);
+      expect(find.text('Old picnic'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('events-past')));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Old picnic')).dy,
+          lessThan(tester.getTopLeft(find.text('Older picnic')).dy));
+      // A year is named, since these can be long ago.
+      expect(find.textContaining('2025'), findsWidgets);
+    });
+  });
+}

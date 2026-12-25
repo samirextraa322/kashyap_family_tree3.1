@@ -20,6 +20,7 @@ class FamilyDateTile extends StatelessWidget {
     this.showRelativeDay = false,
     this.onOpen,
     this.showReply = false,
+    this.showYear = false,
   });
 
   final GenealogyApiService api;
@@ -33,13 +34,16 @@ class FamilyDateTile extends StatelessWidget {
   /// Shows the member's own reply on an event.
   final bool showReply;
 
+  /// For days that are not in the coming weeks.
+  final bool showYear;
+
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final date = showRelativeDay
         ? '${item.relativeDayLabel(context)} · ${item.formattedDate(context)}'
-        : item.formattedDate(context);
+        : item.formattedDate(context, includeYear: showYear);
     final venue = item.venue;
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
