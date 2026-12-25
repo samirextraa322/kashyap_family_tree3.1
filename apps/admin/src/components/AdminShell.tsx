@@ -179,6 +179,7 @@ function SidebarContent({
   const { counts } = useDashboardCounts();
   const { user } = useAuth();
   const roles = user?.roles ?? [];
+  const rolesKey = roles.join(',');
   const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => mayOpen(item.href, roles)) }));
   const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
 
@@ -190,7 +191,7 @@ function SidebarContent({
     } catch {
       // Older environments may not support options object.
     }
-  }, [pathname, collapsedGroups]);
+  }, [pathname, collapsedGroups, rolesKey]);
 
   return (
     <div className="flex h-full flex-col">

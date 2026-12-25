@@ -242,7 +242,7 @@ export default function PersonProfilePage() {
   };
 
   const handleRemoveLink = async (kind: 'parent' | 'spouse', otherId: string) => {
-    if (!token) return;
+    if (!token || !person) return;
     const who = person.primaryNameEnglish || person.primaryNameNepali;
     const sure = await ask({
       title: `Remove this ${kind} link from ${who}?`,

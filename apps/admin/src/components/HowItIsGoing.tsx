@@ -97,6 +97,7 @@ export function HowItIsGoing({ fullPage = false }: { fullPage?: boolean }) {
         '/analytics/how-it-is-going',
         accessToken,
       );
+      if (!value || !value.invitedJoined7d) throw new Error('Could not load these numbers');
       setData(value);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Could not load these numbers');

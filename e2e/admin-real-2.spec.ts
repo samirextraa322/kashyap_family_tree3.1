@@ -9,20 +9,34 @@ async function signIn(page: Page, role = 'SUPER_ADMIN') {
   );
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: 'mock-token', user } }));
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
+  await page.route('**/audit/delivery*', (route) => route.fulfill({ json: { status: 'DISABLED', recentFailures: [] } }));
+  await page.route('**/calendar/recurrences*', (route) => route.fulfill({ json: { items: [], nextAfter: null } }));
+  await page.route('**/analytics/how-it-is-going', (route) => route.fulfill({ status: 404, json: { message: 'Not found' } }));
   return user;
 }
 
 test('branch verifier can sign in at the normal login page and only sees permitted links', async ({ page }) => {
-  await page.route('**/auth/email/request-otp', (route) =>
+  let verified = false;
+  const verifier = { id: '00000000-0000-4000-8000-000000000077', phoneNumber: '+9779800000001', roles: ['BRANCH_VERIFIER'] };
+  await page.route('**/auth/email/request', (route) =>
     route.fulfill({ json: { otpSessionId: 's1', cooldownSeconds: 60 } }),
   );
   await page.route('**/auth/otp/request', (route) =>
     route.fulfill({ json: { otpSessionId: 's1', cooldownSeconds: 60 } }),
   );
-  const verifier = { id: '00000000-0000-4000-8000-000000000077', phoneNumber: '+9779800000001', roles: ['BRANCH_VERIFIER'] };
-  await page.route('**/auth/email/verify-otp', (route) => route.fulfill({ json: { accessToken: 'mock-token', user: verifier } }));
-  await page.route('**/auth/otp/verify', (route) => route.fulfill({ json: { accessToken: 'mock-token', user: verifier } }));
-  await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: 'mock-token', user: verifier } }));
+  await page.route('**/auth/email/verify', (route) => {
+    verified = true;
+    return route.fulfill({ json: { accessToken: 'mock-token', user: verifier } });
+  });
+  await page.route('**/auth/otp/verify', (route) => {
+    verified = true;
+    return route.fulfill({ json: { accessToken: 'mock-token', user: verifier } });
+  });
+  await page.route('**/auth/refresh', (route) =>
+    verified
+      ? route.fulfill({ json: { accessToken: 'mock-token', user: verifier } })
+      : route.fulfill({ status: 401, json: { message: 'Unauthorized' } }),
+  );
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
   await page.route('**/audit/attention', (route) => route.fulfill({ json: { items: [], generatedAt: new Date().toISOString() } }));
 
@@ -140,7 +154,7 @@ test('Missing details page shows counts, badges and links to people', async ({ p
 
 test('Duplicate suggestions explain why and place weak matches last', async ({ page }) => {
   await signIn(page);
-  await page.route('**/genealogy/duplicates?*', (route) =>
+  await page.route('**/genealogy/duplicates/candidates?*', (route) =>
     route.fulfill({
       json: {
         total: 2,
@@ -164,6 +178,14 @@ test('Duplicate suggestions explain why and place weak matches last', async ({ p
             detectionSignals: { nameSimilarity: 0.95, sharedParentsCount: 2, birthYearDiff: 0, sameBranch: true, reasons: [] },
           },
         ],
+      },
+    }),
+  );
+  await page.route('**/genealogy/duplicates/compare?*', (route) =>
+    route.fulfill({
+      json: {
+        personA: { id: 'a2', primaryNameNepali: 'बलियो क', version: 1, parents: [], spouses: [], children: [] },
+        personB: { id: 'b2', primaryNameNepali: 'बलियो ख', version: 1, parents: [], spouses: [], children: [] },
       },
     }),
   );
