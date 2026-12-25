@@ -61,6 +61,7 @@ class HomeFeedCallbacks {
     required this.onOpenLinkRequests,
     required this.onReadArticle,
     required this.onAskElder,
+    required this.onInviteFamily,
   });
 
   final VoidCallback onCompose;
@@ -72,6 +73,7 @@ class HomeFeedCallbacks {
   final VoidCallback onOpenLinkRequests;
   final ValueChanged<CultureArticle> onReadArticle;
   final void Function(HomeFeedItem item, {bool someoneElse}) onAskElder;
+  final VoidCallback onInviteFamily;
 }
 
 /// Renders one [HomeFeedRow] using the shared card widgets.
@@ -168,8 +170,11 @@ Widget buildHomeFeedRowWidget({
         questionNe: item.elderQuestionNe!,
         personName: item.elder?.name(context) ?? item.elderPersonName,
         story: item.tellsStory,
+        atHome: item.asksAtHome,
+        onInvite: callbacks.onInviteFamily,
         onAsk: () => callbacks.onAskElder(item),
-        onSomeoneElse: item.tellsStory || item.elderChoices == null
+        onSomeoneElse:
+            item.tellsStory || item.asksAtHome || item.elderChoices == null
             ? null
             : () => callbacks.onAskElder(item, someoneElse: true),
       ),

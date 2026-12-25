@@ -1262,6 +1262,8 @@ class HomeElderQuestionCard extends StatelessWidget {
     this.unlinked = false,
     this.story = false,
     this.onSomeoneElse,
+    this.atHome = false,
+    this.onInvite,
   });
 
   final String questionId;
@@ -1274,6 +1276,10 @@ class HomeElderQuestionCard extends StatelessWidget {
   /// The reader is the eldest: the card asks them to tell, not to ask.
   final bool story;
   final VoidCallback? onSomeoneElse;
+
+  /// Nobody older can be messaged: ask them at home, and invite them.
+  final bool atHome;
+  final VoidCallback? onInvite;
 
   @override
   Widget build(BuildContext context) {
@@ -1298,7 +1304,7 @@ class HomeElderQuestionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            unlinked
+            unlinked || atHome
                 ? copy(ne: 'आज घरमा सोध्नुहोस्', en: 'Ask at home tonight')
                 : story
                     ? copy(ne: 'कथा सुनाउनुहोस्', en: 'Tell a story')
@@ -1324,6 +1330,15 @@ class HomeElderQuestionCard extends StatelessWidget {
               ),
               style: theme.textTheme.bodySmall,
             ),
+          ] else if (atHome) ...[
+            const SizedBox(height: 12),
+            OnCard(
+                child: OutlinedButton.icon(
+              key: const ValueKey('elder-invite'),
+              onPressed: onInvite,
+              icon: const Icon(Icons.person_add_alt),
+              label: Text(copy(ne: 'परिवारलाई बोलाउनुहोस्', en: 'Invite family')),
+            )),
           ] else if (onAsk != null) ...[
             const SizedBox(height: 12),
             OnCard(child: OutlinedButton.icon(

@@ -247,6 +247,10 @@ class HomeFeedItem {
   /// The eldest is asked for a story instead of being sent to someone younger.
   bool get tellsStory => elderChoices?.eldest ?? false;
 
+  /// No older relative can be messaged, so it is asked at home.
+  bool get asksAtHome =>
+      !tellsStory && elderPersonId == null && elder == null;
+
   /// Who the question goes to; null when there is nobody to name.
   ElderChoice? get elder => elderChoices?.elders.firstOrNull;
 

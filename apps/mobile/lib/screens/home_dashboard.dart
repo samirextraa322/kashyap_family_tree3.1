@@ -16,6 +16,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import 'access_invite_screen.dart';
 import '../widgets/birthday_wishes.dart';
 import '../widgets/elder_picker.dart';
 import '../widgets/elder_stories.dart';
@@ -899,6 +900,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       onOpenLinkRequests: _openLinkRequestsAndRefresh,
       onReadArticle: _readCultureArticle,
       onAskElder: _askElder,
+      onInviteFamily: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+              builder: (_) => AccessInviteScreen(api: widget.api))),
     );
 
     // Top blocks rendered above the lazy feed.

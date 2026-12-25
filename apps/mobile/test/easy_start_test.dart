@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/models/person.dart';
+import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/kinship_path_sheet.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
@@ -307,5 +308,35 @@ void main() {
       await sheet(tester, ['parent', 'parent'], 'UNKNOWN');
       expect(find.byKey(const Key('kinship-answer')), findsNothing);
     });
+  });
+
+  test('6: an answered week gives the next question not yet answered', () async {
+    final server = Server();
+    final asked = <String>[];
+    server.on = (request) {
+      final path = request.url.path;
+      if (path == '/cultural/content/questions/this-week') {
+        final skip = request.url.queryParameters['skip'];
+        asked.add(skip ?? '');
+        return jsonResponse({
+          'question': skip == 'q-1,q-2'
+              ? null
+              : {'id': skip == null ? 'q-1' : 'q-2', 'textNepali': 'प्रश्न'}
+        });
+      }
+      if (path == '/elder-answers/elders') {
+        return jsonResponse({
+          'eldest': false,
+          'elders': [],
+          'others': [],
+          'answeredQuestionIds': asked.length > 1 ? ['q-1', 'q-2'] : ['q-1'],
+        });
+      }
+      return null;
+    };
+    final source = ServerElderQuestionSource(server.api());
+    expect((await source.fetchWeeklyQuestion())?.id, 'q-2');
+    expect(asked, ['', 'q-1']);
+    expect(await source.fetchWeeklyQuestion(), isNull);
   });
 }

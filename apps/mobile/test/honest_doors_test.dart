@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
@@ -229,10 +230,16 @@ void main() {
       expect(find.text('Sibling Two'), findsOneWidget);
     });
 
-    testWidgets('nobody to ask means no card', (tester) async {
+    testWidgets('nobody to message: ask at home, and invite', (tester) async {
       await home(tester,
           {'eldest': false, 'elders': <Object>[], 'others': <Object>[]});
-      expect(find.textContaining('What was school like?'), findsNothing);
+      expect(find.textContaining('What was school like?'), findsOneWidget);
+      expect(find.text('Ask at home tonight'), findsOneWidget);
+      expect(find.byKey(const ValueKey('elder-someone-else')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('elder-invite')));
+      await tester.tap(find.byKey(const ValueKey('elder-invite')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccessInviteScreen), findsOneWidget);
     });
 
     testWidgets('the eldest is asked to tell a story', (tester) async {
