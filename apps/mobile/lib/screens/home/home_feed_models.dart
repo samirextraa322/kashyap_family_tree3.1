@@ -91,6 +91,44 @@ class CultureArticle {
   }
 }
 
+/// A relative who joined the app this week, from `/chat/newly-joined`.
+class NewlyJoinedRelative {
+  const NewlyJoinedRelative({
+    required this.personId,
+    required this.nameNepali,
+    required this.nameEnglish,
+    required this.canMessage,
+    this.photoVersion,
+  });
+
+  final String personId;
+  final String? nameNepali, nameEnglish, photoVersion;
+
+  /// The server would open a private chat with them.
+  final bool canMessage;
+
+  String get promptId => 'joined:$personId';
+
+  String name(bool nepali) =>
+      (nepali ? nameNepali : nameEnglish) ?? nameEnglish ?? nameNepali ?? '';
+
+  static List<NewlyJoinedRelative> parse(Object? raw) {
+    final items = raw is Map ? raw['items'] : null;
+    return [
+      if (items is List)
+        for (final item in items.whereType<Map>())
+          if (item['personId'] is String)
+            NewlyJoinedRelative(
+              personId: item['personId'] as String,
+              nameNepali: (item['nameNepali'] ?? item['name']) as String?,
+              nameEnglish: (item['nameEnglish'] ?? item['name']) as String?,
+              photoVersion: item['photoVersion'] as String?,
+              canMessage: item['canMessage'] == true,
+            ),
+    ].where((relative) => relative.name(true).isNotEmpty).toList();
+  }
+}
+
 /// One family notice broadcast returned by `/notifications/broadcasts`.
 class HomeNotice {
   const HomeNotice({

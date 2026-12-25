@@ -11,6 +11,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/oem_battery_service.dart';
 import 'chat_screen.dart';
 import 'my_change_requests_screen.dart';
+import 'community/community_comments_screen.dart' show openCommunityPost;
 import 'community_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_event_detail_screen.dart';
@@ -59,6 +60,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       final target=notice['destination'];
       final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
       if(remembered is String){await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonDetailScreen(apiService:widget.apiService,personId:remembered)));}
+      else if(target=='/community'&&notice['postId'] is String){await openCommunityPost(context,widget.apiService,notice['postId'] as String);}
       else if(target=='/community'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>CommunityScreen(apiService:widget.apiService)));}
       else if(target=='/chat'){
         final page=await _chatPage(notice['conversationId']);

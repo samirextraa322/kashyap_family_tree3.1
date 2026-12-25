@@ -2,7 +2,7 @@ import 'dart:async';
 import 'genealogy_api_service.dart';
 
 /// The only thing navigation learns from a notification: what kind it is.
-enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos }
+enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos, postComment }
 
 /// The server sends one fixed line per kind (`push-text.ts`), never a name or
 /// a title. Anything unrecognised opens the inbox.
@@ -27,6 +27,7 @@ PushKind pushKindOf(String? body) {
     '/ Your addition was confirmed': PushKind.requestConfirmed,
     '/ New notice': PushKind.notice,
     '/ A family remembrance is coming up': PushKind.remembrance,
+    '/ New comment on your post': PushKind.postComment,
   };
   for (final entry in endings.entries) {
     if (body != null && body.endsWith(entry.key)) return entry.value;

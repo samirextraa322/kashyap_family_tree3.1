@@ -6,7 +6,9 @@ import '../../localization/member_name.dart';
 import '../../theme/app_theme.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../widgets/person_avatar.dart';
+import '../../services/post_audience.dart';
 import '../../widgets/look/app_icon.dart';
+import 'community_audience.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 
@@ -17,6 +19,7 @@ enum CommunityPostMenuAction {
   reportEvidence,
   escalate,
   edit,
+  audience,
   revisions,
   moderationHistory,
   downloadImage,
@@ -38,7 +41,7 @@ class CommunityPostCard extends StatelessWidget {
     required this.showReels,
     required this.onLike,
     required this.onComments,
-    required this.onMenuSelected,
+    this.onMenuSelected,
     required this.onPlayReel,
     this.now,
     this.photoCache,
@@ -54,7 +57,8 @@ class CommunityPostCard extends StatelessWidget {
   final bool showReels;
   final VoidCallback onLike;
   final VoidCallback onComments;
-  final ValueChanged<CommunityPostMenuAction> onMenuSelected;
+  /// Without it the card has no menu.
+  final ValueChanged<CommunityPostMenuAction>? onMenuSelected;
   final VoidCallback onPlayReel;
   final DateTime? now;
   final Map<String, Uint8List>? photoCache;
@@ -76,7 +80,9 @@ class CommunityPostCard extends StatelessWidget {
           value: CommunityPostMenuAction.report,
           child: Text(copy(ne: 'रिपोर्ट', en: 'Report')),
         ),
-      if (post['canModerate'] == true && status == 'PENDING')
+      if (post['canModerate'] == true &&
+          (status == 'PENDING' ||
+              isPublished && ((post['reportsCount'] as num?) ?? 0) > 0))
         PopupMenuItem(
           value: CommunityPostMenuAction.review,
           child: Text(copy(ne: 'समीक्षा', en: 'Review')),
@@ -95,6 +101,11 @@ class CommunityPostCard extends StatelessWidget {
         PopupMenuItem(
           value: CommunityPostMenuAction.edit,
           child: Text(copy(ne: 'सम्पादन', en: 'Edit')),
+        ),
+      if (post['canEdit'] == true && PostAudience.of(post['audience']) != null)
+        PopupMenuItem(
+          value: CommunityPostMenuAction.audience,
+          child: Text(copy(ne: 'कसले देख्ने', en: 'Who can see it')),
         ),
       if (post['canViewRevisions'] == true)
         PopupMenuItem(
@@ -174,7 +185,12 @@ class CommunityPostCard extends StatelessWidget {
     final copy = context.launchText;
     final status = post['moderationStatus'] as String?;
     final isPublished = status == 'PUBLISHED';
-    final menuItems = _buildMenuItems(context);
+    final menuItems = onMenuSelected == null
+        ? const <PopupMenuEntry<CommunityPostMenuAction>>[]
+        : _buildMenuItems(context);
+    // Only the author is told whom the post is for.
+    final audience =
+        post['canEdit'] == true ? PostAudience.of(post['audience']) : null;
     final authorDisplay = communityAuthorName(
       memberName(post, 'authorName', nepali: usesNepali),
       nepali: usesNepali,
@@ -210,8 +226,14 @@ class CommunityPostCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(authorDisplay, style: text.titleMedium),
-                      if (time.isNotEmpty)
-                        Text(time,
+                      if (time.isNotEmpty || audience != null)
+                        Text(
+                            [
+                              if (time.isNotEmpty) time,
+                              if (audience != null)
+                                audienceMark(audience, nepali: usesNepali),
+                            ].join(' · '),
+                            key: ValueKey('post-time-${post['id']}'),
                             style: text.bodySmall
                                 ?.copyWith(color: context.colors.muted)),
                     ],

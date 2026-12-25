@@ -241,26 +241,8 @@ class HomeFeedTopBlock extends StatelessWidget {
         HomeComposerBar(
           authorName: authorName,
           onCompose: onCompose,
+          api: controller.api,
         ),
-        if (controller.hasPendingUpdates) ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.center,
-            child: OutlinedButton.icon(
-              key: const ValueKey('home-feed-new-updates'),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: context.colors.softPeach,
-                foregroundColor: context.colors.accent,
-                side: BorderSide.none,
-              ),
-              onPressed: controller.applyPendingUpdates,
-              icon: const Icon(Icons.arrow_upward, size: 18),
-              label: Text(
-                copy(ne: 'नयाँ समाचार देखाउनुहोस्', en: 'Show new family news'),
-              ),
-            ),
-          ),
-        ],
         if (inlineError != null) ...[
           const SizedBox(height: 10),
           Container(
@@ -322,4 +304,34 @@ class HomeFeedTopBlock extends StatelessWidget {
       ],
     );
   }
+}
+
+/// News that waits while somebody reads further down. It lies over the page,
+/// so nothing moves.
+class NewFamilyNewsButton extends StatelessWidget {
+  const NewFamilyNewsButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        top: 8,
+        left: 20,
+        right: 20,
+        child: Center(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: context.colors.softPeach,
+              foregroundColor: context.colors.accent,
+              side: BorderSide.none,
+            ),
+            onPressed: onPressed,
+            icon: const Icon(Icons.arrow_upward, size: 18),
+            label: Text(context.launchText(
+              ne: 'नयाँ समाचार',
+              en: 'New family news',
+            )),
+          ),
+        ),
+      );
 }

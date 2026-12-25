@@ -164,6 +164,15 @@ String? communityNoticeText(String? key, {required bool nepali}) =>
       'submittedNeutral' => nepali
           ? 'पठाइयो। स्वीकृति अवस्था पृष्ठमा देखिनेछ।'
           : 'Saved. Check the feed for its current status.',
+      'nowRelatives' => nepali
+          ? 'अब यो तपाईंका आफन्तले मात्र देख्नेछन्।'
+          : 'Now only your relatives can see it.',
+      'nowEveryone' => nepali
+          ? 'अब यो एपका सबै जनाले देख्नेछन्।'
+          : 'Now everyone in the app can see it.',
+      'reported' => nepali
+          ? 'धन्यवाद। यो पोस्ट अब तपाईंलाई देखिँदैन, र जिम्मेवार सदस्यले हेर्नुहुनेछ।'
+          : 'Thank you. This post is now hidden for you, and an admin will look at it.',
       'reelProcessing' => nepali
           ? 'भिडियो अपलोड भयो, प्रशोधन हुँदैछ'
           : 'Reel uploaded and processing',

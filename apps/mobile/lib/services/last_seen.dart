@@ -171,7 +171,7 @@ class LastSeenCache {
         if (_entries!.remove(k) != null) await _save(account, generation);
       });
 
-  /// A person or event the server no longer shows this viewer: every copy that
+  /// A person, event or post the server no longer shows this viewer: every copy that
   /// is about it, or lists it, goes at once.
   Future<void> forget(String id) => _locked<void>((account, generation) async {
         bool about(Object? row) =>
@@ -334,6 +334,17 @@ bool keepsLastSeen(String path) =>
     _tree.hasMatch(path) ||
     _event.hasMatch(path) ||
     _chatMessages.hasMatch(path);
+
+/// The post a refused path is about; a refused photo or comment counts too.
+String? postSubject(String path) =>
+    RegExp(r'^/community/(?:posts|reels)/([^/?]+)(?=[/?]|$)')
+        .firstMatch(path)
+        ?.group(1);
+
+/// True when the refusal is about the post itself, not one photo of it.
+bool refusesWholePost(String path) => RegExp(
+        r'^/community/posts/[^/?]+(?:/(?:like|audience|comments(?:/browse)?))?(?:\?|$)')
+    .hasMatch(path);
 
 /// The person, event or conversation a refused path is about.
 String? lastSeenSubject(String path) =>

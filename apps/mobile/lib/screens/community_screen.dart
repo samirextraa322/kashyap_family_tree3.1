@@ -4,18 +4,23 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../services/away_time.dart';
 import '../services/friendly_error.dart';
 import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/post_audience.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import 'blocked_people_screen.dart' show confirmBlockMember;
+import 'community/community_audience.dart';
 import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_format.dart';
 import 'community/community_photo.dart';
 import 'community/community_post_card.dart';
+import 'community/community_refresh.dart';
+import 'home/home_feed_slivers.dart' show NewFamilyNewsButton;
 import 'social_membership.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -29,6 +34,7 @@ class CommunityScreen extends StatefulWidget {
     this.onSignIn,
     this.messagesAction,
     this.draft,
+    this.now,
   });
 
   final GenealogyApiService apiService;
@@ -40,12 +46,25 @@ class CommunityScreen extends StatefulWidget {
   /// A post written on another page, sent as soon as this one opens.
   final Map<String, dynamic>? draft;
 
+  /// Clock override for tests.
+  final DateTime Function()? now;
+
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
 }
 
-class _CommunityScreenState extends State<CommunityScreen> {
+class _CommunityScreenState extends State<CommunityScreen>
+    with WidgetsBindingObserver {
   List<dynamic> _posts = [];
+
+  /// Newer posts waiting for a tap while the reader is further down.
+  List<Map>? _newer;
+  final _scroll = ScrollController();
+  final _away = AwayTime();
+  late final StreamSubscription<String> _gone;
+
+  /// A page of the news holds at most this many posts.
+  static const _pageSize = 50;
   bool _reels = false;
   bool _reelsEnabled = false;
   bool _loading = true;
@@ -69,12 +88,87 @@ class _CommunityScreenState extends State<CommunityScreen> {
     super.initState();
     _session = widget.apiService.pushSessionGeneration;
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _gone = widget.apiService.gonePosts.listen(_dropPost);
     _reels = widget.reelsOnly;
     unawaited(_loadCapabilities());
     if (!widget.reelsOnly) unawaited(_loadRoles());
     _load();
     final draft = widget.draft;
     if (draft != null) unawaited(_send(draft));
+  }
+
+  /// The server no longer shows this post to the person holding the phone.
+  void _dropPost(String id) {
+    bool about(Object? post) => post is Map && post['id'] == id;
+    if (!mounted || !_posts.any(about) && !(_newer?.any(about) ?? false)) {
+      return;
+    }
+    setState(() {
+      _posts = [..._posts.where((post) => !about(post))];
+      _newer = _newer?.where((post) => !about(post)).toList();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final now = widget.now?.call() ?? DateTime.now();
+    if (_away.backAfterLong(state, now) &&
+        _current &&
+        _access == SocialAccess.admitted) {
+      unawaited(_refreshQuietly());
+    }
+  }
+
+  /// New counts and posts without moving the page. A failure changes nothing.
+  Future<void> _refreshQuietly() async {
+    final api = widget.apiService;
+    if (!_current || _busy || _loading || api.authToken == null) return;
+    final revision = ++_loadRevision;
+    final path = _reels ? '/community/reels' : '/community/posts?queue=$_queue';
+    final List<Map> fresh;
+    try {
+      final rows =
+          await api.requestJson(path, boundAccountId: api.chatAccountId);
+      fresh = [...(rows as List).whereType<Map>()];
+    } catch (error) {
+      if (!_current || revision != _loadRevision) return;
+      // Out of the community, not just out of reach.
+      if (const {401, 403}.contains(failureStatus(error))) await _load();
+      return;
+    }
+    if (!_current || revision != _loadRevision) return;
+    final shown = _posts.whereType<Map>().toList();
+    _forgetGone(shown, fresh);
+    final readingBelow = _scroll.hasClients && _scroll.offset > 80;
+    setState(() {
+      if (readingBelow) {
+        _posts = refreshedInPlace(shown, fresh);
+        _newer = hasNewPosts(shown, fresh) ? fresh : null;
+      } else {
+        _posts = fresh;
+        _newer = null;
+      }
+    });
+  }
+
+  void _forgetGone(List<Map> shown, List<Map> fresh) {
+    // Leaving the review list or the videos says nothing about the post itself.
+    if (_queue || _reels) return;
+    for (final id in postsNoLongerShown(shown, fresh,
+        more: fresh.length >= _pageSize)) {
+      unawaited(widget.apiService.forgetPost(id));
+    }
+  }
+
+  void _showNewer() {
+    final newer = _newer;
+    if (newer == null) return;
+    setState(() {
+      _posts = newer;
+      _newer = null;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _loadCapabilities() async {
@@ -107,6 +201,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   void _sessionChanged() {
     setState(() {
       _posts = [];
+      _newer = null;
       _outgoing.clear();
       _photoCache.clear();
       _access = SocialAccess.signedOut;
@@ -119,6 +214,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_gone.cancel());
+    _scroll.dispose();
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -143,12 +241,17 @@ class _CommunityScreenState extends State<CommunityScreen> {
         boundAccountId: api.chatAccountId,
       ) as List;
       if (!_current || revision != _loadRevision) return;
+      _forgetGone(
+          _posts.whereType<Map>().toList(), rows.whereType<Map>().toList());
       setState(() {
         _posts = rows;
+        _newer = null;
         _access = SocialAccess.admitted;
         _canCompose = !queue;
         _loading = false;
       });
+      final choice = PostAudienceChoice.of(api);
+      if (!choice.known) unawaited(choice.load());
     } catch (error) {
       if (!_current || revision != _loadRevision) return;
       final failure = error is ApiRequestException ? error : null;
@@ -222,7 +325,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   Future<void> _compose() async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
-      MaterialPageRoute(builder: (_) => const CommunityPostEditor()),
+      MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.apiService)),
     );
     if (result == null || !_current) return;
     await _send(result);
@@ -314,6 +417,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         }
       }
       if (outgoing.postId == null) {
+        await _confirmRelatives(outgoing);
+        if (!_current) return;
         outgoing.tried = true;
         final response = await api.requestJson(
           '/community/posts',
@@ -324,6 +429,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           },
         );
         if (!_current) return;
+        PostAudienceChoice.of(api).posted();
         outgoing.noticeKey = communitySubmitNoticeKey(response);
         if (response is Map) {
           if (response['id'] != null) outgoing.postId = '${response['id']}';
@@ -363,16 +469,70 @@ class _CommunityScreenState extends State<CommunityScreen> {
       });
       await _load();
     } catch (error) {
-      if (!_current) return;
+      if (!mounted || !_current) return;
       final access = socialAccessFailure(error);
       if (access == SocialAccess.signedOut) {
         await _load();
         return;
       }
+      final nepali = context.usesNepali;
+      final refusal = error is _AudienceRefused
+          ? error.reason
+          : error is ApiRequestException
+              ? error.errorCode
+              : null;
       setState(
-        () => outgoing.error = friendlyError(error, nepali: context.usesNepali),
+        () => outgoing.error = audienceRefusal(refusal, nepali: nepali) ??
+            (error is _AudienceRefused
+                ? context.launchText(
+                    ne: 'अहिले आफन्तलाई मात्र देखाउन मिल्दैन।',
+                    en: 'Sharing with relatives only is not possible right now.',
+                  )
+                : friendlyError(error, nepali: nepali)),
       );
     }
+  }
+
+  /// A post for relatives never leaves the phone for a server that does not
+  /// know audiences: there everybody would see it.
+  Future<void> _confirmRelatives(_Outgoing outgoing) async {
+    if (outgoing.data['audience'] != PostAudience.relatives.code) return;
+    final choice = PostAudienceChoice.of(widget.apiService);
+    if (!choice.known) await choice.load();
+    if (!choice.known) {
+      throw TimeoutException('Audience not confirmed');
+    }
+    if (!choice.canChooseRelatives) throw _AudienceRefused(choice.reason);
+  }
+
+  Future<void> _changeUnsentAudience(_Outgoing outgoing) async {
+    final current = PostAudience.of(outgoing.data['audience']);
+    if (current == null) return;
+    final picked = await chooseAudience(context,
+        api: widget.apiService, current: current);
+    if (picked == null || !_current) return;
+    setState(() => outgoing.data['audience'] = picked.code);
+  }
+
+  /// Changes who may see a post that is already there.
+  Future<void> _audience(Map post) async {
+    final current = PostAudience.of(post['audience']);
+    if (current == null) return;
+    final picked = await chooseAudience(context,
+        api: widget.apiService, current: current);
+    if (picked == null || picked == current || !_current) return;
+    await _action(() async {
+      await widget.apiService.requestJson(
+        '/community/posts/${post['id']}/audience',
+        method: 'PUT',
+        data: {'audience': picked.code},
+      );
+      if (_current) {
+        setState(() => _noticeKey = picked == PostAudience.relatives
+            ? 'nowRelatives'
+            : 'nowEveryone');
+      }
+    });
   }
 
   Widget _buildOutgoing(BuildContext context, _Outgoing outgoing) {
@@ -454,6 +614,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
                         : copy(ne: 'हटाउनुहोस्', en: 'Discard'),
                   ),
                 ),
+                if (!wordsSent && outgoing.data['audience'] != null)
+                  TextButton(
+                    onPressed: () => _changeUnsentAudience(outgoing),
+                    child: Text(copy(ne: 'कसले देख्ने', en: 'Who can see it')),
+                  ),
                 TextButton(
                   onPressed: () => _deliver(outgoing),
                   child: Text(
@@ -475,7 +640,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   Future<void> _edit(Map post) async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
-      MaterialPageRoute(builder: (_) => CommunityPostEditor(post: post)),
+      MaterialPageRoute(builder: (_) => CommunityPostEditor(api: widget.apiService, post: post)),
     );
     if (result == null || !mounted) return;
     await _action(() async {
@@ -500,23 +665,26 @@ class _CommunityScreenState extends State<CommunityScreen> {
     if (owner == null) return;
     try {
       if (remove) {
-        final result = await Navigator.push<Map<String, dynamic>>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => CommunityReviewEditor(
-              title: post['title'] as String,
-              review: false,
-              mediaChange: true,
-            ),
-          ),
-        );
+        final result = communityChangesAreReviewed(post)
+            ? await Navigator.push<Map<String, dynamic>>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CommunityReviewEditor(
+                    title: post['title'] as String,
+                    review: false,
+                    mediaChange: true,
+                  ),
+                ),
+              )
+            : await _confirmRemoveImage();
         if (result == null || !_current) return;
         await widget.apiService.communityMedia(
           '/posts/${post['id']}/media',
           owner,
           method: 'DELETE',
-          data: {'version': post['version'], 'reason': result['reason']},
+          data: {'version': post['version'], ...result},
         );
+        await widget.apiService.forgetPost('${post['id']}', gone: false);
         await _load();
       } else if (retry) {
         await widget.apiService.communityMedia(
@@ -542,6 +710,26 @@ class _CommunityScreenState extends State<CommunityScreen> {
         setState(() => _error = friendlyError(e, nepali: context.usesNepali));
       }
     }
+  }
+
+  Future<Map<String, dynamic>?> _confirmRemoveImage() {
+    final copy = context.launchText;
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(copy(ne: 'तस्बिर हटाउने?', en: 'Remove the photo?')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, <String, dynamic>{}),
+            child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _uploadImage(Map post) async {
@@ -604,6 +792,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ? {...result, 'version': post['version']}
             : result,
       );
+      if (!review && !appeal && !escalate) {
+        await widget.apiService.forgetPost('${post['id']}');
+        if (_current) setState(() => _noticeKey = 'reported');
+      }
     });
   }
 
@@ -660,6 +852,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         await _reason(post, escalate: true);
       case CommunityPostMenuAction.edit:
         await _edit(post);
+      case CommunityPostMenuAction.audience:
+        await _audience(post);
       case CommunityPostMenuAction.revisions:
         await Navigator.push(
           context,
@@ -717,6 +911,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       _queue = queue;
       _loading = true;
       _posts = [];
+      _newer = null;
     });
     _load();
   }
@@ -789,9 +984,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final copy = context.launchText;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
+          SizedBox(
+            width: double.infinity,
             child: Tooltip(
               message: compose,
               child: Material(
@@ -816,8 +1013,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                   en: 'Share a video with family',
                                 )
                               : copy(
-                                  ne: 'परिवारसँग केही साझा गर्नुहोस्',
-                                  en: 'Share something with family',
+                                  ne: 'परिवारसँग साझा गर्नुहोस्',
+                                  en: 'Share with your family',
                                 ),
                           style: Theme.of(context)
                               .textTheme
@@ -833,6 +1030,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
               ),
             ),
           ),
+          if (!_reels)
+            Padding(
+              padding: const EdgeInsets.only(left: 18),
+              child: NewPostAudienceLine(
+                key: const ValueKey('community-composer-audience'),
+                api: widget.apiService,
+              ),
+            ),
         ],
       ),
     );
@@ -872,11 +1077,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 if (!widget.reelsOnly) const SizedBox(height: 4),
                 _buildHeader(context),
                 Expanded(
-                  child: _loading
+                  child: _withNewerPosts(_loading
                       ? const LoadingRows.page()
                       : PullToRefresh(
                           onRefresh: _busy ? () async {} : _load,
                           child: ListView(
+                            controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.only(bottom: 120 + bottomInset),
                             children: [
@@ -1060,13 +1266,31 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                 ),
                             ],
                           ),
-                        ),
+                        )),
                 ),
               ],
             ),
           ),
         ));
   }
+
+  /// The offer lies over the page, so nothing below it moves.
+  Widget _withNewerPosts(Widget page) => Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          if (_newer != null)
+            NewFamilyNewsButton(
+              key: const ValueKey('community-new-posts'),
+              onPressed: _showNewer,
+            ),
+        ],
+      );
+}
+
+class _AudienceRefused implements Exception {
+  const _AudienceRefused(this.reason);
+  final String? reason;
 }
 
 /// A post on its way to the server.
