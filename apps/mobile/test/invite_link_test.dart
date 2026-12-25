@@ -332,7 +332,7 @@ void main() {
     testWidgets('a link can be pasted where a code can be typed', (tester) async {
       final server = Server();
       await show(tester, FamilyStep(api: server.api, canAddChild: false, onDone: () {}));
-      expect(find.text('Did a relative send you a link or a code?'), findsOneWidget);
+      expect(find.text('Yes: paste the link or type the code they sent.'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('family-code-input')), 'Namaste! $link');
       await press(tester, 'family-code-use');
       expect(server.api.joinInvitation.token, token);

@@ -85,7 +85,7 @@ void main() {
       expect(
           tester.getTopLeft(find_).dy,
           lessThan(tester
-              .getTopLeft(find.byKey(const Key('family-step-parent')))
+              .getTopLeft(find.byKey(const Key('family-step-not-listed')))
               .dy));
       await press(tester, find_);
       expect(found_, 1);

@@ -168,7 +168,7 @@ void main() {
       ]);
       await show(tester, WaitingScreen(api: server.api()));
       expect(find.text('You asked Hari Test'), findsOneWidget);
-      expect(find.textContaining('Waiting for an answer from: Hari Test'),
+      expect(find.textContaining('Who can say yes: Hari Test'),
           findsOneWidget);
       expect(find.textContaining('the family admin has been told too'),
           findsOneWidget);

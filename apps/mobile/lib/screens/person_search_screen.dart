@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
+import '../widgets/no_family_yet.dart';
 import '../widgets/heritage.dart';
 import '../widgets/old_account.dart';
 import '../widgets/look/app_icon.dart';
@@ -153,8 +155,44 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       _tab = AppTab.tree;
     }
     if (!widget.findFamilyOnOpen) _performSearch('');
+    if (widget.findFamilyOnOpen) _lookForMyName();
+    _loadNeedsCode();
     _loadUnread();
     _loadUnreadNotices();
+  }
+
+  /// The account has used no family code, so its searches show no relatives.
+  bool _needsCode = false;
+
+  Future<void> _loadNeedsCode() async {
+    if (!_canFindFamily) return;
+    final session = widget.apiService.pushSessionGeneration;
+    final needs = await needsFamilyCode(widget.apiService);
+    if (mounted && session == widget.apiService.pushSessionGeneration) {
+      setState(() => _needsCode = needs);
+    }
+  }
+
+  /// "Look for my name" starts with the name they signed up with.
+  Future<void> _lookForMyName() async {
+    if (!_canFindFamily || _searchController.text.isNotEmpty) return;
+    final session = widget.apiService.pushSessionGeneration;
+    try {
+      final personal =
+          (await widget.apiService.getMyProfile())['personalProfile'];
+      final name =
+          personal is Map ? '${personal['fullName'] ?? ''}'.trim() : '';
+      if (!mounted ||
+          session != widget.apiService.pushSessionGeneration ||
+          name.isEmpty ||
+          _searchController.text.isNotEmpty) {
+        return;
+      }
+      _searchController.text = name;
+      await _performSearch(name);
+    } catch (_) {
+      // Typing the name still works.
+    }
   }
 
   List<AppTabConfig> get _tabs => widget.tabs ?? visibleAppTabs;
@@ -270,6 +308,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           _selectedPerson = null;
         }
       });
+      // A code may have been used elsewhere since this was last asked.
+      if (items.isEmpty && normalized.isNotEmpty) unawaited(_loadNeedsCode());
       if (items.isNotEmpty && widget.apiService.authToken != null) {
         final fetched = await fetchRelationSummaries(
           widget.apiService,
@@ -599,7 +639,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       _tab = AppTab.tree;
       _treeId = null;
     });
-    if (_searchController.text.trim().isEmpty) _performSearch('');
+    _lookForMyName();
+    _loadNeedsCode();
   }
 
   void _claimExistingRecord(PersonSummary person) {
@@ -732,7 +773,19 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry search')))),
       if (searching && !_isLoading && _error == null) ...[
-        if (_results.isEmpty)
+        if (_results.isEmpty && discovery && _needsCode)
+          NoFamilyYet(
+              api: widget.apiService,
+              onCodeAccepted: () {
+                _loadNeedsCode();
+                _performSearch(_searchController.text);
+              },
+              onAddMe: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<bool>(
+                      builder: (_) =>
+                          AskToBeAddedScreen(api: widget.apiService))))
+        else if (_results.isEmpty)
           HeritageEmpty(
               message: context.launchText(
                   ne: 'मिल्दो नाम भेटिएन। अर्को हिज्जे वा आफन्तको नाम प्रयोग गर्नुहोस्।',

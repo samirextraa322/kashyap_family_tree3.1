@@ -144,22 +144,16 @@ void main() {
     });
   });
 
-  testWidgets('Add a parent opens the add form and Skip stays available',
+  testWidgets('a newcomer is asked about an invitation, and Later stays',
       (tester) async {
     var done = 0;
     await tester.pumpWidget(app(FamilyStep(
         api: fakeApi(), canAddChild: false, onDone: () => done++)));
     await tester.pumpAndSettle();
-    expect(find.textContaining('after the other person confirms'),
-        findsOneWidget);
+    expect(find.byKey(const Key('invited-question')), findsOneWidget);
     // Not offered at all until the person is in the tree.
     expect(find.byKey(const Key('family-step-child')), findsNothing);
-    await press(tester, const Key('family-step-parent'));
-    expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
-    expect(find.byKey(const Key('link-search')), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(done, 0);
+    expect(find.byKey(const Key('family-step-parent')), findsNothing);
     await press(tester, const Key('family-step-skip'));
     expect(done, 1);
   });
