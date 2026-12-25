@@ -819,7 +819,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   }
 
   /// The one red action: start the event's chat, or else write to the
-  /// organizer. Share sits beside it.
+  /// organizer. "Tell others" sits beside it; alone it stands lower down, apart
+  /// from the answers, so nobody takes it for "send my answer".
   List<Widget> _actions(BuildContext context, Map<String, dynamic> event) {
     final copy = context.launchText;
     final cancelled = event['lifecycleState'] == 'CANCELLED';
@@ -854,7 +855,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 icon: chatIcon,
                 label: Text(messageLabel))
             : null;
-    final shareLabel = copy(ne: 'पठाउनुहोस्', en: 'Share');
+    final shareLabel = copy(ne: 'अरूलाई पठाउनुहोस्', en: 'Tell others');
     const shareKey = ValueKey('detail-share');
     const shareIcon = AppIcon(AppGlyph.share, size: 22);
     return [
@@ -873,13 +874,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 onPressed: _busy ? null : _share,
                 icon: shareIcon),
           ],
-        ])
-      else if (share)
-        OutlinedButton.icon(
-            key: shareKey,
-            onPressed: _busy ? null : _share,
-            icon: shareIcon,
-            label: Text(shareLabel)),
+        ]),
       if ((group || eventChat != null) && organizer) ...[
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -887,6 +882,29 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             icon: chatIcon,
             label: Text(messageLabel)),
       ],
+    ];
+  }
+
+  /// The share button of a page that has no red action to sit beside.
+  List<Widget> _tellOthers(BuildContext context, Map<String, dynamic> event) {
+    final scope = event['audienceScope'];
+    final chat = widget.api.chatAccountId != null;
+    final cancelled = event['lifecycleState'] == 'CANCELLED';
+    final hasPrimary = chat &&
+        ((!cancelled && event['canManage'] == true) ||
+            event['canMessageOrganizer'] == true ||
+            event['eventChat'] is Map);
+    if (hasPrimary || cancelled || scope is! String || scope == 'PRIVATE') {
+      return const [];
+    }
+    return [
+      const Divider(height: 32),
+      OutlinedButton.icon(
+          key: const ValueKey('detail-share'),
+          onPressed: _busy ? null : _share,
+          icon: const AppIcon(AppGlyph.share, size: 22),
+          label: Text(context.launchText(
+              ne: 'अरूलाई पठाउनुहोस्', en: 'Tell others'))),
     ];
   }
 
@@ -1117,6 +1135,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
           canAdd: !cancelled && widget.api.chatAccountId != null,
         ),
       ),
+      ..._tellOthers(context, event),
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(

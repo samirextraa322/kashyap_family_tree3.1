@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kashyap_mobile/widgets/event_photos_section.dart';
 import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -192,6 +193,24 @@ void main() {
       expect(without, isNot(contains(secret)));
     }
   });
+
+  for (final (locale, label) in [
+    ('en', 'Tell others'),
+    ('ne', 'अरूलाई पठाउनुहोस्'),
+  ]) {
+    testWidgets('telling others stands apart from the answers ($locale)',
+        (tester) async {
+      _phone(tester, 1);
+      await _open(tester, _event(), locale: locale);
+      final share = find.byKey(const ValueKey('detail-share'));
+      await tester.ensureVisible(share);
+      expect(find.descendant(of: share, matching: find.text(label)),
+          findsOneWidget);
+      // Below the photos, not right under the three answers.
+      expect(tester.getTopLeft(share).dy,
+          greaterThan(tester.getBottomLeft(find.byType(EventPhotosSection)).dy));
+    });
+  }
 
   testWidgets('a private event has no Share', (tester) async {
     await _open(tester, _event({'audienceScope': 'PRIVATE'}));

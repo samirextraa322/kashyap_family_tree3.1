@@ -33,7 +33,7 @@ const _event = <String, dynamic>{
   'myRsvp': 'INVITED',
 };
 
-GenealogyApiService _api({int saveStatus = 500}) {
+GenealogyApiService _api({int saveStatus = 500, bool manage = true}) {
   final api = GenealogyApiService(client: MockClient((request) async {
     final path = request.url.path;
     if (request.method == 'PATCH') return jsonResponse({}, saveStatus);
@@ -54,7 +54,7 @@ GenealogyApiService _api({int saveStatus = 500}) {
       return jsonResponse({'items': [], 'nextBefore': null});
     }
     if (path == '/calendar/events') return jsonResponse([_event]);
-    return jsonResponse(_event);
+    return jsonResponse({..._event, 'canManage': manage});
   }))
     ..setAuthToken('mock-access');
   addTearDown(api.dispose);
@@ -79,6 +79,14 @@ void main() {
           height: 1500);
       expect(tester.takeException(), isNull);
       await picture(tester, 'ee-event-${look.name}');
+    });
+
+    testWidgets('event page of a guest ${look.name}', (tester) async {
+      await show(tester,
+          CalendarEventDetailScreen(api: _api(manage: false), eventId: 'event'),
+          height: 1700);
+      expect(tester.takeException(), isNull);
+      await picture(tester, 'ee-guest-${look.name}');
     });
 
     testWidgets('home reply card ${look.name}', (tester) async {
