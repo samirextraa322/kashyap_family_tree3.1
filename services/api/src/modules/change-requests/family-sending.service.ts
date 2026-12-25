@@ -179,7 +179,12 @@ export class FamilySendingService {
       'SELECT * FROM genealogy_change_requests WHERE requester_user_id = $1 AND client_request_id = $2',
       [userId, clientRequestId],
     )).rows[0];
-    if (sent) return { key, status: 'SENT', requestId: sent.id, ...storedRoute(sent) };
+    if (sent) {
+      // A row changed after an answer that never arrived: say it went as it was, not as it reads now.
+      const same = (['primaryNameNepali', 'primaryNameEnglish'] as const)
+        .every((field) => (sent.proposed_changes?.[field] ?? '') === (changes[field] ?? ''));
+      return { key, status: same ? 'SENT' : 'ALREADY_WAITING', requestId: sent.id, ...storedRoute(sent) };
+    }
 
     let waitsFor = input.of?.requestId;
     if (input.of?.key !== undefined) {

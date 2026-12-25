@@ -103,6 +103,10 @@ describe('FAMILY-TONIGHT (PostgreSQL)', () => {
     expect(b.people).toEqual(a.people);
     expect((await send(me, four(me.t), id)).people).toEqual(a.people);
     expect(await rows(me)).toHaveLength(4);
+    // A row edited after an answer that never arrived is not quietly reported as sent.
+    const edited = four(me.t).map((p) => (p.key === 'm' ? { ...p, primaryNameEnglish: `Mina${me.t} Mother` } : p));
+    expect((await send(me, edited, id)).people.find((p) => p.key === 'm')!.status).toBe('ALREADY_WAITING');
+    expect(await rows(me)).toHaveLength(4);
 
     // The draft was lost, so a new number: the waiting ones are recognised, their parents' parents too.
     const again = await send(me, four(me.t));
