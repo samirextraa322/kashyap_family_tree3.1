@@ -9,6 +9,7 @@ import '../services/sign_in_draft.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
+import 'help_screen.dart';
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 
@@ -1145,6 +1146,22 @@ class _SignInScreenState extends State<SignInScreen>
                         if (showWelcomeChrome) ...[
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
+                          TextButton(
+                            key: const ValueKey('sign-in-help'),
+                            onPressed: _busy
+                                ? null
+                                : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => HelpScreen(
+                                          api: widget.apiService,
+                                          onLanguageSelected:
+                                              widget.onLanguageSelected,
+                                        ),
+                                      ),
+                                    ),
+                            child: Text(copy(ne: 'मद्दत', en: 'Help')),
+                          ),
                         ],
                       ],
                     ),
