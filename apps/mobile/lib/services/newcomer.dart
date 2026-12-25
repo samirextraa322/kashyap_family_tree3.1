@@ -13,7 +13,10 @@ class WaitingItem {
       this.relativePersonId,
       this.fatherName,
       this.motherName,
-      this.usedBefore = false});
+      this.usedBefore = false,
+      this.remindLeft,
+      this.remindAfter,
+      this.adminAfterDays});
 
   /// ADD_ME, LINK, CLAIM or INVITE.
   final String kind;
@@ -34,12 +37,21 @@ class WaitingItem {
   /// They said they used the app before, with another number or e-mail.
   final bool usedBefore;
 
+  /// How many reminders are left, or null when nobody can be reminded here.
+  final int? remindLeft;
+
+  /// From when the next one may go.
+  final DateTime? remindAfter;
+
+  /// After how many days a family admin is told; null on an older server.
+  final int? adminAfterDays;
+
   bool get open => state == 'WAITING' || state == 'MORE_NEEDED';
 
   String? name(bool nepali) =>
       names[nepali ? 'ne' : 'en'] ?? names[nepali ? 'en' : 'ne'];
 
-  static WaitingItem? parse(Object? row) {
+  static WaitingItem? parse(Object? row, {Object? adminAfterDays}) {
     if (row is! Map) return null;
     final since = DateTime.tryParse('${row['since']}');
     final id = row['id'], kind = row['kind'], state = row['state'];
@@ -48,6 +60,7 @@ class WaitingItem {
     }
     final asked = row['asked'] is Map ? row['asked'] as Map : const {};
     final name = row['name'] is Map ? row['name'] as Map : const {};
+    final remind = row['remind'] is Map ? row['remind'] as Map : const {};
     return WaitingItem(
         id: id,
         kind: kind,
@@ -62,7 +75,11 @@ class WaitingItem {
         relativePersonId: asked['relativePersonId'] as String?,
         fatherName: asked['fatherName'] as String?,
         motherName: asked['motherName'] as String?,
-        usedBefore: asked['usedBefore'] == true);
+        usedBefore: asked['usedBefore'] == true,
+        remindLeft: remind['left'] is int ? remind['left'] as int : null,
+        remindAfter: DateTime.tryParse('${remind['after']}'),
+        adminAfterDays:
+            adminAfterDays is int ? adminAfterDays : null);
   }
 }
 
@@ -72,15 +89,27 @@ extension NewcomerApi on GenealogyApiService {
 
   /// What waits, and when an admin moved this account's place in the tree to
   /// another account, if that happened lately.
-  Future<({List<WaitingItem> items, DateTime? movedAt})> joinState() async {
+  /// [seesFamily] is null on a server that does not say.
+  Future<({List<WaitingItem> items, DateTime? movedAt, bool? seesFamily})>
+      joinState() async {
     final answer = await requestJson('/newcomers/waiting');
     final rows = answer is Map ? answer['items'] : null;
     if (rows is! List) throw const FormatException('Unavailable');
     return (
-      items: rows.map(WaitingItem.parse).nonNulls.toList(),
-      movedAt: DateTime.tryParse('${answer['movedAt']}')
+      items: rows
+          .map((row) => WaitingItem.parse(row,
+              adminAfterDays: answer['adminAfterDays']))
+          .nonNulls
+          .toList(),
+      movedAt: DateTime.tryParse('${answer['movedAt']}'),
+      seesFamily:
+          answer['seesFamily'] is bool ? answer['seesFamily'] as bool : null
     );
   }
+
+  Future<void> remindAbout(WaitingItem item) =>
+      requestJson('/newcomers/remind',
+          method: 'POST', data: {'kind': item.kind, 'id': item.id});
 
   Future<void> askToBeAdded(
           {String? relativePersonId,

@@ -413,21 +413,12 @@ void main() {
     expect(find.byKey(const Key('add-confirm-c')), findsOneWidget);
   });
 
-  testWidgets('after sign-up a spouse can be named, with one line of comfort', (tester) async {
+  testWidgets('after sign-up a newcomer is not asked who their relative is', (tester) async {
     final s = server(tester)..personId = null;
     await show(tester, FamilyStep(api: s.api, canAddChild: false, onDone: () {}));
-    expect(find.text('Your own family stays yours.'), findsOneWidget);
-    await tapVisible(tester, find.byKey(const Key('family-step-spouse')));
-    expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('link-relation-spouse'))).selected, isTrue);
-  });
-
-  testWidgets('no spouse button while the server would refuse it', (tester) async {
-    final s = server(tester)
-      ..personId = null
-      ..invites = false;
-    await show(tester, FamilyStep(api: s.api, canAddChild: false, onDone: () {}));
+    expect(find.byKey(const Key('invited-question')), findsOneWidget);
     expect(find.byKey(const Key('family-step-spouse')), findsNothing);
+    expect(find.byKey(const Key('family-step-parent')), findsNothing);
   });
 
   testWidgets('a button that promises a choice asks who they are, then opens that form', (tester) async {

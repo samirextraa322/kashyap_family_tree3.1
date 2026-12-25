@@ -19,7 +19,6 @@ const _allowed = <String, (int, String)>{
   'screens/profile_privacy_screen.dart': (1, 'spinner on the red button'),
   'screens/sign_in_screen.dart': (2, 'red button'),
   'widgets/heritage.dart': (1, 'red pill of the chosen tab'),
-  'screens/start/family_step.dart': (4, 'red buttons'),
   'screens/event_card_preview_sheet.dart': (4, 'red share button'),
   'widgets/family_date_picker.dart': (4, 'chosen month and year'),
   'widgets/look/calendar_day.dart': (4, 'chosen day'),

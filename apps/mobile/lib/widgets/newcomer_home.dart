@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../screens/link_request_create_screen.dart';
+import '../screens/link_requests_screen.dart' show linkRequestSentMessage;
 import '../screens/start/ask_to_be_added_screen.dart';
 import '../screens/start/waiting_screen.dart';
 import '../services/bs_calendar.dart';
@@ -10,6 +12,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/newcomer.dart';
 import '../theme/app_theme.dart';
 import 'look/look_parts.dart';
+import 'newcomer_question.dart';
 import 'old_account.dart';
 
 /// Home for somebody not yet in the tree: what they asked for, and what the app
@@ -21,12 +24,16 @@ class NewcomerHome extends StatefulWidget {
       required this.onCalendar,
       required this.onProfile,
       this.onSignOut,
+      this.onFind,
       this.stamp,
       this.now});
 
   final GenealogyApiService api;
   final VoidCallback onCalendar, onProfile;
   final Future<void> Function()? onSignOut;
+
+  /// Opens the family search for their own name.
+  final VoidCallback? onFind;
 
   /// Changes when Home was refreshed, so this asks again too.
   final Object? stamp;
@@ -40,10 +47,53 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   List<WaitingItem>? _items;
   DateTime? _movedAt;
 
+  /// Whether the question was already put off or answered; null while read.
+  bool? _later;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _readLater();
+  }
+
+  Future<void> _readLater() async {
+    final later = await widget.api.lastSeen.get(newcomerLaterKey);
+    // The question's height depends on what the server takes.
+    await widget.api.capabilities();
+    if (mounted) {
+      // Somebody who came by a join link is never asked about one.
+      setState(() => _later =
+          later?.value == true || widget.api.joinInvitation.serial > 0);
+    }
+  }
+
+  void _putOff() {
+    widget.api.lastSeen.put(newcomerLaterKey, true);
+    setState(() => _later = true);
+  }
+
+  Future<void> _addMe() async {
+    final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute<bool>(
+            builder: (_) => AskToBeAddedScreen(api: widget.api)));
+    if (!mounted) return;
+    if (sent == true) _putOff();
+    await _load();
+  }
+
+  Future<void> _codeAccepted() async {
+    final sent = await Navigator.push<String>(
+        context,
+        MaterialPageRoute<String>(
+            builder: (_) => LinkRequestCreateScreen(
+                api: widget.api, ownPersonId: null, codeAccepted: true)));
+    if (!mounted || sent == null) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(linkRequestSentMessage(context, sent))));
+    _putOff();
+    await _load();
   }
 
   @override
@@ -80,16 +130,61 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     final bs = BsDay.today(now);
     final items = _items;
     final first = items?.firstOrNull;
-    final ask = RowsCard(children: [
-      LinkRow(
-          key: const Key('newcomer-ask'),
-          icon: Icons.person_add_alt,
-          title: copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
-          subtitle: copy(
-              ne: 'वंशावलीमा आफू नभेटिए',
-              en: 'If you cannot find yourself in the tree'),
-          onTap: () => _open(AskToBeAddedScreen(api: widget.api))),
-    ]);
+    final later = _later;
+    // The question until it is put off, then the same ways as two quiet rows.
+    final ask = later == false
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: InvitedQuestion(
+                api: widget.api,
+                onFind: widget.onFind,
+                onAddMe: _addMe,
+                onCodeAccepted: _codeAccepted,
+                onLater: () => setState(() => _later = true)))
+        : RowsCard(children: [
+            LinkRow(
+                key: const Key('newcomer-invited'),
+                icon: Icons.mail_outline,
+                title: copy(
+                    ne: 'परिवारले बोलाउनुभएको हो?',
+                    en: 'Did your family invite you?'),
+                subtitle: copy(
+                    ne: 'लिङ्क वा कोड यहाँ हाल्नुहोस्',
+                    en: 'Put in the link or code here'),
+                onTap: () => _open(Builder(
+                    builder: (page) => Scaffold(
+                        appBar: AppBar(),
+                        body: SafeArea(
+                            child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(24),
+                                child: InvitedQuestion(
+                                    api: widget.api,
+                                    centred: true,
+                                    onFind: widget.onFind == null
+                                        ? null
+                                        : () {
+                                            Navigator.pop(page);
+                                            widget.onFind!();
+                                          },
+                                    onAddMe: () {
+                                      Navigator.pop(page);
+                                      _addMe();
+                                    },
+                                    onCodeAccepted: () {
+                                      Navigator.pop(page);
+                                      _codeAccepted();
+                                    },
+                                    onLater: () =>
+                                        Navigator.pop(page)))))))),
+            LinkRow(
+                key: const Key('newcomer-ask'),
+                icon: Icons.person_add_alt,
+                title: copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
+                subtitle: copy(
+                    ne: 'वंशावलीमा आफू नभेटिए',
+                    en: 'If you cannot find yourself in the tree'),
+                onTap: () => _open(AskToBeAddedScreen(api: widget.api))),
+          ]);
     return Column(
         key: const Key('newcomer-home'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,28 +223,16 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                   },
                   onTap: () => _open(WaitingScreen(api: widget.api))),
             ])
-          else if (items != null)
-            ask
           else
             // Its room is kept while the server answers, so nothing below
             // moves under a finger.
             Visibility(
-                visible: false,
+                key: const Key('newcomer-ask-room'),
+                visible: items != null && later != null,
                 maintainSize: true,
                 maintainAnimation: true,
                 maintainState: true,
-                child: KeyedSubtree(
-                    key: const Key('newcomer-ask-room'),
-                    child: RowsCard(children: [
-                      LinkRow(
-                          icon: Icons.person_add_alt,
-                          title: copy(
-                              ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
-                          subtitle: copy(
-                              ne: 'वंशावलीमा आफू नभेटिए',
-                              en: 'If you cannot find yourself in the tree'),
-                          onTap: () {}),
-                    ]))),
+                child: ask),
           Text(
               [
                 if (bs != null) context.bsDayMonth(bs),

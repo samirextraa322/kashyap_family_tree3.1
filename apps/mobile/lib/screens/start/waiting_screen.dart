@@ -96,6 +96,36 @@ class _WaitingScreenState extends State<WaitingScreen> {
     }
   }
 
+  Future<void> _remind(WaitingItem item) async {
+    if (_busy || !_current) return;
+    setState(() {
+      _busy = true;
+      _told = null;
+    });
+    final done = context.launchText(
+        ne: 'ठीक छ। भोलि फेरि सम्झाउन सकिन्छ।',
+        en: 'Done. You can remind them again tomorrow.');
+    final nepali = context.usesNepali;
+    String? failed;
+    try {
+      await widget.api.remindAbout(item);
+    } catch (error) {
+      failed = friendlyError(error, nepali: nepali);
+      final code = error is ApiRequestException ? error.errorCode : null;
+      // The card below already says why.
+      if (code == 'REMIND_TOO_SOON' || code == 'REMIND_LIMIT') failed = '';
+    }
+    if (!_current) return;
+    await _load();
+    if (_current) {
+      setState(() {
+        _busy = false;
+        if (failed == null) _told = done;
+        if (failed != null && failed.isNotEmpty) _error = failed;
+      });
+    }
+  }
+
   Future<void> _tell() async {
     final copy = context.launchText;
     // No names and no personal details leave the app.
@@ -147,8 +177,8 @@ class _WaitingScreenState extends State<WaitingScreen> {
           : copy(ne: '$nameलाई पठाएको अनुरोध', en: 'You asked $name'),
     };
     final who = item.admin
-        ? copy(ne: 'परिवारका व्यवस्थापक', en: 'The family admin')
-        : name ?? copy(ne: 'तपाईंको आफन्त', en: 'Your relative');
+        ? copy(ne: 'परिवारका व्यवस्थापक', en: 'A family admin')
+        : name ?? copy(ne: 'एक आफन्त', en: 'A relative');
     final state = switch (item.state) {
       'REFUSED' => copy(
           ne: 'यो अनुरोध स्वीकार भएन। तपाईंको खातामा केही बिग्रेको छैन। विवरण जाँचेर फेरि पठाउनुहोस्, वा कुनै आफन्तलाई फोन गर्नुहोस्।',
@@ -160,9 +190,36 @@ class _WaitingScreenState extends State<WaitingScreen> {
           ne: 'थप जानकारी मागिएको छ। तल खोलेर पठाउनुहोस्।',
           en: 'More information was asked for. Open it below and send it.'),
       _ => copy(
-          ne: '$whoको जवाफ पर्खिँदै। ${_day(item.since)} देखि।',
-          en: 'Waiting for an answer from: $who. Since ${_day(item.since)}.'),
+          ne: 'हो भन्न सक्ने: $who। ${_day(item.since)} देखि जवाफ पर्खिँदै।',
+          en: 'Who can say yes: $who. Waiting since ${_day(item.since)}.'),
     };
+    // What was written when asking to be added.
+    final wrote = [
+      if (item.kind == 'ADD_ME') ...[
+        if (name != null) copy(ne: 'आफन्त: $name', en: 'Relative: $name'),
+        if (item.fatherName case final father?)
+          copy(ne: 'बुबा: $father', en: 'Father: $father'),
+        if (item.motherName case final mother?)
+          copy(ne: 'आमा: $mother', en: 'Mother: $mother'),
+      ]
+    ];
+    final next = [
+      item.kind == 'CLAIM'
+          ? copy(
+              ne: 'दुई जनाले जाँचेर हो भनेपछि तपाईं परिवारमा जोडिनुहुन्छ।',
+              en: 'When two people have checked and said yes, you are joined to your family.')
+          : copy(
+              ne: 'हो भनेपछि तपाईं परिवारमा जोडिनुहुन्छ र वंशावली खुल्छ।',
+              en: 'When they say yes, you are joined and the family tree opens for you.'),
+      if (item.adminAfterDays case final days? when !item.adminToo)
+        copy(
+            ne: '${context.bsNumber(days)} दिनसम्म जवाफ नआए परिवारका व्यवस्थापकलाई खबर जान्छ।',
+            en: 'If nobody answers in $days days, the family admins are told.'),
+    ].join(' ');
+    final left = item.remindLeft;
+    final canRemind = left != null &&
+        left > 0 &&
+        !(item.remindAfter?.isAfter(DateTime.now()) ?? false);
     return SoftCard(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
@@ -174,6 +231,26 @@ class _WaitingScreenState extends State<WaitingScreen> {
                   Text(asked, style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
                   Text(state, style: theme.textTheme.bodyMedium),
+                  if (item.open) ...[
+                    if (wrote.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                          [
+                            copy(ne: 'तपाईंले पठाउनुभएको:', en: 'You sent:'),
+                            ...wrote
+                          ].join('\n'),
+                          style: theme.textTheme.bodyMedium),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(next, style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 8),
+                    Text(
+                        copy(
+                            ne: 'त्यतिन्जेल पात्रो हेर्न र आफ्नो फोटो राख्न सकिन्छ।',
+                            en: 'Meanwhile you can look at the calendar and add your photo.'),
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: context.colors.muted)),
+                  ],
                   if (item.adminToo) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -184,6 +261,26 @@ class _WaitingScreenState extends State<WaitingScreen> {
                   ],
                   const SizedBox(height: 8),
                   if (item.open) ...[
+                    if (canRemind) ...[
+                      FilledButton(
+                          key: const Key('waiting-remind'),
+                          onPressed: _busy ? null : () => _remind(item),
+                          child: Text(
+                              copy(ne: 'सम्झाउनुहोस्', en: 'Remind them'))),
+                      const SizedBox(height: 8),
+                    ] else if (left != null)
+                      Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                              left > 0
+                                  ? copy(
+                                      ne: 'भोलि सम्झाउन सकिन्छ।',
+                                      en: 'You can remind them tomorrow.')
+                                  : copy(
+                                      ne: 'तपाईंले तीन पटक सम्झाइसक्नुभयो।',
+                                      en: 'You have reminded them three times.'),
+                              key: const Key('waiting-remind-later'),
+                              style: theme.textTheme.bodyMedium)),
                     if (!item.admin)
                       OutlinedButton(
                           key: const Key('waiting-tell'),

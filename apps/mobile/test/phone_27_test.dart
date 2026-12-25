@@ -450,13 +450,15 @@ void main() {
             body: SingleChildScrollView(
                 child: NewcomerHome(
                     api: api, onCalendar: () {}, onProfile: () {})))));
-    await tester.pump();
+    // Everything but the answer about requests has arrived.
+    await tester.pumpAndSettle();
     final calendar = find.byKey(const Key('newcomer-calendar'));
     final before = tester.getTopLeft(calendar).dy;
-    expect(find.byKey(const Key('newcomer-ask')), findsNothing);
+    expect(find.byKey(const Key('invited-question')).hitTestable(),
+        findsNothing);
     answer.complete(jsonResponse({'items': []}));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('newcomer-ask')), findsOneWidget);
+    expect(find.byKey(const Key('invited-question')), findsOneWidget);
     expect(tester.getTopLeft(calendar).dy, before);
   });
 

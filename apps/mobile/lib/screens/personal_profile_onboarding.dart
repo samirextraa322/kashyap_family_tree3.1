@@ -43,6 +43,8 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   bool _canFindFamily = false;
   // Only set by a save in this run, so the family step is offered once.
   bool _showFamilyStep = false;
+  /// A newcomer holding a join link is not asked whether they were invited.
+  bool _leftStepForLink = false;
   bool _findMyself = false;
   String? _error;
   /// The link last put on screen, so closing it does not open it again.
@@ -67,7 +69,16 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     if (link.serial == _offeredLink) return;
     _linkOpen = true;
     try {
-      if (!await widget.api.relativeInvitesOn()) return;
+      if (!await widget.api.relativeInvitesOn()) {
+        // This server cannot open the link, so the question is asked after all.
+        if (_current && _leftStepForLink) {
+          setState(() {
+            _leftStepForLink = false;
+            _showFamilyStep = true;
+          });
+        }
+        return;
+      }
       final token = link.token;
       if (!mounted || !_current || token == null) return;
       _offeredLink = link.serial;
@@ -194,7 +205,9 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
             if (_current) {
               setState(() {
                 _ready = true;
-                _showFamilyStep = true;
+                _leftStepForLink =
+                    !alreadyLinked && widget.api.joinInvitation.token != null;
+                _showFamilyStep = !_leftStepForLink;
                 _canFindFamily = !alreadyLinked;
               });
               _offerInvitation();

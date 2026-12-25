@@ -3,7 +3,8 @@ import { Injectable, Logger, Inject, Optional, OnModuleInit, OnModuleDestroy } f
 import { SMS_PROVIDER, ISmsProvider } from '../auth/sms/sms-provider.interface';
 import { DatabaseService } from '../../database/database.service';
 import { NotificationInboxService, chatNoticeMessage, FAMILY_ADD_MESSAGE, FAMILY_ADD_CONFIRMED_MESSAGE, FAMILY_ADD_FOR_ADMIN_MESSAGE, RELATIVE_INVITE_MESSAGES } from './notification-inbox.service';
-import { ADDITION_FOR_ADMIN, additionReviewers } from '../../database/repositories/addition-reviewers';
+import { ADDITION_FOR_ADMIN, additionReviewers, CLAIM_FOR_ADMIN, claimReviewers } from '../../database/repositories/addition-reviewers';
+import { LINK_REMINDER, REMINDER_ACTIONS, reminderTarget } from '../../database/repositories/request-reminders';
 import { NotificationFollowsService } from './notification-follows.service';
 import { broadcastEligibility } from './broadcast-eligibility';
 import { calendarNoticeEligibility } from '../calendar/calendar-eligibility';
@@ -234,6 +235,17 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         const author = (await this.db.query<{ author_user_id: string | null }>('SELECT author_user_id FROM community_posts WHERE id=$1 AND deleted_at IS NULL', [record.entity_id])).rows[0]?.author_user_id;
         if (author && await this.commentStands(author, record.id)) recipientUserIds.push(author);
       }
+    } else if (REMINDER_ACTIONS.includes(action)) {
+      // Only the one chosen when it was asked, and only while they may still be told.
+      if (isUuid(record.entity_id) && isUuid(record.actor_id)) {
+        const still = await reminderTarget(this.db, record.actor_id, action === LINK_REMINDER ? 'LINK' : 'INVITE', record.entity_id);
+        const chosen: unknown = record.new_value?.recipientIds;
+        if (still?.recipient && Array.isArray(chosen) && chosen.includes(still.recipient)) recipientUserIds.push(still.recipient);
+      }
+    } else if (action === CLAIM_FOR_ADMIN && isUuid(record.entity_id)) {
+      const chosen: unknown = record.new_value?.recipientIds;
+      const allowed = await claimReviewers(this.db, record.entity_id);
+      if (Array.isArray(chosen)) recipientUserIds.push(...allowed.filter((id) => chosen.includes(id)));
     } else if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) {
       if (record.entity_type === 'PROFILE_CLAIM' && isUuid(record.entity_id)) {
         const claimRes = await this.db.query('SELECT claimant_user_id FROM profile_claims WHERE id = $1', [record.entity_id]);
@@ -894,6 +906,7 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return 'वंशवृक्ष संशोधन स्वीकृत भई लागू भएको छ। (An approved genealogy change was applied)';
       case 'FAMILY_ADD_TO_CONFIRM':
         return FAMILY_ADD_MESSAGE;
+      case 'RELATIVE_INVITE_REMINDER':
       case 'RELATIVE_INVITE_TO_CONFIRM':
       case 'RELATIVE_INVITE_CONFIRMED':
       case 'RELATIVE_INVITE_DECLINED':
@@ -932,6 +945,10 @@ export class NotificationDispatcherService implements OnModuleInit, OnModuleDest
         return 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)';
       case 'CALENDAR_EVENT_CREATED':
         return 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)';
+      case 'LINK_REQUEST_REMINDER':
+        return 'एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। कृपया हेर्नुहोस्। (A relative is still waiting for your answer. Please look.)';
+      case CLAIM_FOR_ADMIN:
+        return 'कोही परिवारमा जोडिन पर्खिरहनुभएको छ। व्यवस्थापकले हेर्नुपर्नेछ। (Someone is waiting to join the family. A family admin needs to check.)';
       case 'LINK_REQUEST_PROPOSED':
         return 'एक नातेदारले तपाईंसँग वंशवृक्षमा जोडिन अनुरोध पठाएका छन्। (A relative asked to link with you)';
       case 'LINK_REQUEST_ACCEPTED':

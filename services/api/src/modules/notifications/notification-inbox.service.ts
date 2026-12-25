@@ -14,7 +14,7 @@ import { claimDisputeNotice, notificationCategoryEnabled } from './notification-
 
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
-import { ADDITION_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
+import { ADDITION_FOR_ADMIN, CLAIM_FOR_ADMIN } from '../../database/repositories/addition-reviewers';
 
 type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
 type Preference = 'inAppEnabled' | 'workflowEnabled' | 'chatEnabled' | 'familyEventsEnabled';
@@ -22,6 +22,8 @@ const destinations: Record<Category, string> = { WORKFLOW: '/claims', CHAT: '/ch
 
 function linkRequestInboxMessage(action: string): string {
   switch (action) {
+    case 'LINK_REQUEST_REMINDER':
+      return 'एक आफन्तले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। कृपया हेर्नुहोस्। (A relative is still waiting for your answer. Please look.)';
     case 'LINK_REQUEST_PROPOSED':
       return 'एक नातेदारले तपाईंसँग वंशवृक्षमा जोडिन अनुरोध पठाएका छन्। (A relative asked to link with you)';
     case 'LINK_REQUEST_ACCEPTED':
@@ -52,6 +54,7 @@ export const FAMILY_ADD_FOR_ADMIN_MESSAGE =
 /** The inviter and the newcomer. The names are inside the app, never in the notice itself. */
 export const RELATIVE_INVITE_MESSAGES: Record<string, string> = {
   RELATIVE_INVITE_TO_CONFIRM: 'तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्। (Someone opened your invitation. Please check.)',
+  RELATIVE_INVITE_REMINDER: 'निम्तो खोल्ने व्यक्तिले अझै तपाईंको जवाफ पर्खिरहनुभएको छ। कृपया हेर्नुहोस्। (Someone is still waiting for you to confirm your invitation. Please look.)',
   RELATIVE_INVITE_CONFIRMED: 'स्वागत छ! तपाईं परिवारमा जोडिनुभयो। (Welcome! You have joined your family.)',
   RELATIVE_INVITE_DECLINED: 'यो निम्तो पुष्टि भएन। आफ्नो नातेदारलाई सोध्नुहोस् र नयाँ निम्तो माग्नुहोस्। (This invitation was not confirmed. Please ask your relative, and ask for a new one.)',
 };
@@ -203,6 +206,10 @@ export class NotificationInboxService {
         : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
         : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
+    };
+    if (action === CLAIM_FOR_ADMIN) return {
+      category: 'WORKFLOW', destination: '/change-requests',
+      message: 'कोही परिवारमा जोडिन पर्खिरहनुभएको छ। व्यवस्थापकले हेर्नुपर्नेछ। (Someone is waiting to join the family. A family admin needs to check.)',
     };
     if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) return {
       category: 'WORKFLOW', destination: '/claims',

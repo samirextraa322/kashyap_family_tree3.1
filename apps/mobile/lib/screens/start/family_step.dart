@@ -4,15 +4,16 @@ import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/add_relative.dart';
-import '../../widgets/family_code.dart';
 import '../../widgets/look/app_icon.dart';
+import '../../widgets/newcomer_question.dart';
 import '../add_close_family_screen.dart';
 import '../link_request_create_screen.dart';
 import '../link_requests_screen.dart';
 import 'ask_to_be_added_screen.dart';
 
-/// Offered once, right after the first profile is saved. Nothing here is
-/// required: [onDone] leaves for Home at any time.
+/// Offered once, right after the first profile is saved. Somebody outside the
+/// tree is asked whether the family invited them; a member in the tree may add
+/// close family. Nothing here is required: [onDone] leaves for Home at any time.
 class FamilyStep extends StatefulWidget {
   const FamilyStep(
       {super.key,
@@ -40,24 +41,12 @@ class _FamilyStepState extends State<FamilyStep> {
   String? _error;
   bool _opening = false;
 
-  /// A newcomer can name a spouse only while the server takes such requests;
-  /// a member in the tree always can.
-  late bool _spouse = widget.canAddChild;
-
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
-    if (!_spouse) _loadSpouse();
-  }
-
-  Future<void> _loadSpouse() async {
-    try {
-      final on = (await widget.api.capabilities()).relativeInvites;
-      if (_current && on) setState(() => _spouse = true);
-    } catch (_) {}
   }
 
   /// Straight to the add form with the side already chosen.
@@ -98,7 +87,16 @@ class _FamilyStepState extends State<FamilyStep> {
                   spouseFirst: spouse,
                   codeAccepted: codeAccepted)));
       if (mounted && _current && status != null) {
-        setState(() => _sent = linkRequestSentMessage(context, status));
+        final sent = linkRequestSentMessage(context, status);
+        if (widget.canAddChild) {
+          setState(() => _sent = sent);
+        } else {
+          // Nothing more is asked here; Home says what waits.
+          widget.api.lastSeen.put(newcomerLaterKey, true);
+          ScaffoldMessenger.maybeOf(context)
+              ?.showSnackBar(SnackBar(content: Text(sent)));
+          widget.onDone();
+        }
       }
     } catch (_) {
       if (mounted && _current) {
@@ -109,6 +107,16 @@ class _FamilyStepState extends State<FamilyStep> {
     } finally {
       if (_current) setState(() => _opening = false);
     }
+  }
+
+  Future<void> _addMe() async {
+    final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute<bool>(
+            builder: (_) => AskToBeAddedScreen(api: widget.api)));
+    if (sent != true || !_current) return;
+    widget.api.lastSeen.put(newcomerLaterKey, true);
+    widget.onDone();
   }
 
   @override
@@ -126,7 +134,15 @@ class _FamilyStepState extends State<FamilyStep> {
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
+            child: !widget.canAddChild
+                ? InvitedQuestion(
+                    api: widget.api,
+                    centred: true,
+                    onFind: widget.onFind,
+                    onAddMe: _addMe,
+                    onCodeAccepted: () => _add(codeAccepted: true),
+                    onLater: widget.onDone)
+                : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 32),
@@ -165,28 +181,20 @@ class _FamilyStepState extends State<FamilyStep> {
                 ),
                 const SizedBox(height: 28),
                 // Already in the tree: everybody close can go on one page.
-                if (widget.canAddChild) ...[
-                  FilledButton.icon(
-                    key: const Key('family-step-close'),
-                    style: FilledButton.styleFrom(minimumSize: size),
-                    onPressed: _opening
-                        ? null
-                        : () => openAddCloseFamily(context, widget.api),
-                    icon: const Icon(Icons.groups_outlined),
-                    label: Text(
-                        copy(
-                            ne: 'मेरो नजिकको परिवार थप्नुहोस्',
-                            en: 'Add my close family'),
-                        textAlign: TextAlign.center),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (!widget.canAddChild) ...[
-                  FamilyCodeBox(
-                      api: widget.api,
-                      onRedeemed: () => _add(codeAccepted: true)),
-                  const SizedBox(height: 16),
-                ],
+                FilledButton.icon(
+                  key: const Key('family-step-close'),
+                  style: FilledButton.styleFrom(minimumSize: size),
+                  onPressed: _opening
+                      ? null
+                      : () => openAddCloseFamily(context, widget.api),
+                  icon: const Icon(Icons.groups_outlined),
+                  label: Text(
+                      copy(
+                          ne: 'मेरो नजिकको परिवार थप्नुहोस्',
+                          en: 'Add my close family'),
+                      textAlign: TextAlign.center),
+                ),
+                const SizedBox(height: 12),
                 if (_sent != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -204,32 +212,11 @@ class _FamilyStepState extends State<FamilyStep> {
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error))),
                   ),
-                // Most relatives were written in before they joined.
-                if (!widget.canAddChild && widget.onFind != null) ...[
-                  FilledButton.icon(
-                    key: const Key('family-step-find'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.sindoor,
-                      foregroundColor: Colors.white,
-                      minimumSize: size,
-                    ),
-                    onPressed: _opening ? null : widget.onFind,
-                    icon: const Icon(Icons.person_search_outlined),
-                    label: Text(copy(
-                        ne: 'मेरो नाम पहिले नै हुन सक्छ',
-                        en: 'My name may already be there')),
-                  ),
-                  const SizedBox(height: 12),
-                ],
                 FilledButton.icon(
                   key: const Key('family-step-parent'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: widget.canAddChild || widget.onFind != null
-                        ? context.colors.stone
-                        : AppTheme.sindoor,
-                    foregroundColor: widget.canAddChild || widget.onFind != null
-                        ? context.colors.text
-                        : Colors.white,
+                    backgroundColor: context.colors.stone,
+                    foregroundColor: context.colors.text,
                     minimumSize: size,
                   ),
                   onPressed: _opening ? null : () => _add(),
@@ -238,25 +225,21 @@ class _FamilyStepState extends State<FamilyStep> {
                     copy(ne: 'आमाबुबा थप्नुहोस्', en: 'Add a parent'),
                   ),
                 ),
-                if (_spouse) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const Key('family-step-spouse'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: context.colors.stone,
-                      foregroundColor: context.colors.text,
-                      side: BorderSide.none,
-                      minimumSize: size,
-                    ),
-                    onPressed: _opening ? null : () => _add(spouse: true),
-                    icon: const Icon(Icons.favorite_border),
-                    label: Text(copy(ne: 'मेरो जीवनसाथी', en: 'My spouse')),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('family-step-spouse'),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: context.colors.stone,
+                    foregroundColor: context.colors.text,
+                    side: BorderSide.none,
+                    minimumSize: size,
                   ),
-                  const SizedBox(height: 6),
-                  const OwnFamilyStays(align: TextAlign.center),
-                ],
-                // Only someone already in the tree can add a child.
-                if (widget.canAddChild) ...[
+                  onPressed: _opening ? null : () => _add(spouse: true),
+                  icon: const Icon(Icons.favorite_border),
+                  label: Text(copy(ne: 'मेरो जीवनसाथी', en: 'My spouse')),
+                ),
+                const SizedBox(height: 6),
+                const OwnFamilyStays(align: TextAlign.center),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   key: const Key('family-step-child'),
@@ -272,25 +255,6 @@ class _FamilyStepState extends State<FamilyStep> {
                     copy(ne: 'सन्तान थप्नुहोस्', en: 'Add a child'),
                   ),
                 ),
-                ],
-                if (!widget.canAddChild) ...[
-                  const SizedBox(height: 12),
-                  TextButton(
-                    key: const Key('family-step-not-listed'),
-                    onPressed: _opening
-                        ? null
-                        : () => Navigator.push(
-                            context,
-                            MaterialPageRoute<bool>(
-                                builder: (_) =>
-                                    AskToBeAddedScreen(api: widget.api))),
-                    child: Text(
-                        copy(
-                            ne: 'म सूचीमा छैन, थपिदिनुहोस्',
-                            en: 'I am not listed, add me'),
-                        textAlign: TextAlign.center),
-                  ),
-                ],
                 const SizedBox(height: 16),
                 TextButton.icon(
                   key: const Key('family-step-skip'),

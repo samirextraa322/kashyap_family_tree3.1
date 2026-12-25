@@ -263,9 +263,9 @@ describe('start right (integration)', () => {
     it('is passed to an admin after three days, once', async () => {
       const a = await newcomer('Waiting Newname');
       const sent = await propose(a, father.personId!).expect(201);
-      expect(await newcomers.tellAdmins(days(2))).toBe(0);
+      expect(await newcomers.tellAdmins(days(1.9))).toBe(0);
       expect((await waiting(a))[0]).toMatchObject({ kind: 'LINK', state: 'WAITING', who: 'RELATIVE' });
-      expect(await newcomers.tellAdmins(days(3.1))).toBe(1);
+      expect(await newcomers.tellAdmins(days(2.1))).toBe(1);
       expect(await newcomers.tellAdmins(days(4))).toBe(0);
       const rows = await open(a);
       expect(rows).toHaveLength(1);

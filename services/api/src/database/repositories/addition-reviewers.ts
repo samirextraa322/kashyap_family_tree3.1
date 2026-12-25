@@ -12,10 +12,15 @@ type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: st
  * person's parent, child or spouse. Without a branch only the main admin can open it. Nobody while it still waits for a relative or once it is decided.
  */
 export async function additionReviewers(db: Query, requestId: string): Promise<string[]> {
+  // A newcomer's "add me" has no target: the relative named (or who invited them) decides the branch, and
+  // brothers and sisters are kept out too, as when it is carried out.
   const found = await db.query(
     `SELECT u.id
-       FROM genealogy_change_requests r
-       LEFT JOIN persons t ON t.id = r.target_person_id
+       FROM (SELECT r.*, CASE WHEN r.request_type = 'ADD_ME'
+                    THEN COALESCE(r.proposed_changes->>'invitedPersonId', r.proposed_changes->>'relativePersonId')::uuid
+                    ELSE r.target_person_id END AS decides_id
+               FROM genealogy_change_requests r) r
+       LEFT JOIN persons t ON t.id = r.decides_id
        JOIN user_accounts u ON u.id <> r.requester_user_id
         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
       WHERE r.id = $1 AND r.status = 'PENDING'
@@ -23,15 +28,47 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
         AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
                     AND a.branch_id = t.branch_id)))
-        AND u.person_id IS DISTINCT FROM r.target_person_id
+        AND (u.person_id IS NULL OR u.person_id IS DISTINCT FROM r.decides_id)
         AND NOT EXISTS (SELECT 1 FROM parent_links l
-              WHERE (l.parent_id = u.person_id AND l.child_id = r.target_person_id)
-                 OR (l.parent_id = r.target_person_id AND l.child_id = u.person_id))
+              WHERE (l.parent_id = u.person_id AND l.child_id = r.decides_id)
+                 OR (l.parent_id = r.decides_id AND l.child_id = u.person_id))
         AND NOT EXISTS (SELECT 1 FROM spouse_links s
-              WHERE (s.person_id = u.person_id AND s.spouse_id = r.target_person_id)
-                 OR (s.person_id = r.target_person_id AND s.spouse_id = u.person_id))
+              WHERE (s.person_id = u.person_id AND s.spouse_id = r.decides_id)
+                 OR (s.person_id = r.decides_id AND s.spouse_id = u.person_id))
+        AND NOT (r.request_type = 'ADD_ME' AND EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
+              WHERE a.child_id = u.person_id AND b.child_id = r.decides_id))
       ORDER BY u.id`,
     [requestId],
+  );
+  return found.rows.map((row) => row.id);
+}
+
+/** The notice to the family admins that somebody's "this is me" has waited for them. */
+export const CLAIM_FOR_ADMIN = 'JOIN_CLAIM_FOR_ADMIN';
+
+/**
+ * Who may decide a newcomer's "this is me" now: the main admin, or a family admin of that record's branch, and
+ * never the claimant, the record itself, or its parent, child, spouse, brother or sister.
+ */
+export async function claimReviewers(db: Query, claimId: string): Promise<string[]> {
+  const found = await db.query(
+    `SELECT u.id
+       FROM profile_claims c
+       JOIN persons t ON t.id = c.target_person_id
+       JOIN user_accounts u ON u.id <> c.claimant_user_id
+        AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+      WHERE c.id = $1 AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')
+        AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
+              AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER') AND a.branch_id = t.branch_id)))
+        AND u.person_id IS DISTINCT FROM c.target_person_id
+        AND NOT EXISTS (SELECT 1 FROM parent_links l
+              WHERE (l.parent_id = u.person_id AND l.child_id = t.id) OR (l.parent_id = t.id AND l.child_id = u.person_id))
+        AND NOT EXISTS (SELECT 1 FROM spouse_links s
+              WHERE (s.person_id = u.person_id AND s.spouse_id = t.id) OR (s.person_id = t.id AND s.spouse_id = u.person_id))
+        AND NOT EXISTS (SELECT 1 FROM parent_links a JOIN parent_links b ON a.parent_id = b.parent_id
+              WHERE a.child_id = u.person_id AND b.child_id = t.id)
+      ORDER BY u.id`,
+    [claimId],
   );
   return found.rows.map((row) => row.id);
 }
@@ -43,29 +80,42 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
 export async function tellAdditionReviewers(
   client: PoolClient, audit: AuditOutboxRepository, requestId: string, dailyLimit: number,
 ): Promise<void> {
-  const request = (await client.query(
-    `SELECT requester_user_id FROM genealogy_change_requests r
-      WHERE id = $1
-        AND NOT EXISTS (SELECT 1 FROM audit_outbox o WHERE o.action = $2 AND o.entity_id = r.id::text)
-        AND (SELECT count(*) FROM audit_outbox o WHERE o.action = $2 AND o.actor_id = r.requester_user_id::text
-                AND o.created_at > NOW() - INTERVAL '1 day') < $3`,
-    [requestId, ADDITION_FOR_ADMIN, dailyLimit],
+  const requester = (await client.query('SELECT requester_user_id AS id FROM genealogy_change_requests WHERE id = $1', [requestId])).rows[0];
+  if (!requester) return;
+  await tellOnce(client, audit, { action: ADDITION_FOR_ADMIN, entityType: 'CHANGE_REQUEST', entityId: requestId, actorId: requester.id },
+    () => additionReviewers(client, requestId), dailyLimit);
+}
+
+/** The same for a "this is me". */
+export async function tellClaimReviewers(
+  client: PoolClient, audit: AuditOutboxRepository, claimId: string, dailyLimit: number,
+): Promise<void> {
+  const claimant = (await client.query('SELECT claimant_user_id AS id FROM profile_claims WHERE id = $1', [claimId])).rows[0];
+  if (!claimant) return;
+  await tellOnce(client, audit, { action: CLAIM_FOR_ADMIN, entityType: 'PROFILE_CLAIM', entityId: claimId, actorId: claimant.id },
+    () => claimReviewers(client, claimId), dailyLimit);
+}
+
+async function tellOnce(
+  client: PoolClient, audit: AuditOutboxRepository,
+  notice: { action: string; entityType: string; entityId: string; actorId: string },
+  allowed: () => Promise<string[]>, dailyLimit: number,
+): Promise<void> {
+  const free = (await client.query(
+    `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM audit_outbox o WHERE o.action = $1 AND o.entity_id = $2)
+        AND (SELECT count(*) FROM audit_outbox o WHERE o.action = $1 AND o.actor_id = $3
+                AND o.created_at > NOW() - INTERVAL '1 day') < $4`,
+    [notice.action, notice.entityId, notice.actorId, dailyLimit],
   )).rows[0];
-  if (!request) return;
-  const reviewers = await additionReviewers(client, requestId);
+  if (!free) return;
+  const reviewers = await allowed();
   if (!reviewers.length) return;
   const recipients = (await client.query(
     `SELECT chosen.id FROM unnest($1::text[]) AS chosen(id)
       WHERE (SELECT count(*) FROM audit_outbox o WHERE o.action = $2 AND o.created_at > NOW() - INTERVAL '1 day'
                AND o.new_value->'recipientIds' ? chosen.id) < $3`,
-    [reviewers, ADDITION_FOR_ADMIN, dailyLimit],
+    [reviewers, notice.action, dailyLimit],
   )).rows.map((row: { id: string }) => row.id);
   if (!recipients.length) return;
-  await audit.recordAuditIntent(
-    {
-      action: ADDITION_FOR_ADMIN, entityType: 'CHANGE_REQUEST', entityId: requestId,
-      actorId: request.requester_user_id, actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: recipients },
-    },
-    client,
-  );
+  await audit.recordAuditIntent({ ...notice, actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: recipients } }, client);
 }

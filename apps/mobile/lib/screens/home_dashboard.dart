@@ -1006,6 +1006,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 onCalendar: widget.onCalendar,
                 onProfile: widget.onProfile,
                 onSignOut: widget.onSignOut,
+                onFind: widget.onFindFamily,
                 stamp: _checkingFamily,
                 now: widget.now),
           )));

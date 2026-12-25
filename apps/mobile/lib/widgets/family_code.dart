@@ -17,7 +17,14 @@ String? familyCodeIn(String text) {
 /// A place for the family code a relative sent. Draws nothing until the server says it takes family codes.
 class FamilyCodeBox extends StatefulWidget {
   const FamilyCodeBox(
-      {super.key, required this.api, required this.onRedeemed, this.onLink});
+      {super.key,
+      required this.api,
+      required this.onRedeemed,
+      this.onLink,
+      this.title});
+
+  /// Its own heading, given whether a link may be pasted too.
+  final String Function(bool links)? title;
 
   final GenealogyApiService api;
 
@@ -174,13 +181,14 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  copy(
-                      ne: _links
-                          ? 'आफन्तले तपाईंलाई लिङ्क वा कोड पठाउनुभएको छ?'
-                          : 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
-                      en: _links
-                          ? 'Did a relative send you a link or a code?'
-                          : 'Did a relative send you a code?'),
+                  widget.title?.call(_links) ??
+                      copy(
+                          ne: _links
+                              ? 'आफन्तले तपाईंलाई लिङ्क वा कोड पठाउनुभएको छ?'
+                              : 'आफन्तले तपाईंलाई कोड पठाउनुभएको छ?',
+                          en: _links
+                              ? 'Did a relative send you a link or a code?'
+                              : 'Did a relative send you a code?'),
                   style: theme.titleMedium,
                 ),
                 const SizedBox(height: 12),
@@ -239,9 +247,10 @@ class _FamilyCodeBoxState extends State<FamilyCodeBox> {
 /// nothing until the server says it takes family codes.
 class FamilyCodeButton extends StatefulWidget {
   const FamilyCodeButton(
-      {super.key, required this.api, required this.onRedeemed});
+      {super.key, required this.api, required this.onRedeemed, this.label});
 
   final GenealogyApiService api;
+  final String? label;
 
   /// Called after the sheet has closed.
   final VoidCallback onRedeemed;
@@ -295,9 +304,12 @@ class _FamilyCodeButtonState extends State<FamilyCodeButton> {
               OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: _ask,
           icon: const Icon(Icons.vpn_key_outlined),
-          label: Text(context.launchText(
-              ne: 'पारिवारिक कोडले जोड्नुहोस्',
-              en: 'Connect with a family code'))),
+          label: Text(
+              widget.label ??
+                  context.launchText(
+                      ne: 'पारिवारिक कोडले जोड्नुहोस्',
+                      en: 'Connect with a family code'),
+              textAlign: TextAlign.center)),
     );
   }
 }

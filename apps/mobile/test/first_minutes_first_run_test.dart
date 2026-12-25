@@ -212,13 +212,15 @@ void main() {
     expect(find.text('member@example.test'), findsOneWidget);
   });
 
-  testWidgets('a new relative sees the code, a parent and Skip only',
+  testWidgets('a new relative sees the question, Add me and Later only',
       (tester) async {
     await open(
         tester,
         FamilyStep(
             api: memberApi(linked: false), canAddChild: false, onDone: () {}));
-    expect(find.byKey(const Key('family-step-parent')), findsOneWidget);
+    expect(find.byKey(const Key('family-step-not-listed')), findsOneWidget);
+    expect(find.byKey(const Key('family-step-skip')), findsOneWidget);
+    expect(find.byKey(const Key('family-step-parent')), findsNothing);
     expect(find.byKey(const Key('family-step-child')), findsNothing);
   });
 

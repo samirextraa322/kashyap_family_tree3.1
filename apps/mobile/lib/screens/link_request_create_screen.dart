@@ -7,6 +7,7 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/relation_to_me.dart';
 import '../theme/app_theme.dart';
+import '../widgets/no_family_yet.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
@@ -72,10 +73,18 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
+  /// A newcomer who has used no family code finds no relatives yet.
+  bool _needsCode = false;
+
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    if (widget.ownPersonId == null && !widget.codeAccepted) {
+      needsFamilyCode(widget.api).then((needs) {
+        if (_current) setState(() => _needsCode = needs);
+      });
+    }
     widget.api.sessionChanges.addListener(_changed);
     if (widget.childFirst && widget.ownPersonId != null) {
       _relation = 'CHILD_OF_ME';
@@ -421,13 +430,26 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                 const Padding(
                     padding: EdgeInsets.all(16),
                     child: LoadingRows(count: 2)),
-              if (_searchMessage != null)
+              if (_searchMessage != null && !(_nobody && _needsCode))
                 Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                         liveRegion: true, child: Text(_searchMessage!))),
+              if (_nobody && _needsCode && !_codeAccepted && !_busy)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: NoFamilyYet(
+                        api: widget.api,
+                        onAddMe: _notListed,
+                        onCodeAccepted: () {
+                          setState(() {
+                            _codeAccepted = true;
+                            _needsCode = false;
+                          });
+                          _search();
+                        })),
               // Never a dead end: the family admin can place a newcomer.
-              if (_nobody && widget.ownPersonId == null && !_busy)
+              if (_nobody && !_needsCode && widget.ownPersonId == null && !_busy)
                 Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: OutlinedButton.icon(
@@ -440,6 +462,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
               // A member's other relatives may be in a tree not yet joined.
               if (!_codeAccepted &&
                   !_busy &&
+                  !(_nobody && _needsCode) &&
                   (_nobody || widget.ownPersonId != null))
                 FamilyCodeButton(
                     api: widget.api,

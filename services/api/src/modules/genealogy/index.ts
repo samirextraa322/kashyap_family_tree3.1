@@ -20,3 +20,4 @@ export type { CloseRelative } from './close-relatives';
 export { linkedAdultPersonId } from './linked-adult';
 export { nptDayWindow } from './family-suggestions.service';
 export { gotraConfirmedSql } from './gotra-confirmed';
+export { familyInviterPersonId } from './family-inviter';
