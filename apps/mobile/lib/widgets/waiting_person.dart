@@ -77,12 +77,19 @@ Future<WaitingChoice?> showWaitingPerson(
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _WaitingSheet(api: api, item: item, all: all),
+      builder: (_) =>
+          _WaitingSheet(page: context, api: api, item: item, all: all),
     );
 
 class _WaitingSheet extends StatefulWidget {
   const _WaitingSheet(
-      {required this.api, required this.item, required this.all});
+      {required this.page,
+      required this.api,
+      required this.item,
+      required this.all});
+
+  /// The page below: a chat opens from there, where a refusal can be read.
+  final BuildContext page;
 
   final GenealogyApiService api;
   final WaitingAddition item;
@@ -143,11 +150,13 @@ class _WaitingSheetState extends State<_WaitingSheet> {
   Future<void> _remind(CanConfirm person) async {
     final copy = context.launchText;
     final name = _asked.name(context);
+    final page = widget.page, api = widget.api, session = _session;
+    Navigator.pop(context);
     await openDirectChatWithPerson(
-      context: context,
-      api: widget.api,
+      context: page,
+      api: api,
       personId: person.personId,
-      isCurrent: () => _current,
+      isCurrent: () => page.mounted && api.pushSessionGeneration == session,
       initialDraft: copy(
           ne: 'नमस्ते! मैले हाम्रो वंशवृक्षमा $name थपेको छु। एपमा “पारिवारिक सम्बन्ध” खोलेर सही भए पुष्टि गरिदिनुहोस् है।',
           en: 'Namaste! I added $name to our family tree. Please open “Family connections” in the app and confirm if it is right.'),

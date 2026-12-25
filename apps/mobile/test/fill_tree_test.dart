@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/change_request_screen.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/my_change_requests_screen.dart';
@@ -55,6 +56,7 @@ class Server {
   List<Map<String, Object?>> requests = [];
   Map<String, String> answers = {};
   bool invites = true;
+  bool chat = true;
   String? personId = 'me';
   final posts = <(String, Object?)>[];
 
@@ -105,7 +107,10 @@ class Server {
           ]
         }, 201);
       }
-      return jsonResponse({'message': 'Not here'}, 404);
+      if (path.startsWith('/chat') && chat) {
+        return jsonResponse({'id': 'c1', 'type': 'DIRECT', 'isParticipant': true}, 201);
+      }
+      return jsonResponse({'message': 'Not here'}, chat ? 404 : 500);
     }
     if (path.endsWith('/tree')) {
       return jsonResponse({
@@ -122,7 +127,7 @@ class Server {
       '/genealogy/link-requests' =>
         jsonResponse({'incoming': [], 'outgoing': []}),
       '/capabilities' => jsonResponse({'relativeInvites': invites}),
-      '/profile/me' => jsonResponse({'personId': personId}),
+      '/profile/me' => jsonResponse({'id': 'me', 'personId': personId}),
       _ => jsonResponse({'message': 'Not here'}, 404),
     };
   }
@@ -221,9 +226,60 @@ void main() {
     await tapInTree(tester, 'tree-waiting-dad');
     await tester.tap(key('waiting-remind-p-hari'));
     await tester.pumpAndSettle();
-    final (path, body) = s.posts.single;
+    final (path, body) = s.posts.first;
     expect(path, startsWith('/chat'));
     expect('$body', contains('p-hari'));
+    // Nothing is sent: the line only stands ready.
+    expect(tester.widget<ChatConversationScreen>(find.byType(ChatConversationScreen)).initialDraft,
+        contains('I added Ram Test to our family tree'));
+    expect(s.posts.where((post) => post.$1.contains('message')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('a refused chat is said where it can be read', (tester) async {
+    final s = server(tester)
+      ..chat = false
+      ..mine = [waiting('dad', 'राम', 'Ram Test', on: 'me')];
+    await show(tester, tree(s));
+    await tapInTree(tester, 'tree-waiting-dad');
+    await tester.tap(key('waiting-remind-p-hari'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('waiting-explain')), findsNothing);
+    expect(find.text('Could not open the chat. Please try again.'), findsOneWidget);
+  });
+
+  testWidgets('from the tree, a relative is hung on a waiting person without asking about the app',
+      (tester) async {
+    final s = server(tester)..mine = [waiting('dad', 'राम', 'Ram Test', on: 'me')];
+    await show(tester, tree(s));
+    await tapInTree(tester, 'tree-waiting-dad');
+    await tester.tap(find.byKey(const Key('waiting-add-relative')));
+    await tester.pumpAndSettle();
+    await tester.tap(key('add-parent'));
+    await tester.pumpAndSettle();
+    final form = tester.widget<ChangeRequestScreen>(find.byType(ChangeRequestScreen));
+    expect((form.waitsForId, form.initialType, form.personName), ('dad', 'ADD_PARENT', 'Ram Test'));
+  });
+
+  testWidgets('a picture for others leaves out who is only waiting', (tester) async {
+    final s = server(tester)..mine = [waiting('dad', 'राम', 'Ram Test', on: 'me')];
+    await show(tester, tree(s));
+    await tester.tap(key('tree-menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('tree-share'));
+    var left = false;
+    for (var i = 0; i < 40 && !left; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      left = tester.any(key('tree-node-me')) && !tester.any(key('tree-waiting-dad'));
+    }
+    expect(left, isTrue);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpAndSettle();
+    expect(find.text('Family of Sita Test'), findsOneWidget);
+    expect(key('tree-waiting-dad'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('a person who does not fit beside somebody is counted there and opens from there',
