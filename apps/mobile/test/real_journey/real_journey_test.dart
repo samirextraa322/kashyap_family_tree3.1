@@ -19,6 +19,8 @@ void main() {
   // Set up before any screen test binds its own HTTP stand-in.
   test('a whole family, with the app\'s own client', () async {
     HttpOverrides.global = null;
+    // Other files may have signed in from this same address already.
+    await control('/limits-over');
     await accountSteps();
     await treeSteps();
     await viewSteps();

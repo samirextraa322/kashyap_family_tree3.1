@@ -3,6 +3,7 @@
 # with a made-up family. Usage: scripts/real-journey.sh [--no-build] [extra flutter test args]
 # Run it directly (not through kft-heavy.sh): it queues its heavy steps itself.
 # Needs the local PostgreSQL and Redis under ~/.cache (see ~/.cache/kft-pg/dbtest.sh).
+# One file only: RJ_TESTS=test/real_journey/join_together_test.dart scripts/real-journey.sh --no-build
 # Output: the request log with times and query counts in $RJ_OUT (default: a new temp folder).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,6 +17,17 @@ if [ "$BUILD" = 1 ]; then
     (cd "$ROOT/packages/$package" && "$HEAVY" ../../services/api/node_modules/.bin/tsc) || exit 1
   done
   (cd "$ROOT/services/api" && rm -rf dist tsconfig.build.tsbuildinfo && "$HEAVY" ./node_modules/.bin/nest build) || exit 1
+fi
+
+# Each file starts from an empty database, so one file's family news or events
+# cannot crowd another's Home.
+if [ -z "${RJ_TESTS:-}" ]; then
+  ALL=0; OUT="${RJ_OUT:-$(mktemp -d)}"
+  for file in "$ROOT"/apps/mobile/test/real_journey/*_test.dart; do
+    name="$(basename "$file")"
+    RJ_TESTS="test/real_journey/$name" RJ_OUT="$OUT/${name%_test.dart}" "$0" --no-build "$@" || ALL=1
+  done
+  exit $ALL
 fi
 
 # PostgreSQL and Redis are shared with the database tests, so they are left running.
@@ -51,7 +63,8 @@ echo "API on port $PORT, logs in $RJ_OUT"
 (cd "$ROOT/apps/mobile" && "$HEAVY" "$FLUTTER" test --no-pub --suppress-analytics --concurrency=1 \
   --dart-define=REAL_JOURNEY_API="http://127.0.0.1:$PORT" \
   --dart-define=REAL_JOURNEY_CONTROL="http://127.0.0.1:$RJ_CONTROL_PORT" \
-  "$@" test/real_journey/)
+  --dart-define=ENABLE_EMAIL_PILOT=true \
+  "$@" "$RJ_TESTS")
 STATUS=$?
 
 node - "$RJ_OUT/requests.jsonl" <<'JS'
