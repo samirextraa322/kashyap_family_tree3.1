@@ -357,6 +357,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('home-join-declined')), findsNothing);
     });
+
+    testWidgets('an invitation that ran out while waiting is told once, like a no', (tester) async {
+      final server = Server()..progress = {'status': 'EXPIRED'};
+      await show(tester, home(server));
+      expect(find.byKey(const Key('home-join-declined')), findsNothing);
+      expect(find.byKey(const Key('home-join-expired')), findsOneWidget);
+      expect(find.textContaining('did not answer in time'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home-join-expired')), findsNothing);
+    });
+
+    testWidgets('while waiting, "Tell Hari" hands over a ready line without the link', (tester) async {
+      final sent = outgoing(tester);
+      final server = Server();
+      await show(tester, JoinInvitationScreen(api: server.api, token: token));
+      expect(find.byKey(const Key('join-tell')), findsNothing);
+      await press(tester, 'join-yes');
+      expect(find.text('Tell Hari Fictional'), findsOneWidget);
+      await press(tester, 'join-tell');
+      expect('$sent', contains('confirm that it is me'));
+      expect('$sent', isNot(contains(token)));
+    });
   });
 
   group('inviting', () {

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import type { AuthenticatedUser } from '../auth';
 
 /**
@@ -115,10 +116,11 @@ export class PersonRemovalService {
                 occupation = NULL, education = NULL, biography = NULL, avatar_asset_id = NULL,
                 privacy_redacted_at = now(), version = version + 1, updated_by = $2, updated_at = now()
           WHERE id = $1`, [personId, actor.id]);
-      const open = await client.query(
+      const open = await client.query<{ id: string }>(
         `UPDATE genealogy_change_requests SET status = 'REJECTED', review_notes = 'Closed after a privacy removal',
                 reviewed_by = $2, reviewed_at = now(), updated_at = now()
-          WHERE target_person_id = $1 AND status NOT IN ${CLOSED_CHANGE_REQUEST}`, [personId, actor.id]);
+          WHERE target_person_id = $1 AND status NOT IN ${CLOSED_CHANGE_REQUEST} RETURNING id`, [personId, actor.id]);
+      await closeAdditionsWaitingFor(client, this.audit, open.rows.map((row) => row.id), 'FIRST_REFUSED', actor.id);
       await client.query(
         `UPDATE genealogy_change_requests SET proposed_changes = '{}'::jsonb, current_snapshot = NULL,
                 reason = '[redacted for privacy]', personal_data_redacted_at = now()

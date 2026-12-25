@@ -11,12 +11,12 @@ const otherFace = 66.0;
 class TreeLink {
   /// Parent above, child below. [row] is the couple row of the parent.
   const TreeLink.branch(this.from, this.to,
-      {required GlobalKey this.row, this.own = false})
+      {required GlobalKey this.row, this.own = false, this.waiting = false})
       : fromFace = 0,
         toFace = 0;
 
   const TreeLink.spouse(this.from, this.to,
-      {required this.fromFace, required this.toFace})
+      {required this.fromFace, required this.toFace, this.waiting = false})
       : row = null,
         own = false;
 
@@ -26,6 +26,9 @@ class TreeLink {
 
   /// On the focus person's own line: drawn in gold.
   final bool own;
+
+  /// To somebody who is not in the tree yet: drawn in dots.
+  final bool waiting;
 }
 
 /// Draws the lines behind the faces, from where the people were laid out.
@@ -73,19 +76,39 @@ class TreeLinesPainter extends CustomPainter {
         final a = from.top + link.fromFace / 2;
         final b = to.top + link.toFace / 2;
         final y = a < b ? a : b;
-        canvas.drawLine(
-            Offset(from.center.dx, y), Offset(to.center.dx, y), other);
+        final start = Offset(from.center.dx, y), end = Offset(to.center.dx, y);
+        if (link.waiting) {
+          _dots(
+              canvas,
+              Path()
+                ..moveTo(start.dx, start.dy)
+                ..lineTo(end.dx, end.dy),
+              other);
+        } else {
+          canvas.drawLine(start, end, other);
+        }
         continue;
       }
       final turn = rectOf(link.row!)?.bottom ?? from.bottom;
       final middle = (turn + to.top) / 2;
-      canvas.drawPath(
-          Path()
-            ..moveTo(from.center.dx, from.bottom)
-            ..lineTo(from.center.dx, turn)
-            ..cubicTo(from.center.dx, middle, to.center.dx, middle,
-                to.center.dx, to.top),
-          link.own ? own : other);
+      final path = Path()
+        ..moveTo(from.center.dx, from.bottom)
+        ..lineTo(from.center.dx, turn)
+        ..cubicTo(from.center.dx, middle, to.center.dx, middle, to.center.dx,
+            to.top);
+      if (link.waiting) {
+        _dots(canvas, path, other);
+      } else {
+        canvas.drawPath(path, link.own ? own : other);
+      }
+    }
+  }
+
+  static void _dots(Canvas canvas, Path path, Paint paint) {
+    for (final part in path.computeMetrics()) {
+      for (var at = 0.0; at < part.length; at += 8) {
+        canvas.drawPath(part.extractPath(at, at + 2.5), paint);
+      }
     }
   }
 

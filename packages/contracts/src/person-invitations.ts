@@ -49,7 +49,8 @@ export interface RelativeInvitationPreviewDto {
   person: PersonNamesDto;
   inviter: PersonNamesDto & { photo: string | null };
 }
-export type RelativeInvitationProgress = 'WAITING' | 'JOINED' | 'DECLINED' | 'CLOSED';
+/** EXPIRED: it ran out while the inviter had not answered. CLOSED: ended in any other way. */
+export type RelativeInvitationProgress = 'WAITING' | 'JOINED' | 'DECLINED' | 'EXPIRED' | 'CLOSED';
 export interface RelativeInvitationProgressDto {
   status: RelativeInvitationProgress;
   /** Only while waiting or joined. */

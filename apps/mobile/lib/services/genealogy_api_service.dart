@@ -1151,6 +1151,7 @@ class GenealogyApiService {
   // Milestone 4: Genealogy Change Requests
   Future<Map<String, dynamic>> submitChangeRequest({
     required String targetPersonId,
+    String? waitsForRequestId,
     required String type,
     required Map<String, dynamic> proposedChanges,
     required String reason,
@@ -1158,7 +1159,10 @@ class GenealogyApiService {
   }) async {
     final uri = Uri.parse('$baseUrl/change-requests');
     final body = json.encode({
-      'targetPersonId': targetPersonId,
+      if (waitsForRequestId == null)
+        'targetPersonId': targetPersonId
+      else
+        'waitsForRequestId': waitsForRequestId,
       'type': type,
       'proposedChanges': proposedChanges,
       'reason': reason,

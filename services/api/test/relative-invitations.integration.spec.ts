@@ -121,6 +121,18 @@ describe('INVITE-LINK: a relative invites, a link asks, only the inviter lets in
     expect(audit).not.toContain(token); expect(audit).not.toContain(sita.email);
   });
 
+  it('tells the one who waits that the invitation ran out, and names nobody', async () => {
+    const { hari, sitaPerson } = await family();
+    const issued = await service.issue(hari, { personId: sitaPerson });
+    const sita = await account({ name: 'Sita Newcomer' });
+    await service.answer(sita, { token: tokenOf(issued), isMe: true });
+    await db.query("UPDATE relative_invitations SET created_at=NOW()-INTERVAL '15 days',expires_at=NOW()-INTERVAL '1 second' WHERE id=$1", [issued.id]);
+    expect(await service.progressOf(sita)).toEqual({ status: 'EXPIRED' });
+    // Taken back by the inviter is not the same thing.
+    await db.query("UPDATE relative_invitations SET status='CANCELLED',decided_at=NOW() WHERE id=$1", [issued.id]);
+    expect(await service.progressOf(sita)).toEqual({ status: 'CLOSED' });
+  });
+
   it('a forwarded link never lets a stranger in: the inviter says no and the stranger has seen two names only', async () => {
     const { hari, sitaPerson } = await family();
     const issued = await service.issue(hari, { personId: sitaPerson });

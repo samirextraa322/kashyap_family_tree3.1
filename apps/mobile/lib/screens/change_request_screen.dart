@@ -12,10 +12,12 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 
 import '../services/genealogy_api_service.dart';
+import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../models/person.dart';
 import '../widgets/family_choice.dart';
 import '../widgets/family_date_picker.dart';
+import '../widgets/waiting_person.dart';
 import 'my_change_requests_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/app_icon.dart';
@@ -35,7 +37,12 @@ class ChangeRequestScreen extends StatefulWidget {
     this.initialType = 'EDIT_PERSON',
     this.existingRelative = false,
     this.recordedBirth,
+    this.waitsForId,
   });
+
+  /// Adds to one of the member's own additions that is still waiting, instead
+  /// of to [personId].
+  final String? waitsForId;
 
   /// Set when the member came only to change their birth date: the recorded
   /// one, so nothing else is asked.
@@ -182,6 +189,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   String? _editGender;
   String _editCalendar = 'BS';
   String? _sentRoute;
+  String? _sentId;
   bool _sentSimilar = false;
   bool _sentNeedsBirthDate = false;
 
@@ -236,6 +244,21 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   bool _submitting = false;
   String? _message;
   bool _isSuccess = false;
+
+  /// Whom the next person is added to. It moves on to somebody just added, so
+  /// several can be added in one sitting.
+  late String? _waitsFor = widget.waitsForId;
+  late String _ontoName = widget.personName;
+
+  /// Everything this member has waiting, read again after each addition.
+  WaitingAdditions _waiting = WaitingAdditions.none;
+  WaitingAddition? _added;
+  bool _addedNew = false;
+
+  /// Parents the tree already shows for the person this page is about. Two
+  /// until it is known, so a third is never offered.
+  int _parents = 2;
+  String _addedName = '';
 
   @override
   void dispose() {
@@ -312,6 +335,21 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                 : const Duration(milliseconds: 200),
             curve: Curves.easeOut);
       });
+
+  /// Who has to confirm the one just added. The page says so without it too.
+  Future<void> _loadAdded(Object? id) async {
+    try {
+      final waiting = await _api.myWaitingAdditions();
+      if (!_current || !_isSuccess) return;
+      setState(() {
+        _waiting = waiting;
+        _added = waiting.byId('$id');
+      });
+      if (_changeType != 'ADD_PARENT' || _waitsFor != null) return;
+      final person = await _api.getPerson(widget.personId);
+      if (_current) setState(() => _parents = person.parents.length);
+    } catch (_) {}
+  }
 
   Future<void> _submitChangeRequest() async {
     if (!_current || _submitting || _isSuccess || _uploadingEvidence) {
@@ -460,6 +498,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
       final sent = await widget.apiService.submitChangeRequest(
         targetPersonId: widget.personId,
+        waitsForRequestId: _waitsFor,
         type: _changeType,
         proposedChanges: proposedChanges,
         reason: reason.isEmpty
@@ -473,14 +512,22 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           widget.apiService.pushSessionGeneration != _session) {
         return;
       }
+      final nepali = proposedChanges['primaryNameNepali'] as String? ?? '';
+      final english = proposedChanges['primaryNameEnglish'] as String? ?? '';
       setState(() {
         _isSuccess = true;
+        _added = null;
+        _addedNew = _changeType.startsWith('ADD_') && sent['id'] is String &&
+            (nepali.isNotEmpty || english.isNotEmpty);
+        _addedName = context.usesNepali || english.isEmpty ? nepali : english;
+        _sentId = sent['id'] is String ? sent['id'] as String : null;
         _sentRoute = sent['confirmation'] as String?;
         _sentSimilar = sent['similarPersonExists'] == true;
         _sentNeedsBirthDate =
             sent['confirmationReason'] == 'REQUESTER_BIRTH_DATE_MISSING';
         _message = null;
       });
+      if (_addedNew) await _loadAdded(sent['id']);
     } catch (e) {
       if (!mounted ||
           _expired ||
@@ -816,7 +863,162 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _isSuccess = false;
       });
 
+  /// Clears the form and goes on with [type]: for the one just added, or for
+  /// the same person as before.
+  void _addNext(String type, {required bool toAdded}) {
+    final id = _sentId;
+    if (!_current || toAdded && id == null) return;
+    if (toAdded) {
+      _waitsFor = id;
+      _ontoName = _addedName;
+    }
+    _changeType = type;
+    _addAnother();
+  }
+
+  /// "Added. Waiting for Hari. Add another?"
+  Widget _addedPage(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final added = _added;
+    final name = _addedName;
+    final own = _waitsFor == null && _ontoName.isEmpty;
+    // Two birth parents at most, counting those still waiting.
+    final parents = _changeType != 'ADD_PARENT'
+        ? 2
+        : (_waitsFor == null ? _parents : 0) +
+            (_waitsFor == null
+                    ? _waiting.on(widget.personId)
+                    : _waiting.onWaiting(_waitsFor!))
+                .where((item) => item.type == 'ADD_PARENT')
+                .length;
+    Widget next(String key, IconData icon, String label, VoidCallback onTap) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: OutlinedButton.icon(
+            key: ValueKey(key),
+            style: OutlinedButton.styleFrom(
+                alignment: AlignmentDirectional.centerStart,
+                minimumSize: const Size.fromHeight(52)),
+            onPressed: onTap,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
+        );
+    return ListView(
+      padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 32, 24, 24)),
+      children: [
+        Center(child: WaitingFace(name: name, size: 88)),
+        const SizedBox(height: 16),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+              copy(ne: '$nameलाई थपियो', en: '$name is added'),
+              textAlign: TextAlign.center,
+              style: theme.headlineSmall),
+        ),
+        const SizedBox(height: 8),
+        if (added != null || _sentRoute != null)
+          Text(
+            added != null
+                ? waitingLine(context, added, _waiting)
+                : _sentRoute == 'FIRST'
+                    ? copy(ne: '$_ontoName थपिएपछि', en: 'After $_ontoName is added')
+                    : _sentRoute == 'RELATIVE'
+                        ? copy(ne: 'नातेदारको पुष्टि बाँकी', en: 'Waiting for a relative')
+                        : copy(
+                            ne: 'परिवारको व्यवस्थापकले हेर्न बाँकी',
+                            en: 'Waiting for a family admin'),
+            key: const ValueKey('added-waiting-for'),
+            textAlign: TextAlign.center,
+            style: theme.titleMedium,
+          ),
+        const SizedBox(height: 8),
+        Text(
+          _sentNeedsBirthDate
+              ? copy(
+                  ne: 'आफ्नो जन्म मिति थप्नुहोस्, अनि तपाईंका नातेदारले नै यो पुष्टि गर्न सक्छन्।',
+                  en: 'Add your birth date, and your relatives can confirm it themselves.')
+              : _sentSimilar
+                  ? copy(
+                      ne: 'यस्तै नामको व्यक्ति वंशवृक्षमा पहिल्यै हुनुहुन्छ। त्यसैले यो व्यवस्थापकले जाँच्नेछन्।',
+                      en: 'A similar person is already in the tree, so an admin will check this first.')
+                  : copy(
+                      ne: 'त्यतिन्जेल तपाईंको वंशवृक्षमा थोप्ले घेराभित्र देखिन्छ। अरूले देख्दैनन्।',
+                      en: 'Until then they show in your tree in a dotted ring. Nobody else sees them.'),
+          textAlign: TextAlign.center,
+          style: theme.bodyLarge,
+        ),
+        const SizedBox(height: 24),
+        if (_sentNeedsBirthDate) ...[
+          FilledButton(
+            key: const ValueKey('proposal-add-birth-date'),
+            onPressed: _openBirthDate,
+            child: Text(copy(ne: 'जन्म मिति थप्नुहोस्', en: 'Add my birth date'),
+                textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 20),
+        ],
+        Text(copy(ne: 'अर्को थप्ने?', en: 'Add another?'),
+            style: theme.titleLarge),
+        const SizedBox(height: 12),
+        if (parents < 2)
+          next(
+              'next-other-parent',
+              Icons.north,
+              own
+                  ? copy(ne: 'मेरो अर्को अभिभावक', en: 'My other parent')
+                  : copy(
+                      ne: '$_ontoNameको अर्को अभिभावक',
+                      en: 'The other parent of $_ontoName'),
+              () => _addNext('ADD_PARENT', toAdded: false)),
+        next(
+            'next-parent',
+            Icons.north,
+            copy(ne: '$nameको अभिभावक', en: 'Parent of $name'),
+            () => _addNext('ADD_PARENT', toAdded: true)),
+        next(
+            'next-spouse',
+            Icons.favorite_border,
+            copy(ne: '$nameको जीवनसाथी', en: 'Spouse of $name'),
+            () => _addNext('ADD_SPOUSE', toAdded: true)),
+        next(
+            'next-child',
+            Icons.south,
+            copy(ne: '$nameको सन्तान', en: 'Child of $name'),
+            () => _addNext('ADD_CHILD', toAdded: true)),
+        if (_changeType == 'ADD_CHILD')
+          next(
+              'proposal-add-another',
+              Icons.south,
+              own
+                  ? copy(ne: 'मेरो अर्को सन्तान', en: 'Another child of mine')
+                  : copy(
+                      ne: '$_ontoNameको अर्को सन्तान',
+                      en: 'Another child of $_ontoName'),
+              () => _addNext('ADD_CHILD', toAdded: false)),
+        const SizedBox(height: 6),
+        FilledButton(
+          key: const ValueKey('proposal-done'),
+          onPressed: () => Navigator.maybePop(context),
+          child: Text(copy(ne: 'सकियो', en: 'Done')),
+        ),
+        TextButton(
+          onPressed: _openRequests,
+          child: Text(
+              copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests')),
+        ),
+      ],
+    );
+  }
+
+  void _openBirthDate() => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => MyBirthDateScreen(api: widget.apiService)));
+
   Widget _sent(BuildContext context) {
+    if (_addedNew) return _addedPage(context);
     final copy = context.launchText;
     final theme = Theme.of(context).textTheme;
     return ListView(
@@ -854,10 +1056,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (_sentNeedsBirthDate) ...[
           FilledButton(
             key: const ValueKey('proposal-add-birth-date'),
-            onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                    builder: (_) => MyBirthDateScreen(api: widget.apiService))),
+            onPressed: _openBirthDate,
             child: Text(copy(ne: 'जन्म मिति थप्नुहोस्', en: 'Add my birth date'),
                 textAlign: TextAlign.center),
           ),
@@ -945,13 +1144,23 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                     children: [
                       Text(
                         // No name means the member is adding to their own line.
-                        widget.personName.isEmpty
+                        _ontoName.isEmpty
                             ? copy(ne: 'तपाईंको परिवार', en: 'Your family')
                             : copy(
-                                ne: '${widget.personName}का लागि',
-                                en: 'For ${widget.personName}'),
+                                ne: '$_ontoNameका लागि',
+                                en: 'For $_ontoName'),
                         style: theme.headlineSmall,
                       ),
+                      if (_waitsFor != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                              copy(
+                                  ne: '$_ontoName थपिएपछि मात्र यो व्यक्तिको बारेमा सोधिन्छ।',
+                                  en: 'This person is asked about after $_ontoName is added.'),
+                              key: const ValueKey('proposal-waits-for'),
+                              style: theme.bodyMedium),
+                        ),
                       const SizedBox(height: 14),
                       if (widget.recordedBirth case final birth?)
                         ..._birthOnly(context, enabled, birth)
@@ -968,10 +1177,12 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                               copy(ne: 'अभिभावक थप्ने', en: 'Add parent'),
                           'ADD_SPOUSE':
                               copy(ne: 'जीवनसाथी थप्ने', en: 'Add spouse'),
-                          'EDIT_PERSON':
-                              copy(ne: 'विवरण सच्याउने', en: 'Fix details'),
-                          'RECORD_DEATH':
-                              copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
+                          if (_waitsFor == null) ...{
+                            'EDIT_PERSON':
+                                copy(ne: 'विवरण सच्याउने', en: 'Fix details'),
+                            'RECORD_DEATH':
+                                copy(ne: 'मृत्यु विवरण', en: 'Record a passing'),
+                          },
                         },
                         value: _changeType,
                         onChanged: enabled
@@ -1036,6 +1247,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                             keyboard: TextInputType.number),
                       ],
                       if (!kIsWeb &&
+                          _waitsFor == null &&
                           (defaultTargetPlatform == TargetPlatform.android ||
                               defaultTargetPlatform == TargetPlatform.iOS))
                         ExpansionTile(
@@ -1283,7 +1495,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-      FamilyChoice<bool>(
+      // Only somebody new can be added to a person who is still waiting.
+      if (_waitsFor == null)
+        FamilyChoice<bool>(
         key: ValueKey('$_relativeKey-person-mode'),
         label: copy(
             ne: 'उहाँ वंशवृक्षमा हुनुहुन्छ?',

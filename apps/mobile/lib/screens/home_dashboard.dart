@@ -832,6 +832,10 @@ class _HomeDashboardState extends State<HomeDashboard>
                     _feed.promptDue('join:declined')
                 ? () => _feed.dismissTreeGap('join:declined')
                 : null,
+            onExpiredSeen: _join?.status == 'EXPIRED' &&
+                    _feed.promptDue('join:expired')
+                ? () => _feed.dismissTreeGap('join:expired')
+                : null,
             onRefresh: _checkingFamily ? null : _refreshDashboard,
           )));
     } else {

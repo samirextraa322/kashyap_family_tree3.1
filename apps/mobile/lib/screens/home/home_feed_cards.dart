@@ -1065,6 +1065,7 @@ class HomeUnlinkedSection extends StatelessWidget {
     this.waitingFor,
     this.onStopWaiting,
     this.onDeclinedSeen,
+    this.onExpiredSeen,
   });
 
   /// The relative who was asked whether an opened invitation is right.
@@ -1073,6 +1074,9 @@ class HomeUnlinkedSection extends StatelessWidget {
 
   /// Set when that relative said no and the member has not closed the note.
   final VoidCallback? onDeclinedSeen;
+
+  /// Set when they did not answer before the invitation ran out.
+  final VoidCallback? onExpiredSeen;
 
   /// Set while a request to a relative is waiting for their answer.
   final VoidCallback? onViewSentRequest;
@@ -1154,9 +1158,11 @@ class HomeUnlinkedSection extends StatelessWidget {
       key: const ValueKey('home-unlinked-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (onDeclinedSeen != null)
+        if (onDeclinedSeen ?? onExpiredSeen case final seen?)
           Card(
-            key: const Key('home-join-declined'),
+            key: Key(onDeclinedSeen != null
+                ? 'home-join-declined'
+                : 'home-join-expired'),
             margin: const EdgeInsets.only(bottom: 12),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
@@ -1164,12 +1170,16 @@ class HomeUnlinkedSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                      copy(
+                      onDeclinedSeen == null
+                          ? copy(
+                              ne: 'आफन्तले समयमै जवाफ दिनुभएन, त्यसैले निम्तोको म्याद सकियो। उहाँलाई फोन गरेर नयाँ निम्तो माग्नुहोस्।',
+                              en: 'Your relative did not answer in time, so the invitation ran out. Call them and ask for a new one.')
+                          : copy(
                           ne: 'निम्तोबाट जोडिन मिलेन। यो गल्ती जस्तो लागे आफन्तलाई फोन गर्नुहोस् र नयाँ निम्तो माग्नुहोस्।',
                           en: 'The invitation could not be confirmed. If that seems wrong, call your relative and ask for a new one.'),
                       style: theme.textTheme.bodyLarge),
                   TextButton(
-                      onPressed: onDeclinedSeen,
+                      onPressed: seen,
                       child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
                 ],
               ),

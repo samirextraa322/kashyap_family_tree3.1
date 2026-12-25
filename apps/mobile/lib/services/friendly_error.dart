@@ -19,6 +19,18 @@ String friendlyError(Object error, {required bool nepali}) {
         'You already asked to add this person. It is waiting to be confirmed.');
   }
   if (error is ApiRequestException &&
+      error.errorCode == 'WAITING_PERSON_ADDED') {
+    return say(
+        'उहाँ वंशवृक्षमा थपिइसक्नुभयो। वंशवृक्ष फेरि खोलेर त्यहीँबाट थप्नुहोस्।',
+        'They are in the family tree now. Open the tree again and add from there.');
+  }
+  if (error is ApiRequestException &&
+      error.errorCode == 'WAITING_PERSON_CLOSED') {
+    return say(
+        'जसमा थप्दै हुनुहुन्थ्यो, उहाँ अब पर्खाइमा हुनुहुन्न। वंशवृक्ष फेरि खोल्नुहोस्।',
+        'The person you are adding to is not waiting any more. Open the tree again.');
+  }
+  if (error is ApiRequestException &&
       error.errorCode == 'TOO_MANY_OPEN_ADDITIONS') {
     return say(
         'धेरै अनुरोध पुष्टि हुन बाँकी छन्। केही पुष्टि भएपछि फेरि थप्नुहोस्।',

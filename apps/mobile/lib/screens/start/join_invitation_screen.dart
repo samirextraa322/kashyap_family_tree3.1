@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../services/friendly_error.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/relative_invitations.dart';
+import '../access_invite_screen.dart' show inviteShareChannel;
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/arch_frame.dart';
@@ -93,6 +95,31 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
       }
     } finally {
       if (_current) setState(() => _busy = false);
+    }
+  }
+
+  String? _told;
+
+  /// Hands a ready line to WhatsApp or whatever the newcomer chooses. It
+  /// carries no link and no code.
+  Future<void> _tell() async {
+    final copy = context.launchText;
+    final inviter = _preview?.inviter(context.usesNepali) ?? '';
+    final text = copy(
+        ne: 'नमस्ते! मैले हाम्रो परिवारको एपको निम्तो खोलें। एप खोलेर यो म नै हुँ भनी पुष्टि गरिदिनुहोस् है।',
+        en: 'Namaste! I opened your invitation to our family app. Please open the app and confirm that it is me.');
+    final copied = copy(
+        ne: 'सन्देश कपी भयो। $inviterलाई टाँसेर पठाउनुहोस्।',
+        en: 'Message copied. Paste it and send it to $inviter.');
+    try {
+      await inviteShareChannel.invokeMethod<Object?>('shareText', {
+        'text': text,
+        'chooserTitle':
+            copy(ne: '$inviterलाई भन्नुहोस्', en: 'Tell $inviter'),
+      });
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (_current) setState(() => _told = copied);
     }
   }
 
@@ -233,11 +260,29 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
         const SizedBox(height: 8),
         TextButton(
             onPressed: _leave, child: Text(copy(ne: 'पछि', en: 'Later'))),
-      ] else
+      ] else ...[
+        if (_step == _Step.waiting) ...[
+          if (_told case final told?)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Semantics(
+                    liveRegion: true,
+                    child: Text(told, textAlign: TextAlign.center))),
+          OutlinedButton.icon(
+              key: const Key('join-tell'),
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56)),
+              onPressed: _tell,
+              icon: const Icon(Icons.share_outlined),
+              label: Text(
+                  copy(ne: '$inviterलाई भन्नुहोस्', en: 'Tell $inviter'))),
+          const SizedBox(height: 12),
+        ],
         FilledButton(
             key: const Key('join-continue'),
             onPressed: _leave,
             child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
+      ],
     ];
   }
 

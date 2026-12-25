@@ -5,10 +5,12 @@ import { Gender } from '@kashyap/contracts';
 import { BS_CALENDAR_YEARS, getCurrentBsDate } from '@kashyap/localization';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { closeAdditionsWaitingFor } from '../../database/repositories/waiting-additions';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { accountBirthRange, DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts } from '../genealogy';
 import { selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { applyAddition, finalizeApproval, type AdditionChanges } from './apply-addition';
+import { personSnapshot } from './person-snapshot';
 import type { ChangeRequestRecord } from './change-requests.service';
 
 /**
@@ -53,7 +55,7 @@ export const BIRTH_DATE_MISSING = 'REQUESTER_BIRTH_DATE_MISSING';
 const recordedDay = (row: MemberRow): string | null =>
   row.birth_date_ad_text ?? selfReportedAdBirthDate({ calendar: 'BS', value: row.birth_date_bs });
 
-interface Proposal {
+export interface Proposal {
   id: string;
   type: string;
   requesterUserId: string;
@@ -102,7 +104,7 @@ export class FamilyAddService {
     const open = await client.query(
       `SELECT count(*)::int AS n FROM genealogy_change_requests
         WHERE requester_user_id = $1 AND request_type LIKE 'ADD%'
-          AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')`,
+          AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED', 'ON_HOLD')`,
       [requesterUserId],
     );
     if (open.rows[0].n >= OPEN_ADDITION_LIMIT) {
@@ -116,15 +118,17 @@ export class FamilyAddService {
   /** The same person asked for twice would be added twice. Runs under the lock taken by assertUnderLimit. */
   async assertNotWaiting(
     client: PoolClient, requesterUserId: string, type: string, targetPersonId: string | undefined, changes: Record<string, unknown>,
+    waitsForId?: string,
   ): Promise<void> {
     const name = (key: string) => String(changes[key] ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
     const wanted = [name('primaryNameNepali'), name('primaryNameEnglish')];
     if (!wanted.some(Boolean)) return;
     const waiting = await client.query(
       `SELECT proposed_changes FROM genealogy_change_requests
-        WHERE requester_user_id = $1 AND request_type = $2 AND target_person_id = $3
-          AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED')`,
-      [requesterUserId, type, targetPersonId],
+        WHERE requester_user_id = $1 AND request_type = $2
+          AND ((target_person_id = $3 AND status IN ('PENDING', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'ESCALATED'))
+            OR (waits_for_id = $4 AND status = 'ON_HOLD'))`,
+      [requesterUserId, type, targetPersonId ?? null, waitsForId ?? null],
     );
     const same = waiting.rows.some(({ proposed_changes: old }) =>
       ['primaryNameNepali', 'primaryNameEnglish'].every((key, index) =>
@@ -285,6 +289,61 @@ export class FamilyAddService {
     });
   }
 
+  /**
+   * A person just added is in the tree: what the same member hung on them now takes the ordinary way, as if it
+   * were asked at this moment. Runs in the transaction that added them, with the lineage lock held.
+   */
+  async releaseWaiting(client: PoolClient, first: ChangeRequestRecord, personId: string | null, actorId: string): Promise<void> {
+    const held = (await client.query<ChangeRequestRecord>(
+      "SELECT * FROM genealogy_change_requests WHERE waits_for_id = $1 AND status = 'ON_HOLD' ORDER BY created_at, id FOR UPDATE",
+      [first.id],
+    )).rows;
+    if (!held.length) return;
+    const requester = (await client.query(
+      `SELECT 1 FROM user_accounts WHERE id = $1 AND person_id IS NOT NULL
+          AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL`,
+      [first.requester_user_id],
+    )).rowCount;
+    const person = personId
+      ? (await client.query('SELECT * FROM persons WHERE id = $1 AND is_archived = FALSE', [personId])).rows[0]
+      : undefined;
+    if (!requester || !person || !(await this.links.canSeePerson(client, first.requester_user_id, person.id))) {
+      await closeAdditionsWaitingFor(client, this.audit, [first.id], 'NOT_POSSIBLE', actorId);
+      return;
+    }
+    const snapshot = JSON.stringify(await personSnapshot(client, person));
+    for (const { id } of held) {
+      const row = (await client.query<ChangeRequestRecord>(
+        `UPDATE genealogy_change_requests
+            SET status = 'PENDING', target_person_id = $2, base_version = $3, current_snapshot = $4,
+                version = version + 1, updated_at = NOW()
+          WHERE id = $1 RETURNING *`,
+        [id, person.id, person.version, snapshot],
+      )).rows[0];
+      await client.query(
+        `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
+         VALUES ('CHANGE_REQUEST', $1, 'ON_HOLD', 'PENDING', $2, 'The person it waited for was added')`,
+        [id, actorId],
+      );
+      await this.route(client, toProposal(row));
+    }
+  }
+
+  /** Who could confirm this now, for the member who asked: never somebody that member may not see. */
+  async visibleConfirmers(client: PoolClient, proposal: Proposal, limit: number) {
+    const accounts = await this.confirmers(client, proposal, NOTICE_LIMIT);
+    if (!accounts.length) return [];
+    const people = (await client.query<{ person_id: string }>(
+      `SELECT person_id FROM user_accounts WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)`, [accounts],
+    )).rows.map((row) => row.person_id);
+    const seen = await this.links.visiblePeople(client, proposal.requesterUserId, people);
+    const found = [];
+    for (const personId of people.filter((id) => seen.has(id)).slice(0, limit)) {
+      found.push({ personId, name: await this.names(client, personId) });
+    }
+    return found;
+  }
+
   /** Only what the viewer may confirm now, and only what they need to recognise it. */
   async toConfirm(userId: string) {
     return this.db.transaction(async (client) => {
@@ -302,14 +361,19 @@ export class FamilyAddService {
         [viewer.personId, userId],
       )).rows;
       const items = [];
+      // One number for each person asking, so the list can be shown together without saying who they are.
+      const groups = new Map<string, number>();
       for (const row of rows) {
         const proposal = toProposal(row);
         if (!(await this.mayConfirm(client, viewer, proposal))) continue;
         const requester = await this.adultMember(client, proposal.requesterUserId);
         if (!requester) continue;
         const changes = proposal.changes;
+        const group = groups.get(proposal.requesterUserId) ?? groups.size + 1;
+        groups.set(proposal.requesterUserId, group);
         items.push({
           id: proposal.id,
+          group,
           type: proposal.type,
           requesterName: await this.names(client, requester.personId),
           personName: {
@@ -358,7 +422,7 @@ export class FamilyAddService {
       }
 
       const changes = proposal.changes;
-      await applyAddition(client, this.linkRepo, {
+      const addedId = await applyAddition(client, this.linkRepo, {
         requestType: proposal.type,
         changes,
         targetPerson: target,
@@ -393,6 +457,7 @@ export class FamilyAddService {
         transitionNote: 'Confirmed by a relative',
         action: 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE',
       });
+      await this.releaseWaiting(client, row, addedId, userId);
       return { status: 'CONFIRMED' as const };
     });
   }
@@ -670,7 +735,7 @@ function ownBirthDate(body: unknown): { ad: string | null; bs: string | null; ye
   return { ad: null, bs: value, yearBs: year };
 }
 
-function toProposal(row: ChangeRequestRecord): Proposal {
+export function toProposal(row: ChangeRequestRecord): Proposal {
   return {
     id: row.id,
     type: row.request_type as string,

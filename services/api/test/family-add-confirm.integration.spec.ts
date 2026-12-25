@@ -56,7 +56,7 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     expect(await ids(son)).not.toContain(request.id);
     const [item] = (await fam.toConfirm(daughter.userId)).filter((i) => i.id === request.id);
     expect(Object.keys(item).sort()).toEqual(
-      ['birthYearBs', 'id', 'livingStatus', 'personName', 'requesterName', 'targetName', 'type']);
+      ['birthYearBs', 'group', 'id', 'livingStatus', 'personName', 'requesterName', 'targetName', 'type']);
     expect(item).toMatchObject({ personName: { en: 'Parvati Old' }, birthYearBs: 1995, livingStatus: 'DECEASED' });
 
     const toTell = (await f.db.query(

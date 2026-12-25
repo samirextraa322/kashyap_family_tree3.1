@@ -88,11 +88,12 @@ export interface AdditionInput {
   origin?: AdditionOrigin;
 }
 
+/** Returns the relative that was added or linked. */
 export async function applyAddition(
   client: PoolClient,
   linkRepo: GenealogyLinkRepository,
   input: AdditionInput,
-): Promise<void> {
+): Promise<string | null> {
   const { requestType, changes, targetPerson, changeRequestId, actor: reviewer } = input;
   const origin = input.origin ?? ADMIN_ORIGIN;
   if (requestType === 'ADD_CHILD' || (requestType === 'ADD_PARENT_LINK' && changes.isChild)) {
@@ -173,6 +174,7 @@ export async function applyAddition(
     );
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
+    return childId ?? null;
   } else if (requestType === 'ADD_PARENT' || requestType === 'ADD_PARENT_LINK') {
     let parentId = changes.parentPersonId || changes.parentId;
     if (!parentId) {
@@ -237,6 +239,7 @@ export async function applyAddition(
     );
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
+    return parentId ?? null;
   } else if (requestType === 'ADD_SPOUSE' || requestType === 'ADD_SPOUSE_LINK') {
     let spouseId = changes.spousePersonId || changes.spouseId;
     if (!spouseId) {
@@ -302,7 +305,9 @@ export async function applyAddition(
     );
 
     await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
+    return spouseId ?? null;
   }
+  return null;
 }
 
 export async function finalizeApproval(

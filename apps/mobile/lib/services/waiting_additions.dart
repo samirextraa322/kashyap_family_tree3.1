@@ -1,0 +1,173 @@
+import 'package:flutter/widgets.dart';
+
+import '../localization/launch_copy.dart';
+import 'genealogy_api_service.dart';
+
+String? _pick(Object? names, bool nepali) {
+  String? read(String key) {
+    final value = names is Map ? names[key] : null;
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
+  }
+
+  return nepali ? read('ne') ?? read('en') : read('en') ?? read('ne');
+}
+
+/// A relative who can confirm an addition.
+class CanConfirm {
+  const CanConfirm(this.personId, this._names);
+  final String personId;
+  final Object? _names;
+
+  String? name(bool nepali) => _pick(_names, nepali);
+}
+
+/// One person this member added who is not in the family tree yet. The server
+/// sends these to the member who asked and to nobody else.
+class WaitingAddition {
+  const WaitingAddition._(this.id, this.type, this.personId, this.waitsForId,
+      this._names, this.deceased, this.waitingFor, this.canConfirm);
+
+  static WaitingAddition? parse(Object? raw) {
+    if (raw is! Map || raw['id'] is! String || raw['type'] is! String) {
+      return null;
+    }
+    return WaitingAddition._(
+        raw['id'] as String,
+        raw['type'] as String,
+        raw['personId'] as String?,
+        raw['waitsForRequestId'] as String?,
+        raw['name'],
+        raw['livingStatus'] == 'DECEASED',
+        '${raw['waitingFor']}',
+        [
+          if (raw['canConfirm'] case final List people)
+            for (final person in people)
+              if (person is Map && person['personId'] is String)
+                CanConfirm(person['personId'] as String, person['name']),
+        ]);
+  }
+
+  final String id;
+
+  /// `ADD_PARENT`, `ADD_CHILD` or `ADD_SPOUSE` of the one they are added to.
+  final String type;
+
+  /// Whom they are added to: a person in the tree, or another waiting one.
+  final String? personId, waitsForId;
+  final Object? _names;
+  final bool deceased;
+
+  /// `RELATIVE`, `ADMIN`, or `FIRST` while the one below them still waits.
+  final String waitingFor;
+  final List<CanConfirm> canConfirm;
+
+  String name(BuildContext context) =>
+      _pick(_names, context.usesNepali) ??
+      context.launchText(ne: 'नाम छैन', en: 'No name');
+}
+
+/// Everything this member has waiting, and what hangs on what.
+class WaitingAdditions {
+  const WaitingAdditions(this.all);
+  static const none = WaitingAdditions([]);
+
+  final List<WaitingAddition> all;
+
+  /// Added to this person in the tree.
+  List<WaitingAddition> on(String personId) => [
+        for (final item in all)
+          if (item.personId == personId) item,
+      ];
+
+  /// Added to this waiting person.
+  List<WaitingAddition> onWaiting(String id) => [
+        for (final item in all)
+          if (item.waitsForId == id) item,
+      ];
+
+  WaitingAddition? byId(String? id) =>
+      all.where((item) => item.id == id).firstOrNull;
+
+  /// The one that has to be confirmed before anything above it is asked.
+  WaitingAddition rootOf(WaitingAddition item) {
+    var root = item;
+    for (var i = 0; i < all.length; i++) {
+      final below = byId(root.waitsForId);
+      if (below == null) break;
+      root = below;
+    }
+    return root;
+  }
+
+  /// How many go too when [item] is taken back.
+  int hangingOn(WaitingAddition item) => onWaiting(item.id)
+      .fold(0, (count, next) => count + 1 + hangingOn(next));
+}
+
+extension WaitingAdditionsApi on GenealogyApiService {
+  /// Empty from an older server.
+  Future<WaitingAdditions> myWaitingAdditions() async {
+    final raw = await requestJson('/change-requests/my-waiting');
+    return WaitingAdditions([
+      if (raw is List)
+        for (final row in raw)
+          if (WaitingAddition.parse(row) case final item?) item,
+    ]);
+  }
+
+  Future<void> takeBackAddition(String id) =>
+      requestJson('/change-requests/${Uri.encodeComponent(id)}/withdraw',
+          method: 'POST');
+
+  /// One yes for several people. What came of each, by its number.
+  Future<Map<String, String>> confirmAdditions(List<String> ids) async {
+    final raw = await requestJson('/change-requests/confirm-many',
+        method: 'POST', data: {'ids': ids});
+    if (raw is! Map || raw['results'] is! List) {
+      throw const FormatException('Malformed answer');
+    }
+    return {
+      for (final row in raw['results'] as List)
+        if (row is Map) '${row['id']}': '${row['status']}',
+    };
+  }
+}
+
+/// "Waiting for Hari", in one short line.
+String waitingLine(
+    BuildContext context, WaitingAddition item, WaitingAdditions all) {
+  final copy = context.launchText;
+  switch (item.waitingFor) {
+    case 'FIRST':
+      final first = all.byId(item.waitsForId)?.name(context);
+      return first == null
+          ? copy(ne: 'पर्खँदै', en: 'Waiting')
+          : copy(ne: '$first थपिएपछि', en: 'After $first is added');
+    case 'RELATIVE':
+      final name = item.canConfirm.firstOrNull?.name(context.usesNepali);
+      return name == null
+          ? copy(ne: 'नातेदारको पुष्टि बाँकी', en: 'Waiting for a relative')
+          : copy(ne: '$nameको पुष्टि बाँकी', en: 'Waiting for $name');
+    default:
+      return copy(
+          ne: 'परिवारको व्यवस्थापकले हेर्न बाँकी',
+          en: 'Waiting for a family admin');
+  }
+}
+
+/// "Hari, Sita or Gita".
+String namesOr(BuildContext context, List<String> names) {
+  if (names.length < 2) return names.join();
+  final or = context.launchText(ne: ' वा ', en: ' or ');
+  return names.sublist(0, names.length - 1).join(', ') + or + names.last;
+}
+
+/// What a waiting person is to the one they were added to.
+String additionRelation(BuildContext context, String type) {
+  final copy = context.launchText;
+  return switch (type) {
+    'ADD_PARENT' => copy(ne: 'अभिभावक', en: 'Parent'),
+    'ADD_CHILD' => copy(ne: 'सन्तान', en: 'Child'),
+    _ => copy(ne: 'जीवनसाथी', en: 'Spouse'),
+  };
+}

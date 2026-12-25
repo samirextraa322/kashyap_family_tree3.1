@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/add_relative.dart';
 import '../../widgets/family_code.dart';
 import '../../widgets/look/app_icon.dart';
 import '../link_request_create_screen.dart';
@@ -33,16 +34,31 @@ class _FamilyStepState extends State<FamilyStep> {
   String? _error;
   bool _opening = false;
 
+  /// A newcomer can name a spouse only while the server takes such requests;
+  /// a member in the tree always can.
+  late bool _spouse = widget.canAddChild;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+    if (!_spouse) _loadSpouse();
+  }
+
+  Future<void> _loadSpouse() async {
+    try {
+      final on = (await widget.api.capabilities()).relativeInvites;
+      if (_current && on) setState(() => _spouse = true);
+    } catch (_) {}
   }
 
   /// Straight to the add form with the side already chosen.
-  Future<void> _add({bool child = false, bool codeAccepted = false}) async {
+  Future<void> _add(
+      {bool child = false,
+      bool spouse = false,
+      bool codeAccepted = false}) async {
     if (!_current || _opening) return;
     setState(() {
       _opening = true;
@@ -58,6 +74,14 @@ class _FamilyStepState extends State<FamilyStep> {
         personId = value;
       }
       if (!mounted || !_current) return;
+      if (spouse && personId != null) {
+        await showAddRelative(context,
+            api: widget.api,
+            personId: personId,
+            personName: '',
+            type: 'ADD_SPOUSE');
+        return;
+      }
       final status = await Navigator.push<String>(
           context,
           MaterialPageRoute<String>(
@@ -65,6 +89,7 @@ class _FamilyStepState extends State<FamilyStep> {
                   api: widget.api,
                   ownPersonId: personId,
                   childFirst: child,
+                  spouseFirst: spouse,
                   codeAccepted: codeAccepted)));
       if (mounted && _current && status != null) {
         setState(() => _sent = linkRequestSentMessage(context, status));
@@ -169,6 +194,23 @@ class _FamilyStepState extends State<FamilyStep> {
                     copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add a parent'),
                   ),
                 ),
+                if (_spouse) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('family-step-spouse'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: context.colors.stone,
+                      foregroundColor: context.colors.text,
+                      side: BorderSide.none,
+                      minimumSize: size,
+                    ),
+                    onPressed: _opening ? null : () => _add(spouse: true),
+                    icon: const Icon(Icons.favorite_border),
+                    label: Text(copy(ne: 'मेरो जीवनसाथी', en: 'My spouse')),
+                  ),
+                  const SizedBox(height: 6),
+                  const OwnFamilyStays(align: TextAlign.center),
+                ],
                 // Only someone already in the tree can add a child.
                 if (widget.canAddChild) ...[
                 const SizedBox(height: 12),
