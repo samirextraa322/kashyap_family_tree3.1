@@ -11,6 +11,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/post_audience.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/look/page_header.dart';
 import '../widgets/look/app_icon.dart';
 import '../localization/member_name.dart';
 import '../widgets/content_report_dialog.dart';
@@ -985,37 +986,28 @@ class _CommunityScreenState extends State<CommunityScreen>
   Widget _buildHeader(BuildContext context) {
     final copy = context.launchText;
     final canPop = Navigator.maybeOf(context)?.canPop() == true;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
-      child: Row(
-        children: [
-          if (canPop)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => Navigator.maybeOf(context)?.maybePop(),
-                icon: const AppIcon(AppGlyph.back, size: 24),
-              ),
-            ),
-          Expanded(
-            child: Text(
-              widget.reelsOnly
-                  ? copy(ne: 'रिल्स', en: 'Reels')
-                  : copy(ne: 'समुदाय', en: 'Community'),
-              style: Theme.of(context).textTheme.headlineSmall,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (widget.messagesAction != null) ...[
-            const SizedBox(width: 6),
-            widget.messagesAction!,
-          ],
+    // The videos page is opened on top of another, not a tab: a plain title.
+    if (widget.reelsOnly) {
+      return SafeArea(
+          bottom: false,
+          child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: Row(children: [
+                if (canPop) const HeaderBack(),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(copy(ne: 'रिल्स', en: 'Reels'),
+                        style: Theme.of(context).textTheme.headlineSmall)),
+                if (widget.messagesAction != null) widget.messagesAction!,
+              ])));
+    }
+    return PageHeader(
+        leading: canPop ? const HeaderBack() : null,
+        actions: [
+          if (widget.messagesAction != null) widget.messagesAction!
         ],
-      ),
-    );
+        child: PageTitle(copy(ne: 'समुदाय', en: 'Community'),
+            subtitle: copy(ne: 'परिवारका खबर', en: 'News from the family')));
   }
 
   Widget _buildComposerPrompt(BuildContext context, String compose) {
@@ -1111,15 +1103,12 @@ class _CommunityScreenState extends State<CommunityScreen>
           }
         },
         child: Scaffold(
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                if (!widget.reelsOnly) const SizedBox(height: 4),
-                _buildHeader(context),
-                Expanded(
+          body: StatusShade(
                   child: _withNewerPosts(_loading
-                      ? const LoadingRows.page()
+                      ? Column(children: [
+                          _buildHeader(context),
+                          const Expanded(child: LoadingRows.page()),
+                        ])
                       : PullToRefresh(
                           onRefresh: _busy ? () async {} : _load,
                           child: ListView(
@@ -1127,6 +1116,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.only(bottom: 120 + bottomInset),
                             children: [
+                              _buildHeader(context),
                               if (showMembership)
                                 Padding(
                                   padding:
@@ -1310,9 +1300,6 @@ class _CommunityScreenState extends State<CommunityScreen>
                           ),
                         )),
                 ),
-              ],
-            ),
-          ),
         ));
   }
 

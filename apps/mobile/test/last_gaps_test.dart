@@ -443,7 +443,8 @@ void main() {
         .firstWhere((tab) => tab.tab == AppTab.community)
         .glyph;
     await show(tester, MemberAccountScreen(api: _Family().api()));
-    final family = _glyph(tester, _row('My family'));
+    final family =
+        _glyph(tester, find.byKey(const ValueKey('profile-family')));
     await show(tester, SettingsScreen(api: _Family().api()));
     final following = _glyph(tester, _row('Following'));
     expect({community, family, following, AppGlyph.post}, hasLength(4));

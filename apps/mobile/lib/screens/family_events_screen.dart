@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -15,6 +17,8 @@ import 'nepali_calendar_screen.dart';
 import 'past_events_screen.dart';
 import 'person_detail_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/look_parts.dart';
+import '../widgets/look/page_header.dart';
 
 /// The Events tab: a dated list first, with the month calendar one tap away.
 class FamilyEventsScreen extends StatefulWidget {
@@ -160,7 +164,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             inMutuallyExclusiveGroup: true,
             child: Material(
               key: ValueKey(calendar ? 'events-calendar' : 'events-upcoming'),
-              color: selected ? context.colors.raised : Colors.transparent,
+              color: !selected
+                  ? Colors.transparent
+                  : Theme.of(context).brightness == Brightness.dark
+                      ? context.colors.raised
+                      : context.colors.surface,
               shape: const StadiumBorder(),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -232,42 +240,35 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final media = MediaQuery.of(context);
     final crowded = media.textScaler.scale(16) > 24 && media.size.width < 360;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: widget.showBackButton,
-        title: Text(copy(ne: 'कार्यक्रम', en: 'Events'),
-            style: Theme.of(context).textTheme.headlineSmall),
-        actions: [
-          if (widget.messagesAction != null) widget.messagesAction!,
-          const SizedBox(width: 8),
-        ],
-      ),
-      // Outside the scroll area, so the button never covers a row.
-      bottomNavigationBar: canCreate && !crowded
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  heightFactor: 1,
-                  child: FloatingActionButton.extended(
-                    key: const ValueKey('events-add'),
-                    heroTag: 'events-add',
-                    onPressed: _add,
-                    icon: const AppIcon(AppGlyph.plus,
-                        size: 22, color: Colors.white),
-                    label:
-                        Text(copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
-                  ),
-                ),
-              ),
+      // Over the list, which runs on behind it and ends with room to spare.
+      floatingActionButton: canCreate && !crowded
+          ? FloatingActionButton.extended(
+              key: const ValueKey('events-add'),
+              heroTag: 'events-add',
+              onPressed: _add,
+              icon: const AppIcon(AppGlyph.plus, size: 22, color: Colors.white),
+              label: Text(copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
             )
           : null,
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
+        child: StatusShade(child: Builder(builder: (below) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: pageInsets(
+              below,
+              EdgeInsets.only(
+                  bottom: canCreate && !crowded
+                      ? 56 * math.max(1, media.textScaler.scale(1)) + 32
+                      : 24)),
           children: [
+            PageHeader(
+                leading: widget.showBackButton ? const HeaderBack() : null,
+                actions: [
+                  if (widget.messagesAction != null) widget.messagesAction!
+                ],
+                child: PageTitle(copy(ne: 'कार्यक्रम', en: 'Events'),
+                    subtitle: todayLine(context, widget.now?.call()))),
+            ...[
             _switch(context),
             // With large words on a small phone a fixed bar would hide the
             // list, so the button takes its place at the top of it.
@@ -299,8 +300,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               const LoadingRows(count: 5)
             else
               ..._list(context, dates),
+          ].map((child) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: child)),
           ],
-        ),
+        ))),
       ),
     );
   }
@@ -352,7 +356,13 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           ),
         ));
       }
-      children.add(FamilyDateTile(
+      // Each date on a card of its own.
+      children.add(SoftCard(
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: FamilyDateTile(
         key: ValueKey('family-date-${item.kind.name}-${item.id}'),
         api: widget.api,
         item: item,
@@ -362,7 +372,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
         onOpen: () => _open(item.isBirthday
             ? PersonDetailScreen(personId: item.id, apiService: widget.api)
             : CalendarEventDetailScreen(api: widget.api, eventId: item.id)),
-      ));
+      ))));
     }
     children.add(Padding(
       padding: const EdgeInsets.only(top: 12),

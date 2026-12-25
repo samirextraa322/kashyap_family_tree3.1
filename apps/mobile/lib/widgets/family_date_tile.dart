@@ -145,10 +145,11 @@ class FamilyDateTile extends StatelessWidget {
         ),
       );
     }
+    // Red only for what is today or tomorrow.
     return eventDateTile(context, item,
         color: item.daysAway <= 1
             ? context.colors.softPeach
-            : context.colors.marigoldSoft);
+            : context.colors.field);
   }
 
   Widget? _trailing(BuildContext context) {

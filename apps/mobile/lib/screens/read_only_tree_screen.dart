@@ -28,6 +28,7 @@ import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 import 'tree_picture_sheet.dart';
 import '../widgets/look/quiet_loading.dart';
+import '../widgets/look/page_header.dart';
 
 class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
@@ -39,7 +40,11 @@ class ReadOnlyTreeScreen extends StatefulWidget {
   /// Extra app bar buttons from the caller, such as Messages.
   final List<Widget> actions;
 
+  /// The Tree tab starts with the tab's header in place of an app bar.
+  final bool asTab;
+
   const ReadOnlyTreeScreen({
+    this.asTab = false,
     super.key,
     required this.rootPersonId,
     required this.apiService,
@@ -521,18 +526,36 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 en: 'Tree unavailable or access denied; retry',
               )
             : null;
+    final back = _history.isEmpty
+        ? null
+        : IconButton(
+            tooltip: copy(ne: 'अघिल्लो व्यक्तिमा फर्कनुहोस्', en: 'Go back'),
+            onPressed: _isLoading || _expired
+                ? null
+                : () => _loadTree(focus: _history.last, back: true),
+            icon: const Icon(Icons.undo),
+          );
+    final title = copy(ne: 'वंशवृक्ष', en: 'Family Tree');
+    if (widget.asTab) {
+      return Scaffold(
+        body: Column(children: [
+          PageHeader(
+              leading: back,
+              actions: [_menu(context), ...widget.actions],
+              child: PageTitle(title)),
+          Expanded(
+              child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: _body(context, errorMessage))),
+        ]),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'वंशवृक्ष', en: 'Family Tree')),
+        title: Text(title),
         actions: [
-          if (_history.isNotEmpty)
-            IconButton(
-              tooltip: copy(ne: 'अघिल्लो व्यक्तिमा फर्कनुहोस्', en: 'Go back'),
-              onPressed: _isLoading || _expired
-                  ? null
-                  : () => _loadTree(focus: _history.last, back: true),
-              icon: const Icon(Icons.undo),
-            ),
+          if (back != null) back,
           _menu(context),
           ...widget.actions,
         ],

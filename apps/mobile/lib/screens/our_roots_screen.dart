@@ -54,20 +54,86 @@ class OurRootsCard extends StatelessWidget {
 
   final GenealogyApiService api;
 
+  static const picture = 'assets/heritage/village.webp';
+
   @override
-  Widget build(BuildContext context) => SoftCard(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final card = theme.cardTheme.color ?? colors.stone;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final words = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(context.launchText(ne: 'हाम्रो वंश', en: 'Our roots'),
+              style: theme.textTheme.titleLarge),
+          Text(
+              context.launchText(
+                  ne: 'गोत्र, पुर्ख्यौली थलो र घरका चलन',
+                  en: 'Our gotra, our village and our customs'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: colors.text)),
+        ]);
+    final onward = Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: card, shape: BoxShape.circle),
+        child: AppIcon(AppGlyph.next, size: 18, color: colors.text));
+    // Kept bright in the dark too: the village has to be seen.
+    Widget village({double? height}) => ExcludeSemantics(
+        child: LayoutBuilder(
+            builder: (context, box) => Image.asset(picture,
+                height: height,
+                width: box.maxWidth,
+                fit: BoxFit.cover,
+                alignment: const Alignment(.6, .2),
+                cacheWidth: (box.maxWidth *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round()
+                    .clamp(1, 1080))));
+    return SoftCard(
         key: const Key('home-our-roots'),
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
-        child: LinkRow(
-          icon: Icons.temple_hindu_outlined,
-          title: context.launchText(ne: 'हाम्रो वंश', en: 'Our roots'),
-          subtitle: context.launchText(
-              ne: 'गोत्र, पुर्ख्यौली थलो र घरका चलन',
-              en: 'Our gotra, our village and our customs'),
-          onTap: () => OurRootsScreen.open(context, api),
-        ),
-      );
+        child: InkWell(
+            onTap: () => OurRootsScreen.open(context, api),
+            // Large words take the whole width, under the picture.
+            child: large
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                        village(height: 96),
+                        Padding(
+                            padding: const EdgeInsets.all(16), child: words),
+                      ])
+                : Stack(children: [
+                    Positioned.fill(child: village()),
+                    Positioned.fill(
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [
+                      card,
+                      card,
+                      card.withValues(alpha: 0),
+                    ], stops: const [
+                      0,
+                      .5,
+                      .76
+                    ])))),
+                    ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 100),
+                        child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+                            child: Row(children: [
+                              // The words stay on the plain part of the card.
+                              Expanded(flex: 58, child: words),
+                              const Spacer(flex: 30),
+                              onward,
+                            ]))),
+                  ])));
+  }
 }
 
 class _OurRootsScreenState extends State<OurRootsScreen> {

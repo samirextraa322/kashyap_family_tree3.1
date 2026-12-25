@@ -24,6 +24,7 @@ import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/arch_frame.dart';
+import 'package:kashyap_mobile/widgets/look/page_header.dart';
 import 'package:kashyap_mobile/widgets/person_avatar.dart';
 
 import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
@@ -346,12 +347,12 @@ void main() {
     final api = _Backend().api();
     await tester.pumpWidget(_app(PersonSearchScreen(apiService: api)));
     await tester.pumpAndSettle();
-    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-    expect(
-        bar.destinations
-            .cast<NavigationDestination>()
-            .map((destination) => destination.label),
-        ['Home', 'Events', 'Tree', 'Community', 'Profile']);
+    var right = 0.0;
+    for (final name in ['Home', 'Events', 'Tree', 'Community', 'Profile']) {
+      final left = tester.getRect(_tab(name)).left;
+      expect(left, greaterThan(right), reason: name);
+      right = left;
+    }
     expect(find.byType(HomeDashboard), findsOneWidget);
     expect(find.byTooltip('Messages'), findsOneWidget);
     expect(find.byTooltip('Calendar'), findsNothing);
@@ -388,9 +389,9 @@ void main() {
         onSelect: (tab) => picked = tab,
       ),
     )));
-    expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        4);
+    // Home is last here, and still the chosen one.
+    expect(tester.getSemantics(find.byKey(const ValueKey('tab-home'))),
+        isSemantics(isSelected: true, label: 'Home\nTab 5 of 5'));
     await tester.tap(find.text('Events'));
     expect(picked, AppTab.events);
   });
@@ -408,7 +409,7 @@ void main() {
     await tester.tap(all);
     await tester.pumpAndSettle();
     expect(find.byType(FamilyEventsScreen), findsOneWidget);
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _finish(tester);
   });
@@ -551,9 +552,22 @@ void main() {
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsOneWidget);
+      // One header, and no bar above it.
+      expect(find.byType(PageHeader), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+      await tester.scrollUntilVisible(find.text('On this day'), 200,
+          scrollable: find.descendant(
+              of: find.byType(NepaliCalendarScreen),
+              matching: find.byType(Scrollable)));
       expect(find.text('On this day'), findsOneWidget);
       expect(find.text('Day agenda'), findsNothing);
-      expect(find.byType(AppBar), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Upcoming'), -200,
+          scrollable: find.descendant(
+              of: find.byType(NepaliCalendarScreen),
+              matching: find.byType(Scrollable)));
+      await tester.ensureVisible(find.text('Upcoming'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(find.byType(NepaliCalendarScreen), findsNothing);

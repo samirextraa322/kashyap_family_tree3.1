@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/config/app_layout.dart';
+import 'package:kashyap_mobile/widgets/heritage.dart';
 import 'package:kashyap_mobile/main.dart';
 import 'package:kashyap_mobile/screens/claim_profile_screen.dart';
 import 'package:kashyap_mobile/screens/personal_profile_onboarding.dart';
@@ -278,8 +280,10 @@ void main() {
     await capture(tester, 'first-run-your-family');
     await press(tester, 'family-step-skip');
     expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        0);
+        tester
+            .widget<HeritageNavigation>(find.byType(HeritageNavigation))
+            .selected,
+        AppTab.home);
     await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsOneWidget);
@@ -324,8 +328,10 @@ void main() {
         KashyapApp(apiService: api, initialToken: 'fictional-session'));
     await tester.pumpAndSettle();
     expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        0);
+        tester
+            .widget<HeritageNavigation>(find.byType(HeritageNavigation))
+            .selected,
+        AppTab.home);
     await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Use invitation code'));

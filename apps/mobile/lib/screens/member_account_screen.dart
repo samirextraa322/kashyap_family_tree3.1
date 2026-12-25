@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
@@ -9,6 +11,7 @@ import '../widgets/elder_stories.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/page_header.dart';
 import '../widgets/own_profile_avatar.dart';
 import '../widgets/stale_notice.dart';
 import 'profile_privacy_screen.dart';
@@ -20,7 +23,9 @@ import 'my_requests_screen.dart';
 import 'help_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/look/quiet_loading.dart';
-import '../widgets/look/arch_frame.dart';
+import '../services/our_roots.dart';
+import '../widgets/look/tiles.dart';
+import 'my_photo_screen.dart';
 import '../widgets/language_choice.dart';
 import 'our_roots_screen.dart';
 import '../models/person.dart';
@@ -35,6 +40,9 @@ class MemberAccountScreen extends StatefulWidget {
 
   /// Who the member last looked at, for a request about them.
   final PersonSummary? selectedPerson;
+
+  /// The bell, when this is the Profile tab.
+  final Widget? noticesAction;
   const MemberAccountScreen(
       {super.key,
       required this.api,
@@ -43,7 +51,8 @@ class MemberAccountScreen extends StatefulWidget {
       this.onLanguageSelected,
       this.onEnablePush,
       this.onDisablePush,
-      this.selectedPerson});
+      this.selectedPerson,
+      this.noticesAction});
   @override
   State<MemberAccountScreen> createState() => _MemberAccountScreenState();
 }
@@ -94,6 +103,44 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   /// Goes up with every load, so the stories are read again too.
   int _stories = 0;
 
+  /// The viewer's recorded line, for the card under their name.
+  Vansha? _vansha;
+
+  /// Extra words on the card: whatever goes wrong, they are simply left out.
+  Future<void> _loadFamilyLine() async {
+    final cache = widget.api.lastSeen;
+    Object? raw;
+    try {
+      raw = await widget.api.requestJson(ourRootsPath);
+      unawaited(cache.put(ourRootsPath, raw));
+    } catch (error) {
+      final status = failureStatus(error);
+      if (status != 401 && status != 403 && status != 404) {
+        raw = (await cache.get(ourRootsPath))?.value;
+      }
+    }
+    if (!_current) return;
+    Vansha? vansha;
+    try {
+      vansha = OurRoots.parse(raw).vansha;
+    } catch (_) {
+      vansha = null;
+    }
+    setState(() => _vansha = vansha);
+  }
+
+  /// Gotra and branch as recorded; a gotra nobody has confirmed is not said.
+  String _familyLine(BuildContext context, String? personId) {
+    final vansha = _vansha;
+    if (vansha == null || vansha.personId != personId) return '';
+    final gotra = vansha.gotraConfirmed ? vansha.gotra : null;
+    return [
+      if (gotra != null)
+        context.launchText(ne: '$gotra गोत्र', en: '$gotra gotra'),
+      if (vansha.branch(nepali: context.usesNepali) case final branch?) branch,
+    ].join(' · ');
+  }
+
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
     if (_profile == null) {
@@ -112,6 +159,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
           _staleAt = null;
           _loadFailed = false;
         });
+        // Only someone in the tree has a line to say.
+        if (profile['personId'] != null) unawaited(_loadFamilyLine());
       }
     } catch (error) {
       final status = failureStatus(error);
@@ -191,50 +240,167 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     ]);
   }
 
-  Widget _buildHeader(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
-        child: Row(
-          children: [
-            if (Navigator.maybeOf(context)?.canPop() == true)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: () => Navigator.maybeOf(context)?.pop(),
-                  icon: const AppIcon(AppGlyph.back, size: 24),
-                ),
-              ),
-            Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.headlineSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _buildHeader(BuildContext context, String title) => PageHeader(
+      leading: Navigator.maybeOf(context)?.canPop() == true
+          ? const HeaderBack()
+          : null,
+      actions: [if (widget.noticesAction != null) widget.noticesAction!],
+      child: PageTitle(title));
 
   void _edit([String? field]) => _open(ProfilePrivacyScreen(
       apiService: widget.api, editDetails: true, focusField: field));
 
-  Widget _buildProfileActions(BuildContext context, String? personId) {
+  /// The member's photo, name and the way to change what is written.
+  Widget _photoCard(BuildContext context,
+      {required String name, required String? personId}) {
     final copy = context.launchText;
-    final edit = copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile');
-    final invite = copy(ne: 'परिवार निम्त्याउनुहोस्', en: 'Invite family');
-    final editButton = OutlinedButton(
-        onPressed: _edit, child: Text(edit, textAlign: TextAlign.center));
-    if (personId == null) {
-      return Row(children: [Expanded(child: editButton)]);
-    }
-    return ButtonPair(labels: [edit, invite], iconSpace: 0, children: [
-      editButton,
-      FilledButton(
-        onPressed: () => _open(AccessInviteScreen(api: widget.api)),
-        child: Text(invite, textAlign: TextAlign.center),
+    final theme = Theme.of(context);
+    final photo = OwnProfileAvatar(
+        api: widget.api,
+        assetId: _profile!['avatarAssetId'] as String?,
+        name: name,
+        size: 96);
+    return SoftCard(
+        margin: EdgeInsets.zero,
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: LayoutBuilder(builder: (context, box) {
+              // Large words and narrow phones: the photo over the name.
+              final stacked = box.maxWidth /
+                      MediaQuery.textScalerOf(context).scale(1) <
+                  260;
+              final align =
+                  stacked ? TextAlign.center : TextAlign.start;
+              final words = Column(
+                  crossAxisAlignment: stacked
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                        name.isEmpty
+                            ? copy(ne: 'मेरो खाता', en: 'My account')
+                            : name,
+                        textAlign: align,
+                        style: theme.textTheme.titleLarge),
+                    if (_familyLine(context, personId) case final line
+                        when line.isNotEmpty)
+                      Text(line,
+                          key: const ValueKey('profile-family-line'),
+                          textAlign: align,
+                          style: theme.textTheme.bodySmall),
+                    if (personId == null)
+                      Text(
+                          copy(
+                              ne: 'वंशावलीमा जोडिन बाँकी',
+                              en: 'Not in the family tree yet'),
+                          textAlign: align,
+                          style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                        onPressed: _edit,
+                        child: Text(
+                            copy(ne: 'प्रोफाइल सम्पादन', en: 'Edit profile'),
+                            textAlign: TextAlign.center)),
+                  ]);
+              return stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [photo, const SizedBox(height: 10), words])
+                  : Row(children: [
+                      photo,
+                      const SizedBox(width: 16),
+                      Expanded(child: words),
+                    ]);
+            })));
+  }
+
+  /// The big buttons. Each opens a page that exists.
+  Widget _tiles(BuildContext context, String? personId) {
+    final copy = context.launchText;
+    return TileGrid(tiles: [
+      (
+        key: const ValueKey('profile-details'),
+        glyph: AppGlyph.user,
+        icon: null,
+        label: copy(ne: 'मेरो विवरण', en: 'My details'),
+        onTap: _edit
+      ),
+      (
+        key: const ValueKey('profile-family'),
+        glyph: AppGlyph.family,
+        icon: null,
+        label: copy(ne: 'मेरो परिवार', en: 'My family'),
+        onTap: () => _open(
+            MyFamilyScreen(api: widget.api, canInvite: personId != null))
+      ),
+      (
+        key: const ValueKey('profile-requests'),
+        glyph: null,
+        icon: Icons.assignment_outlined,
+        label: copy(ne: 'मेरा अनुरोधहरू', en: 'My requests'),
+        onTap: () => _open(MyRequestsScreen(
+            api: widget.api, selectedPerson: widget.selectedPerson))
+      ),
+      (
+        key: const Key('profile-change-photo'),
+        glyph: null,
+        icon: Icons.photo_camera_outlined,
+        label: copy(ne: 'मेरो फोटो', en: 'My photo'),
+        onTap: () => _open(MyPhotoScreen(
+            api: widget.api,
+            initialAsset: _profile?['avatarAssetId'] as String?))
+      ),
+      (
+        key: const ValueKey('profile-privacy'),
+        glyph: null,
+        icon: Icons.verified_user_outlined,
+        label: copy(ne: 'गोपनीयता', en: 'Privacy'),
+        onTap: () => _open(ProfilePrivacyScreen(apiService: widget.api))
+      ),
+      (
+        key: const ValueKey('profile-settings'),
+        glyph: AppGlyph.settings,
+        icon: null,
+        label: copy(ne: 'सेटिङ', en: 'Settings'),
+        onTap: () => _open(SettingsScreen(
+              api: widget.api,
+              onLanguageSelected: widget.onLanguageSelected,
+              onEnablePush: widget.onEnablePush,
+              onDisablePush: widget.onDisablePush,
+              onSignOut: widget.onSignOut,
+            ))
+      ),
+    ]);
+  }
+
+  /// Under the big buttons: the roots, by their village, and help.
+  Widget _rows(BuildContext context) {
+    final copy = context.launchText;
+    return RowsCard(children: [
+      LinkRow(
+        leading: ClipOval(
+            child: Image.asset('assets/heritage/village.webp',
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                alignment: const Alignment(.6, 0),
+                cacheHeight:
+                    (44 * MediaQuery.devicePixelRatioOf(context)).round())),
+        title: copy(ne: 'हाम्रो वंश', en: 'Our roots'),
+        onTap: () => _open(OurRootsScreen(api: widget.api)),
+      ),
+      LinkRow(
+        key: const ValueKey('profile-help'),
+        icon: Icons.help_outline,
+        title: copy(ne: 'मद्दत', en: 'Help'),
+        onTap: () => _open(HelpScreen(
+          api: widget.api,
+          onLanguageSelected: widget.onLanguageSelected,
+          onEnablePush: widget.onEnablePush,
+          onDisablePush: widget.onDisablePush,
+          onSignOut: widget.onSignOut,
+        )),
       ),
     ]);
   }
@@ -252,15 +418,15 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     }
     if (widget.api.authToken == null) {
       return Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              const SizedBox(height: 4),
+        body: StatusShade(
+          child: SingleChildScrollView(
+            padding: pageInsets(context, EdgeInsets.zero),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               _buildHeader(context, headerTitle),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: pageInsets(context, const EdgeInsets.all(20)),
+              Padding(
+                  padding: const EdgeInsets.all(20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -309,10 +475,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                         ),
                       ]),
                     ],
-                  ),
-                ),
-              ),
-            ],
+                  )),
+              ]),
           ),
         ),
       );
@@ -337,20 +501,22 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
         : selfName?.toString() ?? '';
     final personId = _profile?['personId'] as String?;
     final phone = _profile?['phoneNumber'] as String? ?? '';
+    final header = _buildHeader(context, headerTitle);
+    // The picture runs to the edges of the screen; the rows keep their margin.
+    Widget inset(Widget child) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20), child: child);
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 4),
-            _buildHeader(context, headerTitle),
-            Expanded(
-              child: _loadFailed
+      body: StatusShade(
+          child: _loadFailed
                   // Settings and signing out never wait for the profile.
                   ? ListView(
                       padding: pageInsets(
-                          context, const EdgeInsets.fromLTRB(20, 32, 20, 32)),
+                          context, const EdgeInsets.only(bottom: 32)),
                       children: [
+                        header,
+                        const SizedBox(height: 24),
+                        ...[
+                        
                         Text(
                             copy(
                               ne: 'प्रोफाइल खोल्न सकिएन।',
@@ -368,60 +534,43 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                         ),
                         const SizedBox(height: 24),
                         _pages(context, null),
+                        ].map(inset),
                       ],
                     )
                   : _profile == null
-                      ? const LoadingPerson()
+                      ? Column(children: [
+                          header,
+                          const Expanded(child: LoadingPerson()),
+                        ])
                       : ListView(
-                          padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 6, 20, 32)),
+                          padding: pageInsets(
+                              context, const EdgeInsets.only(bottom: 32)),
                           children: [
+                            header,
+                            ...[
+                            
                             if (_staleAt != null)
                               StaleNotice(
                                 retryKey: 'member-account',
                                 savedAt: _staleAt!,
                                 onRetry: _load,
                               ),
-                            Center(
-                              child: RoundFrame(
-                                child: OwnProfileAvatar(
-                                  api: widget.api,
-                                  assetId:
-                                      _profile!['avatarAssetId'] as String?,
-                                  name: name,
-                                  size: 140,
-                                ),
+                            _photoCard(context,
+                                name: name, personId: personId),
+                            const SizedBox(height: 12),
+                            _tiles(context, personId),
+                            if (personId != null) ...[
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                onPressed: () => _open(
+                                    AccessInviteScreen(api: widget.api)),
+                                child: Text(
+                                    copy(
+                                        ne: 'परिवार निम्त्याउनुहोस्',
+                                        en: 'Invite family'),
+                                    textAlign: TextAlign.center),
                               ),
-                            ),
-                            Center(
-                              child: TextButton(
-                                key: const Key('profile-change-photo'),
-                                onPressed: _edit,
-                                child: Text(copy(
-                                    ne: 'फोटो बदल्नुहोस्',
-                                    en: 'Change photo')),
-                              ),
-                            ),
-                            Text(
-                              name.isEmpty
-                                  ? copy(ne: 'मेरो खाता', en: 'My account')
-                                  : name,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            if (personId == null)
-                              Text(
-                                copy(
-                                  ne: 'वंशावलीमा जोडिन बाँकी',
-                                  en: 'Not in the family tree yet',
-                                ),
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: context.colors.muted),
-                              ),
-                            const SizedBox(height: 16),
-                            _buildProfileActions(context, personId),
+                            ],
                             if (personId == null) ...[
                               const SizedBox(height: 24),
                               RowsCard(
@@ -455,7 +604,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                               ),
                             ] else
                               const SizedBox(height: 24),
-                            _pages(context, personId),
+                            _rows(context),
                             if (personId != null)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 24),
@@ -466,7 +615,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                     own: true),
                               ),
                             RowsCard(
-                              title: copy(ne: 'मेरो विवरण', en: 'My details'),
+                              title: copy(ne: 'मेरो बारेमा', en: 'About me'),
                               children: [
                                 if (birthDateWords(context,
                                         bs: person['birthDateBs'],
@@ -521,11 +670,9 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   ),
                               ],
                             ),
+                            ].map(inset),
                           ],
                         ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../theme/app_theme.dart';
 import '../../services/genealogy_api_service.dart';
+import '../../widgets/look/look_parts.dart';
 import '../../widgets/person_avatar.dart';
 import '../../services/post_audience.dart';
 import '../../widgets/look/app_icon.dart';
@@ -216,11 +217,25 @@ class CommunityPostCard extends StatelessWidget {
     final likesText = communityNumber(likesCount, nepali: usesNepali);
     final commentsText = communityNumber(commentsCount, nepali: usesNepali);
 
-    return ColoredBox(
-      color: context.colors.background,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(edge, 0, edge, 24),
-        child: Column(
+    // On the main tabs each post lies on a card of its own.
+    final onCard = (Theme.of(context).cardTheme.elevation ?? 0) > 0;
+    Widget frame(Widget child) => onCard
+        ? Padding(
+            padding: EdgeInsets.fromLTRB(
+                edge > 4 ? edge - 4 : edge, 0, edge > 4 ? edge - 4 : edge, 14),
+            child: SoftCard(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                    child: child)))
+        : ColoredBox(
+            color: context.colors.background,
+            child: Padding(
+                padding: EdgeInsets.fromLTRB(edge, 0, edge, 24),
+                child: child));
+
+    return frame(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -493,8 +508,6 @@ class CommunityPostCard extends StatelessWidget {
               ),
             ],
           ],
-        ),
-      ),
-    );
+        ));
   }
 }

@@ -50,6 +50,7 @@ import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
 import '../widgets/look/look_parts.dart';
+import '../widgets/look/page_header.dart';
 
 class HomeDashboard extends StatefulWidget {
   final GenealogyApiService api;
@@ -224,6 +225,18 @@ class _HomeDashboardState extends State<HomeDashboard>
     widget.api.sessionChanges.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The search box moves to the top with its results. A box left far above
+    // the screen while being typed in breaks the list.
+    if (!oldWidget.searching &&
+        widget.searching &&
+        _scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
   }
 
   @override
@@ -909,11 +922,29 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Top blocks rendered above the lazy feed.
     final header = Padding(
         key: const ValueKey('home-header'),
-        padding: const EdgeInsets.only(bottom: 24),
-        child: HomeHeader(
-            actions: widget.headerActions,
-            greeting: _greeting(context, name, status: quietGreeting)));
+        padding: EdgeInsets.only(
+            bottom: MediaQuery.textScalerOf(context).scale(10) > 12 ? 0 : 6),
+        child: PageHeader(
+            actions: widget.headerActions ?? const [],
+            child: _greeting(context, name, status: quietGreeting)));
     final topBlocks = <Widget>[
+      if (quietGreeting && _profileFailed)
+        Padding(
+            key: const ValueKey('home-profile-failed'),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      context.launchText(
+                          ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
+                          en: 'We could not get the newest family details.'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                  TextButton(
+                      onPressed: _checkingFamily ? null : _refreshDashboard,
+                      child: Text(context.launchText(
+                          ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+                ])),
       if (authenticated && _staleAt != null && !widget.searching)
         Padding(
             key: const ValueKey('home-stale'),
@@ -1101,21 +1132,13 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (widget.useSliverList) {
       return RefreshIndicator(
         onRefresh: _refreshDashboard,
-        child: Stack(fit: StackFit.expand, children: [
+        child: StatusShade(child: Stack(fit: StackFit.expand, children: [
           CustomScrollView(
           controller: _scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(250),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // The icons end at the page's edge, their touch area reaches past it.
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                  20,
-                  12,
-                  widget.headerActions?.isEmpty ?? true ? 20 : 8,
-                  0),
-              sliver: SliverToBoxAdapter(child: header),
-            ),
+            SliverToBoxAdapter(child: header),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               sliver: SliverList.list(children: topBlocks),
@@ -1148,13 +1171,18 @@ class _HomeDashboardState extends State<HomeDashboard>
               )
             else
               const SliverPadding(padding: EdgeInsets.only(bottom: 20)),
+            // The last line ends above the floating bar.
+            SliverToBoxAdapter(
+                child: Builder(
+                    builder: (context) => SizedBox(
+                        height: MediaQuery.paddingOf(context).bottom))),
           ],
         ),
           if (_feed.hasPendingUpdates && !widget.searching)
             NewFamilyNewsButton(
                 key: const ValueKey('home-feed-new-updates'),
                 onPressed: _showWaitingNews),
-        ]),
+        ])),
       );
     }
 
@@ -1232,7 +1260,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     );
   }
 
-  Widget _greeting(BuildContext context, String name, {required bool status}) {
+  Widget _greeting(BuildContext context, String name,
+      {required bool status}) {
     final copy = context.launchText;
     final theme = Theme.of(context);
     final now = widget.now?.call();
@@ -1254,7 +1283,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 key: const Key('home-greeting'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.headlineSmall),
+                style: PageTitle.style(context)),
           ),
         ),
       ),
@@ -1264,18 +1293,8 @@ class _HomeDashboardState extends State<HomeDashboard>
             friendlyWeekdayDate(nepalTodayDate(now), nepali: context.usesNepali),
           ].join(' · '),
           key: const Key('home-date'),
-          style: theme.textTheme.bodySmall),
-      if (status && _profileFailed) ...[
-        Text(
-            copy(
-                ne: 'परिवारको नयाँ जानकारी अहिले आएन।',
-                en: 'We could not get the newest family details.'),
-            style: theme.textTheme.bodySmall),
-        TextButton(
-            onPressed: _checkingFamily ? null : _refreshDashboard,
-            child: Text(
-                copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
-      ],
+          style: theme.textTheme.bodySmall?.copyWith(
+              color: context.colors.text, fontWeight: FontWeight.w600)),
     ]);
   }
 
@@ -1309,7 +1328,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         .where((item) => item.daysAway <= 1 && !item.hasPassed(now))
         .firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      HomeSectionTitle(copy(ne: 'आउँदै गरेका', en: 'Upcoming'),
+      HomeSectionTitle(copy(ne: 'आउने कार्यक्रम', en: 'Upcoming'),
           action: TextButton(
               key: const ValueKey('home-all-events'),
               onPressed: widget.onEvents ?? widget.onCalendar,
@@ -1329,15 +1348,24 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (near != null)
         _nextCard(context, near, linked: linked)
       else if (later != null)
-        FamilyDateTile(
-            key: const ValueKey('home-later'),
-            api: widget.api,
-            item: later,
-            isCurrent: () => _current,
-            showRelativeDay: true,
-            onOpen: () => later.isBirthday
-                ? openBirthdayPerson(context, widget.api, later)
-                : _openEvent(later))
+        SoftCard(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: () => later.isBirthday
+                    ? openBirthdayPerson(context, widget.api, later)
+                    : _openEvent(later),
+                child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: FamilyDateTile(
+                        key: const ValueKey('home-later'),
+                        api: widget.api,
+                        item: later,
+                        isCurrent: () => _current,
+                        showRelativeDay: true,
+                        onOpen: () => later.isBirthday
+                            ? openBirthdayPerson(context, widget.api, later)
+                            : _openEvent(later)))))
       else if (!dates.eventsFailed)
         Text(
             // An invitation above already shows a date, so this is about the rest.
@@ -1377,6 +1405,9 @@ class _HomeDashboardState extends State<HomeDashboard>
           ? '${item.relativeDayLabel(context)} · ${copy(ne: 'जन्मदिन', en: 'Birthday')}'
           : item.relativeDayLabel(context),
       title: title,
+      date: item.isBirthday
+          ? null
+          : eventDateTile(context, item, color: context.colors.field),
       lines: [
         item.formattedDate(context),
         if (item.yourTime(context) case final mine?) mine,
