@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../screens/person_detail_screen.dart';
 import '../services/elder_answers.dart';
+import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/voice_audio.dart';
@@ -787,10 +788,14 @@ class HomeElderStoryCard extends StatefulWidget {
     required this.api,
     this.viewerPersonId,
     this.voiceAudio,
+    this.asked = 0,
   });
 
   final GenealogyApiService api;
   final String? viewerPersonId;
+
+  /// Goes up when Home asks again: a pull, or coming back to it.
+  final int asked;
   final VoiceAudio? voiceAudio;
 
   @override
@@ -829,14 +834,38 @@ class _HomeElderStoryCardState extends State<HomeElderStoryCard> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(HomeElderStoryCard old) {
+    super.didUpdateWidget(old);
+    if (old.asked != widget.asked) _load();
+  }
+
+  int _request = 0;
+
+  /// A story its teller took back leaves with the next answer.
   Future<void> _load() async {
     if (widget.api.authToken == null) return;
+    final request = ++_request;
+    bool latest() => _current && request == _request;
     try {
       final answer = await fetchHomeElderAnswer(widget.api);
-      if (_current) setState(() => _answer = answer);
-    } catch (_) {
-      // Quietly omit when unavailable.
+      if (latest()) _show(answer);
+    } catch (error) {
+      // No signal leaves what is shown; a refusal does not.
+      if (latest() && const {403, 404}.contains(failureStatus(error))) {
+        _show(null);
+      }
     }
+  }
+
+  void _show(ElderAnswer? answer) {
+    final before = _answer;
+    if (before != null &&
+        before.id != answer?.id &&
+        _voice.playingId == before.id) {
+      unawaited(_voice.stopPlayback());
+    }
+    setState(() => _answer = answer);
   }
 
   Future<void> _play(ElderAnswer answer) {

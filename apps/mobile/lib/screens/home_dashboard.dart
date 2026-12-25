@@ -146,6 +146,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   DateTime? _profileAt, _datesAt;
   bool _profileStale = false, _datesStale = false;
   int _datesRequest = 0;
+  int _storyAsked = 0;
   List<ShraddhaDay> _remembrances = const [];
   bool _remembranceBusy = false;
   bool _checkingFamily = false;
@@ -238,6 +239,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _current &&
         widget.api.authToken != null) {
       _loadDates();
+      _askForStory();
       _feed.loadInvitations();
       // The relative may have said yes meanwhile.
       if (_join?.status == 'WAITING') _loadProfile();
@@ -253,11 +255,16 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Back from a person, a request or another page: the family may differ.
     if (onTop && !_onTop) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_current && widget.api.authToken != null) _reloadFamily();
+        if (!_current || widget.api.authToken == null) return;
+        _reloadFamily();
+        _askForStory();
       });
     }
     _onTop = onTop;
   }
+
+  /// The elder may have taken the story back, or kept a new one.
+  void _askForStory() => setState(() => _storyAsked++);
 
   /// Posts, relatives' requests and who joined, without moving the page.
   void _refreshNews() {
@@ -454,7 +461,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   static const _inviteEvery = Duration(days: 7);
 
   Future<void> _refreshDashboard() async {
-    if (!_current || _checkingFamily) return;
+    if (!_current) return;
+    _askForStory();
+    if (_checkingFamily) return;
     _answeredOnCard.clear();
     final id = _profile?['personId'];
     final linked = id is String && id.isNotEmpty;
@@ -1032,6 +1041,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         topBlocks.add(HomeElderStoryCard(
           api: widget.api,
           viewerPersonId: myPersonIdStr,
+          asked: _storyAsked,
         ));
         topBlocks.add(Padding(
           key: const ValueKey('home-feed-top'),
