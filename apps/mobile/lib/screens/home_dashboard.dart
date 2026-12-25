@@ -1420,7 +1420,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               personId: item.id,
               photoVersion: item.photoVersion,
               name: title,
-              size: 112)
+              size: HomeHeroCard.faceSize)
           : null,
       ask: asks
           ? EventReplyBox(
