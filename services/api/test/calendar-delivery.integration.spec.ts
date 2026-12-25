@@ -448,6 +448,10 @@ describe('Versioned events, private invitations and durable reminder scheduling 
     expect(invited.days[0].count).toBe(day.days[0].count+1);
     await db.query('UPDATE event_invitations SET revoked_at=now() WHERE event_id=$1',[hidden]);
     expect((await request(app.getHttpServer()).get(query).set(auth(guest)).expect(200)).body.days[0].count).toBe(day.days[0].count);
+    await db.query(`UPDATE calendar_events SET lifecycle_state='CANCELLED' WHERE id=$1`,[start]);
+    const cancelled=(await request(app.getHttpServer()).get(query).set(auth(guest)).expect(200)).body;
+    expect(cancelled.items.find((e:any)=>e.id===start)).toMatchObject({lifecycleState:'CANCELLED'});
+    expect(cancelled.days[0].count).toBe(day.days[0].count-1);
     await request(app.getHttpServer()).get(query).expect(401);
   });
   it('counts the whole BS month and paginates ordered agenda including unconverted Tithi',async()=>{

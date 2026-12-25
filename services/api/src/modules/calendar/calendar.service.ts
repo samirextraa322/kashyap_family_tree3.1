@@ -849,7 +849,8 @@ export class CalendarService {
       CROSS JOIN (SELECT $2::text AS period_start,$3::text AS period_end,$4::int AS period_year,$5::int AS period_month) bounds
       WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN')) AND (${dateFilter})`;
     const params=[actor.id,period.source==='AD'?period.start:period.view==='DAY'?period.date:period.prefix,period.end,period.year,period.month];
-    const counts=(await this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*)::int AS count FROM eligible GROUP BY display_date`,params)).rows;
+    // A dot promises something to go to; a cancelled event stays in the list, marked, but is not counted.
+    const counts=(await this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params)).rows;
     const rows=(await this.db.query(`WITH eligible AS (${eligible}) SELECT * FROM eligible
       WHERE ($6::text IS NULL OR ($6='UNDATED' AND display_date IS NULL AND browse_sequence<$7::bigint)
         OR ($6<>'UNDATED' AND (display_date>$6 OR (display_date=$6 AND browse_sequence<$7::bigint) OR display_date IS NULL)))
