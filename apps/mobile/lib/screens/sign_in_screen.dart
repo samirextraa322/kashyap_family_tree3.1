@@ -453,13 +453,7 @@ class _SignInScreenState extends State<SignInScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.linkEmail)
-          Text(
-            copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(color: context.colors.accent),
-          ),
+          _appName(context),
         Text(
           widget.linkEmail
               ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
@@ -627,32 +621,24 @@ class _SignInScreenState extends State<SignInScreen> {
     );
   }
 
+  Widget _appName(BuildContext context) => Text(
+        context.launchText(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+        style: Theme.of(context)
+            .textTheme
+            .titleMedium
+            ?.copyWith(color: context.colors.accent),
+      );
+
   Widget _buildChoosePasswordFields(BuildContext context) {
     final copy = context.launchText;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Center(
-          child: Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-              color: context.colors.softPeach,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Icon(
-              Icons.lock_outline_rounded,
-              size: 40,
-              color: context.colors.accent,
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
+        // The same opening as the other sign-in pages: name, heading, one line.
+        if (!widget.linkEmail) _appName(context),
         Text(
           copy(ne: 'पासवर्ड छान्नुहोस्', en: 'Choose a password'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineMedium,
+          style: Theme.of(context).textTheme.headlineLarge,
         ),
         const SizedBox(height: 24),
         TextFormField(
@@ -707,35 +693,21 @@ class _SignInScreenState extends State<SignInScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Center(
-          child: Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-              color: context.colors.softPeach,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Icon(
-              Icons.lock_outline_rounded,
-              size: 40,
-              color: context.colors.accent,
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
+        // The same opening as the other sign-in pages: name, heading, one line.
+        if (!widget.linkEmail) _appName(context),
         Text(
           _email
               ? copy(ne: 'इमेल पुष्टि गर्नुहोस्', en: 'Verify your email')
               : copy(ne: 'नम्बर पुष्टि गर्नुहोस्', en: 'Verify your number'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineMedium,
+          style: Theme.of(context).textTheme.headlineLarge,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Text(
           '${copy(ne: 'छ अङ्कको कोड लेख्नुहोस्।', en: 'Enter the six-digit code.')}\n${_destination.text.trim()}',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
+          style: Theme.of(context)
+              .textTheme
+              .bodyLarge
+              ?.copyWith(color: context.colors.muted),
         ),
         const SizedBox(height: 28),
         TextFormField(

@@ -795,6 +795,9 @@ void main() {
         await tester.tap(audiencePeople);
         await tester.pumpAndSettle();
         final finder = find.byKey(const Key('person-finder'));
+        // With large words the box is below what a lazy list has built.
+        await tester.scrollUntilVisible(finder, 200,
+            scrollable: find.byType(Scrollable).first);
         await tester.ensureVisible(finder);
         await tester.enterText(finder, 'Adhikari');
         await tester.pump(const Duration(milliseconds: 400));

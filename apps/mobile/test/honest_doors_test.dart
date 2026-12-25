@@ -7,10 +7,15 @@ import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
 import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
+import 'package:kashyap_mobile/services/bs_calendar.dart';
+import 'package:kashyap_mobile/services/friendly_time.dart';
+import 'package:kashyap_mobile/screens/past_events_screen.dart';
+import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
 import 'native_session_test.dart' show jsonResponse;
 import 'support/gallery_api.dart' show galleryToken;
+import 'support/pictures.dart';
 
 final _now = DateTime.utc(2026, 12, 24, 6);
 DateTime _clock() => _now;
@@ -262,5 +267,148 @@ void main() {
           tester.widget<ChoiceChip>(find.byKey(const Key('link-role-biological'))).selected,
           isTrue);
     });
+  });
+
+  group('dates and small phones', () {
+    Future<void> events(WidgetTester tester) async {
+      final api = _api({
+        '/calendar/events': () => [_event('w', 'Wedding', 20)],
+      });
+      await tester.pumpWidget(_app(FamilyEventsScreen(api: api, now: _clock)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a date tile shows the Nepali day and the line the Western one',
+        (tester) async {
+      _tall(tester);
+      addTearDown(resetPhoneOffset);
+      phoneOffsetAt = (_) => const Duration(minutes: 345);
+      await events(tester);
+      final ad = _now.add(const Duration(days: 20));
+      final bs = BsDay.fromAd(ad)!;
+      final tile = tester.widget<DateTile>(find.byType(DateTile));
+      expect(tile.day, '${bs.day}');
+      expect(find.textContaining('${ad.day} Jan'), findsOneWidget);
+    });
+
+    testWidgets('no second time line on a phone set to Nepal time', (tester) async {
+      _tall(tester);
+      addTearDown(resetPhoneOffset);
+      phoneOffsetAt = (_) => const Duration(minutes: 345);
+      await events(tester);
+      expect(find.textContaining('Your time'), findsNothing);
+      expect(find.textContaining('Nepal time'), findsNothing);
+    });
+
+    testWidgets('large words on a narrow phone keep Add event out of the way',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await events(tester);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byKey(const ValueKey('events-add')), findsOneWidget);
+    });
+  });
+
+  // The changed pages at 320 px with 2x text, light and dark, both languages.
+  group('small phone pictures', () {
+    setUpAll(loadFonts);
+    Map<String, Object? Function()> family() => {
+          '/profile/me': () => {'personId': 'me-person'},
+          '/genealogy/people/me-person': () => {
+                'id': 'me-person',
+                'primaryNameEnglish': 'Me Person',
+                'primaryNameNepali': 'म',
+                'gender': 'FEMALE',
+                'livingStatus': 'LIVING',
+              },
+          '/genealogy/people/p-2': () => {
+                'id': 'p-2',
+                'primaryNameNepali': 'सीता देवी',
+                'primaryNameEnglish': 'Sita Devi',
+                'gender': 'FEMALE',
+                'livingStatus': 'LIVING',
+                'isClaimed': true,
+              },
+          '/chat/reach/p-2': () => {'action': 'BIRTH_DATE'},
+          '/calendar/events': () => [
+                _event('w', 'Wedding at Ram’s house', 75),
+              ],
+          '/calendar/events?when=past': () => [
+                _event('old', 'Old picnic', -9),
+                _event('older', 'Older picnic', -400),
+              ],
+          '/community/posts': () => {'items': <Object>[]},
+          '/cultural/content/questions/this-week': () => {
+                'question': {
+                  'id': 'q-1',
+                  'textNepali': 'विद्यालय कस्तो थियो?',
+                  'textEnglish': 'What was school like?',
+                }
+              },
+          '/elder-answers/elders': () => {
+                'eldest': false,
+                'elders': [
+                  {
+                    'personId': 'g',
+                    'nameEnglish': 'Hajuraama Devi',
+                    'nameNepali': 'हजुरआमा देवी'
+                  }
+                ],
+                'others': <Object>[],
+              },
+        };
+    for (final look in looks) {
+      Future<void> shot(WidgetTester tester, String name, Widget page,
+          {Finder? scrollTo}) async {
+        await pumpSmall(tester, page, language: look.language, dark: look.dark);
+        await tester.pumpAndSettle();
+        if (scrollTo != null) {
+          await tester.scrollUntilVisible(scrollTo, 200,
+              scrollable: find.byType(Scrollable).first);
+          // Near the foot, so what belongs above the button is in the picture.
+          await Scrollable.ensureVisible(tester.element(scrollTo), alignment: 0.85);
+          await tester.pumpAndSettle();
+        }
+        await picture(tester, '$name-${look.name}');
+        expect(tester.takeException(), isNull);
+      }
+
+      testWidgets('events, past events and a person, ${look.name}',
+          (tester) async {
+        final api = _api(family());
+        await shot(tester, 'events', FamilyEventsScreen(api: api, now: _clock));
+        await shot(tester, 'past', PastEventsScreen(api: api));
+        await shot(tester, 'person',
+            PersonDetailScreen(personId: 'p-2', apiService: api),
+            scrollTo: find.byKey(const Key('person-action-birth-date')));
+        await shot(tester, 'add-relative',
+            LinkRequestCreateScreen(api: api, ownPersonId: 'me-person'));
+      });
+
+      testWidgets('ask an elder, ${look.name}', (tester) async {
+        final api = _api(family());
+        await shot(
+            tester,
+            'elder',
+            Scaffold(
+                body: HomeDashboard(
+              api: api,
+              useSliverList: true,
+              now: _clock,
+              directory: const [],
+              onPerson: (_) {},
+              onTree: (_) {},
+              onCalendar: () {},
+              onNotices: () {},
+              onCulture: () {},
+              onProfile: () {},
+            )),
+            scrollTo: find.byKey(const ValueKey('elder-someone-else')));
+      });
+    }
   });
 }

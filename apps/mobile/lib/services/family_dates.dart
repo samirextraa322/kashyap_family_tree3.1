@@ -144,44 +144,38 @@ class FamilyDateItem {
       ? null
       : yourTimeLine(startsAt, nepali: context.usesNepali, allDay: isAllDay);
 
+  /// The Nepali day this falls on; null outside the calendar table.
+  BsDay? get bsDay {
+    final recorded = solarDate == null ? null : BsDay.parse(solarDate!);
+    if (recorded != null) return recorded;
+    final ad = parseIsoDateOnly(nepalDateYmd);
+    return ad == null ? null : BsDay.fromAd(DateTime.utc(ad.year, ad.month, ad.day));
+  }
+
+  /// The Nepali date, then the Western one. A row whose date tile already shows
+  /// the Nepali day passes [besideTile].
   String formattedDate(BuildContext context,
-      {Duration? deviceOffset, bool includeYear = false}) {
+      {Duration? deviceOffset,
+      bool includeYear = false,
+      bool besideTile = false}) {
     final usesNepali = context.usesNepali;
-    if (isBirthday) {
-      return friendlyDateOnly(
-            nepalDateYmd,
+    final start = startsAt;
+    final western = !isBirthday && start != null && !isAllDay
+        ? friendlyEventDateTime(
+            start,
             nepali: usesNepali,
             includeYear: includeYear,
-          ) ??
-          context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
-    }
-    final start = startsAt;
-    if (start != null && !isAllDay) {
-      return friendlyEventDateTime(
-        start,
-        nepali: usesNepali,
-        includeYear: includeYear,
-        deviceOffset: deviceOffset,
-      );
-    }
-    final solar = solarDate;
-    if (solar != null) {
-      final bs = BsDay.parse(solar);
-      if (bs != null) {
-        final ad = friendlyDateOnly(
-          nepalDateYmd,
-          nepali: usesNepali,
-          includeYear: includeYear,
-        );
-        return ad != null ? '${context.bsDate(bs)} · $ad' : context.bsDate(bs);
-      }
-    }
-    return friendlyDateOnly(
-          nepalDateYmd,
-          nepali: usesNepali,
-          includeYear: includeYear,
-        ) ??
-        context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+            deviceOffset: deviceOffset,
+          )
+        : friendlyDateOnly(
+              nepalDateYmd,
+              nepali: usesNepali,
+              includeYear: includeYear,
+            ) ??
+            context.launchText(ne: 'मिति उपलब्ध छैन', en: 'Date unavailable');
+    final bs = bsDay;
+    if (bs == null || besideTile) return western;
+    return '${includeYear ? context.bsDate(bs) : context.bsDayMonth(bs)} · $western';
   }
 }
 

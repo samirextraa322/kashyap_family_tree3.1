@@ -2261,9 +2261,11 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                   decoration: InputDecoration(
                     counterText: '',
                     hintText: copy(ne: 'सन्देश लेख्नुहोस्', en: 'Write a message'),
-                    hintMaxLines: 1,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
+                    // Large words on a small phone take a second line, not "…".
+                    hintMaxLines: MediaQuery.textScalerOf(context).scale(16) > 24 ? 3 : 1,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal:
+                          MediaQuery.textScalerOf(context).scale(16) > 24 ? 12 : 20,
                       vertical: 13,
                     ),
                   ),

@@ -291,7 +291,8 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump();
-      expect(words('10 Poush · Fri, 25 Dec'), findsOneWidget);
+      // The page's own date line, and the next event's Nepali and Western date.
+      expect(words('10 Poush · Fri, 25 Dec'), findsWidgets);
       expect(words('Tomorrow'), findsNothing);
       expect(words('Today'), findsWidgets);
       server.hold!.complete();
@@ -867,7 +868,7 @@ void main() {
       card = calendarEventDateLine(context, event);
       return const SizedBox.shrink();
     })));
-    expect(row, 'Fri, 25 Dec');
+    expect(row, '10 Poush · Fri, 25 Dec');
     expect(card, '10 Poush 2083 BS · Fri, 25 Dec 2026');
   });
 

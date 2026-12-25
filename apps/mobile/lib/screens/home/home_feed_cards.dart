@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
+import '../../widgets/family_date_tile.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/heritage.dart';
@@ -111,17 +112,11 @@ class _NeedsReplyRow extends StatelessWidget {
     final String actionLabel;
 
     if (isEvent || isProxy) {
-      final date = parseIsoDateOnly(event.nepalDateYmd)!;
-      final parts =
-          friendlyDate(date, nepali: context.usesNepali).split(' ');
-      leading = DateTile(
-        day: parts[0],
-        month: parts[1],
-        color: context.colors.marigoldSoft,
-      );
+      leading =
+          eventDateTile(context, event, color: context.colors.marigoldSoft);
       title = isProxy ? item.title : event.displayTitle(context);
       final venue = event.venue;
-      final dateText = event.formattedDate(context);
+      final dateText = event.formattedDate(context, besideTile: true);
       subtitle = [
         venue != null ? '$dateText · $venue' : dateText,
         if (event.yourTime(context) case final mine?) mine,
@@ -655,10 +650,8 @@ class HomeNewEventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.launchText;
     final theme = Theme.of(context);
-    final date = parseIsoDateOnly(item.nepalDateYmd)!;
-    final parts = friendlyDate(date, nepali: context.usesNepali).split(' ');
     final venue = item.venue;
-    final dateLine = item.formattedDate(context);
+    final dateLine = item.formattedDate(context, besideTile: true);
     final subtitle = venue != null
         ? '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine · $venue'
         : '${copy(ne: 'नयाँ कार्यक्रम', en: 'New event')} · $dateLine';
@@ -677,11 +670,8 @@ class HomeNewEventCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final tile = DateTile(
-                    day: parts[0],
-                    month: parts[1],
-                    color: context.colors.marigoldSoft,
-                  );
+                  final tile = eventDateTile(context, item,
+                      color: context.colors.marigoldSoft);
                   final textCol = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
