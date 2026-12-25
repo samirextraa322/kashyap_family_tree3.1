@@ -189,8 +189,8 @@ class _ElderKeepAnswerSheetState extends State<_ElderKeepAnswerSheet> {
         _saving = false;
         _errorText = isMinorAnswerRefusal(error)
             ? copy(
-                ne: '१८ वर्षभन्दा कम उमेर वा उमेर नखुलेको व्यक्तिको जवाफ साझा गर्न मिल्दैन।',
-                en: 'Answers cannot be kept for anyone under 18 or whose age is not known.',
+                ne: '१८ वर्ष पुगेपछि मात्र जवाफ राख्न सकिन्छ। उमेर पुगेको भए पहिले प्रोफाइलमा जन्म मिति थप्नुहोस्।',
+                en: 'You can keep answers from age 18. If you are older, add your birth date to your profile first.',
               )
             : copy(
                 ne: 'सुरक्षित गर्न सकिएन। तपाईंको जवाफ सुरक्षित नै छ। फेरि प्रयास गर्नुहोस्।',

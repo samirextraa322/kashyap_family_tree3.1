@@ -10,7 +10,6 @@ interface ChatReportRow {
   reason: string;
   status: string;
   hasAttachment?: boolean;
-  isPrivateElderAnswer?: boolean;
 }
 
 export function ChatReports({
@@ -73,11 +72,7 @@ export function ChatReports({
             className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
           >
             <p className="whitespace-pre-wrap break-words text-slate-900">
-              {r.isDeleted
-                ? 'Message removed'
-                : r.isPrivateElderAnswer
-                  ? 'Private answer (text and audio are kept private; you can still dismiss or hide it)'
-                  : r.content}
+              {r.isDeleted ? 'Message removed' : r.content}
             </p>
             <p className="whitespace-pre-wrap break-words text-xs text-slate-600">{r.reason}</p>
             <div className="flex flex-wrap items-center gap-2">

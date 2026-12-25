@@ -315,19 +315,18 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
     const afterPrivate = (await request(app.getHttpServer()).get(`/elder-answers/person/${elder.personId}`).set('Authorization', auth(sita)).expect(200)).body;
     expect(afterPrivate.items).toHaveLength(0);
 
-    // Rule 6: admin cannot listen to a reported PRIVATE elder answer.
+    // Rule 6: a reported answer is read like any other reported chat message, and only then. It never opens the stories.
     await request(app.getHttpServer())
       .post(`/chat/conversations/${directConvId}/messages/${answerMsgId}/report`)
       .set('Authorization', auth(sita))
       .send({ reason: 'Fictional report on private answer' })
       .expect(201);
     const reportRow = (await db.query<{ id: string }>('SELECT id FROM chat_message_reports WHERE message_id = $1', [answerMsgId])).rows[0];
-    await request(app.getHttpServer()).get(`/chat/reports/${reportRow.id}/attachment`).set('Authorization', auth(admin)).expect(404);
     const reportsList = (await request(app.getHttpServer()).get('/chat/reports').set('Authorization', auth(admin)).expect(200)).body;
     const listed = reportsList.find((r: { id: string }) => r.id === reportRow.id);
-    expect(listed.content).toBe('');
-    expect(listed.hasAttachment).toBe(false);
-    expect(listed.isPrivateElderAnswer).toBe(true);
+    expect(listed.content).not.toBe('');
+    const stories = (await request(app.getHttpServer()).get(`/elder-answers/person/${elder.personId}`).set('Authorization', auth(admin)).expect(200)).body;
+    expect(stories.items).toHaveLength(0);
   });
 
   it('Rule 3, 4 & 7: enforces audience, profile cap, blocks, former members, strangers, revocation, old audio URL, and zero push alerts', async () => {

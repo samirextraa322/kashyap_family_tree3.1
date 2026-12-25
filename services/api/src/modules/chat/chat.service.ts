@@ -1022,28 +1022,10 @@ export class ChatService {
   member(user);
   if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
   // Only the explicitly reported record is disclosed, never surrounding history.
-  // Private, withdrawn, unshared, or close-family-only elder answers never expose text or audio to admins.
   return (await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
-   CASE
-    WHEN (ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
-      OR (ea.id IS NULL AND rq.question_id IS NOT NULL)
-    THEN FALSE
-    ELSE EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE')
-   END AS "hasAttachment",
-   CASE
-    WHEN m.deleted_at IS NOT NULL THEN ''
-    WHEN (ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
-      OR (ea.id IS NULL AND rq.question_id IS NOT NULL)
-    THEN ''
-    ELSE m.message_text
-   END AS content,
-   m.deleted_at IS NOT NULL AS "isDeleted",
-   ((ea.id IS NOT NULL AND (ea.audience IN ('PRIVATE','IMMEDIATE_FAMILY') OR ea.withdrawn_at IS NOT NULL))
-     OR (ea.id IS NULL AND rq.question_id IS NOT NULL)) AS "isPrivateElderAnswer"
-   FROM chat_message_reports r
-   JOIN chat_messages m ON m.id=r.message_id
-   LEFT JOIN chat_messages rq ON rq.id=m.reply_to_message_id
-   LEFT JOIN elder_question_answers ea ON ea.answer_message_id=m.id
+   EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
+   CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
+   FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
    ORDER BY r.created_at DESC,r.id LIMIT 100`)).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
