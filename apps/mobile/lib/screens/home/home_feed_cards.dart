@@ -1584,8 +1584,8 @@ class HomeUnlinkedSection extends StatelessWidget {
                 TextButton(
                   onPressed: onRefresh,
                   child: Text(copy(
-                    ne: 'स्थिति अद्यावधिक गर्नुहोस्',
-                    en: 'Refresh status',
+                    ne: 'फेरि हेर्नुहोस्',
+                    en: 'Check again',
                   )),
                 ),
               ],

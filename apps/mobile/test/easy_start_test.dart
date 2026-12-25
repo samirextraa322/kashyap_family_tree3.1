@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/screens/events/event_summary.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/person_invitation_screen.dart';
 import 'package:kashyap_mobile/widgets/invite_relative.dart';
@@ -413,5 +414,31 @@ void main() {
       await show(tester, Scaffold(body: InviteList(api: api)));
       expect(find.byType(OutlinedButton), findsNothing);
     });
+  });
+
+  testWidgets('8: the venue opens a map search', (tester) async {
+    final asked = <Map>[];
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(inviteShareChannel, (call) async {
+      asked.add(call.arguments as Map);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(inviteShareChannel, null));
+    await show(
+        tester,
+        Scaffold(
+            body: ListView(children: const [
+      EventSummary(event: {
+        'title': 'Test gathering',
+        'location': 'Test Hall, Ward 4 & more',
+        'startsAt': '2027-01-10T04:00:00Z',
+      })
+    ])));
+    await tester.tap(find.byKey(const Key('event-venue')));
+    await tester.pumpAndSettle();
+    final url = Uri.parse(asked.single['url'] as String);
+    expect(url.scheme, 'https');
+    expect(url.queryParameters['query'], 'Test Hall, Ward 4 & more');
   });
 }
