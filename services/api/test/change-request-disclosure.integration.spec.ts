@@ -62,8 +62,9 @@ describe('Change request privacy projection and private attachment admission (Po
     [ChangeRequestType.ADD_CHILD, 'childPersonId'],
     [ChangeRequestType.ADD_SPOUSE, 'spousePersonId'],
   ])('projects %s from current data without modifying either person or the graph', async (type, field) => {
+    // Somebody the asker can see: a request cannot name anybody else (family-sending covers that).
     const relative = (await db.query(
-      "INSERT INTO persons(gender,living_status,generation) VALUES('OTHER','LIVING',3) RETURNING id",
+      "INSERT INTO persons(gender,living_status,generation,profile_visibility) VALUES('OTHER','LIVING',3,'PUBLIC') RETURNING id",
     )).rows[0].id;
     const unchanged = async () => (await db.query(`
       SELECT p.version, (SELECT count(*) FROM parent_links WHERE parent_id = p.id OR child_id = p.id) AS parent_count,
@@ -83,8 +84,9 @@ describe('Change request privacy projection and private attachment admission (Po
   });
 
   it('shows an existing directed parent link before a proposed removal', async () => {
+    // Somebody the asker can see: a request cannot name anybody else (family-sending covers that).
     const relative = (await db.query(
-      "INSERT INTO persons(gender,living_status,generation) VALUES('OTHER','LIVING',2) RETURNING id",
+      "INSERT INTO persons(gender,living_status,generation,profile_visibility) VALUES('OTHER','LIVING',2,'PUBLIC') RETURNING id",
     )).rows[0].id;
     await db.query("INSERT INTO parent_links(parent_id,child_id,parent_type,confidence) VALUES($1,$2,'BIOLOGICAL','VERIFIED')", [relative, person]);
     const created = (await request(app.getHttpServer()).post('/change-requests').set(auth(owner))
