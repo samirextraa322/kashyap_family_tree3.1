@@ -16,6 +16,7 @@ import 'community_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_event_detail_screen.dart';
 import 'person_search_screen.dart';
+import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'official_notices_screen.dart';
 import 'link_requests_screen.dart';
@@ -59,7 +60,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       if(!mounted)return;
       final target=notice['destination'];
       final remembered=notice['category']=='REMEMBRANCE'?notice['personId']:null;
-      if(remembered is String){await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonDetailScreen(apiService:widget.apiService,personId:remembered)));}
+      if('${notice['action']}'.startsWith('CULTURE_ARTICLE_')){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OurRootsScreen(api:widget.apiService,learnFirst:true)));}
+      else if(remembered is String){await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonDetailScreen(apiService:widget.apiService,personId:remembered)));}
       else if(target=='/community'&&notice['postId'] is String){await openCommunityPost(context,widget.apiService,notice['postId'] as String);}
       else if(target=='/community'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>CommunityScreen(apiService:widget.apiService)));}
       else if(target=='/chat'){

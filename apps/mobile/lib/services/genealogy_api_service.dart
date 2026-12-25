@@ -11,6 +11,7 @@ import 'chat_connection.dart';
 import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
+import 'article_writing.dart';
 import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
 import 'photo_disk_cache.dart';
@@ -41,6 +42,7 @@ class GenealogyApiService {
   final LastSeenStore _lastSeenStore;
   final PhotoDiskStore _photoDiskStore;
   final EventRsvpOutboxStore _eventRsvpOutboxStore;
+  final ArticleDraftStore _articleDraftStore;
   /// The copy of what was last on screen; see [LastSeenCache].
   late final LastSeenCache lastSeen = LastSeenCache(
       store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
@@ -71,6 +73,9 @@ class GenealogyApiService {
       await photoDiskCache.forget(eventId);
     },
   );
+  /// Articles written on this phone and not sent yet.
+  late final ArticleDrafts articleDrafts = ArticleDrafts(
+      store: _articleDraftStore, server: baseUrl, owner: () => chatAccountId);
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
   /// Where signing in was left.
@@ -99,6 +104,7 @@ class GenealogyApiService {
     LastSeenStore? lastSeenStore,
     PhotoDiskStore? photoDiskStore,
     EventRsvpOutboxStore? eventRsvpOutboxStore,
+    ArticleDraftStore? articleDraftStore,
     JoinInvitationStore? joinInvitationStore,
     SignInDraftStore? signInDraftStore,
   }) : signInDraft = signInDraftStore ??
@@ -113,6 +119,8 @@ class GenealogyApiService {
            (client == null
                ? SecureEventRsvpOutboxStore()
                : MemoryEventRsvpOutboxStore()),
+       _articleDraftStore = articleDraftStore ??
+           (client == null ? SecureArticleDraftStore() : MemoryArticleDraftStore()),
        _client = client ?? http.Client(),
        _sessionStore = sessionStore ?? SecureSessionStore(),
        _chatOutboxStore = chatOutboxStore ?? SecureChatOutboxStore() {
@@ -280,6 +288,8 @@ class GenealogyApiService {
       _authToken = access;
       _refreshToken = refresh;
       _nextRefreshToken = null;
+      // Reading them removes the ones another account left here.
+      if (replacement) { unawaited(articleDrafts.get(null)); }
     });
   }
 
@@ -540,6 +550,7 @@ class GenealogyApiService {
       throw const FormatException('Deletion outcome unconfirmed');
     }
     unawaited(joinInvitation.forget());
+    unawaited(articleDrafts.clear());
     await _clearSession();
     if (_sessionGeneration != generation + 1 || _authToken != null) {
       throw StateError('Session changed');
@@ -555,6 +566,7 @@ class GenealogyApiService {
       throw const FormatException('Global logout outcome unconfirmed');
     }
     unawaited(joinInvitation.forget());
+    unawaited(articleDrafts.clear());
     await _clearSession();
   }
 
@@ -562,6 +574,7 @@ class GenealogyApiService {
     final generation = _sessionGeneration;
     _chatOutbox?.stop();
     unawaited(joinInvitation.forget());
+    unawaited(articleDrafts.clear());
     try {
       if (_refreshing != null) { await _refreshing; }
       if (generation != _sessionGeneration) { throw StateError('Session changed during logout'); }
@@ -1430,6 +1443,22 @@ class GenealogyApiService {
         'GET',
         Uri.parse(
           '$baseUrl/calendar/events/${Uri.encodeComponent(eventId)}/photos/${Uri.encodeComponent(photoId)}?variant=${Uri.encodeQueryComponent(variant)}',
+        ),
+        boundAccountId: owner,
+      );
+
+  /// The picture of a published article. [version] only names the copy kept on
+  /// the phone; the server always sends the published one.
+  Future<http.Response> downloadArticlePicture(
+    String articleId,
+    String version,
+    String owner, {
+    required String variant,
+  }) =>
+      _send(
+        'GET',
+        Uri.parse(
+          '$baseUrl/cultural/content/published/${Uri.encodeComponent(articleId)}/picture?variant=${Uri.encodeQueryComponent(variant)}',
         ),
         boundAccountId: owner,
       );

@@ -21,7 +21,10 @@ void main() {
   testWidgets('Published cultural revisions show provenance and search preserves Nepali input', (tester) async {
     final api = CulturalApi();
     await tester.pumpWidget(MaterialApp(home: CulturalContentScreen(apiService: api)));await tester.pumpAndSettle();
-    expect(find.text('Fictional history'),findsOneWidget);expect(find.text('Source: Fictional approved source fixture'),findsOneWidget);
+    expect(find.text('Fictional history'),findsOneWidget);
+    await tester.tap(find.text('Fictional history'));await tester.pumpAndSettle();
+    expect(find.text('Source: Fictional approved source fixture'),findsOneWidget);expect(find.text('See all stories'),findsNothing);
+    Navigator.pop(tester.element(find.text('Source: Fictional approved source fixture')));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'नेपाली इतिहास');await tester.testTextInput.receiveAction(TextInputAction.done);await tester.pumpAndSettle();
     expect(Uri.parse(api.path).queryParameters['q'],'नेपाली इतिहास');expect(find.text('Fictional history'),findsOneWidget);
   });

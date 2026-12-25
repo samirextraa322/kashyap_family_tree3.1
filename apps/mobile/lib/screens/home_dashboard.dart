@@ -682,6 +682,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       context: context,
       isScrollControlled: true,
       builder: (_) => HomeCultureArticleSheet(
+        api: widget.api,
         article: article,
         onSeeAllCulture: widget.onCulture,
       ),
@@ -914,6 +915,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             hasAvatar: _profile?['avatarAssetId'] != null,
             pending: pending,
             needsCorrection: needsCorrection,
+            api: widget.api,
             cultureArticles: _feed.cultureArticles,
             elderQuestion: _feed.elderQuestion,
             onFindFamily: widget.onFindFamily,

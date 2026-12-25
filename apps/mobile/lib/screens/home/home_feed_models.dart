@@ -60,6 +60,10 @@ class CultureArticle {
     this.contentEnglish,
     required this.provenance,
     this.publishedAt,
+    this.version = 1,
+    this.hasPicture = false,
+    this.pictureDescription,
+    this.pictureCredit,
   });
 
   final String id;
@@ -69,6 +73,11 @@ class CultureArticle {
   final String? contentEnglish;
   final String provenance;
   final DateTime? publishedAt;
+
+  /// Which published wording this is; a new picture comes with a new one.
+  final int version;
+  final bool hasPicture;
+  final String? pictureDescription, pictureCredit;
 
   String title({required bool nepali}) {
     final en = titleEnglish?.trim() ?? '';

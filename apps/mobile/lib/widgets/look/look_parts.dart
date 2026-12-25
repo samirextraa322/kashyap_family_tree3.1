@@ -230,6 +230,7 @@ class LinkRow extends StatelessWidget {
       {super.key,
       this.glyph,
       this.icon,
+      this.leading,
       required this.title,
       this.subtitle,
       required this.onTap,
@@ -240,6 +241,9 @@ class LinkRow extends StatelessWidget {
 
   /// For a meaning the app has no drawing of its own for.
   final IconData? icon;
+
+  /// A small picture in the icon's place; it stays beside large words too.
+  final Widget? leading;
   final String title;
   final String? subtitle;
   final VoidCallback? onTap;
@@ -255,11 +259,12 @@ class LinkRow extends StatelessWidget {
       minTileHeight: 56,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       // Large words need the whole width; the icon makes way for them.
-      leading: large || (glyph == null && icon == null)
-          ? null
-          : glyph != null
-              ? AppIcon(glyph, size: 24, color: colors.text)
-              : Icon(icon, size: 24, color: colors.text),
+      leading: leading ??
+          (large || (glyph == null && icon == null)
+              ? null
+              : glyph != null
+                  ? AppIcon(glyph, size: 24, color: colors.text)
+                  : Icon(icon, size: 24, color: colors.text)),
       title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
       subtitle: subtitle == null
           ? null

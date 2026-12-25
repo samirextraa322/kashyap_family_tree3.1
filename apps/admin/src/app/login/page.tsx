@@ -7,10 +7,11 @@ import { Role } from '@kashyap/contracts';
 import { ApiClient } from '../../lib/api-client';
 import { useAuth } from '../../context/auth-context';
 import { safeNext } from '../../lib/session';
+import { isEditorOnly, landingPage } from '../../lib/nav-roles';
 import { Alert, Button, Card, CardContent } from '../../components/ui';
 
-function afterSignIn(next: string | null) {
-  const path = safeNext(next);
+function afterSignIn(next: string | null, roles: string[]) {
+  const path = landingPage(safeNext(next), roles);
   return path && path !== '/' ? `/mfa?next=${encodeURIComponent(path)}` : '/mfa';
 }
 
@@ -42,11 +43,11 @@ export default function LoginPage() {
     if (step === 'ACCESS_DENIED') deniedHeading.current?.focus();
   }, [step]);
 
-  // If already logged in as admin, redirect to dashboard
+  // Already signed in: go on to the page asked for
   useEffect(() => {
-    if (user && isAdmin) {
+    if (user && (isAdmin || isEditorOnly(user.roles))) {
       const next = new URLSearchParams(window.location.search).get('next');
-      router.push(afterSignIn(next));
+      router.push(afterSignIn(next, user.roles));
     }
   }, [user, isAdmin, router]);
 
@@ -103,6 +104,7 @@ export default function LoginPage() {
         session.user.roles.includes(Role.BRANCH_ADMIN) ||
         session.user.roles.includes(Role.BRANCH_VERIFIER);
 
+      const editor = isEditorOnly(session.user.roles);
       const culturalEntry =
         new URLSearchParams(window.location.search).get('next') === '/cultural' &&
         session.user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
@@ -113,7 +115,7 @@ export default function LoginPage() {
             r,
           ),
         );
-      if (!hasAdminPrivilege && !culturalEntry && !lookupEntry) {
+      if (!hasAdminPrivilege && !editor && !culturalEntry && !lookupEntry) {
         setPendingUserPhone(session.user.phoneNumber);
         setStep('ACCESS_DENIED');
         return;
@@ -121,7 +123,7 @@ export default function LoginPage() {
 
       login(session);
       const next = new URLSearchParams(window.location.search).get('next');
-      router.push(afterSignIn(next));
+      router.push(afterSignIn(next, session.user.roles));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Verification failed');
     } finally {
@@ -319,10 +321,10 @@ export default function LoginPage() {
                 </h2>
                 <p className="text-sm text-slate-600">
                   Account <span className="font-mono font-semibold text-slate-900">{pendingUserPhone}</span>{' '}
-                  does not have an administrative role (Super Admin, Central Admin, Branch Admin, or Branch Verifier).
+                  cannot use this portal. It is for admins, branch checkers and culture editors.
                 </p>
                 <p className="text-xs text-slate-500">
-                  Contact a central administrator to request portal access.
+                  If you should have access, ask an admin of the family to give it to you.
                 </p>
               </div>
 

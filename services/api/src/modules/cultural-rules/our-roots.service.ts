@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { FamilyCirclesService, type FamilyCircles, gotraConfirmedSql } from '../genealogy';
 import { CulturalContentService, type DocumentRow } from './cultural-content.service';
-import { isAdmin } from './cultural-people';
+import { isAdmin, isWriter, standings } from './cultural-people';
 import {
   FAMILY_TEXT_MAX, FAMILY_TOPICS, FamilyPlace, FamilyTopic, TOPIC_TITLES,
   familyCategory, familyPlace, isFamilyTopic, sharedGotra,
@@ -55,12 +55,15 @@ export class OurRootsService {
 
   async page(u: AuthenticatedUser) {
     return this.db.transaction(async (c) => {
+      const me = (await standings(c, [u.id])).get(u.id);
+      const canWriteArticles = !!me?.ready && isWriter(me.roles);
       const place = await familyPlace(c, u.id);
-      if (!place) return { linked: false, canWrite: false, vansha: null, topics: [] };
+      if (!place) return { linked: false, canWrite: false, canWriteArticles, vansha: null, topics: [] };
       const circles = await this.circles.forPerson(place.personId, place.member, c);
       return {
         linked: true,
         canWrite: this.mayWrite(place),
+        canWriteArticles,
         vansha: await this.vansha(c, u.id, place, circles),
         topics: await this.topics(c, u.id, place, circles),
       };

@@ -18,5 +18,18 @@ export const PAGE_ROLES: Record<string, Role[]> = {
   '/settings': [Role.SUPER_ADMIN],
 };
 
+const PORTAL_ROLES: string[] = [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER];
+const EDITOR_PAGES = ['/cultural', '/notifications', '/profile', '/mfa', '/devices'];
+
+/** A Culture editor who is no admin: they write and check stories, and nothing else here is theirs. */
+export const isEditorOnly = (roles: string[]) =>
+  roles.includes(Role.CULTURAL_HISTORIAN) && !roles.some((role) => PORTAL_ROLES.includes(role));
+
+const editorPage = (href: string) => EDITOR_PAGES.some((page) => new RegExp(`^${page}(?:[/?]|$)`).test(href));
+
+/** Where somebody lands after signing in: the page they asked for, or the first one that is theirs. */
+export const landingPage = (next: string | null, roles: string[]) =>
+  isEditorOnly(roles) && !(next && editorPage(next)) ? '/cultural' : next;
+
 export const mayOpen = (href: string, roles: string[]) =>
-  !PAGE_ROLES[href] || PAGE_ROLES[href].some((role) => roles.includes(role));
+  isEditorOnly(roles) ? editorPage(href) : !PAGE_ROLES[href] || PAGE_ROLES[href].some((role) => roles.includes(role));

@@ -11,6 +11,8 @@ const Duration treeGapDismissDuration = Duration(days: 30);
 /// Parses `GET /cultural/content/published` into typed articles.
 List<CultureArticle> parseCultureArticles(Object? raw) {
   if (raw is! List) return const [];
+  String? words(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
   final out = <CultureArticle>[];
   for (final entry in raw) {
     if (entry is! Map) continue;
@@ -43,6 +45,10 @@ List<CultureArticle> parseCultureArticles(Object? raw) {
         publishedAt: publishedRaw is String
             ? DateTime.tryParse(publishedRaw)?.toUtc()
             : null,
+        version: entry['version'] is int ? entry['version'] as int : 1,
+        hasPicture: entry['has_picture'] == true,
+        pictureDescription: words(entry['picture_description']),
+        pictureCredit: words(entry['picture_credit']),
       ),
     );
   }

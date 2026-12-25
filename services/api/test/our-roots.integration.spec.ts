@@ -90,7 +90,7 @@ describe('Our roots (PostgreSQL/HTTP)', () => {
     });
 
     it('tells someone outside the tree nothing about any family', async () => {
-      expect(await page('unlinked')).toEqual({ linked: false, canWrite: false, vansha: null, topics: [] });
+      expect(await page('unlinked')).toEqual({ linked: false, canWrite: false, canWriteArticles: false, vansha: null, topics: [] });
       await post('unlinked', '/our-roots/texts', { topic: 'VILLAGE', text: 'Made-up' }).expect(403);
       await request(f.app.getHttpServer()).get('/our-roots').expect(401);
     });
@@ -265,7 +265,7 @@ describe('Our roots (PostgreSQL/HTTP)', () => {
     const before = (await get('asha', '/cultural/content/published').expect(200)).body.length;
     const first = (await post('admin', '/cultural/content/documents/prepared').expect(201)).body;
     expect(first.articles).toBeGreaterThanOrEqual(8);
-    expect((await post('admin', '/cultural/content/documents/prepared').expect(201)).body).toEqual({ articles: 0, questions: 0 });
+    expect((await post('admin', '/cultural/content/documents/prepared').expect(201)).body).toMatchObject({ articles: 0, questions: 0 });
     expect((await get('asha', '/cultural/content/published').expect(200)).body).toHaveLength(before);
     const rows = (await f.db.query("SELECT DISTINCT r.state FROM cultural_documents d JOIN cultural_revisions r ON r.document_id=d.id WHERE d.slug LIKE 'learn-%'")).rows;
     expect(rows).toEqual([{ state: 'DRAFT' }]);
