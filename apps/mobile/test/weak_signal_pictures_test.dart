@@ -137,6 +137,7 @@ void main() {
       await tester.pumpAndSettle();
       await _save(tester, '01-event-will-be-sent-$tag');
       await tester.pumpWidget(const SizedBox());
+      api.dispose();
     });
 
     testWidgets('pic chat-list-stale $tag', (tester) async {

@@ -918,18 +918,27 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
             color: context.colors.marigoldSoft,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
             children: [
-              Icon(Icons.schedule, size: 18, color: context.colors.marigoldInk),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  copy(ne: 'पठाइनेछ', en: 'Will be sent'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: context.colors.marigoldInk,
-                    fontWeight: FontWeight.w600,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule,
+                      size: 18, color: context.colors.marigoldInk),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      copy(ne: 'पठाइनेछ', en: 'Will be sent'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: context.colors.marigoldInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
               TextButton(
                 onPressed: () async {
