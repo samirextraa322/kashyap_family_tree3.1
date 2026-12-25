@@ -152,7 +152,7 @@ describe('ADMIN-REAL-2 (PostgreSQL/HTTP)', () => {
       [a1, b1, a2, b2],
     );
 
-    const res = await http().get('/genealogy/duplicates?status=DETECTED').set('Authorization', `Bearer ${superAdmin.token}`).expect(200);
+    const res = await http().get('/genealogy/duplicates/candidates?status=DETECTED').set('Authorization', `Bearer ${superAdmin.token}`).expect(200);
     const items: Array<{ personAId: string; personBId: string }> = res.body.items;
     const idxStrong = items.findIndex((i) => i.personAId === a1 && i.personBId === b1);
     const idxWeak = items.findIndex((i) => i.personAId === a2 && i.personBId === b2);
