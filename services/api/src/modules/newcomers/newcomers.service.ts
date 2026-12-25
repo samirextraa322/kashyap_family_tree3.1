@@ -13,7 +13,13 @@ import { UserRepository } from '../../database/repositories/user.repository';
 import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
 import { canReviewEvidenceContext } from '../../media/evidence-access.policy';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
-import { DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts, nptDayWindow } from '../genealogy';
+import {
+  closeRelationTo, DuplicateService, familyInviterPersonId, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts, nptDayWindow,
+} from '../genealogy';
+import { ADDITION_FOR_ADMIN, CLAIM_FOR_ADMIN, tellAdditionReviewers, tellClaimReviewers } from '../../database/repositories/addition-reviewers';
+import {
+  INVITE_REMINDER, LINK_REMINDER, reminderState, reminderTarget, type ReminderKind,
+} from '../../database/repositories/request-reminders';
 import { applyAddition, finalizeApproval, type AdditionChanges, type ChangeRequestRecord } from '../change-requests';
 import {
   assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson,
@@ -33,7 +39,10 @@ import { readPersonalProfile, selfReportedAdBirthDate } from '../profile';
  */
 
 export const ASKS_PER_DAY = 5;
-export const ADMIN_AFTER_DAYS = 3;
+export const ADMIN_AFTER_DAYS = 2;
+/** Admins are not told about what already waited longer than this when the telling began. */
+const TELL_LOOK_BACK_DAYS = 9;
+const ADMIN_NOTICES_PER_DAY = 20;
 /** A refusal or an ended request stays on the newcomer's page this long. */
 const SHOW_CLOSED_DAYS = 30;
 const TICK_MS = 10 * 60_000;
@@ -51,6 +60,8 @@ export interface WaitingToJoinItem {
   who: 'RELATIVE' | 'ADMIN';
   /** A relative's request that has waited so long an admin was told too. */
   adminToo?: boolean;
+  /** Only while a relative can be reminded: how many are left, and from when the next may go. */
+  remind?: { left: number; after?: string };
   /** The relative or record the request names; only one the newcomer already sees, and never after a refusal. */
   name?: Names;
   /** What was typed for ADD_ME, so it can be changed. */
@@ -163,8 +174,45 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * "Remind them". At most once a day and three times for each request. A relative who must not be told is not,
+   * and the answer is the same, so a block is never shown.
+   */
+  async remind(userId: string, body: unknown, now = new Date()): Promise<{ left: number; after?: string }> {
+    allowedFields(body, ['kind', 'id']);
+    const input = body as { kind?: unknown; id?: unknown };
+    if (input.kind !== 'LINK' && input.kind !== 'INVITE') throw new BadRequestException('Say which request');
+    const kind: ReminderKind = input.kind;
+    const id = uuid(input.id, 'Request');
+
+    return this.db.transaction(async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('remind:' || $1, 0))", [userId]);
+      const target = await reminderTarget(tx, userId, kind, id);
+      if (!target) throw new NotFoundException({ errorCode: 'NOTHING_TO_REMIND', message: 'This request is no longer waiting' });
+      const state = await reminderState(tx, id, target.since, now);
+      if (!state.left) throw conflict('REMIND_LIMIT', 'This request has been reminded three times');
+      if (state.after) throw conflict('REMIND_TOO_SOON', 'You can remind them once a day', { after: state.after });
+      let recipient = target.recipient;
+      // The right to say yes to an invitation hangs on the family link still being there.
+      if (recipient && target.personId) {
+        const inviter = (await tx.query('SELECT person_id FROM user_accounts WHERE id = $1', [recipient])).rows[0]?.person_id;
+        if (!inviter || !(await closeRelationTo(tx, inviter, target.personId))) recipient = null;
+      }
+      // Taking a request back and sending it again does not buy another reminder today.
+      if (recipient && (await tx.query(
+        `SELECT 1 FROM audit_outbox WHERE action = ANY($1::text[]) AND actor_id = $2 AND new_value->'recipientIds' ? $3
+            AND created_at > $4::timestamptz - INTERVAL '1 day' LIMIT 1`,
+        [[LINK_REMINDER, INVITE_REMINDER], userId, recipient, now.toISOString()])).rowCount) recipient = null;
+      await this.audit.recordAuditIntent({
+        action: kind === 'LINK' ? LINK_REMINDER : INVITE_REMINDER, entityType: kind === 'LINK' ? 'LINK_REQUEST' : 'RELATIVE_INVITATION',
+        entityId: id, actorId: userId, actorRole: 'MEMBER', oldValue: null, newValue: { recipientIds: recipient ? [recipient] : [] },
+      }, tx);
+      return reminderState(tx, id, target.since, now);
+    });
+  }
+
   /** Everything this account is waiting for, or was just told no about. Empty once in the tree. */
-  async waiting(userId: string): Promise<{ items: WaitingToJoinItem[]; movedAt?: string }> {
+  async waiting(userId: string): Promise<{ items: WaitingToJoinItem[]; movedAt?: string; seesFamily?: boolean; adminAfterDays?: number }> {
     return this.db.transaction(async (tx) => {
       const user = (await tx.query('SELECT person_id FROM user_accounts WHERE id = $1', [userId])).rows[0];
       if (!user || user.person_id) return { items: [] };
@@ -201,9 +249,11 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           ORDER BY lr.created_at DESC LIMIT 3`, [userId, OPEN_LINK])).rows;
       for (const row of links) {
         const state = row.status === 'declined' ? 'REFUSED' : row.status === 'expired' ? 'EXPIRED' : 'WAITING';
+        const remind = state === 'WAITING' ? await this.reminderFor(tx, userId, 'LINK', row.id) : undefined;
         items.push({
           id: row.id, kind: 'LINK', state, since: iso(row.created_at), who: row.status === 'needs_review' ? 'ADMIN' : 'RELATIVE',
           ...(row.escalated_at && state === 'WAITING' ? { adminToo: true } : {}),
+          ...(remind ? { remind } : {}),
           ...(state !== 'REFUSED' && (row.visible || row.parent_accepted_at) ? { name: await this.names(tx, row.parent_person_id) } : {}),
         });
       }
@@ -228,9 +278,11 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           ORDER BY opened_at DESC LIMIT 1`, [userId])).rows;
       for (const row of invites) {
         const state = row.status === 'DECLINED' ? 'REFUSED' : row.over ? 'EXPIRED' : 'WAITING';
+        const remind = state === 'WAITING' ? await this.reminderFor(tx, userId, 'INVITE', row.id) : undefined;
         items.push({
           id: row.id, kind: 'INVITE', state, since: iso(row.opened_at), who: 'RELATIVE',
           ...(row.escalated_at && state === 'WAITING' ? { adminToo: true } : {}),
+          ...(remind ? { remind } : {}),
           // The inviter was shown when the link was opened.
           ...(state !== 'REFUSED' ? { name: await this.names(tx, row.inviter_person_id) } : {}),
         });
@@ -241,13 +293,41 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       return {
         items: live.length ? live : items.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 1),
         ...(moved ? { movedAt: iso(moved.created_at) } : {}),
+        // Only about this account: whether a family code or invitation lets it look in a family at all.
+        seesFamily: (await familyInviterPersonId(tx, userId)) !== null,
+        adminAfterDays: ADMIN_AFTER_DAYS,
       };
     });
   }
 
+  private async reminderFor(tx: PoolClient, userId: string, kind: ReminderKind, id: string) {
+    const target = await reminderTarget(tx, userId, kind, id);
+    return target ? reminderState(tx, id, target.since, new Date()) : undefined;
+  }
+
+  /** What has waited two days with nobody answering: the family admins who may decide it are told, once. */
+  private async tellWaiting(tx: PoolClient, now: Date): Promise<void> {
+    const due = new Date(now.getTime() - ADMIN_AFTER_DAYS * 86_400_000).toISOString();
+    const oldest = new Date(now.getTime() - TELL_LOOK_BACK_DAYS * 86_400_000).toISOString();
+    // One passed on from a relative's request has already waited its two days.
+    const asks = (await tx.query<{ id: string }>(
+      `SELECT r.id FROM genealogy_change_requests r
+        WHERE r.request_type = 'ADD_ME' AND r.status = 'PENDING' AND r.created_at > $2
+          AND (r.created_at <= $1 OR r.proposed_changes->>'linkRequestId' IS NOT NULL OR r.proposed_changes->>'invitationId' IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM audit_outbox o WHERE o.action = $3 AND o.entity_id = r.id::text)
+        ORDER BY r.created_at LIMIT 50 FOR UPDATE SKIP LOCKED`, [due, oldest, ADDITION_FOR_ADMIN])).rows;
+    for (const { id } of asks) await tellAdditionReviewers(tx, this.audit, id, ADMIN_NOTICES_PER_DAY);
+    const claims = (await tx.query<{ id: string }>(
+      `SELECT c.id FROM profile_claims c JOIN user_accounts u ON u.id = c.claimant_user_id AND u.person_id IS NULL
+        WHERE c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED') AND c.created_at <= $1 AND c.created_at > $2
+          AND NOT EXISTS (SELECT 1 FROM audit_outbox o WHERE o.action = $3 AND o.entity_id = c.id::text)
+        ORDER BY c.created_at LIMIT 50 FOR UPDATE OF c SKIP LOCKED`, [due, oldest, CLAIM_FOR_ADMIN])).rows;
+    for (const { id } of claims) await tellClaimReviewers(tx, this.audit, id, ADMIN_NOTICES_PER_DAY);
+  }
+
   /**
-   * A newcomer's request that a relative has not answered for three days also goes to an admin, once: the same
-   * ADD_ME item. Items whose newcomer got in, or whose request was refused or taken back, are closed.
+   * A newcomer's request that a relative has not answered for two days also goes to an admin, once: the same
+   * ADD_ME item. Then the admins who may decide anything waiting that long are told. Items whose newcomer got in, or whose request was refused or taken back, are closed.
    */
   async tellAdmins(now = new Date()): Promise<number> {
     await this.db.transaction((tx) => this.closeSettled(tx));
@@ -273,6 +353,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         told += await this.escalate(tx, row.opened_by,
           { relativePersonId: row.inviter_person_id, invitationId: row.id, invitedPersonId: row.target_person_id });
       }
+      await this.tellWaiting(tx, now);
       return told;
     });
   }

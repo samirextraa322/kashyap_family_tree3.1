@@ -23,6 +23,14 @@ export class NewcomersController {
     return this.newcomers.ask(user.id, body);
   }
 
+  @Post('remind')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  remind(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.newcomers.remind(user.id, body);
+  }
+
   @Post(':id/add')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
