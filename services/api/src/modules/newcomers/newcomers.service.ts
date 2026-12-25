@@ -132,6 +132,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       const changes: Asked = {
         ...(profile.nameLanguage === 'ne' ? { primaryNameNepali: profile.fullName.slice(0, 100) } : { primaryNameEnglish: profile.fullName.slice(0, 100) }),
         ...(profile.birthDate.calendar === 'BS' ? { birthDateBs: profile.birthDate.value } : { birthDateAd: profile.birthDate.value }),
+        ...(profile.gender && profile.gender !== 'UNKNOWN' ? { gender: profile.gender } : {}),
         ...(relativePersonId ? { relativePersonId } : {}),
         ...(fatherName ? { fatherName } : {}),
         ...(motherName ? { motherName } : {}),
@@ -369,7 +370,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         if (minor && relation !== 'CHILD') throw new ConflictException('Someone who may be under 18 can only be added as a child');
         const changes: AdditionChanges = {
           primaryNameNepali: asked.primaryNameNepali, primaryNameEnglish: asked.primaryNameEnglish,
-          birthDateBs: asked.birthDateBs, birthDateAd: asked.birthDateAd,
+          birthDateBs: asked.birthDateBs, birthDateAd: asked.birthDateAd, gender: asked.gender,
         };
         if (input.differentPerson !== true) await this.assertNobodyAlike(tx, changes);
         if (!subject.branch_id) throw new ConflictException('That record has no branch yet');
@@ -422,8 +423,9 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
       const personId = (await tx.query<{ id: string }>(
         `INSERT INTO persons (gender, living_status, branch_id, birth_date_bs, birth_year_bs, birth_date_ad, created_via, birth_source, is_minor_protected)
-         VALUES ('UNKNOWN', 'LIVING', $1, $2, $3, $4, 'admin_direct', 'self_reported', FALSE) RETURNING id`,
-        [branchId, asked.birthDateBs ?? null, asked.birthDateBs ? Number(asked.birthDateBs.slice(0, 4)) : null, asked.birthDateAd ?? null])).rows[0].id;
+         VALUES ($5, 'LIVING', $1, $2, $3, $4, 'admin_direct', 'self_reported', FALSE) RETURNING id`,
+        [branchId, asked.birthDateBs ?? null, asked.birthDateBs ? Number(asked.birthDateBs.slice(0, 4)) : null, asked.birthDateAd ?? null,
+          asked.gender ?? Gender.UNKNOWN])).rows[0].id;
       for (const [language, full] of [['ne', asked.primaryNameNepali], ['en', asked.primaryNameEnglish]] as const) {
         if (!full) continue;
         const parts = full.trim().split(/\s+/);

@@ -24,10 +24,15 @@ export function validatePersonalProfile(
   minAgeYears?: number,
   options?: PersonalProfileValidationOptions,
 ): CompletePersonalProfileDto {
-  allowedFields(body, ['fullName', 'nameLanguage', 'birthDate', 'fatherName', 'motherName']);
+  allowedFields(body, ['fullName', 'nameLanguage', 'birthDate', 'fatherName', 'motherName', 'gender']);
   const value = body as any;
   const fullName = name(value.fullName, 'Full name');
   if (!['ne', 'en'].includes(value.nameLanguage)) throw new BadRequestException('Choose Nepali or English for the name');
+  // Only what the person says themself; nothing is ever read from a name.
+  if (value.gender !== undefined && !['MALE', 'FEMALE', 'UNKNOWN'].includes(value.gender)) {
+    throw new BadRequestException('Choose man or woman, or leave it out');
+  }
+  const gender: Pick<CompletePersonalProfileDto, 'gender'> = value.gender === undefined ? {} : { gender: value.gender };
   allowedFields(value.birthDate, ['calendar', 'value']);
   if (!['AD', 'BS'].includes(value.birthDate.calendar)) throw new BadRequestException('Choose AD or BS for the birth date');
 
@@ -64,7 +69,7 @@ export function validatePersonalProfile(
     if (minAgeYears !== undefined && !meetsMinimumAge(adDate, todayNepal, minAgeYears)) {
       throw new UnprocessableEntityException({ statusCode: 422, code: 'AGE_BELOW_MINIMUM', message: 'You do not meet the minimum age to use this app.' });
     }
-    const result: CompletePersonalProfileDto = { fullName, nameLanguage: value.nameLanguage, birthDate: { calendar: 'BS', value: date } };
+    const result: CompletePersonalProfileDto = { fullName, nameLanguage: value.nameLanguage, birthDate: { calendar: 'BS', value: date }, ...gender };
     for (const field of ['fatherName', 'motherName'] as const) {
       if (value[field] !== undefined) result[field] = name(value[field], field === 'fatherName' ? 'Father name' : 'Mother name');
     }
@@ -80,7 +85,7 @@ export function validatePersonalProfile(
   if (minAgeYears !== undefined && !meetsMinimumAge(date, todayNepal, minAgeYears)) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'AGE_BELOW_MINIMUM', message: 'You do not meet the minimum age to use this app.' });
   }
-  const result: CompletePersonalProfileDto = { fullName, nameLanguage: value.nameLanguage, birthDate: { calendar: 'AD', value: date } };
+  const result: CompletePersonalProfileDto = { fullName, nameLanguage: value.nameLanguage, birthDate: { calendar: 'AD', value: date }, ...gender };
   for (const field of ['fatherName', 'motherName'] as const) {
     if (value[field] !== undefined) result[field] = name(value[field], field === 'fatherName' ? 'Father name' : 'Mother name');
   }

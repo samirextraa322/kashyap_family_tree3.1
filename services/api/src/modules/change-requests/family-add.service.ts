@@ -290,6 +290,50 @@ export class FamilyAddService {
   }
 
   /**
+   * A member saying man or woman on their own record for the first time, saved at once like the first birth
+   * date. A recorded one is changed only by asking. A second birth parent of the same kind goes to an admin.
+   */
+  async addMyGender(userId: string, body: unknown): Promise<{ status: 'SAVED' }> {
+    allowedFields(body, ['gender']);
+    const gender = (body as { gender?: unknown }).gender;
+    if (gender !== Gender.MALE && gender !== Gender.FEMALE) throw new BadRequestException('Choose man or woman');
+    return this.db.transaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      const user = (await client.query(
+        `SELECT person_id FROM user_accounts
+          WHERE id = $1 AND is_active = TRUE AND is_suspended = FALSE AND deleted_at IS NULL FOR UPDATE`, [userId])).rows[0];
+      const person = user?.person_id ? (await client.query(
+        `SELECT id, version, gender FROM persons
+          WHERE id = $1 AND claimed_user_id = $2 AND is_archived = FALSE AND living_status <> 'DECEASED' FOR UPDATE`,
+        [user.person_id, userId])).rows[0] : undefined;
+      if (!person) throw new ConflictException({ errorCode: 'NOT_IN_TREE', message: 'Join your family record first.' });
+      if (person.gender === gender) return { status: 'SAVED' as const };
+      if (person.gender !== Gender.UNKNOWN) {
+        throw new ConflictException({ errorCode: 'GENDER_ALREADY_SET', message: 'This is already recorded. Ask for a change instead.' });
+      }
+      const sameKindParent = await client.query(
+        `SELECT 1 FROM parent_links mine
+           JOIN parent_links other ON other.child_id = mine.child_id AND other.parent_id <> mine.parent_id AND other.parent_type = 'BIOLOGICAL'
+           JOIN persons p ON p.id = other.parent_id AND p.is_archived = FALSE
+          WHERE mine.parent_id = $1 AND mine.parent_type = 'BIOLOGICAL' AND p.gender = $2 LIMIT 1`, [person.id, gender]);
+      if (sameKindParent.rowCount) {
+        throw new ConflictException({ errorCode: 'GENDER_NEEDS_REVIEW', message: 'This does not fit the family record. A family admin must check it.' });
+      }
+      await client.query('UPDATE persons SET gender = $2, version = version + 1, updated_at = NOW() WHERE id = $1', [person.id, gender]);
+      // Only this changed, so additions waiting on this record are not stale.
+      await client.query(
+        `UPDATE genealogy_change_requests SET base_version = base_version + 1
+          WHERE target_person_id = $1 AND base_version = $2 AND request_type IN ('ADD_PARENT', 'ADD_CHILD', 'ADD_SPOUSE')
+            AND status = 'PENDING'`, [person.id, person.version]);
+      await this.audit.recordAuditIntent({
+        action: 'SELF_GENDER_ADDED', entityType: 'PERSON_PROFILE', entityId: person.id, actorId: userId, actorRole: 'MEMBER',
+        oldValue: null, newValue: { gender },
+      }, client);
+      return { status: 'SAVED' as const };
+    });
+  }
+
+  /**
    * A person just added is in the tree: what the same member hung on them now takes the ordinary way, as if it
    * were asked at this moment. Runs in the transaction that added them, with the lineage lock held.
    */

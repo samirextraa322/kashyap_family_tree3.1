@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/when_code_waits.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
@@ -429,16 +430,18 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   en: 'Connect with your family',
                                 ),
                                 children: [
-                                  LinkRow(
-                                    icon: Icons.link,
-                                    title: copy(
-                                      ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                                      en: 'Use invitation code',
-                                    ),
-                                    onTap: () => _open(
-                                        PersonInvitationScreen(
-                                            api: widget.api)),
-                                  ),
+                                  WhenCodeWaits(
+                                      api: widget.api,
+                                      child: LinkRow(
+                                        icon: Icons.link,
+                                        title: copy(
+                                          ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
+                                          en: 'Use invitation code',
+                                        ),
+                                        onTap: () => _open(
+                                            PersonInvitationScreen(
+                                                api: widget.api)),
+                                      )),
                                   LinkRow(
                                     icon: Icons.assignment_ind_outlined,
                                     title: copy(

@@ -69,11 +69,18 @@ String relationToMeLabel(RelationToMe relation,
         {required bool nepali, Gender? gender}) =>
     switch (relation) {
       RelationToMe.self => nepali ? 'तपाईं' : 'You',
-      RelationToMe.parent => nepali ? 'तपाईंको ${parentWordNepali(gender)}' : 'Your parent',
+      RelationToMe.parent => nepali
+          ? 'तपाईंको ${parentWordNepali(gender)}'
+          : 'Your ${parentWord(gender, nepali: false)?.toLowerCase() ?? 'parent'}',
       RelationToMe.child => nepali ? 'तपाईंको सन्तान' : 'Your child',
       RelationToMe.spouse => nepali ? 'तपाईंको जीवनसाथी' : 'Your spouse',
-      RelationToMe.parentsParent =>
-        nepali ? 'तपाईंको आमाबुबाका आमाबुबा मध्ये एक' : 'Your parent’s parent',
+      RelationToMe.parentsParent => switch (
+            parentWord(gender, nepali: nepali, grand: true)) {
+          final word? =>
+            nepali ? 'तपाईंको $word' : 'Your ${word.toLowerCase()}',
+          null =>
+            nepali ? 'तपाईंको आमाबुबाका आमाबुबा मध्ये एक' : 'Your parent’s parent',
+        },
       RelationToMe.childsChild =>
         nepali ? 'तपाईंको सन्तानको सन्तान' : 'Your child’s child',
       RelationToMe.parentsChild =>
@@ -84,7 +91,8 @@ String relationToMeLabel(RelationToMe relation,
 String? closeRoleLabel(RelationToMe? relation,
         {required bool nepali, Gender? gender}) =>
     switch (relation) {
-      RelationToMe.parent => nepali ? parentWordNepali(gender) : 'Parent',
+      RelationToMe.parent => parentWord(gender, nepali: nepali) ??
+          (nepali ? parentWordNepali(gender) : 'Parent'),
       RelationToMe.child => nepali ? 'सन्तान' : 'Child',
       RelationToMe.spouse => nepali ? 'जीवनसाथी' : 'Spouse',
       _ => null,

@@ -8,7 +8,9 @@ import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/review_features.dart';
 import '../theme/app_theme.dart';
+import '../services/relative_invitations.dart';
 import '../widgets/heritage.dart';
+import '../widgets/invite_relative.dart';
 import '../widgets/look/look_parts.dart';
 
 const inviteDownloadUrl = String.fromEnvironment('INVITE_DOWNLOAD_URL');
@@ -36,6 +38,7 @@ String buildInviteShareText({
   required bool nepali,
   String downloadUrl = inviteDownloadUrl,
   String? familyCode,
+  bool moreRelations = false,
 }) {
   final cleanName = inviterName.trim();
   final hasName = cleanName.isNotEmpty;
@@ -52,13 +55,15 @@ String buildInviteShareText({
             '३. पारिवारिक सम्बन्ध खोल्नुहोस्।'
           else
             '३. "पारिवारिक कोड" बाकसमा यो कोड लेख्नुहोस्: $familyCode (बाकस "तपाईंको परिवार" वा "पारिवारिक सम्बन्ध" मा हुन्छ)।',
-          if (hasName) ...[
-            '४. "मेरा आमाबुबा" वा "मेरो सन्तान" छान्नुहोस् र $cleanName छान्नुहोस्।',
-            '५. $cleanName ले तपाईंको सम्बन्ध पुष्टि गर्नुहुनेछ।',
-          ] else ...[
-            '४. "मेरा आमाबुबा" वा "मेरो सन्तान" छान्नुहोस् र परिवारका सदस्य छान्नुहोस्।',
-            '५. उहाँले तपाईंको सम्बन्ध पुष्टि गर्नुहुनेछ।',
+          // Only what a newcomer is really offered after signing up.
+          '४. तपाईंको नाम पहिले नै वंशावलीमा हुन सक्छ। "तपाईंको परिवार" मा "मेरो नाम पहिले नै हुन सक्छ" थिच्नुहोस्।',
+          if (moreRelations)
+            '५. नभेटिए "मेरा आमाबुबा", "मेरो सन्तान", "मेरो जीवनसाथी" वा "मेरो दाजुभाइ वा दिदीबहिनी" छान्नुहोस् र ${hasName ? cleanName : 'परिवारका सदस्य'} छान्नुहोस्।'
+          else ...[
+            '५. नभेटिए "मेरा आमाबुबा" वा "मेरो सन्तान" छान्नुहोस् र ${hasName ? cleanName : 'परिवारका सदस्य'} छान्नुहोस्।',
+            'श्रीमान्/श्रीमती वा दाजुभाइ, दिदीबहिनीले "म सूचीमा छैन, थपिदिनुहोस्" थिच्नुहोस्।',
           ],
+          '६. परिवारले पक्का गरेपछि तपाईं जोडिनुहुन्छ।',
           if (link != null) ...['', 'डाउनलोड: $link'],
         ].join('\n')
       : [
@@ -71,13 +76,14 @@ String buildInviteShareText({
             '3. Open Family connections.'
           else
             '3. Type this code in the "Family code" box on "Your family" or "Family connections", so you can find our family: $familyCode',
-          if (hasName) ...[
-            '4. Choose "My parent" or "My child", and pick $cleanName.',
-            '5. They will confirm your connection.',
-          ] else ...[
-            '4. Choose "My parent" or "My child", and pick your family member.',
-            '5. They will confirm your connection.',
+          '4. Your name may already be in the family tree: on "Your family", choose "My name may already be there".',
+          if (moreRelations)
+            '5. If it is not, choose "My parent", "My child", "My spouse" or "My brother or sister", and pick ${hasName ? cleanName : 'your family member'}.'
+          else ...[
+            '5. If it is not, choose "My parent" or "My child", and pick ${hasName ? cleanName : 'your family member'}.',
+            'A husband, wife, brother or sister chooses "I am not listed, add me".',
           ],
+          '6. You are connected once the family confirms it.',
           if (link != null) ...['', 'Download: $link'],
         ].join('\n');
 
@@ -178,6 +184,9 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
   /// Email invites are offered only while signing in needs one.
   bool _emailOn = false;
 
+  /// The server says personal links are switched off.
+  bool _linksOff = false;
+
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
   @override
@@ -187,6 +196,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     widget.api.sessionChanges.addListener(_changed);
     _loadEmailInvites();
     _loadCodes();
+    _checkLinks();
     _shareAtOnce();
   }
 
@@ -203,10 +213,20 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         return;
       }
       if ((await widget.api.getMyProfile())['personId'] is! String) return;
+      // Relatives to invite one by one are on the page: nothing opens over it.
+      if ((await widget.api.relativeInvitations()).relatives.isNotEmpty) return;
     } catch (_) {
       return;
     }
     if (_current && !_sharing) await _shareInvitation(asked: false);
+  }
+
+  Future<void> _checkLinks() async {
+    final server = await widget.api.capabilities();
+    // No answer is not "switched off".
+    if (_current && !identical(server, Capabilities.none)) {
+      setState(() => _linksOff = !server.relativeInvites);
+    }
   }
 
   Future<void> _loadEmailInvites() async {
@@ -384,10 +404,12 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
       }
       final inviterName = await _resolveInviterName(nepali: usesNepali);
       if (!_current) return;
+      final server = await widget.api.capabilities();
       final text = buildInviteShareText(
         inviterName: inviterName,
         nepali: usesNepali,
         familyCode: code,
+        moreRelations: server.relativeInvites,
       );
       await inviteShareChannel.invokeMethod<Object?>(
         'shareText',
@@ -825,6 +847,15 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
           children: [
+            InviteList(api: widget.api),
+            if (_linksOff)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                      copy(
+                          ne: 'एक जनाका लागि बनाइने निम्तो लिङ्क अहिले बन्द छ। तलको सन्देश${_codesOn ? ' र पारिवारिक कोड' : ''} अझै पठाउन सकिन्छ।',
+                          en: 'Personal invitation links are switched off for now. You can still send the message${_codesOn ? ' and family code' : ''} below.'),
+                      key: const Key('invite-links-off'))),
             _hero(context),
             if (_shareError != null)
               Padding(

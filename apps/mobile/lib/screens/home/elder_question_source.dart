@@ -39,22 +39,28 @@ class ServerElderQuestionSource implements ElderQuestionSource {
 
   @override
   Future<ElderQuestion?> fetchWeeklyQuestion() async {
-    final body = await api.requestJson('/cultural/content/questions/this-week');
-    final question = body is Map ? body['question'] : null;
+    const path = '/cultural/content/questions/this-week';
+    var body = await api.requestJson(path);
+    var question = body is Map ? body['question'] : null;
     if (question is! Map) return null;
+    // Without an answer about who may be asked, nobody is suggested.
+    ElderChoices? choices;
+    try {
+      choices = await fetchElderChoices(api);
+    } catch (_) {}
+    final answered = choices?.answeredQuestionIds ?? const <String>[];
+    // Answered already: the next one not yet answered, if any is left.
+    if (answered.contains(question['id'])) {
+      body = await api.requestJson('$path?skip=${answered.take(100).join(',')}');
+      question = body is Map ? body['question'] : null;
+      if (question is! Map || answered.contains(question['id'])) return null;
+    }
     final id = question['id'];
     final nepali = question['textNepali'];
     final english = question['textEnglish'];
     if (id is! String || nepali is! String || nepali.trim().isEmpty) {
       return null;
     }
-    // Without an answer about who may be asked, nobody is suggested.
-    ElderChoices? choices;
-    try {
-      choices = await fetchElderChoices(api);
-    } catch (_) {}
-    // Answered already: Home does not ask again.
-    if (choices?.answeredQuestionIds.contains(id) ?? false) return null;
     return ElderQuestion(
       id: id,
       choices: choices,

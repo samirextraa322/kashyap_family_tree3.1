@@ -215,6 +215,29 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
     return copy(ne: 'एक नातेदार', en: 'A relative');
   }
 
+  /// The answer in one line, only where one recorded word says it: a parent or
+  /// grandparent whose gender is recorded, a spouse or a child. No other kin
+  /// word is made up.
+  String? _answer(BuildContext context) {
+    final path = _path!;
+    final last = path.nodes.last;
+    if (last.hidden || last.personId != widget.targetPersonId) return null;
+    final nepali = context.usesNepali;
+    final gender = _people[last.personId]?.gender;
+    final word = switch (path.steps.join(' ')) {
+      'parent' => parentWord(gender, nepali: nepali),
+      'parent parent' => parentWord(gender, nepali: nepali, grand: true),
+      'spouse' => nepali ? 'जीवनसाथी' : 'spouse',
+      'child' => nepali ? 'सन्तान' : 'child',
+      _ => null,
+    };
+    if (word == null) return null;
+    final name = widget.targetDisplayName;
+    return nepali
+        ? '$name तपाईंको $word'
+        : '$name is your ${word.toLowerCase()}';
+  }
+
   /// "Hari's parent": who this person is to the one just above. Father or
   /// mother as recorded, otherwise neutral.
   String _link(BuildContext context, int index) {
@@ -295,6 +318,14 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                 ),
               ),
             ] else ...[
+              if (_answer(context) case final answer?) ...[
+                Semantics(
+                    header: true,
+                    child: Text(answer,
+                        key: const Key('kinship-answer'),
+                        style: Theme.of(context).textTheme.headlineSmall)),
+                const SizedBox(height: 8),
+              ],
               Text(
                 copy(
                   ne: 'परिवारले पुष्टि गरेका सम्बन्धहरू।',

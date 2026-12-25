@@ -81,6 +81,12 @@ export class ChangeRequestsController {
     return this.familyAdd.addMyBirthDate(user.id, body);
   }
 
+  @Post('my-gender')
+  @Header('Cache-Control', 'private, no-store')
+  async addMyGender(@CurrentUser() user: AuthenticatedUser, @Body() body: Record<string, unknown>) {
+    return this.familyAdd.addMyGender(user.id, body);
+  }
+
   @Post(':id/confirm')
   async confirm(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.familyAdd.confirm(id, user.id);

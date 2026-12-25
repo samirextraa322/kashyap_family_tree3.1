@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../services/event_names.dart';
@@ -8,6 +9,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
 import 'event_text.dart';
+import '../access_invite_screen.dart' show inviteShareChannel;
 
 /// The top of the event page: what, how soon, when and where.
 class EventSummary extends StatelessWidget {
@@ -80,9 +82,13 @@ class EventSummary extends StatelessWidget {
       _whenLine(context, deviceTime),
       if (location is String && location.isNotEmpty) ...[
         const SizedBox(height: 12),
-        InfoLine(
-            glyph: AppGlyph.pin,
-            title: '${copy(ne: 'स्थान', en: 'Venue')}: $location'),
+        InkWell(
+            key: const Key('event-venue'),
+            onTap: () => _openMap(context, location),
+            child: InfoLine(
+                glyph: AppGlyph.pin,
+                title: '${copy(ne: 'स्थान', en: 'Venue')}: $location',
+                subtitle: copy(ne: 'नक्सामा हेर्नुहोस्', en: 'See on a map'))),
       ],
       if (!cancelled)
         for (final changed in eventChangeLines(context, event)) ...[
@@ -178,5 +184,22 @@ class EventReplyButtons extends StatelessWidget {
           onSelected: select == null ? null : (_) => select(option.key),
         ),
     ]);
+  }
+}
+
+/// The phone's own map or browser searches for the venue's words.
+Future<void> _openMap(BuildContext context, String venue) async {
+  final url = Uri.https(
+      'www.google.com', '/maps/search/', {'api': '1', 'query': venue});
+  final messenger = ScaffoldMessenger.of(context);
+  final copied = context.launchText(
+      ne: 'नक्सा खोल्न सकिएन। ठेगाना कपी भयो।',
+      en: 'The map did not open. The venue is copied.');
+  try {
+    await inviteShareChannel
+        .invokeMethod<bool>('openWeb', {'url': url.toString()});
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: venue));
+    messenger.showSnackBar(SnackBar(content: Text(copied)));
   }
 }

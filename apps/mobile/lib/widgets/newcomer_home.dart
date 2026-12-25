@@ -144,8 +144,8 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 icon: Icons.calendar_month_outlined,
                 title: copy(ne: 'पात्रो', en: 'Calendar'),
                 subtitle: copy(
-                    ne: 'नेपाली मिति र चाडपर्व',
-                    en: 'Nepali dates and festivals'),
+                    ne: 'नेपाली मिति र पारिवारिक कार्यक्रम',
+                    en: 'Nepali dates and family events'),
                 onTap: widget.onCalendar),
             LinkRow(
                 key: const Key('newcomer-profile'),

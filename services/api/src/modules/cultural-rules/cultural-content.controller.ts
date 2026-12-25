@@ -54,7 +54,7 @@ export class CulturalContentController {
     send(res, await this.pictures.draftPicture(id, u, variant));
   }
 
-  @Get('questions/this-week') @Header('Cache-Control', PRIVATE) thisWeek() { return this.questions.thisWeek(); }
+  @Get('questions/this-week') @Header('Cache-Control', PRIVATE) thisWeek(@Query('skip') skip?: string) { return this.questions.thisWeek(new Date(), skip); }
   @Get('questions') @Header('Cache-Control', PRIVATE) allQuestions(@CurrentUser() u: AuthenticatedUser) { return this.questions.list(u); }
   @Post('questions') addQuestion(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.add(u, b); }
   @Post('questions/:id') editQuestion(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.questions.edit(id, u, b); }

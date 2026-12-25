@@ -163,6 +163,22 @@ export class PersonInvitationsService {
     });
   }
 
+  /** Says only whether one of the caller's own verified destinations has an unused code. Never whom it is for. */
+  async waitingForMe(requester: AuthenticatedUser): Promise<{ waiting: boolean }> {
+    return this.transaction(async tx => {
+      const user = (await tx.query('SELECT id,phone_number,is_phone_verified,person_id FROM user_accounts WHERE id=$1 FOR SHARE', [requester.id])).rows[0];
+      if (!user || user.person_id) return { waiting: false };
+      for (const channel of ['PHONE', 'EMAIL']) {
+        const destination = await this.verifiedDestination(tx, user, channel);
+        if (!destination) continue;
+        const found = await tx.query(`SELECT 1 FROM person_link_invitations WHERE recipient_channel=$1 AND recipient_hash=$2
+          AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1`, [channel, this.recipientHash(channel, destination)]);
+        if (found.rowCount) return { waiting: true };
+      }
+      return { waiting: false };
+    });
+  }
+
   async listPending(requester: AuthenticatedUser, target: string): Promise<PersonInvitationReceiptDto[]> {
     const id = uuid(target, 'Person');
     return this.transaction(async tx => {

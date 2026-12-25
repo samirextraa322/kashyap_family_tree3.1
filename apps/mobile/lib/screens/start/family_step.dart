@@ -8,6 +8,7 @@ import '../../widgets/family_code.dart';
 import '../../widgets/look/app_icon.dart';
 import '../link_request_create_screen.dart';
 import '../link_requests_screen.dart';
+import 'ask_to_be_added_screen.dart';
 
 /// Offered once, right after the first profile is saved. Nothing here is
 /// required: [onDone] leaves for Home at any time.
@@ -16,7 +17,11 @@ class FamilyStep extends StatefulWidget {
       {super.key,
       required this.api,
       required this.canAddChild,
-      required this.onDone});
+      required this.onDone,
+      this.onFind});
+
+  /// Opens the family search, where a name already written in says "this is me".
+  final VoidCallback? onFind;
 
   final GenealogyApiService api;
 
@@ -181,11 +186,32 @@ class _FamilyStepState extends State<FamilyStep> {
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error))),
                   ),
+                // Most relatives were written in before they joined.
+                if (!widget.canAddChild && widget.onFind != null) ...[
+                  FilledButton.icon(
+                    key: const Key('family-step-find'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.sindoor,
+                      foregroundColor: Colors.white,
+                      minimumSize: size,
+                    ),
+                    onPressed: _opening ? null : widget.onFind,
+                    icon: const Icon(Icons.person_search_outlined),
+                    label: Text(copy(
+                        ne: 'मेरो नाम पहिले नै हुन सक्छ',
+                        en: 'My name may already be there')),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   key: const Key('family-step-parent'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.sindoor,
-                    foregroundColor: Colors.white,
+                    backgroundColor: !widget.canAddChild && widget.onFind != null
+                        ? context.colors.stone
+                        : AppTheme.sindoor,
+                    foregroundColor: !widget.canAddChild && widget.onFind != null
+                        ? context.colors.text
+                        : Colors.white,
                     minimumSize: size,
                   ),
                   onPressed: _opening ? null : () => _add(),
@@ -228,6 +254,24 @@ class _FamilyStepState extends State<FamilyStep> {
                     copy(ne: 'सन्तान थप्नुहोस्', en: 'Add a child'),
                   ),
                 ),
+                ],
+                if (!widget.canAddChild) ...[
+                  const SizedBox(height: 12),
+                  TextButton(
+                    key: const Key('family-step-not-listed'),
+                    onPressed: _opening
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<bool>(
+                                builder: (_) =>
+                                    AskToBeAddedScreen(api: widget.api))),
+                    child: Text(
+                        copy(
+                            ne: 'म सूचीमा छैन, थपिदिनुहोस्',
+                            en: 'I am not listed, add me'),
+                        textAlign: TextAlign.center),
+                  ),
                 ],
                 const SizedBox(height: 16),
                 TextButton.icon(

@@ -12,6 +12,7 @@ import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/add_relative.dart';
 import 'link_requests_screen.dart';
+import 'start/ask_to_be_added_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 
 /// Proposes a parent-child relationship. Pops with the resulting status, or
@@ -234,6 +235,19 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
         16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
+  Future<void> _notListed() async {
+    final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute<bool>(
+            builder: (_) => AskToBeAddedScreen(
+                api: widget.api,
+                relativeName: _query.text.trim(),
+                isParent: _relation == 'PARENT_OF_ME')));
+    if (sent != true || !_current) return;
+    await widget.api.lastSeen.remove(_draftKey);
+    if (mounted && _current) Navigator.pop(context);
+  }
+
   bool get _parentChild =>
       _relation == 'PARENT_OF_ME' || _relation == 'CHILD_OF_ME';
 
@@ -412,6 +426,17 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
                         liveRegion: true, child: Text(_searchMessage!))),
+              // Never a dead end: the family admin can place a newcomer.
+              if (_nobody && widget.ownPersonId == null && !_busy)
+                Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: OutlinedButton.icon(
+                        key: const Key('link-not-listed'),
+                        onPressed: _notListed,
+                        icon: const Icon(Icons.person_add_alt),
+                        label: Text(copy(
+                            ne: 'म सूचीमा छैन, थपिदिनुहोस्',
+                            en: 'I am not listed, add me')))),
               // A member's other relatives may be in a tree not yet joined.
               if (!_codeAccepted &&
                   !_busy &&
@@ -486,7 +511,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
                 else Text(_relation == 'PARENT_OF_ME'
                     ? copy(
                         ne: '${_name(selected)} तपाईंको ${parentWordNepali(selected.gender)}${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
-                        en: '${_name(selected)} is your parent (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
+                        en: '${_name(selected)} is your ${parentWord(selected.gender, nepali: false)?.toLowerCase() ?? 'parent'} (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')
                     : copy(
                         ne: '${_name(selected)} तपाईंको सन्तान${_role == 'ADOPTIVE' ? ' (दत्तक)' : ''}',
                         en: '${_name(selected)} is your child (${_role == 'ADOPTIVE' ? 'adoptive' : 'biological'})')),

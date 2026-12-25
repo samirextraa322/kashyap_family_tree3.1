@@ -497,7 +497,7 @@ void main() {
         token);
     await tester.tap(find.byKey(const Key('person-invitation-redeem')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('ask your reviewer for a new code'),
+    expect(find.textContaining('ask your family admin for a new code'),
         findsOneWidget);
     expect(find.textContaining('internal failure detail'), findsNothing);
   });

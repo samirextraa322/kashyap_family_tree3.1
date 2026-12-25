@@ -3,7 +3,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
-import '../services/relation_to_me.dart' show parentWordNepali;
+import '../services/relation_to_me.dart' show parentWord, parentWordNepali;
 import '../services/waiting_additions.dart';
 import '../theme/app_theme.dart';
 import '../widgets/family_code.dart';
@@ -468,7 +468,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     return request.viewerSide == 'child'
         ? copy(
             ne: '$name तपाईंको ${parentWordNepali(_genders[request.otherPersonId])}$role',
-            en: '$name is your parent$role')
+            en: '$name is your ${parentWord(_genders[request.otherPersonId], nepali: false)?.toLowerCase() ?? 'parent'}$role')
         : copy(
             ne: '$name तपाईंको सन्तान$role',
             en: '$name is your child$role');

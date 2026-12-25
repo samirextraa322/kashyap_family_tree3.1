@@ -159,6 +159,17 @@ extension RelativeInvitationsApi on GenealogyApiService {
     return JoinProgress.parse(raw is Map ? raw['progress'] : null);
   }
 
+  /// Whether an admin's invitation code waits for this account. An unanswered
+  /// question is not a "no", so the way in is never hidden by a weak signal.
+  Future<bool> adminCodeWaiting() async {
+    try {
+      final raw = await requestJson('/person-invitations/mine');
+      return raw is! Map || raw['waiting'] != false;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<void> withdrawJoin() =>
       requestJson('$_path/withdraw', method: 'POST');
 }

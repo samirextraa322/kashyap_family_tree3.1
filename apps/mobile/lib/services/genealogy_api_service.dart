@@ -1507,8 +1507,10 @@ class GenealogyApiService {
     required String birthDate,
     String? fatherName,
     String? motherName,
+    String? gender,
   }) async {
     final result = await requestJson('/profile/onboarding', method: 'POST', data: {
+      if (gender != null) 'gender': gender,
       'fullName': fullName,
       'nameLanguage': nameLanguage,
       'birthDate': {'calendar': calendar, 'value': birthDate},

@@ -12,6 +12,7 @@ void main() {
   testWidgets('only confirmed canonical link completes invitation without persisting token', (tester) async {
     var writes = 0;
     final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.url.path.endsWith('/mine')) return jsonResponse({'waiting': true});
       expect(request.url.path, '/person-invitations/redeem');
       expect(jsonDecode(request.body), {'token': token});
       writes++;
@@ -28,7 +29,8 @@ void main() {
   });
   testWidgets('malformed token sends no request and server denial never reports success', (tester) async {
     var writes = 0;
-    final api = GenealogyApiService(client: MockClient((_) async {
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.url.path.endsWith('/mine')) return jsonResponse({'waiting': true});
       writes++;
       return jsonResponse({'message': 'Denied'}, 403);
     }))..setAuthToken('fictional-session');
@@ -49,7 +51,8 @@ void main() {
   testWidgets('replacement session clears token and cannot inherit a late link result', (tester) async {
     final pending = Completer<void>();
     var writes = 0;
-    final api = GenealogyApiService(client: MockClient((_) async {
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.url.path.endsWith('/mine')) return jsonResponse({'waiting': true});
       writes++;
       await pending.future;
       return jsonResponse({'status': 'LINKED', 'personId': 'fictional-person'});

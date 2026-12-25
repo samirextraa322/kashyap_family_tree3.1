@@ -3,6 +3,7 @@ import '../localization/launch_copy.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'my_claims_screen.dart';
+import '../widgets/when_code_waits.dart';
 import 'person_invitation_screen.dart';
 
 enum SocialAccess {
@@ -170,19 +171,21 @@ class SocialMembershipCard extends StatelessWidget {
                     en: 'Sign in',
                   )),
                 ),
-              if (unlinked)
+              if (unlinked && onFindFamily == null)
+                WhenCodeWaits(
+                    api: api,
+                    child: FilledButton(
+                        onPressed: () => open(PersonInvitationScreen(api: api)),
+                        child: Text(context.launchText(
+                            ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
+                            en: 'Use invitation code')))),
+              if (unlinked && onFindFamily != null)
                 FilledButton(
-                  onPressed: onFindFamily ??
-                      () => open(PersonInvitationScreen(api: api)),
-                  child: Text(onFindFamily != null
-                      ? context.launchText(
-                          ne: 'मेरो परिवार खोज्नुहोस्',
-                          en: 'Find my family',
-                        )
-                      : context.launchText(
-                          ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                          en: 'Use invitation code',
-                        )),
+                  onPressed: onFindFamily,
+                  child: Text(context.launchText(
+                    ne: 'मेरो परिवार खोज्नुहोस्',
+                    en: 'Find my family',
+                  )),
                 ),
               if (!signedOut)
                 OutlinedButton(

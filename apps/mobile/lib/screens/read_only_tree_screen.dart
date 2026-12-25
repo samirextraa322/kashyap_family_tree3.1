@@ -376,6 +376,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                           AsyncRelationLine(
                             api: widget.apiService,
                             personId: node.id,
+                            gender: node.gender,
                             style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
                                   color: sheetContext.colors.muted,
                                   fontWeight: FontWeight.w500,

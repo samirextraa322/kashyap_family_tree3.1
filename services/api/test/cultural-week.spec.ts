@@ -23,4 +23,15 @@ describe('Question of the week', () => {
     expect(seen).toEqual([0, 1, 2, 3].map((n) => rows[(start + n) % 3].id));
     expect(await id(saturdayLate)).not.toBe(seen[0]);
   });
+
+  it('gives someone who has answered this week the next one they have not, and nothing when all are done', async () => {
+    const at = sundayStart;
+    const now = (await service.thisWeek(at)).question!.id;
+    const start = rows.findIndex((r) => r.id === now);
+    const next = (skip: string[]) => service.thisWeek(at, skip.join(',')).then((r) => r.question?.id ?? null);
+    expect(await next([now])).toBe(rows[(start + 1) % 3].id);
+    expect(await next([now, rows[(start + 1) % 3].id])).toBe(rows[(start + 2) % 3].id);
+    expect(await next(rows.map((r) => r.id))).toBeNull();
+    expect(await next(['not-a-question'])).toBe(now);
+  });
 });

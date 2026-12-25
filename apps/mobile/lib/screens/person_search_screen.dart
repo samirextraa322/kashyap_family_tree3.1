@@ -12,6 +12,7 @@ import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
 import 'member_account_screen.dart';
 import 'my_claims_screen.dart';
+import '../widgets/when_code_waits.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/person.dart';
@@ -764,6 +765,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                             RelationLine(
                               key: ValueKey('search-relation-${person.id}'),
                               summary: relation,
+                              gender: person.gender,
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: context.colors.muted,
                                     fontWeight: FontWeight.w500,
@@ -887,14 +889,16 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 en: 'Search for your name. When you find yourself, say “this is me”. You join once your family confirms it.',
               ),
             ),
-            OutlinedButton.icon(
-              key: const Key('family-search-invitation'),
-              onPressed: _acceptFamilyInvitation,
-              icon: const Icon(Icons.link),
-              label: Text(context.launchText(
-                  ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                  en: 'Use invitation code')),
-            ),
+            WhenCodeWaits(
+                api: widget.apiService,
+                child: OutlinedButton.icon(
+                  key: const Key('family-search-invitation'),
+                  onPressed: _acceptFamilyInvitation,
+                  icon: const Icon(Icons.link),
+                  label: Text(context.launchText(
+                      ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
+                      en: 'Use invitation code')),
+                )),
             TextButton(
               onPressed: _openWaiting,
               child: Text(context.launchText(

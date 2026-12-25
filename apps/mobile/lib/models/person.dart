@@ -2,11 +2,12 @@ enum Gender { male, female, other }
 enum LivingStatus { living, deceased }
 
 Gender parseGender(String? g) {
-  if (g == null) return Gender.male;
+  // Not said is not "male": it picks the word father, mother or neither.
+  if (g == null) return Gender.other;
   final upper = g.toUpperCase();
   if (upper == 'FEMALE') return Gender.female;
-  if (upper == 'OTHER' || upper == 'UNKNOWN') return Gender.other;
-  return Gender.male;
+  if (upper == 'MALE') return Gender.male;
+  return Gender.other;
 }
 
 LivingStatus parseLivingStatus(String? s) {
@@ -148,11 +149,11 @@ class PersonSummary {
   }
 
   static Gender parseGender(String? g) {
-    if (g == null) return Gender.male;
+    if (g == null) return Gender.other;
     final upper = g.toUpperCase();
     if (upper == 'FEMALE') return Gender.female;
-    if (upper == 'OTHER' || upper == 'UNKNOWN') return Gender.other;
-    return Gender.male;
+    if (upper == 'MALE') return Gender.male;
+    return Gender.other;
   }
 
   static LivingStatus parseLivingStatus(String? s) {

@@ -30,11 +30,18 @@ const COLUMNS = 'id, text_nepali AS "textNepali", text_english AS "textEnglish",
 export class CulturalQuestionsService {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository) {}
 
-  /** The same question for everyone all week, moving through the questions that are on, in order. */
-  async thisWeek(now = new Date()) {
+  /**
+   * The same question for everyone all week, moving through the questions that are on, in order. A reader
+   * names the ones already answered in `skip` and gets the next one after this week's; none when all are done.
+   */
+  async thisWeek(now = new Date(), skip?: unknown) {
     const on = (await this.db.query<Question>(`SELECT ${COLUMNS} FROM cultural_weekly_questions WHERE is_active ORDER BY sort_order, id`)).rows;
     if (!on.length) return { question: null };
-    const { id, textNepali, textEnglish } = on[nepalWeek(now) % on.length];
+    const done = new Set(typeof skip === 'string' ? skip.split(',', 200) : []);
+    const week = nepalWeek(now);
+    const next = on.map((_, i) => on[(week + i) % on.length]).find((q) => !done.has(q.id));
+    if (!next) return { question: null };
+    const { id, textNepali, textEnglish } = next;
     return { question: { id, textNepali, textEnglish } };
   }
 

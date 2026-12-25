@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../models/person.dart';
 import '../screens/kinship_path_sheet.dart' show kinshipStepLabel;
 import '../services/genealogy_api_service.dart';
+import '../services/relation_to_me.dart' show parentWord;
 import '../theme/app_theme.dart';
 
 /// Parsed neutral relation summary from `POST /genealogy/relations`.
@@ -44,15 +46,26 @@ class RelationSummary {
 
 /// Formats a [RelationSummary] in plain neutral words already approved in the app.
 /// Never invents a Nepali kinship word; hidden paths say only "A relative" / "एक नातेदार".
-String formatRelationLabel(RelationSummary summary, {required bool nepali}) {
+/// [gender] is that of the person the line ends at, as recorded.
+String formatRelationLabel(RelationSummary summary,
+    {required bool nepali, Gender? gender}) {
   if (summary.kind == 'self') {
     return nepali ? 'तपाईं' : 'You';
   }
   if (summary.kind == 'relative') {
     return nepali ? 'एक नातेदार' : 'A relative';
   }
+  final steps = summary.steps;
+  if (steps.length == 2 && steps.every((step) => step == 'parent')) {
+    final grand = parentWord(gender, nepali: nepali, grand: true);
+    if (grand != null) {
+      return nepali ? 'तपाईंको $grand' : 'Your ${grand.toLowerCase()}';
+    }
+  }
   final words = [
-    for (final step in summary.steps) kinshipStepLabel(step, nepali: nepali),
+    for (var i = 0; i < steps.length; i++)
+      kinshipStepLabel(steps[i],
+          nepali: nepali, gender: i == steps.length - 1 ? gender : null),
   ];
   if (words.isEmpty) {
     return nepali ? 'एक नातेदार' : 'A relative';
@@ -111,11 +124,13 @@ class RelationLine extends StatelessWidget {
   const RelationLine({
     super.key,
     required this.summary,
+    this.gender,
     this.textAlign = TextAlign.start,
     this.style,
   });
 
   final RelationSummary? summary;
+  final Gender? gender;
   final TextAlign textAlign;
   final TextStyle? style;
 
@@ -123,7 +138,8 @@ class RelationLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final current = summary;
     if (current == null) return const SizedBox.shrink();
-    final label = formatRelationLabel(current, nepali: context.usesNepali);
+    final label = formatRelationLabel(current,
+        nepali: context.usesNepali, gender: gender);
     final baseStyle = style ??
         Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: context.colors.muted,
@@ -145,6 +161,7 @@ class AsyncRelationLine extends StatefulWidget {
     super.key,
     required this.api,
     required this.personId,
+    this.gender,
     this.textAlign = TextAlign.start,
     this.style,
     this.padding = EdgeInsets.zero,
@@ -152,6 +169,7 @@ class AsyncRelationLine extends StatefulWidget {
 
   final GenealogyApiService api;
   final String personId;
+  final Gender? gender;
   final TextAlign textAlign;
   final TextStyle? style;
   final EdgeInsetsGeometry padding;
@@ -203,6 +221,7 @@ class _AsyncRelationLineState extends State<AsyncRelationLine> {
       child: RelationLine(
         key: ValueKey('relation-line-${widget.personId}'),
         summary: current,
+        gender: widget.gender,
         textAlign: widget.textAlign,
         style: widget.style,
       ),
