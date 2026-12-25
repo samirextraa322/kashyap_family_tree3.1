@@ -922,6 +922,7 @@ export default function CommunityPage() {
                 <option value="DISCUSSION">Discussion</option>
                 <option value="ANNOUNCEMENT">Announcement</option>
                 <option value="RITUAL">Tradition</option>
+                <option value="MEMORY">Memory</option>
                 <option value="ACHIEVEMENT">Achievement</option>
                 <option value="MISSING_PERSON">Missing person</option>
                 <option value="PROPERTY_ROOM">Property / room</option>

@@ -31,6 +31,13 @@ describe('Community authorization and request integrity',()=>{
     await expect(service.createPost(member,{title:'Title',content:'Content',category:'IMPERSONATION'})).rejects.toThrow('Invalid category');
     expect(db.transaction).not.toHaveBeenCalled();
   });
+  it('checks every category of a filter before anything is read', async () => {
+    for (const category of ['', 'MEMORY,', 'MEMORY,SECRET', 'memory', 'ASSISTANCE MISSING_PERSON', ['MEMORY', 'RITUAL'] as any]) {
+      await expect(service.feedPosts(member, { category })).rejects.toThrow('Invalid category');
+    }
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid edit versions, categories, reasons and revision pages before persistence',async()=>{
     const body={title:'Title',content:'Content',category:'DISCUSSION',version:1,reason:'Correct details'};
     for(const version of [0,-1,1.5,'1']) await expect(service.editPost('post',member,{...body,version})).rejects.toThrow('Invalid version');
