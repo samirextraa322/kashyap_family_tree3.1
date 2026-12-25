@@ -1069,6 +1069,8 @@ class _CommunityScreenState extends State<CommunityScreen>
           '/community/posts/${post['id']}',
           method: 'DELETE',
         );
+        // "Posted" no longer has a post under it.
+        if (mounted) setState(() => _noticeKey = null);
       });
     }
   }

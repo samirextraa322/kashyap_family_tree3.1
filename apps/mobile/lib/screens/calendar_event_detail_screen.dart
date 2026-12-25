@@ -810,8 +810,11 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
                 if (event['canManage'] == true)
                   _menuItem('history', Icons.history,
                       copy(ne: 'कार्यक्रम इतिहास', en: 'Event history')),
-                _menuItem('report', Icons.flag_outlined,
-                    copy(ne: 'रिपोर्ट', en: 'Report event')),
+                // Nobody reports their own event.
+                if (event['createdByUserId'] != widget.api.chatAccountId ||
+                    widget.api.chatAccountId == null)
+                  _menuItem('report', Icons.flag_outlined,
+                      copy(ne: 'रिपोर्ट', en: 'Report event')),
               ],
             ),
           const SizedBox(width: 8),

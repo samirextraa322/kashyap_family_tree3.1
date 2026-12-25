@@ -864,8 +864,14 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                       keyboardType: TextInputType.datetime,
                       inputFormatters: dateTyping,
                       decoration: InputDecoration(
-                          hintText:
-                              entry.calendar == 'BS' ? '2040-05-14' : '1983-08-30'),
+                          // Said to be an example, so it is not read as filled in.
+                          hintText: copy(
+                              ne: entry.calendar == 'BS'
+                                  ? 'जस्तै २०४०-०५-१४'
+                                  : 'जस्तै १९८३-०८-३०',
+                              en: entry.calendar == 'BS'
+                                  ? 'Example: 2040-05-14'
+                                  : 'Example: 1983-08-30')),
                     ),
                     Text(
                         entry.calendar == 'BS'
