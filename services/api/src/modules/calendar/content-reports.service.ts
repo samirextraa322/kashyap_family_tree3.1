@@ -108,9 +108,13 @@ export class ContentReportsService {
     const inserted = await client.query<{ id: string }>(
       `INSERT INTO content_reports (target_type, target_id, event_id, reporter_user_id, reason)
        VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (target_type, target_id, reporter_user_id) WHERE status = 'OPEN' AND reporter_user_id IS NOT NULL
+       DO NOTHING
        RETURNING id`,
       [targetType, targetId, eventId, reporterUserId, reason],
     );
+    // A second tap while the first was still being saved.
+    if (!inserted.rows.length) throw new ConflictException('You already have an open report for this item');
     const id = inserted.rows[0].id;
     await this.audit.recordAuditIntent(
       {
