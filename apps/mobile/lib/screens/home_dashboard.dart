@@ -1320,6 +1320,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     final copy = context.launchText;
     final venue = item.venue;
     final title = item.displayTitle(context);
+    final asks = linked && _asksMe(item);
     return HomeHeroCard(
       key: const ValueKey('home-next-card'),
       label: item.isBirthday
@@ -1340,6 +1341,13 @@ class _HomeDashboardState extends State<HomeDashboard>
               size: 112,
               arch: true)
           : null,
+      ask: asks
+          ? EventReplyBox(
+              key: ValueKey('home-next-reply-${item.id}'),
+              api: widget.api,
+              event: item,
+              onAnswer: _answerOnCard)
+          : null,
       button: item.isBirthday
           ? BirthdayAction(
               api: widget.api,
@@ -1347,20 +1355,12 @@ class _HomeDashboardState extends State<HomeDashboard>
               isCurrent: () => _current,
               buttonKey: const ValueKey('home-next-action'),
               main: linked)
-          : linked && _asksMe(item)
-          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              EventReplyBox(
-                  key: ValueKey('home-next-reply-${item.id}'),
-                  api: widget.api,
-                  event: item,
-                  onAnswer: _answerOnCard),
-              TextButton(
-                  key: const ValueKey('home-next-action'),
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: () => _openEvent(item),
-                  child: Text(
-                      copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event'))),
-            ])
+          : asks
+          ? TextButton(
+              key: const ValueKey('home-next-action'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => _openEvent(item),
+              child: Text(copy(ne: 'कार्यक्रम हेर्नुहोस्', en: 'See event')))
           : _cardButton(
               key: const ValueKey('home-next-action'),
               linked: linked,
