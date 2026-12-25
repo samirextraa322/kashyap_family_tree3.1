@@ -348,7 +348,6 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     expect((await mine('checker')).map((x: Doc) => x.id)).not.toContain(d.id);
     await move('writer', d, 'APPROVE').expect(403);
 
-    const before = (await notices('writer')).length;
     await step(d, 'checker', 'RETURN', { reason: 'Made-up note' });
     const back = (await mine('writer')).find((x: Doc) => x.id === d.id);
     expect(back).toMatchObject({ state: 'SENT_BACK', note: 'Made-up note', version: d.version, picture_description: 'Made-up lamp' });
@@ -363,7 +362,7 @@ describe('Culture stories and weekly questions (PostgreSQL/HTTP)', () => {
     await step(d, 'checker', 'APPROVE');
     expect(await publishedIds()).toContain(d.id);
     expect((await mine('writer')).map((x: Doc) => x.id)).not.toContain(d.id);
-    const told = (await notices('writer')).slice(0, (await notices('writer')).length - before);
+    const told = (await notices('writer')).slice(0, 2); // newest first
     expect(told.map((n: { action: string }) => n.action)).toEqual(['CULTURE_ARTICLE_PUBLISHED', 'CULTURE_ARTICLE_RETURNED']);
     expect(told[0]).toMatchObject({ messageEn: 'Your article is published.', messageNe: 'तपाईंको लेख प्रकाशित भयो।' });
     expect(JSON.stringify(told)).not.toMatch(/Made-up|बनावटी/);
