@@ -377,7 +377,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                 onRetry: _load,
                               ),
                             Center(
-                              child: ArchFrame(
+                              child: RoundFrame(
                                 child: OwnProfileAvatar(
                                   api: widget.api,
                                   assetId:
@@ -385,7 +385,6 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   name: name,
                                   colorKey: personId,
                                   size: 140,
-                                  arch: true,
                                 ),
                               ),
                             ),

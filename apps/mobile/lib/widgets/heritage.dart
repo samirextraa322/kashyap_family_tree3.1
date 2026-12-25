@@ -47,16 +47,12 @@ class HeritageAvatar extends StatelessWidget {
       required this.name,
       this.size = 52,
       this.deceased = false,
-      this.arch = false,
       this.colorKey,
       this.photo});
 
   /// The person's id, so the colour stays theirs in both languages. Without
   /// it the name decides.
   final String? colorKey;
-
-  /// An arched frame like a Nepali window, a little taller than it is wide.
-  final bool arch;
 
   /// Soft background and readable ink, as (background, foreground).
   static const palette = <(Color, Color)>[
@@ -137,7 +133,7 @@ class HeritageAvatar extends StatelessWidget {
                         textScaler: TextScaler.noScaling,
                         style: TextStyle(
                             color: foreground,
-                            fontSize: size < 40 ? 14 : size * (arch ? .34 : .36),
+                            fontSize: size < 40 ? 14 : size * .36,
                             height: 1.2,
                             fontWeight: FontWeight.w600)))));
     final image = photo;
@@ -146,20 +142,17 @@ class HeritageAvatar extends StatelessWidget {
         excludeSemantics: true,
         child: Container(
             width: size,
-            height: arch ? size * 1.2 : size,
+            height: size,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
                 color: background,
-                borderRadius: arch
-                    // Square at the foot, so it stands on its gold lines.
-                    ? BorderRadius.vertical(top: Radius.circular(size / 2))
-                    : BorderRadius.circular(size / 2)),
+                borderRadius: BorderRadius.circular(size / 2)),
             child: image == null
                 ? fallback
                 : Image(
                     image: image,
                     width: size,
-                    height: arch ? size * 1.2 : size,
+                    height: size,
                     fit: BoxFit.cover,
                     excludeFromSemantics: true,
                     frameBuilder: (_, child, frame, synchronous) =>

@@ -142,9 +142,9 @@ class _JoinInvitationScreenState extends State<JoinInvitationScreen> {
     final inviter = _preview!.inviter(nepali);
     return [
       Center(
-          child: ArchFrame(
+          child: RoundFrame(
               child: HeritageAvatar(
-                  name: inviter, size: 132, arch: true, photo: _photo))),
+                  name: inviter, size: 132, photo: _photo))),
       const SizedBox(height: 20),
       Text(
           copy(

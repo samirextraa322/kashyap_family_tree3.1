@@ -614,9 +614,6 @@ void main() {
         await tester.ensureVisible(next);
         await tester.tap(next);
         await tester.pumpAndSettle();
-        await tester.ensureVisible(next);
-        await tester.tap(next);
-        await tester.pumpAndSettle();
       },
     );
 

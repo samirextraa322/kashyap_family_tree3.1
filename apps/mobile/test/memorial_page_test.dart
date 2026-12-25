@@ -130,7 +130,7 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        expect(find.byType(ArchFrame), findsOneWidget);
+        expect(find.byType(RoundFrame), findsOneWidget);
         expect(find.text(_shortNameEn), findsOneWidget);
         expect(find.text('In memory'), findsOneWidget);
         expect(find.text('1940-02-12 — Thu, 4 Nov 2021'), findsOneWidget);

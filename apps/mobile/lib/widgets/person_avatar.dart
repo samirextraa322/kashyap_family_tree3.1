@@ -17,8 +17,7 @@ class PersonAvatar extends StatefulWidget {
       required this.name,
       required this.photoVersion,
       this.size = 52,
-      this.deceased = false,
-      this.arch = false});
+      this.deceased = false});
 
   final GenealogyApiService api;
   final String personId;
@@ -28,7 +27,6 @@ class PersonAvatar extends StatefulWidget {
   final String? photoVersion;
   final double size;
   final bool deceased;
-  final bool arch;
 
   @override
   State<PersonAvatar> createState() => _PersonAvatarState();
@@ -102,9 +100,7 @@ class _PersonAvatarState extends State<PersonAvatar> {
   Widget build(BuildContext context) {
     final bytes = widget.api.chatAccountId == _owner ? _bytes : null;
     // Decode only as many pixels as are drawn, so a large tree stays light.
-    final pixels = (widget.size *
-            (widget.arch ? 1.2 : 1) *
-            MediaQuery.devicePixelRatioOf(context))
+    final pixels = (widget.size * MediaQuery.devicePixelRatioOf(context))
         .round();
     return AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)
@@ -116,7 +112,6 @@ class _PersonAvatarState extends State<PersonAvatar> {
             colorKey: widget.personId,
             size: widget.size,
             deceased: widget.deceased,
-            arch: widget.arch,
             photo: bytes == null
                 ? null
                 : ResizeImage(MemoryImage(bytes), width: pixels)));

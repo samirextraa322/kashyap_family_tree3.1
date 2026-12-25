@@ -105,9 +105,8 @@ class ShraddhaCard extends StatelessWidget {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (portrait) ...[
               Center(
-                child: ArchFrame(
-                width: 84,
-                height: 104,
+                child: RoundFrame(
+                size: 84,
                 lineColor: muted,
                 child: ColorFiltered(
                   colorFilter: _grey,
@@ -117,7 +116,6 @@ class ShraddhaCard extends StatelessWidget {
                       photoVersion: photoVersion,
                       name: name,
                       size: 84,
-                      arch: true,
                       deceased: true),
                 ),
               ),

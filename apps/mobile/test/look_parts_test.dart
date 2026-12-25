@@ -46,9 +46,9 @@ void main() {
                   AppIcon(glyph, filled: true),
                 ],
               ]),
-              const ArchFrame(
+              const RoundFrame(
                   child: HeritageAvatar(
-                      name: 'सीता अधिकारी', size: 132, arch: true)),
+                      name: 'सीता अधिकारी', size: 132)),
               const DateTile(day: '१०', month: 'पुस'),
               const InfoLine(
                   glyph: AppGlyph.pin,
@@ -63,6 +63,6 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.bySemanticsLabel('सीता अधिकारी'), findsOneWidget);
     final avatar = tester.getSize(find.byType(HeritageAvatar));
-    expect(avatar.height, greaterThan(avatar.width));
+    expect(avatar.height, avatar.width);
   });
 }
