@@ -26,6 +26,7 @@ import {
   rollbackWindowOpen,
 } from './import-promotion-state';
 import { isOrdinarySpouseUnion } from './import-validation';
+import { computeImportedGenerations } from './import-generations';
 
 interface BatchRow { id: string; branch_id: string; source_hash: string; payload: unknown }
 interface PromotionRow {
@@ -277,11 +278,12 @@ export class GenealogyImportPromotionService {
         await tx.query('SELECT id FROM persons WHERE id = ANY($1::uuid[]) FOR SHARE', [existingTargetIds]);
       }
 
+      const effectiveGenerations = computeImportedGenerations(payload);
       const personIds = new Map<string, string>();
       const personRows: Array<{
         id: string;
         branchId: string;
-        generation: number;
+        generation: number | null;
         gender: string;
         livingStatus: string;
         birthDateAd: string | null;
@@ -338,7 +340,7 @@ export class GenealogyImportPromotionService {
         personRows.push({
           id,
           branchId: payload.branchId,
-          generation: p.generation,
+          generation: effectiveGenerations.get(p.sourceId) ?? p.generation ?? null,
           gender: p.gender,
           livingStatus: p.livingStatus,
           birthDateAd,

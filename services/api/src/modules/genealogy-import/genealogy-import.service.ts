@@ -74,7 +74,7 @@ interface LivePersonSummary {
   id: string;
   branch_id: string;
   is_archived: boolean;
-  generation: number;
+  generation: number | null;
   gender: string;
   living_status: string;
   birth_date_ad: string | null;

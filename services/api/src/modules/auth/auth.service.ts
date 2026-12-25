@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { highestRole } from './membership.policy';
 import { emailPilotEnabled } from './email-pilot';
 import { privilegedSessionExpired } from './privileged-session.policy';
 import {
@@ -635,7 +636,7 @@ export class AuthService {
         }, tx);
         const intent = await this.auditOutboxRepo!.recordAuditIntent({
           action: AuditAction.LOGIN, entityType: 'user_accounts', entityId: user.id, actorId: user.id,
-          actorRole: roles[0] || Role.REGISTERED_USER,
+          actorRole: highestRole(roles, Role.REGISTERED_USER),
           newValue: { roles, sessionId: created.id, operationId }, ipAddress: clientIp, userAgent,
         }, tx);
         loginAuditId = intent.id;

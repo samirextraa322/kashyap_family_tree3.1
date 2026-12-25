@@ -1,7 +1,7 @@
 import { GenealogyImportPerson, GenealogyImportIssue } from '@kashyap/contracts';
 
 /** Differences require review, including filling an empty target field. Never authorizes a write. */
-export function validateTargetFields(person:GenealogyImportPerson,target:{generation:number;gender:string;living_status:string;birth_date:string|null;death_date:string|null;nepali_names:string[];english_names:string[]}):GenealogyImportIssue[] {
+export function validateTargetFields(person:GenealogyImportPerson,target:{generation:number|null;gender:string;living_status:string;birth_date:string|null;death_date:string|null;nepali_names:string[];english_names:string[]}):GenealogyImportIssue[] {
  const issues:GenealogyImportIssue[]=[];
  const add=(field:string)=>issues.push({entity:'PERSON',sourceId:person.sourceId,code:`TARGET_${field}_RECONCILIATION_REQUIRED`});
  if(person.generation!==target.generation)add('GENERATION');

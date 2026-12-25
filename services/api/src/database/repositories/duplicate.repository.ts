@@ -154,10 +154,20 @@ export class DuplicateRepository {
     const total = parseInt(countRes.rows[0]?.total || '0', 10);
 
     const queryParams = [...params, limit, offset];
+    // Weak matches (low confidence or low name similarity without shared parents/exact birth year) sort last.
     const dataRes = await this.executeQuery<DuplicateCandidateRecord>(
       `SELECT * FROM duplicate_candidates 
        ${whereClause} 
-       ORDER BY confidence_score DESC, created_at DESC 
+       ORDER BY
+         CASE
+           WHEN confidence_score < 0.70 THEN 1
+           WHEN COALESCE((detection_signals->>'nameSimilarity')::numeric, 0) < 0.40
+            AND COALESCE((detection_signals->>'sharedParentsCount')::int, 0) = 0
+            AND COALESCE((detection_signals->>'birthYearDiff')::int, 999) > 2 THEN 1
+           ELSE 0
+         END ASC,
+         confidence_score DESC,
+         created_at DESC 
        LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
       queryParams,
       client,

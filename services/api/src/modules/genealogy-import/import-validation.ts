@@ -253,14 +253,14 @@ export function parseImportPayload(body: unknown): GenealogyImportPayload {
     persons: input.persons.map((raw) => {
       allowedFields(raw, ['sourceId', 'nameNepali', 'nameEnglish', 'gender', 'livingStatus', 'generation', 'sourceRef', 'consent', 'verification', 'visibility', 'targetPersonId', 'birth', 'death', 'sourceNames', 'sourceMetadata']);
       const p = raw as Record<string, unknown>;
-      if (!Number.isInteger(p.generation) || (p.generation as number) < 1 || (p.generation as number) > 100) {
-        throw new BadRequestException('Generation must be between 1 and 100');
+      if (p.generation !== null && (!Number.isInteger(p.generation) || (p.generation as number) < 1 || (p.generation as number) > 100)) {
+        throw new BadRequestException('Generation must be between 1 and 100 or null');
       }
       return {
         sourceId: id(p.sourceId),
         nameNepali: sourceText(p.nameNepali, 'Nepali source name', 255),
         ...(p.nameEnglish === undefined ? {} : { nameEnglish: sourceText(p.nameEnglish, 'English source name', 255) }),
-        generation: p.generation as number,
+        generation: p.generation === null ? null : (p.generation as number),
         gender: sourceText(p.gender, 'gender', 20),
         livingStatus: sourceText(p.livingStatus, 'living status', 20),
         sourceRef: id(p.sourceRef),

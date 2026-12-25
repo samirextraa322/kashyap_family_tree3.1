@@ -21,6 +21,7 @@ import {
   Role,
   ErrorCode,
 } from '@kashyap/contracts';
+import { highestRole } from '../auth';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { DatabaseService } from '../../database/database.service';
 import { PersonRepository } from '../../database/repositories/person.repository';
@@ -350,7 +351,7 @@ export class ChangeRequestsService {
           entityType: 'CHANGE_REQUEST',
           entityId: id,
           actorId: actor.id,
-          actorRole: actor.roles[0] || 'BRANCH_ADMIN',
+          actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
           oldValue: { status: gcr.status },
           newValue: { status: 'CORRECTION_REQUESTED', notes },
         },
@@ -527,7 +528,7 @@ export class ChangeRequestsService {
           entityType: 'CHANGE_REQUEST',
           entityId: id,
           actorId: actor.id,
-          actorRole: actor.roles[0] || 'BRANCH_ADMIN',
+          actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
           oldValue: { status: gcr.status },
           newValue: { status: 'ESCALATED', notes },
         },
@@ -613,7 +614,7 @@ export class ChangeRequestsService {
             entityType: 'CHANGE_REQUEST',
             entityId: id,
             actorId: reviewer.id,
-            actorRole: reviewer.roles[0] || 'BRANCH_ADMIN',
+            actorRole: highestRole(reviewer.roles, Role.BRANCH_ADMIN),
             oldValue: { status: gcr.status },
             newValue: { status: 'REJECTED', reviewNotes: dto.reviewNotes },
           },
@@ -658,7 +659,7 @@ export class ChangeRequestsService {
               entityType: 'CHANGE_REQUEST',
               entityId: id,
               actorId: reviewer.id,
-              actorRole: reviewer.roles[0] || 'BRANCH_ADMIN',
+              actorRole: highestRole(reviewer.roles, Role.BRANCH_ADMIN),
               oldValue: { base_version: gcr.base_version, status: gcr.status },
               newValue: { status: 'CONFLICT_DETECTED', current_version: targetPerson.version },
             },
@@ -812,7 +813,7 @@ export class ChangeRequestsService {
             entityType: 'PERSON_MEMORIAL',
             entityId: memorialPersonId,
             actorId: reviewer.id,
-            actorRole: reviewer.roles[0] || 'BRANCH_ADMIN',
+            actorRole: highestRole(reviewer.roles, Role.BRANCH_ADMIN),
             oldValue: null,
             newValue: { personId: memorialPersonId, changeRequestId: id, hasTithi: !!payload.deathTithi, tithiVerified: false },
           },
@@ -919,7 +920,7 @@ export class ChangeRequestsService {
 
       const updated = await finalizeApproval(client, this.auditOutboxRepo, {
         gcr, requestType, reviewerId: reviewer.id, actorId: reviewer.id,
-        actorRole: reviewer.roles[0] || 'BRANCH_ADMIN', reviewNotes: dto.reviewNotes,
+        actorRole: highestRole(reviewer.roles, Role.BRANCH_ADMIN), reviewNotes: dto.reviewNotes,
         transitionNote: dto.reviewNotes || 'Approved and merged into tree graph',
         action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
       });

@@ -1,3 +1,4 @@
+import { highestRole } from '../auth';
 import { isLivingMinor } from '../../common/privacy/known-minor';
 import { assertLifeDates, isoDay } from './life-dates';
 import {
@@ -238,7 +239,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_ADD_PARENT_LINK',
@@ -303,7 +304,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_REMOVE_PARENT_LINK',
@@ -382,7 +383,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_ADD_SPOUSE_LINK',
@@ -438,7 +439,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_REMOVE_SPOUSE_LINK',
@@ -666,7 +667,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_CREATE_PERSON',
@@ -842,7 +843,7 @@ export class GenealogyService {
           await this.auditOutboxRepo.recordAuditIntent(
             {
               actorId: actor.id,
-              actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+              actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
               ipAddress: actor.ipAddress || '127.0.0.1',
               userAgent: actor.userAgent || 'system',
               action: 'GENEALOGY_UPDATE_PERSON',
