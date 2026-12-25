@@ -1,9 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { allowedFields, textField } from '../../common/validation/request-fields';
+import { NO_REASON_GIVEN } from './community-audience';
 export function communitySharing(body:any){
  allowedFields(body,['version','reason','locality','localityVisibility','contactVisibility','contactConsent']);
  if(!Number.isSafeInteger(body.version)||body.version<1)throw new BadRequestException('Invalid version');
- const reason=textField(body.reason,'Sharing change reason',1000,5);
+ const reason=body.reason===undefined?NO_REASON_GIVEN:textField(body.reason,'Sharing change reason',1000,5);
  if(!['PRIVATE','VERIFIED_COMMUNITY'].includes(body.localityVisibility)||!['PRIVATE','VERIFIED_COMMUNITY'].includes(body.contactVisibility))throw new BadRequestException('Invalid sharing visibility');
  if(typeof body.contactConsent!=='boolean'||body.contactConsent!==(body.contactVisibility==='VERIFIED_COMMUNITY'))throw new BadRequestException('Explicit contact sharing consent required');
  let locality:null|{district:string;municipality:string}=null;

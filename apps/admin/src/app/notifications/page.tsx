@@ -38,6 +38,7 @@ type Options = {
   workflowEnabled: boolean;
   chatEnabled: boolean;
   familyEventsEnabled: boolean;
+  postAnswersEnabled?: boolean;
 };
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
@@ -46,6 +47,7 @@ const settings: { key: keyof Options; label: string }[] = [
   { key: 'workflowEnabled', label: 'Claims and change requests' },
   { key: 'chatEnabled', label: 'Messages' },
   { key: 'familyEventsEnabled', label: 'Events' },
+  { key: 'postAnswersEnabled', label: 'Answers to my posts' },
 ];
 
 export default function NotificationsPage() {
@@ -183,7 +185,7 @@ export default function NotificationsPage() {
             <fieldset className="space-y-2.5">
               <legend className="text-sm font-semibold text-slate-900">Preferences</legend>
               <div className="grid gap-2 sm:grid-cols-2">
-                {settings.map(({ key, label }) => (
+                {settings.filter(({ key }) => key in options).map(({ key, label }) => (
                   <label
                     key={key}
                     className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800"

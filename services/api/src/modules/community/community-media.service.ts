@@ -11,6 +11,7 @@ import { decodeChatAttachment } from '../chat/chat-attachments.service';
 import { CommunityService } from './community.service';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { canModerate } from '../auth/membership.policy';
+import { NO_REASON_GIVEN } from './community-audience';
 
 @Injectable()
 export class CommunityMediaService {
@@ -34,7 +35,7 @@ export class CommunityMediaService {
  async upload(id:string,user:AuthenticatedUser,body:any){
   allowedFields(body,['version','reason','clientUploadId','mimeType','dataBase64']);
   if(!Number.isSafeInteger(body.version)||body.version<1)throw new BadRequestException('Invalid version');
-  const reason=textField(body.reason,'Media change reason',1000,5);
+  const reason=(body.reason===undefined?NO_REASON_GIVEN:textField(body.reason,'Media change reason',1000,5));
   if(!['image/png','image/jpeg','image/webp'].includes(body.mimeType))throw new BadRequestException('Choose PNG, JPEG or WebP up to 5 MB');
   const input={...decodeChatAttachment({content:reason,clientMessageId:body.clientUploadId,mimeType:body.mimeType,dataBase64:body.dataBase64}),version:body.version};
   const check=async(client:any)=>{
@@ -79,7 +80,7 @@ export class CommunityMediaService {
   return updated.version;
  }
  async remove(id:string,user:AuthenticatedUser,body:any){
-  allowedFields(body,['version','reason']);const reason=textField(body.reason,'Media change reason',1000,5);
+  allowedFields(body,['version','reason']);const reason=(body.reason===undefined?NO_REASON_GIVEN:textField(body.reason,'Media change reason',1000,5));
   if(!Number.isSafeInteger(body.version)||body.version<1)throw new BadRequestException('Invalid version');
   return this.db.transaction(async client=>{
    const post=await this.author(id,user,client);if(post.version!==body.version)throw new ConflictException('Post changed; reload before removing');

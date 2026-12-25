@@ -275,6 +275,12 @@ class _NotificationSettingsScreenState
               ('workflowEnabled', copy(ne: 'अनुरोध र स्वीकृति', en: 'Requests and approvals')),
               ('chatEnabled', copy(ne: 'सन्देश', en: 'Messages')),
               ('familyEventsEnabled', copy(ne: 'कार्यक्रम', en: 'Events')),
+              // A server from before this choice does not name it.
+              if (preferences.containsKey('postAnswersEnabled'))
+                (
+                  'postAnswersEnabled',
+                  copy(ne: 'मेरो पोस्टमा जवाफ', en: 'Answers to my posts')
+                ),
             ])
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

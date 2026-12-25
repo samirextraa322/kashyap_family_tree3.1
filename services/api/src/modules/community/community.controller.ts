@@ -56,6 +56,12 @@ export class CommunityController {
     // Legacy callers keep the bare array; any new feed parameter opts in to {items,nextCursor}.
     return [cursor,category,q,limit].some(v=>v!==undefined)?this.service.feedPosts(user,options):this.service.listPosts(user,options);
   }
+  @Get('audience')
+  audienceChoice(@CurrentUser() user: AuthenticatedUser) { return this.service.audienceChoice(user); }
+  @Get('posts/:id')
+  one(@Param('id') id:string,@CurrentUser() user:AuthenticatedUser) { return this.service.getPost(id,user); }
+  @Put('posts/:id/audience')
+  audience(@Param('id') id:string,@CurrentUser() user:AuthenticatedUser,@Body() body:Record<string,unknown>) { return this.service.changeAudience(id,user,body); }
   @Post('posts')
   create(@CurrentUser() user: AuthenticatedUser,@Body() body:any) { return this.service.createPost(user,body); }
   @Put('posts/:id')

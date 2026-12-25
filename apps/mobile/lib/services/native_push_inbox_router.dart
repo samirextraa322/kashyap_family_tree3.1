@@ -2,34 +2,59 @@ import 'dart:async';
 import 'genealogy_api_service.dart';
 
 /// The only thing navigation learns from a notification: what kind it is.
-enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos }
+enum PushKind { other, chat, newEvent, eventCancelled, eventChanged, eventReply, eventReminder, birthday, linkRequest, requestConfirmed, notice, remembrance, eventPhotos, postComment }
+
+/// What the server writes on the lock screen, in the one language the member
+/// chose, or in both ("Nepali / English") when it does not know which.
+const _pushTexts = <(String, String, PushKind)>[
+  ('नयाँ आवाज सन्देश',
+      'New voice message', PushKind.chat),
+  ('नयाँ सन्देश',
+      'New message', PushKind.chat),
+  ('आज परिवारमा जन्मदिन छ',
+      'A family birthday today', PushKind.birthday),
+  ('नयाँ पारिवारिक कार्यक्रम',
+      'New family event', PushKind.newEvent),
+  ('कार्यक्रम रद्द भयो',
+      'An event was cancelled', PushKind.eventCancelled),
+  ('कार्यक्रममा परिवर्तन',
+      'An event changed', PushKind.eventChanged),
+  ('कार्यक्रममा नयाँ जवाफ',
+      'New reply to an event', PushKind.eventReply),
+  ('कार्यक्रमको सम्झना',
+      'Family event reminder', PushKind.eventReminder),
+  ('कार्यक्रमको जवाफ दिनुहोस्',
+      'Please reply to a family event', PushKind.eventReminder),
+  ('कार्यक्रमका नयाँ फोटो',
+      'New event photos', PushKind.eventPhotos),
+  ('पारिवारिक सम्बन्धको अनुरोध',
+      'Family connection update', PushKind.linkRequest),
+  ('नातेदारले तपाईंको परिवारमा कसैलाई थप्न चाहन्छन्। कृपया हेर्नुहोस्।',
+      'A relative wants to add someone to your family. Please check.', PushKind.linkRequest),
+  ('तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्।',
+      'Someone opened your invitation. Please check.', PushKind.linkRequest),
+  ('स्वागत छ! तपाईं परिवारमा जोडिनुभयो।',
+      'Welcome! You have joined your family.', PushKind.linkRequest),
+  ('तपाईंको निम्तोबारे जानकारी आएको छ।',
+      'There is news about your invitation.', PushKind.linkRequest),
+  ('तपाईंको थप पुष्टि भयो',
+      'Your addition was confirmed', PushKind.requestConfirmed),
+  ('नयाँ सूचना',
+      'New notice', PushKind.notice),
+  ('परिवारमा सम्झनाको दिन आउँदै छ',
+      'A family remembrance is coming up', PushKind.remembrance),
+  ('तपाईंको पोस्टमा नयाँ टिप्पणी',
+      'New comment on your post', PushKind.postComment),
+];
 
 /// The server sends one fixed line per kind (`push-text.ts`), never a name or
 /// a title. Anything unrecognised opens the inbox.
 PushKind pushKindOf(String? body) {
-  const endings = {
-    '/ New voice message': PushKind.chat,
-    '/ New message': PushKind.chat,
-    '/ A family birthday today': PushKind.birthday,
-    '/ New family event': PushKind.newEvent,
-    '/ An event was cancelled': PushKind.eventCancelled,
-    '/ An event changed': PushKind.eventChanged,
-    '/ New reply to an event': PushKind.eventReply,
-    '/ Family event reminder': PushKind.eventReminder,
-    '/ Please reply to a family event': PushKind.eventReminder,
-    '/ New event photos': PushKind.eventPhotos,
-    '/ Family connection update': PushKind.linkRequest,
-    '/ A relative wants to add someone to your family. Please check.':
-        PushKind.linkRequest,
-    '/ Someone opened your invitation. Please check.': PushKind.linkRequest,
-    '/ Welcome! You have joined your family.': PushKind.linkRequest,
-    '/ There is news about your invitation.': PushKind.linkRequest,
-    '/ Your addition was confirmed': PushKind.requestConfirmed,
-    '/ New notice': PushKind.notice,
-    '/ A family remembrance is coming up': PushKind.remembrance,
-  };
-  for (final entry in endings.entries) {
-    if (body != null && body.endsWith(entry.key)) return entry.value;
+  if (body == null) return PushKind.other;
+  for (final (nepali, english, kind) in _pushTexts) {
+    if (body == nepali || body == english || body.endsWith('/ $english')) {
+      return kind;
+    }
   }
   return PushKind.other;
 }

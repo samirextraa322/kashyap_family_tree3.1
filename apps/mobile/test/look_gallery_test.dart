@@ -1021,7 +1021,7 @@ void main() {
       '51-repeating-events': (_, api) => CalendarRecurrenceScreen(api: api),
       '53-person-invitation': (_, api) => PersonInvitationScreen(api: api),
       '54-culture': (_, api) => CulturalContentScreen(apiService: api),
-      '55-new-post': (_, __) => const CommunityPostEditor(),
+      '55-new-post': (_, api) => CommunityPostEditor(api: api),
       // Also drawn alone: at 2x text the navigation hides its labels.
       '15b-community-feed': (_, api) => CommunityScreen(apiService: api),
       '56-family-step': (_, api) =>
@@ -1384,7 +1384,7 @@ void main() {
         addTearDown(() => tester.binding.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null));
         await tester.pumpWidget(
-            _galleryShell(const CommunityPostEditor(), locale: locale));
+            _galleryShell(CommunityPostEditor(api: api), locale: locale));
         await tester.pumpAndSettle();
         await tester.enterText(
             find.byKey(const ValueKey('new-post-content')),

@@ -1,0 +1,47 @@
+import { BadRequestException } from '@nestjs/common';
+
+export const POST_AUDIENCES = ['EVERYONE', 'RELATIVES'] as const;
+export type PostAudience = (typeof POST_AUDIENCES)[number];
+
+/** Why "My relatives" cannot be chosen: nobody would be able to read the post. */
+export type NoRelativesReason = 'NOT_IN_TREE' | 'PAGE_HIDDEN';
+
+/** An app that says nothing about the audience tells its members that everyone sees the post. */
+export function postAudience(value: unknown): PostAudience {
+  if (value === undefined) return 'EVERYONE';
+  const chosen = POST_AUDIENCES.find((audience) => audience === value);
+  if (!chosen) throw new BadRequestException({ code: 'INVALID_AUDIENCE', message: 'Choose who can see the post' });
+  return chosen;
+}
+
+/** The reader, as SQL parameters: account, Persons near them, and where they moderate. */
+export interface AudienceReader { me: string; near: string; moderatesAll: string; moderatedBranches: string }
+
+const moderates = (p: string, r: AudienceReader) => `(${r.moderatesAll} OR ${p}.branch_id = ANY(${r.moderatedBranches}::uuid[]))`;
+
+/** Someone has to look at this post: it waits for a decision, or it, or a comment on it, was reported. */
+export const awaitsModeratorSql = (p: string) => `(${p}.status <> 'PUBLISHED'
+  OR EXISTS (SELECT 1 FROM community_reports ar WHERE ar.post_id = ${p}.id AND ar.status = 'OPEN')
+  OR EXISTS (SELECT 1 FROM community_escalations ae WHERE ae.post_id = ${p}.id AND ae.status = 'OPEN')
+  OR EXISTS (SELECT 1 FROM community_comment_reports ac JOIN community_comments acc ON acc.id = ac.comment_id
+              WHERE acc.post_id = ${p}.id AND ac.status = 'OPEN'))`;
+
+/**
+ * The one rule for who a post is for; every way to a post asks it. A post for relatives reaches its author, the
+ * people in whose circles the author stands as close family or relative, and a moderator while there is something
+ * to decide. An author who no longer has a place in the tree has no relatives, so then only the author sees it.
+ */
+export const inAudienceSql = (p: string, r: AudienceReader) => `(${p}.audience = 'EVERYONE' OR ${p}.author_user_id = ${r.me}
+  OR EXISTS (SELECT 1 FROM user_accounts au JOIN persons ap ON ap.id = au.person_id AND ap.claimed_user_id = au.id AND ap.is_archived = FALSE
+              WHERE au.id = ${p}.author_user_id AND ap.id = ANY(${r.near}::uuid[]))
+  OR (${moderates(p, r)} AND ${awaitsModeratorSql(p)}))`;
+
+/** A member who reported a post does not see it again while the report is open. Author and moderators do. */
+export const hiddenForReporterSql = (p: string, me: string) =>
+  `EXISTS (SELECT 1 FROM community_reports mr WHERE mr.post_id = ${p}.id AND mr.reporter_user_id = ${me} AND mr.status = 'OPEN')`;
+
+/** Reports by this many different people take a post away from everybody until an admin has looked. */
+export const REPORTS_THAT_HIDE = 2;
+
+/** Kept in the history when the author gives no reason for a change. */
+export const NO_REASON_GIVEN = 'No reason given';

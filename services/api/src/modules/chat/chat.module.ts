@@ -15,11 +15,13 @@ import { ChatBreakGlassService } from './chat-break-glass.service';
 import { ChatBreakGlassEnabledGuard } from './chat-break-glass.guard';
 import { ElderAnswersController } from './elder-answers.controller';
 import { ElderAnswersService } from './elder-answers.service';
+import { NewlyJoinedController } from './newly-joined.controller';
+import { NewlyJoinedService } from './newly-joined.service';
 
 @Module({
   imports: [GenealogyModule, ProfileModule],
-  controllers: [ChatController, ChatBreakGlassController, ElderAnswersController],
-  providers: [ChatService, ChatEvents, ChatEventsSubscriber, ChatGateway, ChatAttachmentsService, ChatAttachmentUploadsService, ChatCallsService, ChatMediaService, ChatBreakGlassService, ChatBreakGlassEnabledGuard, ElderAnswersService],
+  controllers: [ChatController, ChatBreakGlassController, ElderAnswersController, NewlyJoinedController],
+  providers: [ChatService, ChatEvents, ChatEventsSubscriber, ChatGateway, ChatAttachmentsService, ChatAttachmentUploadsService, ChatCallsService, ChatMediaService, ChatBreakGlassService, ChatBreakGlassEnabledGuard, ElderAnswersService, NewlyJoinedService],
   exports: [ChatService],
 })
 export class ChatModule {}

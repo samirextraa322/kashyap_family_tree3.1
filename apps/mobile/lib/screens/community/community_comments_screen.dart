@@ -16,6 +16,25 @@ import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/heritage.dart';
 import '../../widgets/look/look_parts.dart';
 
+/// One post, as the server shows it to this person now.
+Future<Map> loadCommunityPost(GenealogyApiService api, String postId) async =>
+    await api.requestJson('/community/posts/${Uri.encodeComponent(postId)}',
+        boundAccountId: api.chatAccountId) as Map;
+
+/// Opens the post a notice is about.
+Future<void> openCommunityPost(
+    BuildContext context, GenealogyApiService api, String postId) async {
+  final session = api.pushSessionGeneration;
+  final post = await loadCommunityPost(api, postId);
+  if (!context.mounted || api.pushSessionGeneration != session) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => CommunityCommentsScreen(api: api, post: post),
+    ),
+  );
+}
+
 class CommunityCommentsScreen extends StatefulWidget {
   const CommunityCommentsScreen({
     super.key,

@@ -21,6 +21,7 @@ const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['RELATIVE_INVITE_TO_CONFIRM', 'तपाईंले पठाएको निम्तो कसैले खोल्नुभयो। कृपया हेर्नुहोस्। / Someone opened your invitation. Please check.'],
   ['RELATIVE_INVITE_CONFIRMED', 'स्वागत छ! तपाईं परिवारमा जोडिनुभयो। / Welcome! You have joined your family.'],
   ['RELATIVE_INVITE_DECLINED', 'तपाईंको निम्तोबारे जानकारी आएको छ। / There is news about your invitation.'],
+  ['COMMUNITY_POST_COMMENTED', 'तपाईंको पोस्टमा नयाँ टिप्पणी / New comment on your post'],
   ['LINK_REQUEST_', 'पारिवारिक सम्बन्धको अनुरोध / Family connection update'],
   ['NOTIFICATION_BROADCAST_CREATED', 'नयाँ सूचना / New notice'],
 ];
