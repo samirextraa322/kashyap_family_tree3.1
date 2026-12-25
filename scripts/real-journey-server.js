@@ -165,6 +165,21 @@ async function serve() {
           [email, url.searchParams.get('role')]);
         return answer(done.rowCount ? 200 : 404, {});
       }
+      if (url.pathname === '/limits-over') {
+        // Every account comes from this one computer: start the per-address limits again.
+        const keys = await redis.keys('otp:ratelimit:*');
+        if (keys.length) await redis.del(...keys);
+        return answer(200, {});
+      }
+      if (url.pathname === '/sign-in-old') {
+        // As if this sign-in (the oldest, or every one) had been made over an hour ago.
+        const which = url.searchParams.get('which') === 'oldest' ? 'ORDER BY s.created_at LIMIT 1' : '';
+        const done = await db.query(
+          `UPDATE user_sessions SET authenticated_at = NOW() - INTERVAL '61 minutes'
+            WHERE id IN (SELECT s.id FROM user_sessions s JOIN account_email_identities e ON e.user_id = s.user_id
+              WHERE e.email = $1 AND s.revoked_at IS NULL ${which})`, [email]);
+        return answer(done.rowCount ? 200 : 404, {});
+      }
       if (url.pathname === '/grace-over') {
         await db.query(
           `UPDATE user_accounts a SET deletion_effective_at = NOW() - INTERVAL '1 second'

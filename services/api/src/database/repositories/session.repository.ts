@@ -148,6 +148,9 @@ export class SessionRepository {
           if (repeated) return complete({ status: 'SUCCESS', oldSession: session, newSession: repeated, repeated: true });
         }
         const endReason = await this.endReason(client, session);
+        // Never rotated, only past the admin hour: the refused request before this one revoked it, and the
+        // app is now renewing. Not a copied token, so sign-ins made since then stay.
+        if (endReason === 'ADMIN_LIMIT') return complete({ status: 'EXPIRED', oldSession: session, endReason });
         await client.query(
           `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL;`,
           [session.user_id],
