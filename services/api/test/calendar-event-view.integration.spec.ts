@@ -151,15 +151,25 @@ describe('Event page: names, changes, reasons and refused replies', () => {
 
   it('E3: time and place changes are said on the page and in the notice, only to who was invited then', async () => {
     const event = await create([hari.id], { startsAt: inDays(5, 4) });
+    expect((await notice(hari, event.id, 'CALENDAR_EVENT_CREATED')).messageEn).toBe('Fictional Host added this event.');
     const moved = inDays(5, 16);
     await patch(event.id, { version: 1, startsAt: moved, location: 'Fictional garden' });
     const seen = await page(hari, event.id);
     expect(seen.changes).toEqual({ startsAt: { old: event.startsAt, new: moved }, location: { old: 'Fictional hall', new: 'Fictional garden' } });
     const told = await notice(hari, event.id, 'CALENDAR_EVENT_UPDATED');
-    expect(told.messageEn).toBe('Time: 10:00 AM is now 10:00 PM. Place: Fictional hall is now Fictional garden');
+    expect(told.messageEn).toBe('Fictional Host changed this event. Time: 10:00 AM is now 10:00 PM. Place: Fictional hall is now Fictional garden');
+    expect(told.messageNe).toMatch(/^काल्पनिक आयोजकले यो कार्यक्रम बदल्नुभयो। /);
+    // A name kept to oneself is not said.
+    await db.query("UPDATE persons SET profile_visibility='PRIVATE' WHERE id=$1", [host.personId]);
+    const unnamed = await notice(hari, event.id, 'CALENDAR_EVENT_UPDATED');
+    expect(unnamed.messageEn).toMatch(/^This event was changed\. Time:/);
+    expect(JSON.stringify(unnamed)).not.toContain('Fictional Host');
+    await db.query("UPDATE persons SET profile_visibility='VERIFIED_COMMUNITY' WHERE id=$1", [host.personId]);
     expect(told.messageNe).toContain('पहिले बिहान १०:००, अब राति १०:००');
     // A title edit keeps the latest time change on the page.
     await patch(event.id, { version: 2, title: 'Fictional puja again' });
+    // Neither time nor place: still said who and what.
+    expect((await notice(hari, event.id, 'CALENDAR_EVENT_UPDATED')).messageEn).toBe('Fictional Host changed this event.');
     expect((await page(hari, event.id)).changes.startsAt.new).toBe(moved);
     // Someone invited only now never learns the earlier time or venue.
     await patch(event.id, { version: 3, invitedUserIds: [hari.id, sita.id] });
@@ -172,7 +182,7 @@ describe('Event page: names, changes, reasons and refused replies', () => {
     expect((await page(hari, event.id)).noticeCount).toBeUndefined();
     await request(app.getHttpServer()).post(`/calendar/events/${event.id}/cancel`).set(auth(host)).send({ version: 1, reason: 'x' }).expect(201);
     expect((await page(hari, event.id)).cancellationReason).toBe('x');
-    expect((await notice(hari, event.id, 'CALENDAR_EVENT_CANCELLED')).messageEn).toBe('An event was cancelled. Reason: x');
+    expect((await notice(hari, event.id, 'CALENDAR_EVENT_CANCELLED')).messageEn).toBe('This event was cancelled. Reason: x');
     const second = await create([hari.id]);
     await request(app.getHttpServer()).post(`/calendar/events/${second.id}/cancel`).set(auth(host)).send({ version: 1 }).expect(201);
     expect((await page(hari, second.id)).cancellationReason).toBeUndefined();

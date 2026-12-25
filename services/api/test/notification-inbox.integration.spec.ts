@@ -160,6 +160,10 @@ describe('Private durable notification inbox (real PostgreSQL and HTTP)',()=>{
   await dispatcher.processRecord(entry);
   const fetched=(await request(app.getHttpServer()).get('/notifications').set('Authorization',auth(other)).expect(200)).body;
   expect(fetched.items.filter(n=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED')).toHaveLength(1);
+  // The follower learns that the record changed; the one who asked learns what became of the request.
+  expect(fetched.items.find(n=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED').messageEn).toBe('The details in the family tree were changed.');
+  const mine=(await inbox.list(owner.id)).items.find((n:any)=>n.action==='CHANGE_REQUEST_APPROVED_AND_MERGED') as any;
+  expect(mine).toMatchObject({messageEn:'Your request to correct the details was accepted.',messageNe:'विवरण सच्याउने तपाईंको अनुरोध स्वीकार भयो।'});
   await request(app.getHttpServer()).delete(`/notifications/follows/${follow.id}`).set('Authorization',auth(owner)).expect(404);
   for(const item of [follow,family,group])await request(app.getHttpServer()).delete(`/notifications/follows/${item.id}`).set('Authorization',auth(other)).expect(200);
   await dispatcher.processRecord(await event('CHANGE_REQUEST_APPROVED_AND_MERGED',owner.id,'CHANGE_REQUEST',change));
