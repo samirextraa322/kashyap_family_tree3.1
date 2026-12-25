@@ -96,7 +96,7 @@ void main() {
 
     data.linked = true;
     data.events.add({...gathering, 'audienceScope': 'COMMUNITY'});
-    await tester.tap(find.text('Refresh status'));
+    await tester.tap(find.text('Check again'));
     await tester.pumpAndSettle();
     expect(review, findsNothing);
     // Linked members no longer get the guidance card; My family opens the tree.
