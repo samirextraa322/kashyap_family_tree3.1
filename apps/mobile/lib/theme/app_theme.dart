@@ -25,6 +25,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.shadow,
     required this.bar,
     required this.barInk,
+    required this.scrim,
   });
 
   static const light = AppColors(
@@ -45,8 +46,9 @@ class AppColors extends ThemeExtension<AppColors> {
     green: AppTheme.dhakaGreen,
     branch: Color(0xFFCDB583),
     shadow: Color(0xFF211B1D),
-    bar: Color(0xF7FFFFFF),
+    bar: Color(0xFFFFFFFF),
     barInk: Color(0xFF554A4D),
+    scrim: Color(0xFFFFFAF6),
   );
 
   /// Warm near-black, never pure black or pure white.
@@ -68,8 +70,9 @@ class AppColors extends ThemeExtension<AppColors> {
     green: Color(0xFF92CBB0),
     branch: Color(0xFF8A7750),
     shadow: Colors.black,
-    bar: Color(0xF72D2524),
+    bar: Color(0xFF2D2524),
     barInk: Color(0xFFD0C5C7),
+    scrim: Color(0xFF100A12),
   );
 
   /// The page, and cards and bars lying on it.
@@ -113,8 +116,37 @@ class AppColors extends ThemeExtension<AppColors> {
   /// The floating bottom bar, nearly solid, and the words of a tab not chosen.
   final Color bar, barInk;
 
+  /// Washed over a header's picture, so the words on it can be read.
+  final Color scrim;
+
   @override
-  AppColors copyWith() => this;
+  AppColors copyWith(
+          {Color? background,
+          Color? stone,
+          Color? raised,
+          Color? field}) =>
+      AppColors(
+        background: background ?? this.background,
+        surface: surface,
+        sheet: sheet,
+        raised: raised ?? this.raised,
+        stone: stone ?? this.stone,
+        field: field ?? this.field,
+        text: text,
+        muted: muted,
+        outline: outline,
+        fieldOutline: fieldOutline,
+        accent: accent,
+        softPeach: softPeach,
+        marigoldSoft: marigoldSoft,
+        marigoldInk: marigoldInk,
+        green: green,
+        branch: branch,
+        shadow: shadow,
+        bar: bar,
+        barInk: barInk,
+        scrim: scrim,
+      );
 
   @override
   AppColors lerp(AppColors? other, double t) {
@@ -140,6 +172,7 @@ class AppColors extends ThemeExtension<AppColors> {
       shadow: mix(shadow, other.shadow),
       bar: mix(bar, other.bar),
       barInk: mix(barInk, other.barInk),
+      scrim: mix(scrim, other.scrim),
     );
   }
 }
@@ -220,6 +253,47 @@ class AppTheme {
           inputDecorationTheme:
               base.inputDecorationTheme.copyWith(fillColor: fill),
           chipTheme: base.chipTheme.copyWith(backgroundColor: fill),
+        );
+      })();
+
+  static final _tabs = Expando<ThemeData>();
+
+  /// The main tabs: white cards resting on a warm page, with a soft shadow and
+  /// no edge. Dark already has lighter cards on a warm near-black.
+  /// The warm page alone, for the tree: its cards keep their own look.
+  static ThemeData tabPage(ThemeData base) {
+    final colors = tabLook(base).extension<AppColors>()!;
+    final own = base.extension<AppColors>() ?? AppColors.light;
+    return base.copyWith(
+        extensions: [own.copyWith(background: colors.background)],
+        scaffoldBackgroundColor: colors.background);
+  }
+
+  static ThemeData tabLook(ThemeData base) => _tabs[base] ??= (() {
+        var colors = base.extension<AppColors>() ?? AppColors.light;
+        if (base.brightness == Brightness.light) {
+          colors = colors.copyWith(
+              background: const Color(0xFFFBF7F3),
+              stone: const Color(0xFFFFFFFF),
+              raised: const Color(0xFFF3EDE8),
+              field: const Color(0xFFF1EAE5));
+        }
+        return base.copyWith(
+          extensions: [colors],
+          scaffoldBackgroundColor: colors.background,
+          cardTheme: base.cardTheme.copyWith(
+              color: colors.stone,
+              elevation: 3,
+              shadowColor: colors.shadow.withValues(
+                  alpha: base.brightness == Brightness.dark ? .5 : .22),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24))),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+              style: base.outlinedButtonTheme.style?.copyWith(
+                  backgroundColor: WidgetStatePropertyAll(colors.field))),
+          inputDecorationTheme:
+              base.inputDecorationTheme.copyWith(fillColor: colors.field),
+          chipTheme: base.chipTheme.copyWith(backgroundColor: colors.field),
         );
       })();
 
