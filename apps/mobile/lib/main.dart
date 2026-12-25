@@ -212,7 +212,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _resumePush();
       if (_apiService.authToken != null) {
-        unawaited(_apiService.eventRsvpOutbox.pump(ignoreBackoff: true));
+        unawaited(_apiService.eventRsvpOutbox.resume());
       }
     }
   }

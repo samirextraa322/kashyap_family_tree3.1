@@ -604,6 +604,30 @@ void main() {
   });
 
   group('Privacy: account isolation and erasure on sign-out / delete / 403', () {
+    test('an answer kept before the app was closed is sent when it opens again', () async {
+      final store = MemoryEventRsvpOutboxStore();
+      final sent = <String>[];
+      EventRsvpOutbox open({required bool online}) => EventRsvpOutbox(
+            store: store,
+            server: _base,
+            currentOwner: () => 'u-1',
+            send: (item, owner) async {
+              if (!online) throw http.ClientException('offline');
+              sent.add(item.eventId);
+            },
+            onForbidden: (_) async {},
+          );
+      final before = open(online: false);
+      await before.enqueue(eventId: 'e-1', response: 'GOING', seenVersion: 2);
+      before.dispose();
+
+      final after = open(online: true);
+      addTearDown(after.dispose);
+      await after.resume();
+      expect(sent, ['e-1']);
+      expect(await after.forEvent('e-1'), isNull);
+    });
+
     test('another account never sees previous photos or queued RSVPs', () async {
       final lastSeenStore = MemoryLastSeenStore();
       final photoStore = MemoryPhotoDiskStore();

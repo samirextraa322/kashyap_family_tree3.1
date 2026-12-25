@@ -345,7 +345,9 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
       ),
     );
     const created = results.filter((r) => r.status === 201);
-    expect(created).toHaveLength(1);
+    // A repeated yes is answered with the first one; nothing is kept twice.
+    expect(new Set(created.map((r) => r.body.id)).size).toBe(1);
+    expect(created.filter((r) => !r.body.alreadyDecided)).toHaveLength(1);
     const answerId = created[0].body.id as string;
 
     // Rule 7: no new notifications created.

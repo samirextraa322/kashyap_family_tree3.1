@@ -54,6 +54,7 @@ export class WaitingAdditionsService {
     };
     try {
       return await this.db.transaction(async (client) => {
+        if (clientRequestId) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clientRequestId]);
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
         await this.familyAdd.assertUnderLimit(client, userId);

@@ -325,6 +325,13 @@ class EventRsvpOutbox {
     return pending;
   }
 
+  /// Called when the app opens or comes back: sends what still waits, also
+  /// from before the app was closed, and keeps trying while something is left.
+  Future<void> resume() async {
+    await pump(ignoreBackoff: true);
+    if (_memory.values.any((item) => item.isPending)) start();
+  }
+
   void start() {
     if (_disposed || _auto) return;
     _auto = true;

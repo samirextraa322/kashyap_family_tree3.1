@@ -127,6 +127,8 @@ export class ChangeRequestsService {
 
     try {
       return await this.db.transaction(async (client) => {
+        // The same request sent twice at once: the second waits, then finds the first.
+        if (clientRequestId) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clientRequestId]);
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
         // A hidden person is answered exactly like a person who does not exist, before anything else is checked.
