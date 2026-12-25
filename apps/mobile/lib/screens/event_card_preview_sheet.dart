@@ -331,7 +331,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
                   right: 0,
                   // One more, so no hair of it shows when the card is made smaller.
                   height: EventShareCard.ribbonHeight + 1,
-                  child: ColoredBox(color: Colors.white),
+                  child: ColoredBox(color: EventShareCard.paper),
                 ),
               ],
             ),

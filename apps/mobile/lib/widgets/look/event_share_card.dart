@@ -26,6 +26,10 @@ class EventShareCard extends StatelessWidget {
   });
 
   static const double ribbonHeight = 10;
+
+  /// The card leaves the phone, so its paper is white in every mode.
+  static const Color paper = Colors.white;
+
   static const double cardWidth = 360;
   static const double cardHeight = 450;
   static const double exportPixelRatio = 3;
@@ -64,7 +68,7 @@ class EventShareCard extends StatelessWidget {
           width: cardWidth,
           height: cardHeight,
           child: ColoredBox(
-            color: Colors.white,
+            color: paper,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
