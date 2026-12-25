@@ -17,7 +17,7 @@ import { DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirth
 import { applyAddition, finalizeApproval, type AdditionChanges, type ChangeRequestRecord } from '../change-requests';
 import {
   assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson,
-  undoApprovedJoin, type ApprovedJoin,
+  undoApprovedJoin, type ApprovedJoin, type JoiningAccount, type JoiningPerson,
 } from '../claims';
 import { readPersonalProfile, selfReportedAdBirthDate } from '../profile';
 
@@ -470,10 +470,14 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         `SELECT * FROM profile_claims WHERE target_person_id = $1 AND claimant_user_id = $2 AND status = 'APPROVED'
           ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE`, [personId, oldId])).rows[0];
       const locks = [[oldId, 'user_accounts'], [newId, 'user_accounts'], [personId, 'persons']].sort((a, b) => (a[0] < b[0] ? -1 : 1));
-      const rows = new Map<string, any>();
-      for (const [key, table] of locks) rows.set(key, (await tx.query(`SELECT * FROM ${table} WHERE id = $1 FOR UPDATE`, [key])).rows[0]);
-      const old = rows.get(oldId), user = rows.get(newId), record = rows.get(personId);
-      if (record.claimed_user_id !== oldId || old?.person_id !== personId) throw conflict('JOIN_CHANGED', 'This record has just changed. Press Refresh and look again.');
+      const accounts = new Map<string, JoiningAccount>();
+      let record: JoiningPerson | undefined;
+      for (const [key, table] of locks) {
+        if (table === 'persons') record = (await tx.query<JoiningPerson>('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [key])).rows[0];
+        else accounts.set(key, (await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [key])).rows[0]);
+      }
+      const old = accounts.get(oldId), user = accounts.get(newId);
+      if (record?.claimed_user_id !== oldId || old?.person_id !== personId) throw conflict('JOIN_CHANGED', 'This record has just changed. Press Refresh and look again.');
 
       // Undoing: not the admin's own join or close family's, nor one they confirmed as a relative; no open dispute.
       const reviewer = await this.reviewer(tx, actor.id);
@@ -520,7 +524,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
     return !(await tx.query('SELECT 1 FROM persons WHERE is_archived = FALSE LIMIT 1')).rowCount;
   }
 
-  private async assertUsableAccount(tx: PoolClient, user: any): Promise<void> {
+  private async assertUsableAccount(tx: PoolClient, user: JoiningAccount | undefined): Promise<void> {
     const verified = user?.is_phone_verified || (user && (await tx.query(
       'SELECT 1 FROM account_email_identities WHERE user_id = $1 AND verified_at IS NOT NULL', [user.id])).rowCount);
     if (!user?.is_active || user.is_suspended || user.deleted_at || !verified) throw new ConflictException('Their account is not active');
