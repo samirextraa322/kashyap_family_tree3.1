@@ -25,7 +25,7 @@ const List<AppTabConfig> appTabs = [
   AppTabConfig(
     tab: AppTab.home,
     labelEn: 'Home',
-    labelNe: 'गृह',
+    labelNe: 'होम',
     glyph: AppGlyph.home,
   ),
   AppTabConfig(

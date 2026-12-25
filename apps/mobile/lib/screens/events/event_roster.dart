@@ -25,8 +25,8 @@ enum RosterGroup {
           ? copy(ne: 'आउने भन्नुभएको', en: 'Said going')
           : copy(ne: 'आउने', en: 'Going'),
       maybe => over
-          ? copy(ne: 'सम्भवतः भन्नुभएको', en: 'Said maybe')
-          : copy(ne: 'सम्भवतः', en: 'Maybe'),
+          ? copy(ne: 'सायद भन्नुभएको', en: 'Said maybe')
+          : copy(ne: 'सायद', en: 'Maybe'),
       awaiting => over
           ? copy(ne: 'जवाफ आएन', en: 'Did not reply')
           : copy(ne: 'जवाफ बाँकी', en: 'Not replied'),
@@ -299,7 +299,7 @@ class EventRosterCard extends StatelessWidget {
                       Text(
                           [
                             small(data.of(RosterGroup.maybe).length,
-                                ne: 'सम्भवतः', en: 'maybe'),
+                                ne: 'सायद', en: 'maybe'),
                             small(data.of(RosterGroup.declined).length,
                                 ne: 'आउन नसक्ने', en: 'can’t come'),
                             small(data.of(RosterGroup.awaiting).length,

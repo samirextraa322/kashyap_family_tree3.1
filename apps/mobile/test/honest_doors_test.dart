@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/link_request_create_screen.dart';
 import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
@@ -161,6 +162,13 @@ void main() {
       _tall(tester);
       final api = _api({
         '/profile/me': () => {'personId': 'me-person'},
+        '/genealogy/people/me-person': () => {
+              'id': 'me-person',
+              'primaryNameEnglish': 'Me Person',
+              'primaryNameNepali': 'म',
+              'gender': 'FEMALE',
+              'livingStatus': 'LIVING',
+            },
         '/calendar/events': () => <Object>[],
         '/community/posts': () => {'items': <Object>[]},
         '/cultural/content/questions/this-week': () => {
@@ -172,7 +180,22 @@ void main() {
             },
         if (choices != null) '/elder-answers/elders': () => choices,
       });
-      await tester.pumpWidget(_app(_home(api), language: language));
+      // The feed, where the card lives, is the lazy layout the app uses.
+      await tester.pumpWidget(_app(
+          Scaffold(
+              body: HomeDashboard(
+            api: api,
+            useSliverList: true,
+            now: _clock,
+            directory: const [],
+            onPerson: (_) {},
+            onTree: (_) {},
+            onCalendar: () {},
+            onNotices: () {},
+            onCulture: () {},
+            onProfile: () {},
+          )),
+          language: language));
       await tester.pumpAndSettle();
     }
 
@@ -213,6 +236,31 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, 'Tell a story'));
       await tester.pumpAndSettle();
       expect(find.text('Child One'), findsOneWidget);
+    });
+  });
+
+  group('add a relative', () {
+    testWidgets('opens with the spouse among the choices, no keyboard and no birth or adoptive',
+        (tester) async {
+      _tall(tester);
+      final api = _api({
+        '/genealogy/link-requests': () => <dynamic>[],
+      });
+      addTearDown(api.dispose);
+      await tester.pumpWidget(_app(
+          LinkRequestCreateScreen(api: api, ownPersonId: 'p-me')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('link-add-spouse')), findsOneWidget);
+      expect(
+          tester.widget<TextField>(find.byKey(const Key('link-search'))).autofocus,
+          isFalse);
+      expect(find.byKey(const Key('link-role-biological')), findsNothing);
+      await tester.tap(find.byKey(const Key('link-more')));
+      await tester.pumpAndSettle();
+      // Birth is still what is sent unless somebody changes it.
+      expect(
+          tester.widget<ChoiceChip>(find.byKey(const Key('link-role-biological'))).selected,
+          isTrue);
     });
   });
 }

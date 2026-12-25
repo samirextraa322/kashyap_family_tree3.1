@@ -203,7 +203,7 @@ Widget _confirmedLinkCard({
           en: 'Confirmed as your child',
         )
       : copy(
-          ne: 'तपाईंको अभिभावकको रूपमा पक्का भयो',
+          ne: 'तपाईंका आमाबुबा मध्ये एकको रूपमा पक्का भयो',
           en: 'Confirmed as your parent',
         );
   return HomeConfirmedLinkCard(

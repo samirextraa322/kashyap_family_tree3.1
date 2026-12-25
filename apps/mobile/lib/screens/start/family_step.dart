@@ -191,7 +191,7 @@ class _FamilyStepState extends State<FamilyStep> {
                   onPressed: _opening ? null : () => _add(),
                   icon: const Icon(Icons.person_add_alt),
                   label: Text(
-                    copy(ne: 'अभिभावक थप्नुहोस्', en: 'Add a parent'),
+                    copy(ne: 'आमाबुबा थप्नुहोस्', en: 'Add a parent'),
                   ),
                 ),
                 if (_spouse) ...[

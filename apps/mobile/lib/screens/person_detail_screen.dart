@@ -461,7 +461,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             copy(ne: 'परिवार अझै जोडिएको छैन।', en: 'No family added yet.')),
       ],
       if (p.parents.isNotEmpty) ...[
-        _heading(context, copy(ne: 'अभिभावक', en: 'Parents')),
+        _heading(context, copy(ne: 'आमाबुबा', en: 'Parents')),
         ..._parents(context, p),
       ],
       if (p.spouses.isNotEmpty) ...[
@@ -527,7 +527,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final relation = relationToMe(p, _isSelf(p) ? p.id : _me, mine: _mine);
     final who = [
       if (relation != null)
-        relationToMeLabel(relation, nepali: context.usesNepali),
+        relationToMeLabel(relation,
+            nepali: context.usesNepali, gender: p.gender),
       if (p.generation != null)
         copy(
             ne: 'पुस्ता ${context.bsNumber(p.generation!)}',
@@ -693,11 +694,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           context,
           id: parent.targetPersonId,
           name: parent.person?.displayName(context.usesNepali),
-          unknown: copy(ne: 'अज्ञात अभिभावक', en: 'Unknown parent'),
+          unknown: copy(ne: 'अज्ञात आमाबुबा', en: 'Unknown parent'),
           subtitle: switch (parent.person?.gender) {
-            Gender.male => copy(ne: 'पिता', en: 'Father'),
+            Gender.male => copy(ne: 'बुबा', en: 'Father'),
             Gender.female => copy(ne: 'आमा', en: 'Mother'),
-            _ => copy(ne: 'अभिभावक', en: 'Parent'),
+            _ => copy(ne: 'आमाबुबा मध्ये एक', en: 'Parent'),
           },
           deceased: parent.person?.livingStatus == LivingStatus.deceased,
           photoVersion: parent.person?.photoVersion,

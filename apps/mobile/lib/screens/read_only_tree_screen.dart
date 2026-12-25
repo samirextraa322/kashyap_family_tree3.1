@@ -416,7 +416,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   key: ValueKey('tree-add-relative-${node.id}'),
                   leading: const AppIcon(AppGlyph.addPerson),
                   title: Text(copy(
-                      ne: 'अभिभावक, सन्तान वा जीवनसाथी थप्नुहोस्',
+                      ne: 'आमाबुबा, सन्तान वा जीवनसाथी थप्नुहोस्',
                       en: 'Add parent / child / spouse')),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -715,7 +715,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         children: [
           Text(
             context.launchText(
-                ne: '$name बाट हेर्दा: अभिभावक, सन्तान भनेको $name को हो।',
+                ne: '$name बाट हेर्दा: आमाबुबा, सन्तान भनेको $name को हो।',
                 en: 'Seen from $name: parent, child and so on mean $name’s.'),
             key: const ValueKey('tree-seen-from'),
             style: Theme.of(context).textTheme.bodySmall,
@@ -1444,8 +1444,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               item,
               switch (item.type) {
                 'ADD_PARENT' => me
-                    ? copy(ne: 'तपाईंका अभिभावक', en: 'Your parent')
-                    : copy(ne: '$name का अभिभावक', en: 'Parent of $name'),
+                    ? copy(ne: 'तपाईंका आमाबुबा', en: 'Your parent')
+                    : copy(ne: '$name का आमाबुबा', en: 'Parent of $name'),
                 'ADD_CHILD' => me
                     ? copy(ne: 'तपाईंका सन्तान', en: 'Your child')
                     : copy(ne: '$name का सन्तान', en: 'Child of $name'),
@@ -1468,7 +1468,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return switch (level) {
       null => null,
       0 => null,
-      1 => copy(ne: 'अभिभावक', en: 'Parent'),
+      1 => copy(ne: 'आमाबुबा', en: 'Parent'),
       2 => copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
       -1 => copy(ne: 'सन्तान', en: 'Child'),
       -2 => copy(ne: 'नाति/नातिनी', en: 'Grandchild'),
@@ -1566,7 +1566,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       onTap: openThere,
       label: up
           ? copy(
-              ne: '$name का थप $number अभिभावक देखाउनुहोस्',
+              ne: '$name का थप $number आमाबुबा देखाउनुहोस्',
               en:
                   'Show $count more ${count == 1 ? 'parent' : 'parents'} of $name')
           : copy(
@@ -1587,7 +1587,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         icon: Icon(up ? Icons.expand_less : Icons.expand_more, size: 20),
         label: Text(up
             ? copy(
-                ne: '+$number थप अभिभावक',
+                ne: '+$number थप आमाबुबा',
                 en: '+$count more ${count == 1 ? 'parent' : 'parents'}')
             : copy(
                 ne: '+$number थप सन्तान',
@@ -1660,8 +1660,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             context,
             ancestor,
             me
-                ? copy(ne: 'तपाईंका अभिभावक', en: 'Your parent')
-                : copy(ne: '$name का अभिभावक', en: 'Parent of $name'),
+                ? copy(ne: 'तपाईंका आमाबुबा', en: 'Your parent')
+                : copy(ne: '$name का आमाबुबा', en: 'Parent of $name'),
           ),
         ),
       ...node.spouses.expand(

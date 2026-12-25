@@ -14,9 +14,9 @@ String changeTypeLabel(BuildContext context, Object? type) {
     'ADD_CHILD' => copy(ne: 'सन्तान थप', en: 'Add a child'),
     'ADD_PARENT' ||
     'ADD_PARENT_LINK' =>
-      copy(ne: 'अभिभावक थप', en: 'Add a parent'),
+      copy(ne: 'आमाबुबा थप', en: 'Add a parent'),
     'REMOVE_PARENT_LINK' =>
-      copy(ne: 'अभिभावक सम्बन्ध हटाउने', en: 'Remove a parent link'),
+      copy(ne: 'आमाबुबासँगको सम्बन्ध हटाउने', en: 'Remove a parent link'),
     'ADD_SPOUSE' ||
     'ADD_SPOUSE_LINK' =>
       copy(ne: 'जीवनसाथी थप', en: 'Add a spouse'),

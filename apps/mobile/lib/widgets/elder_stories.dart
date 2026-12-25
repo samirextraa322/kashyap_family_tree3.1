@@ -637,7 +637,7 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
       builder: (ctx) => AlertDialog(
         title: Text(copy(ne: 'यो कथा फिर्ता लिने?', en: 'Take this story back?')),
         content: Text(copy(
-          ne: 'यो तपाईंको पृष्ठ र गृह पृष्ठबाट हटनेछ, र अरूले सुन्न सक्ने छैनन्।',
+          ne: 'यो तपाईंको पृष्ठ र होमबाट हटनेछ, र अरूले सुन्न सक्ने छैनन्।',
           en: 'It will leave your page and Home, and others will no longer be able to listen.',
         )),
         actions: [

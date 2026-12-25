@@ -71,7 +71,7 @@ Future<void> showAddRelative(
             ne: 'उहाँलाई अनुरोध पठाउन भन्नुहोस्',
             en: 'Ask them to send the request')),
         content: Text(context.launchText(
-            ne: 'उहाँले आफ्नो फोनमा “पारिवारिक सम्बन्ध” खोलेर आफ्नो अभिभावकलाई अनुरोध पठाउन सक्नुहुन्छ।',
+            ne: 'उहाँले आफ्नो फोनमा “पारिवारिक सम्बन्ध” खोलेर आफ्ना आमाबुबालाई अनुरोध पठाउन सक्नुहुन्छ।',
             en: 'On their own phone they can open “Family connections” and send a request to their parent.')),
         actions: [
           TextButton(
@@ -145,7 +145,7 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                   style: title),
             ),
             if (_type == null) ...[
-              row('add-parent', Icons.north, copy(ne: 'अभिभावक', en: 'Parent'),
+              row('add-parent', Icons.north, copy(ne: 'आमाबुबा', en: 'Parent'),
                   () => _choose('ADD_PARENT')),
               row('add-child', Icons.south, copy(ne: 'सन्तान', en: 'Child'),
                   () => _choose('ADD_CHILD')),

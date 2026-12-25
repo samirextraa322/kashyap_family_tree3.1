@@ -166,7 +166,7 @@ class _NeedsReplyRow extends StatelessWidget {
               en: 'Asks to be added as your child',
             )
           : copy(
-              ne: 'तपाईंको अभिभावकको रूपमा जोडिन अनुरोध',
+              ne: 'तपाईंका आमाबुबा मध्ये एकको रूपमा जोडिन अनुरोध',
               en: 'Asks to be added as your parent',
             );
       actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
@@ -345,7 +345,7 @@ class _EventReplyCardState extends State<_EventReplyCard> {
                                 ne: 'तपाईंको जवाफ: जानेछु',
                                 en: 'Your reply: Going'),
                             'MAYBE' => copy(
-                                ne: 'तपाईंको जवाफ: सम्भवतः',
+                                ne: 'तपाईंको जवाफ: सायद',
                                 en: 'Your reply: Maybe'),
                             _ => copy(
                                 ne: 'तपाईंको जवाफ: जान सक्दिन',
@@ -753,7 +753,7 @@ class HomeNewEventCard extends StatelessWidget {
                     ),
                   ),
                   onPressed: busy ? null : () => onRsvp('MAYBE'),
-                  child: Text(copy(ne: 'सम्भवतः', en: 'Maybe')),
+                  child: Text(copy(ne: 'सायद', en: 'Maybe')),
                 ),
                 OutlinedButton(
                   key: ValueKey('feed-rsvp-declined-${item.id}'),
@@ -947,7 +947,7 @@ class HomeTreeGapCard extends StatelessWidget {
                     children: [
                       Text(
                         copy(
-                          ne: '$name का अभिभावक को हुनुहुन्थ्यो?',
+                          ne: '$name का आमाबुबा को हुनुहुन्थ्यो?',
                           en: 'Who were $name’s parents?',
                         ),
                         style: theme.textTheme.titleMedium,

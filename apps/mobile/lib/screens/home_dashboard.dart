@@ -1388,7 +1388,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: nameStyle),
-                      if (closeRoleLabel(_roles[p.id], nepali: usesNepali)
+                      if (closeRoleLabel(_roles[p.id],
+                              nepali: usesNepali, gender: p.gender)
                           case final role?)
                         Text(role,
                             textAlign: TextAlign.center,

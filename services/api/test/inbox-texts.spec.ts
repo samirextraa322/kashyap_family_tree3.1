@@ -22,7 +22,7 @@ describe('formatRsvpNoticeTexts', () => {
     });
     expect(
       formatRsvpNoticeTexts({ name: 'Hari Adhikari', nepali: 'हरि अधिकारी', english: 'Hari Adhikari' }, 'MAYBE'),
-    ).toMatchObject({ messageNe: 'हरि अधिकारी: सम्भवतः', messageEn: 'Hari Adhikari: Maybe' });
+    ).toMatchObject({ messageNe: 'हरि अधिकारी: सायद', messageEn: 'Hari Adhikari: Maybe' });
     expect(
       formatRsvpNoticeTexts({ name: 'Sita Adhikari', nepali: null, english: 'Sita Adhikari' }, 'DECLINED'),
     ).toMatchObject({ messageNe: 'Sita Adhikari: जान सक्दिन', messageEn: 'Sita Adhikari: Can’t go' });

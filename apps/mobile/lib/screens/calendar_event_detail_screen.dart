@@ -992,7 +992,7 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
     final parts = [
       for (final (key, ne, en) in const [
         ('going', 'जानेछु', 'Going'),
-        ('maybe', 'सम्भवतः', 'Maybe'),
+        ('maybe', 'सायद', 'Maybe'),
         ('declined', 'जान सक्दिन', 'Can’t go'),
         ('awaiting', 'जवाफ बाँकी', 'awaiting reply'),
       ])

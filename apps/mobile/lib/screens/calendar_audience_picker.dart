@@ -124,7 +124,7 @@ class _CalendarAudiencePickerState extends State<CalendarAudiencePicker>
               ne: 'यो समूह बोलाउन तपाईंको खाता परिवारको अभिलेखसँग जोडिएको हुनुपर्छ।',
               en: 'To invite this group, your account must be connected to that part of the family.'),
       'notLinked' => copy(
-          ne: 'पहिले वंशावलीमा आफूलाई जोड्नुहोस्। गृहमा गएर "परिवार खोज्नुहोस्" थिच्नुहोस्। त्यसपछि आफन्त बोलाउन मिल्छ।',
+          ne: 'पहिले वंशावलीमा आफूलाई जोड्नुहोस्। होममा गएर "परिवार खोज्नुहोस्" थिच्नुहोस्। त्यसपछि आफन्त बोलाउन मिल्छ।',
           en: 'First add yourself to the family tree: go to Home and tap “Find my family”. Then you can invite relatives.'),
       'previewExpired' => copy(
           ne: 'धेरै समय बित्यो। सूची फेरि हेर्नुहोस्।',

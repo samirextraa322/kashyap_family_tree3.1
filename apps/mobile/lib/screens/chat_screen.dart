@@ -1528,7 +1528,7 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       'GOING' =>
         context.launchText(ne: 'तपाईंको जवाफ: जानेछु', en: 'Your reply: Going'),
       'MAYBE' =>
-        context.launchText(ne: 'तपाईंको जवाफ: सम्भवतः', en: 'Your reply: Maybe'),
+        context.launchText(ne: 'तपाईंको जवाफ: सायद', en: 'Your reply: Maybe'),
       'DECLINED' =>
         context.launchText(ne: 'तपाईंको जवाफ: जान सक्दिन', en: 'Your reply: Can’t go'),
       _ => context.launchText(ne: 'जवाफ बाँकी', en: 'Not replied yet'),

@@ -84,7 +84,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         ),
       'reasonRequired' => copy(ne: 'कारण आवश्यक छ', en: 'Reason is required'),
       'parentRequired' => copy(
-          ne: 'अभिभावकको नाम र लिङ्ग आवश्यक छ',
+          ne: 'आमाबुबाको नाम र लिङ्ग आवश्यक छ',
           en: 'Parent name and gender required',
         ),
       'spouseRequired' => copy(
@@ -659,7 +659,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     row['proposedChanges'] as Map, row['type'])) ...[
                   if (_parentProposal(row['type']))
                     Text(copy(
-                        ne: 'जैविक अभिभावकको प्रस्ताव',
+                        ne: 'जन्म दिने आमाबुबा थप्ने प्रस्ताव',
                         en: 'Adding a birth parent')),
                   TextField(
                       key: ValueKey(
@@ -668,7 +668,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                       enabled: !_busy,
                       decoration: InputDecoration(
                           labelText: _parentProposal(row['type'])
-                              ? copy(ne: 'अभिभावकको नेपाली नाम', en: 'Parent name in Nepali')
+                              ? copy(ne: 'आमाबुबाको नेपाली नाम', en: 'Parent name in Nepali')
                               : _spouseProposal(row['type'])
                                   ? copy(ne: 'जीवनसाथीको नेपाली नाम', en: 'Spouse name in Nepali')
                                   : copy(ne: 'बच्चाको नेपाली नाम', en: 'Child name in Nepali'))),
@@ -680,7 +680,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                       enabled: !_busy,
                       decoration: InputDecoration(
                           labelText: _parentProposal(row['type'])
-                              ? copy(ne: 'अभिभावकको अंग्रेजी नाम', en: 'Parent name in English')
+                              ? copy(ne: 'आमाबुबाको अंग्रेजी नाम', en: 'Parent name in English')
                               : _spouseProposal(row['type'])
                                   ? copy(ne: 'जीवनसाथीको अंग्रेजी नाम', en: 'Spouse name in English')
                                   : copy(ne: 'बच्चाको अंग्रेजी नाम', en: 'Child name in English'))),

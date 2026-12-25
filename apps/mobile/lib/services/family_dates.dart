@@ -520,7 +520,7 @@ String rsvpStatusLabel(BuildContext context, String? rsvp) {
   final copy = context.launchText;
   return switch (rsvp) {
     'GOING' => copy(ne: 'जानेछु', en: 'Going'),
-    'MAYBE' => copy(ne: 'सम्भवतः', en: 'Maybe'),
+    'MAYBE' => copy(ne: 'सायद', en: 'Maybe'),
     'DECLINED' => copy(ne: 'जान सक्दिन', en: 'Declined'),
     _ => copy(ne: 'जवाफ दिइएको छैन', en: 'Not answered'),
   };
