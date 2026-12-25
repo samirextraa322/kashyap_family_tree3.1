@@ -169,7 +169,7 @@ export class CulturalRulesService {
         nataSainoNepali: 'नाता सम्बन्ध भेटिएन',
         nataSainoEnglish: 'No kinship relationship path found in verified tree graph',
         isAuthorityApproved: true,
-        generationsDiff: fromPerson && toPerson ? toPerson.generation - fromPerson.generation : undefined,
+        generationsDiff: fromPerson?.generation && toPerson?.generation ? toPerson.generation - fromPerson.generation : undefined,
         statusNote: 'Unconnected graph component',
         alternativePaths: [],
       };
@@ -206,7 +206,7 @@ export class CulturalRulesService {
       nataSainoEnglish: primaryRule ? primaryRule.englishLabel : 'Relative (Verified)',
       reciprocalNepali: primaryRule ? primaryRule.reciprocalTerm : undefined,
       reciprocalEnglish: undefined,
-      generationsDiff: fromPerson && toPerson ? toPerson.generation - fromPerson.generation : undefined,
+      generationsDiff: fromPerson?.generation && toPerson?.generation ? toPerson.generation - fromPerson.generation : undefined,
       isAuthorityApproved: true,
       statusNote: 'Active Authority Rule',
       alternativePaths: [],

@@ -341,7 +341,7 @@ void main() {
     }
 
     await fill('Ram Test', 'Male');
-    expect(find.text('Ram Test is added'), findsOneWidget);
+    expect(find.text('Ram Test is sent'), findsOneWidget);
     expect(find.text('Waiting for Hari Test'), findsOneWidget);
     expect(find.text('Add another?'), findsOneWidget);
     expect(find.text('My other parent'), findsOneWidget);

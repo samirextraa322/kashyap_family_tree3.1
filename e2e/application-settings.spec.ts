@@ -5,7 +5,7 @@ test('Super Admin changes a typed setting with a reason and reviews durable hist
  const initial=await page.request.get(`${API}/admin/settings`,{headers:auth});expect(initial.ok()).toBeTruthy();const original=(await initial.json()).find((s:any)=>s.key===key),next=original.value===10?9:10;
  try{
   await page.goto('/settings');
-  await page.getByRole('heading', { name: /Audience preview lifetime/ }).locator('..').locator('..').locator('..').getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('heading', { name: /Invitation preview stays valid/ }).locator('..').locator('..').locator('..').getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('New value').fill(String(next));await page.getByLabel('Change reason').fill('Fictional browser policy review');
   await page.getByRole('button',{name:/Save change/}).click();const history=page.getByRole('region',{name:'Setting history'});await expect(history).toContainText('Fictional browser policy review');await expect(history).toContainText(`${original.value} → ${next}`);
   const current=await page.request.get(`${API}/admin/settings`,{headers:await headers(page)});expect((await current.json()).find((s:any)=>s.key===key)).toMatchObject({value:next,version:original.version+1});

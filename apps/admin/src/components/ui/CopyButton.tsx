@@ -7,10 +7,11 @@ import { cn } from '../../lib/format';
 export interface CopyButtonProps {
   value: string;
   label?: string;
+  showText?: boolean;
   className?: string;
 }
 
-export function CopyButton({ value, label = 'Copy ID', className }: CopyButtonProps) {
+export function CopyButton({ value, label = 'Copy ID', showText = false, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -30,7 +31,7 @@ export function CopyButton({ value, label = 'Copy ID', className }: CopyButtonPr
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       className={cn(
-        'inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900',
+        'inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900',
         className,
       )}
     >
@@ -42,7 +43,7 @@ export function CopyButton({ value, label = 'Copy ID', className }: CopyButtonPr
       ) : (
         <>
           <Copy className="h-3 w-3" aria-hidden="true" />
-          <span className="sr-only">{label}</span>
+          <span className={showText ? undefined : 'sr-only'}>{label}</span>
         </>
       )}
     </button>
@@ -59,12 +60,10 @@ export function IdWithCopy({
   className?: string;
 }) {
   if (!id) return null;
+  const buttonLabel = label === 'ID' ? 'Copy ID' : `Copy ${label}`;
   return (
     <span className={cn('inline-flex max-w-full items-center gap-1.5 text-xs text-slate-500', className)}>
-      <span className="truncate font-mono" title={id}>
-        {label}: {id}
-      </span>
-      <CopyButton value={id} label={`Copy ${label}`} className="shrink-0" />
+      <CopyButton value={id} label={buttonLabel} showText className="shrink-0" />
     </span>
   );
 }

@@ -179,7 +179,8 @@ test('the gotra list asks before saying a value is right', async ({ page }) => {
 test('a failing server is explained in plain words on the dashboard', async ({ page }) => {
   await signIn(page);
   await page.route('**/audit/attention', (route) => route.fulfill({ status: 500, json: { message: 'Internal server error' } }));
+  await page.route('**/analytics/how-it-is-going', (route) => route.fulfill({ status: 500, json: { message: 'Internal server error' } }));
   await page.goto('/');
-  await expect(page.getByText('Please try again in a moment.')).toBeVisible();
+  await expect(page.getByText('Please try again in a moment.').first()).toBeVisible();
   await expect(page.getByText('Internal server error')).toHaveCount(0);
 });

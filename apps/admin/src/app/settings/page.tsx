@@ -28,14 +28,21 @@ import {
   Textarea,
 } from '../../components/ui';
 
-function formatSettingValue(setting: ApplicationSettingDto): string {
+function formatSettingValue(setting: ApplicationSettingDto, branchNames: Map<string, string>): string {
   if (setting.type === 'BOOLEAN') {
     return setting.value ? 'On' : 'Off';
+  }
+  if (setting.type === 'STRING_ARRAY') {
+    const arr = Array.isArray(setting.value) ? setting.value : [];
+    if (arr.length === 0) return 'Off everywhere';
+    if (arr.includes('*')) return 'All branches';
+    return arr.map((id) => branchNames.get(id) ?? 'Selected branch').join(', ');
   }
   if (isFamilyReach(setting)) return reachLabel(setting, setting.value);
   const num = Number(setting.value);
   const keyLower = `${setting.key} ${setting.labelEnglish}`.toLowerCase();
   if (Number.isFinite(num)) {
+    if (setting.type === 'NUMBER') return String(num);
     if (keyLower.includes('people') || keyLower.includes('person') || keyLower.includes('recipient') || keyLower.includes('member') || keyLower.includes('invitee')) {
       return `${num} ${num === 1 ? 'person' : 'people'}`;
     }
@@ -53,10 +60,16 @@ function formatSettingValue(setting: ApplicationSettingDto): string {
   return String(setting.value);
 }
 
-function formatSingleValue(setting: ApplicationSettingDto, val: unknown): string {
+function formatSingleValue(setting: ApplicationSettingDto, val: unknown, branchNames: Map<string, string>): string {
   if (isFamilyReach(setting)) return reachLabel(setting, val);
   if (val === null || val === undefined) return 'Initial default';
   if (setting.type === 'BOOLEAN') return val === true || val === 'true' ? 'On' : 'Off';
+  if (setting.type === 'STRING_ARRAY') {
+    const arr = Array.isArray(val) ? val : [];
+    if (arr.length === 0) return 'Off everywhere';
+    if (arr.includes('*')) return 'All branches';
+    return arr.map((id) => branchNames.get(id) ?? 'Selected branch').join(', ');
+  }
   return String(val);
 }
 
@@ -88,13 +101,17 @@ export default function SettingsPage() {
   current.current = accessToken;
   const epoch = useRef(0);
   const [settings, setSettings] = useState<ApplicationSettingDto[]>([]);
+  const [branches, setBranches] = useState<Array<{ id: string; nameEnglish: string }>>([]);
   const [selected, setSelected] = useState<ApplicationSettingDto | null>(null);
   const [history, setHistory] = useState<ApplicationSettingHistoryDto | null>(null);
   const [value, setValue] = useState('');
+  const [branchMode, setBranchMode] = useState<'none' | 'all' | 'some'>('none');
+  const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const permitted = !!user?.roles.some((r) => r === 'SUPER_ADMIN');
+  const branchNames = useMemo(() => new Map(branches.map((b) => [b.id.toLowerCase(), b.nameEnglish])), [branches]);
 
   const loadCatalog = () => {
     if (!accessToken || !permitted) return;
@@ -124,7 +141,12 @@ export default function SettingsPage() {
     setReason('');
     setError('');
     setBusy(false);
-    if (accessToken && permitted) loadCatalog();
+    if (accessToken && permitted) {
+      loadCatalog();
+      ApiClient.listBranches()
+        .then((list) => setBranches(list.map((b) => ({ id: b.id.toLowerCase(), nameEnglish: b.nameEnglish }))))
+        .catch(() => setBranches([]));
+    }
   }, [accessToken, permitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groupedSettings = useMemo(() => {
@@ -143,7 +165,22 @@ export default function SettingsPage() {
     const token = accessToken;
     const request = ++epoch.current;
     setSelected(setting);
-    setValue(String(setting.value));
+    if (setting.type === 'STRING_ARRAY') {
+      const arr = Array.isArray(setting.value) ? setting.value : [];
+      if (arr.includes('*')) {
+        setBranchMode('all');
+        setSelectedBranches([]);
+      } else if (arr.length === 0) {
+        setBranchMode('none');
+        setSelectedBranches([]);
+      } else {
+        setBranchMode('some');
+        setSelectedBranches(arr.map((id) => id.toLowerCase()));
+      }
+      setValue('');
+    } else {
+      setValue(String(setting.value));
+    }
     setReason('');
     setHistory(null);
     setError('');
@@ -170,7 +207,16 @@ export default function SettingsPage() {
     setBusy(true);
     setError('');
     setHistory(null);
-    const parsedValue = setting.type === 'BOOLEAN' ? value === 'true' : Number(value);
+    const parsedValue =
+      setting.type === 'BOOLEAN'
+        ? value === 'true'
+        : setting.type === 'STRING_ARRAY'
+          ? branchMode === 'all'
+            ? ['*']
+            : branchMode === 'none'
+              ? []
+              : selectedBranches
+          : Number(value);
     try {
       await ApiClient.applicationSettings<ApplicationSettingDto>(`/${setting.key}`, token, 'PATCH', {
         value: parsedValue,
@@ -263,10 +309,14 @@ export default function SettingsPage() {
     );
   }
 
+  const nextArrayValue = branchMode === 'all' ? ['*'] : branchMode === 'none' ? [] : selectedBranches;
   const unchanged = selected
     ? selected.type === 'BOOLEAN'
       ? (value === 'true') === selected.value
-      : Number(value) === selected.value
+      : selected.type === 'STRING_ARRAY'
+        ? JSON.stringify([...nextArrayValue].sort()) ===
+          JSON.stringify((Array.isArray(selected.value) ? [...selected.value] : []).map((s) => s.toLowerCase()).sort())
+        : Number(value) === selected.value
     : true;
 
   const isDirty = Boolean(selected && (!unchanged || reason.trim()));
@@ -310,9 +360,6 @@ export default function SettingsPage() {
                           <h3 className="text-sm font-semibold text-slate-900">
                             {s.labelEnglish}
                           </h3>
-                          <span className="text-[11px] font-mono text-slate-400">
-                            v{s.version}
-                          </span>
                         </div>
                         <p className="text-xs text-slate-600">{s.descriptionEnglish}</p>
                       </div>
@@ -326,7 +373,7 @@ export default function SettingsPage() {
                               : 'maroon'
                           }
                         >
-                          {formatSettingValue(s)}
+                          {formatSettingValue(s, branchNames)}
                         </Badge>
                         <Button
                           size="sm"
@@ -364,8 +411,7 @@ export default function SettingsPage() {
             <form onSubmit={save} className="space-y-4">
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
                 Current value:{' '}
-                <strong className="text-slate-900">{formatSettingValue(selected)}</strong>{' '}
-                <span className="ml-2 font-mono text-slate-400">v{selected.version}</span>
+                <strong className="text-slate-900">{formatSettingValue(selected, branchNames)}</strong>
               </div>
 
               <Field label="New value" htmlFor="setting-new-value">
@@ -379,6 +425,47 @@ export default function SettingsPage() {
                     <option value="false">Off</option>
                     <option value="true">On</option>
                   </Select>
+                ) : selected.type === 'STRING_ARRAY' ? (
+                  <div className="space-y-3">
+                    <Select
+                      id="setting-new-value"
+                      value={branchMode}
+                      disabled={busy}
+                      onChange={(e) => setBranchMode(e.target.value as 'none' | 'all' | 'some')}
+                    >
+                      <option value="none">Off everywhere</option>
+                      <option value="all">All branches</option>
+                      <option value="some">Choose branches</option>
+                    </Select>
+                    {branchMode === 'some' && (
+                      <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+                        {branches.length === 0 ? (
+                          <p className="text-xs text-slate-500">No branches available.</p>
+                        ) : (
+                          branches.map((branch) => {
+                            const checked = selectedBranches.includes(branch.id);
+                            return (
+                              <label key={branch.id} className="flex items-center gap-2 text-sm text-slate-800">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={busy}
+                                  onChange={(e) =>
+                                    setSelectedBranches((prev) =>
+                                      e.target.checked
+                                        ? [...prev, branch.id]
+                                        : prev.filter((id) => id !== branch.id),
+                                    )
+                                  }
+                                />
+                                <span>{branch.nameEnglish}</span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 ) : isFamilyReach(selected) ? (
                   <Select
                     id="setting-new-value"
@@ -398,7 +485,7 @@ export default function SettingsPage() {
                     id="setting-new-value"
                     type="number"
                     required
-                    step="1"
+                    step={selected.type === 'NUMBER' ? '0.01' : '1'}
                     min={selected.minimum}
                     max={selected.maximum}
                     value={value}
@@ -439,8 +526,8 @@ export default function SettingsPage() {
               </Field>
 
               <p className="text-xs text-slate-600">
-                {formatSingleValue(selected, selected.value)} →{' '}
-                {formatSingleValue(selected, value || null)}
+                {formatSingleValue(selected, selected.value, branchNames)} →{' '}
+                {formatSingleValue(selected, selected.type === 'STRING_ARRAY' ? nextArrayValue : value || null, branchNames)}
               </p>
 
               <div className="flex justify-end gap-2">
@@ -473,11 +560,8 @@ export default function SettingsPage() {
                       className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
                     >
                       <p className="text-xs font-semibold text-slate-900">
-                        {formatSingleValue(selected, r.oldValue)} →{' '}
-                        {formatSingleValue(selected, r.newValue)}{' '}
-                        <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
-                          v{r.version}
-                        </span>
+                        {formatSingleValue(selected, r.oldValue, branchNames)} →{' '}
+                        {formatSingleValue(selected, r.newValue, branchNames)}
                       </p>
                       <p className="whitespace-pre-wrap text-xs text-slate-700">{r.reason}</p>
                       <p className="text-[11px] text-slate-500">

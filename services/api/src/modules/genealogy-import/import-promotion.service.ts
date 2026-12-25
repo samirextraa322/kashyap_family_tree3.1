@@ -281,7 +281,7 @@ export class GenealogyImportPromotionService {
       const personRows: Array<{
         id: string;
         branchId: string;
-        generation: number;
+        generation: number | null;
         gender: string;
         livingStatus: string;
         birthDateAd: string | null;

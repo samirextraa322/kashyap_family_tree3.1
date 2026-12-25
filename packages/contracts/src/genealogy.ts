@@ -579,7 +579,39 @@ export interface GotraToCheckDto {
 }
 
 /** Living grown-ups in the tree without an account, within the admin's branches. */
-export type NotJoinedDto = GotraToCheckDto;
+export interface NotJoinedItemDto {
+  id: string;
+  name: string | null;
+  generation: number | null;
+  branchName: string | null;
+  lastInvitedAt?: string | null;
+  lastInvitedStatus?: string | null;
+  inviteCount?: number;
+}
+
+export interface NotJoinedDto {
+  items: NotJoinedItemDto[];
+  total: number;
+}
+
+/** Living or deceased people missing key family-book details, within the admin's branches. */
+export type MissingDetailKind = 'birth' | 'photo' | 'parents';
+
+export interface MissingDetailItemDto {
+  id: string;
+  name: string | null;
+  generation: number | null;
+  branchId: string | null;
+  branchName: string | null;
+  missing: MissingDetailKind[];
+}
+
+export interface MissingDetailsDto {
+  items: MissingDetailItemDto[];
+  total: number;
+  counts: { birth: number; photo: number; parents: number };
+  branches: Array<{ id: string; name: string }>;
+}
 
 /**
  * RELATED #1: short neutral relation summary from the signed-in member's Person to another Person.

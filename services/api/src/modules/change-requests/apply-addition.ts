@@ -53,7 +53,7 @@ function insertRelative(
   client: PoolClient,
   changes: AdditionChanges,
   branchId: string | null,
-  generation: number,
+  generation: number | null,
   origin: AdditionOrigin,
 ) {
   return client.query(
@@ -112,7 +112,7 @@ export async function applyAddition(
           }),
       };
       // Create child person
-      const newChildRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation + 1, childOrigin);
+      const newChildRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation === null ? null : targetPerson.generation + 1, childOrigin);
       const newChild = newChildRes.rows[0];
       childId = newChild.id;
 
@@ -179,7 +179,7 @@ export async function applyAddition(
     let parentId = changes.parentPersonId || changes.parentId;
     if (!parentId) {
       // Create parent person
-      const newParentRes = await insertRelative(client, changes, targetPerson.branch_id, Math.max(1, targetPerson.generation - 1), origin);
+      const newParentRes = await insertRelative(client, changes, targetPerson.branch_id, targetPerson.generation === null ? null : Math.max(1, targetPerson.generation - 1), origin);
       const newParent = newParentRes.rows[0];
       parentId = newParent.id;
 

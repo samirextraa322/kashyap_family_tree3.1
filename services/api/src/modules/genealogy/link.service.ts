@@ -1815,7 +1815,7 @@ export class LinkService {
       let childPersonIdForEdge: string;
 
       if (row.child_person_id === null) {
-        const generation = kind === 'parent_child' ? Math.min(100, parentPerson.generation + 1) : parentPerson.generation;
+        const generation = parentPerson.generation === null ? null : kind === 'parent_child' ? Math.min(100, parentPerson.generation + 1) : parentPerson.generation;
         const typed = typedProfileFacts(childAccount.unlinked_profile);
         const insertedPerson = (
           await tx.query<{ id: string }>(

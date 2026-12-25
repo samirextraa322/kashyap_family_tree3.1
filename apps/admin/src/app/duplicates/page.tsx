@@ -41,6 +41,54 @@ const names = (links: Array<{ person?: { primaryNameNepali?: string; primaryName
   (links ?? []).map((link) => link.person?.primaryNameNepali || link.person?.primaryNameEnglish || 'Private relative').join(', ') ||
   'None recorded';
 
+type MatchStrength = 'strong' | 'possible' | 'weak';
+
+function matchStrength(c: DuplicateCandidateDto): MatchStrength {
+  const sig = c.detectionSignals;
+  const nameSim = sig?.nameSimilarity ?? sig?.givenSimilarity ?? 0;
+  const sharedParents = sig?.sharedParentsCount ?? 0;
+  const birthDiff = sig?.birthYearDiff;
+  if (c.confidenceScore >= 0.85 && (nameSim >= 0.6 || sharedParents > 0)) return 'strong';
+  if (
+    c.confidenceScore < 0.7 ||
+    (nameSim < 0.4 && sharedParents === 0 && (birthDiff === undefined || birthDiff > 2))
+  ) {
+    return 'weak';
+  }
+  return 'possible';
+}
+
+function matchReasons(c: DuplicateCandidateDto): string[] {
+  const sig = c.detectionSignals;
+  const reasons: string[] = [];
+  const nameSim = sig?.nameSimilarity ?? sig?.givenSimilarity;
+  if (typeof nameSim === 'number') {
+    if (nameSim >= 0.9) reasons.push('Same name');
+    else if (nameSim >= 0.6) reasons.push('Similar name');
+    else if (nameSim < 0.4) reasons.push('Names look different');
+  }
+  if ((sig?.sharedParentsCount ?? 0) > 0) {
+    reasons.push(
+      sig!.sharedParentsCount === 1 ? 'Same parent' : 'Same parents',
+    );
+  }
+  if (sig?.birthYearDiff === 0) reasons.push('Same birth year');
+  else if (typeof sig?.birthYearDiff === 'number' && sig.birthYearDiff <= 2) {
+    reasons.push('Close birth year');
+  } else if (typeof sig?.birthYearDiff === 'number' && sig.birthYearDiff > 10) {
+    reasons.push('Birth years far apart');
+  }
+  if (sig?.sameBranch) reasons.push('Same branch');
+  if (sig?.sexMismatch) reasons.push('Recorded gender differs');
+  return reasons.length > 0 ? reasons : ['Check details side by side'];
+}
+
+const STRENGTH_LABEL: Record<MatchStrength, { label: string; variant: 'danger' | 'warning' | 'neutral' }> = {
+  strong: { label: 'Strong match', variant: 'danger' },
+  possible: { label: 'Possible match', variant: 'warning' },
+  weak: { label: 'Weak match', variant: 'neutral' },
+};
+
 export default function DuplicatesPage() {
   const { accessToken, user } = useAuth();
   const token = accessToken;
@@ -117,10 +165,15 @@ export default function DuplicatesPage() {
         },
         token,
       );
-      setCandidates(res.items);
+      const sorted = [...res.items].sort((a, b) => {
+        const rank: Record<MatchStrength, number> = { strong: 0, possible: 1, weak: 2 };
+        const diff = rank[matchStrength(a)] - rank[matchStrength(b)];
+        return diff !== 0 ? diff : b.confidenceScore - a.confidenceScore;
+      });
+      setCandidates(sorted);
       setTotal(res.total);
-      if (res.items.length > 0) {
-        void selectCandidate(res.items[0]);
+      if (sorted.length > 0) {
+        void selectCandidate(sorted[0]);
       } else {
         setActiveCandidate(null);
         setComparison(null);
@@ -316,50 +369,61 @@ export default function DuplicatesPage() {
               <CardTitle className="text-sm">Queue ({candidates.length})</CardTitle>
             </CardHeader>
             <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
-              {candidates.map((c) => {
-                const selected = activeCandidate?.id === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setTapped(c.id);
-                      void selectCandidate(c);
-                    }}
-                    aria-current={selected ? 'true' : undefined}
-                    className={`block w-full p-4 text-left transition-colors ${
-                      selected
-                        ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200'
-                        : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p lang="ne" className="truncate text-sm font-semibold text-slate-900">
-                          {c.personA?.primaryNameNepali || 'Person A'}
-                        </p>
-                        <p lang="ne" className="truncate text-xs text-slate-600">
-                          vs {c.personB?.primaryNameNepali || 'Person B'}
-                        </p>
+              {(() => {
+                const strongAndPossible = candidates.filter((c) => matchStrength(c) !== 'weak');
+                const weak = candidates.filter((c) => matchStrength(c) === 'weak');
+                const renderItem = (c: DuplicateCandidateDto) => {
+                  const selected = activeCandidate?.id === c.id;
+                  const strength = matchStrength(c);
+                  const reasons = matchReasons(c);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setTapped(c.id);
+                        void selectCandidate(c);
+                      }}
+                      aria-current={selected ? 'true' : undefined}
+                      className={`block w-full p-4 text-left transition-colors ${
+                        selected
+                          ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200'
+                          : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p lang="ne" className="truncate text-sm font-semibold text-slate-900">
+                            {c.personA?.primaryNameNepali || 'Person A'}
+                          </p>
+                          <p lang="ne" className="truncate text-xs text-slate-600">
+                            vs {c.personB?.primaryNameNepali || 'Person B'}
+                          </p>
+                        </div>
+                        <Badge variant={STRENGTH_LABEL[strength].variant}>
+                          {STRENGTH_LABEL[strength].label}
+                        </Badge>
                       </div>
-                      <Badge
-                        variant={
-                          c.confidenceScore >= 0.9
-                            ? 'danger'
-                            : c.confidenceScore >= 0.75
-                            ? 'warning'
-                            : 'info'
-                        }
-                      >
-                        {Math.round(c.confidenceScore * 100)}%
-                      </Badge>
-                    </div>
-                    <p className="mt-1.5 truncate text-xs text-slate-500">
-                      {c.detectionSignals?.reasons?.join(', ') || 'Similar name and branch'}
-                    </p>
-                  </button>
+                      <p className="mt-1.5 text-xs text-slate-600">
+                        {reasons.join(' · ')}
+                      </p>
+                    </button>
+                  );
+                };
+                return (
+                  <>
+                    {strongAndPossible.map(renderItem)}
+                    {weak.length > 0 && (
+                      <div className="border-t border-slate-200">
+                        <p className="bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Weak matches ({weak.length})
+                        </p>
+                        <div className="divide-y divide-slate-100">{weak.map(renderItem)}</div>
+                      </div>
+                    )}
+                  </>
                 );
-              })}
+              })()}
             </div>
           </Card>
 
@@ -374,16 +438,17 @@ export default function DuplicatesPage() {
                       Side-by-side comparison
                     </h2>
                     <Badge variant="neutral">{formatEnumLabel(activeCandidate.status)}</Badge>
-                    <Badge
-                      variant={activeCandidate.confidenceScore >= 0.9 ? 'danger' : 'warning'}
-                    >
-                      {Math.round(activeCandidate.confidenceScore * 100)}% match
+                    <Badge variant={STRENGTH_LABEL[matchStrength(activeCandidate)].variant}>
+                      {STRENGTH_LABEL[matchStrength(activeCandidate)].label}
                     </Badge>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    {activeCandidate.detectionSignals?.reasons?.join(', ') ||
-                      'Possible duplicate detected'}
-                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {matchReasons(activeCandidate).map((reason) => (
+                      <Badge key={reason} variant="neutral">
+                        {reason}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
                 {nextCandidate && (
                   <Button

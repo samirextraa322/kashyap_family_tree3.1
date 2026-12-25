@@ -10,5 +10,5 @@ export { BranchGuard } from './guards/branch.guard';
 export { Roles, ROLES_KEY } from './decorators/roles.decorator';
 export { CurrentUser } from './decorators/current-user.decorator';
 export type { AuthenticatedUser, UserRoleAssignment } from './decorators/current-user.decorator';
-export { member, globalAdmin, canModerate, branchAccess } from './membership.policy';
+export { member, globalAdmin, canModerate, branchAccess, highestRole } from './membership.policy';
 export { PRIVILEGED_ROLES, PRIVILEGED_SESSION_MAX_AGE_MS, privilegedSessionExpired } from './privileged-session.policy';

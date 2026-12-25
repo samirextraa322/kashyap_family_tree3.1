@@ -98,7 +98,7 @@ export interface SpreadsheetPersonRow {
   motherRow?: number;
   spouseRow?: number;
   notes?: string;
-  generation: number;
+  generation: number | null;
   sourceId: string;
 }
 
@@ -117,7 +117,7 @@ export interface CouplePair {
 
 export interface FamilyGroupPreview {
   key: string;
-  generation: number;
+  generation: number | null;
   parents: SpreadsheetPersonRow[];
   children: SpreadsheetPersonRow[];
 }
@@ -432,10 +432,12 @@ function buildCouplesAndFamilies(rows: SpreadsheetPersonRow[]): {
   const ensureFamily = (key: string, parentRows: SpreadsheetPersonRow[]) => {
     const existing = familyMap.get(key);
     if (existing) return existing;
-    const gen = parentRows.reduce((m, p) => Math.min(m, p.generation), Infinity);
+    const known = parentRows
+      .map((p) => p.generation)
+      .filter((g): g is number => typeof g === 'number');
     const group: FamilyGroupPreview = {
       key,
-      generation: Number.isFinite(gen) ? gen : 1,
+      generation: known.length > 0 ? Math.max(...known) : null,
       parents: parentRows,
       children: [],
     };
@@ -480,7 +482,7 @@ function buildCouplesAndFamilies(rows: SpreadsheetPersonRow[]): {
   if (unlinked.length > 0) {
     familyMap.set('standalone', {
       key: 'standalone',
-      generation: 1,
+      generation: null,
       parents: [],
       children: unlinked,
     });
@@ -489,7 +491,9 @@ function buildCouplesAndFamilies(rows: SpreadsheetPersonRow[]): {
   const families = Array.from(familyMap.values()).sort((a, b) => {
     if (a.key === 'standalone') return 1;
     if (b.key === 'standalone') return -1;
-    if (a.generation !== b.generation) return a.generation - b.generation;
+    const ag = a.generation ?? 9999;
+    const bg = b.generation ?? 9999;
+    if (ag !== bg) return ag - bg;
     return (a.parents[0]?.rowNumber ?? 0) - (b.parents[0]?.rowNumber ?? 0);
   });
 
@@ -503,14 +507,44 @@ function computeGenerations(
   const byRow = new Map<number, SpreadsheetPersonRow>();
   for (const r of rows) byRow.set(r.rowNumber, r);
 
-  const depth = new Map<number, number>();
-  const visiting = new Set<number>();
-  const cycleReported = new Set<number>();
+  const parentsOf = (r: SpreadsheetPersonRow) =>
+    [r.fatherRow, r.motherRow].filter((p): p is number => p !== undefined && byRow.has(p));
 
-  const resolve = (rowNumber: number): number => {
-    const cached = depth.get(rowNumber);
-    if (cached !== undefined) return cached;
-    if (visiting.has(rowNumber)) {
+  const childrenByRow = new Map<number, number[]>();
+  const spousesByRow = new Map<number, number[]>();
+  const coParentsByRow = new Map<number, number[]>();
+  const push = (map: Map<number, number[]>, key: number, val: number) => {
+    const list = map.get(key);
+    if (list) {
+      if (!list.includes(val)) list.push(val);
+    } else {
+      map.set(key, [val]);
+    }
+  };
+
+  for (const r of rows) {
+    const pIds = parentsOf(r);
+    for (const p of pIds) push(childrenByRow, p, r.rowNumber);
+    if (pIds.length > 1) {
+      for (const a of pIds) {
+        for (const b of pIds) {
+          if (a !== b) push(coParentsByRow, a, b);
+        }
+      }
+    }
+    if (r.spouseRow !== undefined && r.spouseRow !== r.rowNumber && byRow.has(r.spouseRow)) {
+      push(spousesByRow, r.rowNumber, r.spouseRow);
+      push(spousesByRow, r.spouseRow, r.rowNumber);
+    }
+  }
+
+  // Detect cycles on parent links so reviewers still get a plain error message.
+  const state = new Map<number, 1 | 2>();
+  const cycleReported = new Set<number>();
+  const dfs = (rowNumber: number) => {
+    const s = state.get(rowNumber);
+    if (s === 2) return;
+    if (s === 1) {
       if (!cycleReported.has(rowNumber)) {
         cycleReported.add(rowNumber);
         const person = byRow.get(rowNumber);
@@ -522,38 +556,81 @@ function computeGenerations(
           message: `${rowLabel(rowNumber, person?.nameNepali || person?.nameEnglish)}: creates a family loop (a person cannot be their own ancestor).`,
         });
       }
-      return 1;
+      return;
     }
-    visiting.add(rowNumber);
+    state.set(rowNumber, 1);
     const person = byRow.get(rowNumber);
-    let maxParent = 0;
     if (person) {
-      for (const pRow of [person.fatherRow, person.motherRow]) {
-        if (pRow !== undefined && byRow.has(pRow)) {
-          const parentDepth = resolve(pRow);
-          if (parentDepth > maxParent) maxParent = parentDepth;
+      for (const p of parentsOf(person)) dfs(p);
+    }
+    state.set(rowNumber, 2);
+  };
+  for (const r of rows) dfs(r.rowNumber);
+
+  // Founding ancestors: no parents, have children, and no explicit spouse/co-parent has parents.
+  const hasParents = (rowNumber: number) => {
+    const p = byRow.get(rowNumber);
+    return p ? parentsOf(p).length > 0 : false;
+  };
+  const gen = new Map<number, number>();
+  for (const r of rows) {
+    if (hasParents(r.rowNumber) || !(childrenByRow.get(r.rowNumber)?.length)) continue;
+    const partners = [
+      ...(spousesByRow.get(r.rowNumber) ?? []),
+      ...(coParentsByRow.get(r.rowNumber) ?? []),
+    ];
+    if (!partners.some((p) => hasParents(p))) {
+      gen.set(r.rowNumber, 1);
+    }
+  }
+
+  // Propagate parent -> child and spouse -> married-in spouse generations until stable.
+  const sortedRows = rows.map((r) => r.rowNumber).sort((a, b) => a - b);
+  for (let round = 0; round < 100; round++) {
+    let changed = false;
+    for (const rowNumber of sortedRows) {
+      const person = byRow.get(rowNumber)!;
+      if (hasParents(rowNumber)) {
+        const parentGens = parentsOf(person)
+          .map((p) => gen.get(p))
+          .filter((g): g is number => g !== undefined);
+        if (parentGens.length > 0) {
+          const rawNext = Math.max(...parentGens) + 1;
+          if (rawNext > 100 && round === 0) {
+            problems.push({
+              rowNumber,
+              lineNumber: person.lineNumber,
+              name: person.nameNepali,
+              kind: 'error',
+              message: `${rowLabel(rowNumber, person.nameNepali)}: family tree is deeper than 100 levels. Check parent row numbers.`,
+            });
+          }
+          const next = Math.min(rawNext, 100);
+          if (gen.get(rowNumber) !== next) {
+            gen.set(rowNumber, next);
+            changed = true;
+          }
+        }
+      } else {
+        const spouseGens = (spousesByRow.get(rowNumber) ?? [])
+          .slice()
+          .sort((a, b) => a - b)
+          .map((s) => gen.get(s))
+          .filter((g): g is number => g !== undefined);
+        if (spouseGens.length > 0 && gen.get(rowNumber) === undefined) {
+          gen.set(rowNumber, spouseGens[0]);
+          changed = true;
         }
       }
     }
-    visiting.delete(rowNumber);
-    const result = Math.min(maxParent + 1, 100);
-    depth.set(rowNumber, result);
-    if (maxParent + 1 > 100 && person) {
-      problems.push({
-        rowNumber,
-        lineNumber: person.lineNumber,
-        name: person.nameNepali || person.nameEnglish,
-        kind: 'error',
-        message: `${rowLabel(rowNumber, person.nameNepali)}: family tree is deeper than 100 levels. Check parent row numbers.`,
-      });
-    }
-    return result;
-  };
+    if (!changed) break;
+  }
 
   let maxGen = 0;
   for (const r of rows) {
-    r.generation = resolve(r.rowNumber);
-    if (r.generation > maxGen) maxGen = r.generation;
+    const resolved = gen.get(r.rowNumber) ?? null;
+    r.generation = resolved;
+    if (resolved !== null && resolved > maxGen) maxGen = resolved;
   }
   return maxGen;
 }
@@ -824,7 +901,7 @@ export function parseFamilyCsv(rawText: string): ParsedFamilySpreadsheet {
       ...(motherRow !== undefined ? { motherRow } : {}),
       ...(spouseRow !== undefined ? { spouseRow } : {}),
       ...(notes ? { notes } : {}),
-      generation: 1,
+      generation: null,
       sourceId: `R-${rowNumber}`,
     });
   }
@@ -1042,10 +1119,21 @@ export function buildImportPayload(
   return payload;
 }
 
+export function formatImportTitle(datasetKey?: string | null): string {
+  const raw = (datasetKey ?? '').trim();
+  if (!raw) return 'Family import';
+  const cleaned = raw.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!cleaned) return 'Family import';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 export function formatSummaryLine(people: number, couples: number, generations: number): string {
   const p = `${people.toLocaleString()} ${people === 1 ? 'person' : 'people'}`;
   const c = `${couples.toLocaleString()} ${couples === 1 ? 'couple' : 'couples'}`;
-  const g = `${generations.toLocaleString()} ${generations === 1 ? 'generation' : 'generations'}`;
+  const g =
+    generations > 0
+      ? `${generations.toLocaleString()} ${generations === 1 ? 'generation' : 'generations'}`
+      : 'generation not known';
   return `${p}, ${c}, ${g}`;
 }
 
@@ -1132,8 +1220,9 @@ export function buildPreviewFromPayload(payload: GenealogyImportPayload): {
     }
   }
 
+  // What is shown is what was approved and will be saved, so nothing is worked out again here.
   const { couples, families } = buildCouplesAndFamilies(rows);
-  const generationCount = rows.reduce((m, r) => Math.max(m, r.generation), 0);
+  const generationCount = rows.reduce((m, r) => (r.generation !== null ? Math.max(m, r.generation) : m), 0);
   return {
     peopleCount: rows.length,
     coupleCount: couples.length,

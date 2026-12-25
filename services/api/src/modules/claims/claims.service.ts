@@ -1,3 +1,4 @@
+import { highestRole } from '../auth';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { MediaStorageService } from '../../media/media-storage.service';
 import { attachedEvidenceAccess, canReviewEvidenceContext } from '../../media/evidence-access.policy';
@@ -465,7 +466,7 @@ export class ClaimsService {
           entityType: 'PROFILE_CLAIM',
           entityId: claimId,
           actorId: actor.id,
-          actorRole: actor.roles[0] || 'BRANCH_VERIFIER',
+          actorRole: highestRole(actor.roles, Role.BRANCH_VERIFIER),
           oldValue: { status: claim.status },
           newValue: { status: 'CORRECTION_REQUESTED', notes: dto.notes },
         },
@@ -664,7 +665,7 @@ export class ClaimsService {
           entityType: 'PROFILE_CLAIM',
           entityId: claimId,
           actorId: actor.id,
-          actorRole: actor.roles[0] || 'BRANCH_VERIFIER',
+          actorRole: highestRole(actor.roles, Role.BRANCH_VERIFIER),
           oldValue: { status: claim.status },
           newValue: { status: newStatus, decision: dto.decision, notes: dto.notes },
         },

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Logger,
 } from '@nestjs/common';
+import { highestRole } from '../auth';
 import { DatabaseService } from '../../database/database.service';
 import { PersonRepository } from '../../database/repositories/person.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
@@ -413,7 +414,7 @@ export class DuplicateService {
       await this.auditOutboxRepo.recordAuditIntent(
         {
           actorId: actor.id,
-          actorRole: actor.roles[0] || Role.BRANCH_ADMIN,
+          actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN),
           ipAddress: actor.ipAddress || '127.0.0.1',
           userAgent: actor.userAgent || 'system',
           action: 'GENEALOGY_RESOLVE_DUPLICATE_CANDIDATE',
@@ -695,7 +696,7 @@ export class DuplicateService {
       await this.auditOutboxRepo.recordAuditIntent(
         {
           actorId: actor.id,
-          actorRole: actor.roles[0] || Role.SUPER_ADMIN,
+          actorRole: highestRole(actor.roles, Role.SUPER_ADMIN),
           ipAddress: actor.ipAddress || '127.0.0.1',
           userAgent: actor.userAgent || 'system',
           action: 'GENEALOGY_MERGE_DUPLICATE',

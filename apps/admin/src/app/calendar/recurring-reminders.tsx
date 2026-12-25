@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
   Field,
+  IdWithCopy,
   Input,
   Select,
 } from '../../components/ui';
@@ -153,8 +154,12 @@ export function RecurringReminders({ events }: { events: CalendarEventDetailDto[
           <span className="font-mono text-xs text-slate-500">v{r.version}</span>
         </div>
         <p className="text-xs text-slate-600">Evidence: {r.source_ref}</p>
-        <p className="font-mono text-xs text-slate-500">
-          Source: {r.source_event_id} · v{r.source_version}
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span>
+            Source event:{' '}
+            {events.find((ev) => ev.id === r.source_event_id)?.title ?? 'Event'}
+          </span>
+          <IdWithCopy id={r.source_event_id} label="ID" />
         </p>
         <div className="flex flex-wrap gap-2">
           <Button

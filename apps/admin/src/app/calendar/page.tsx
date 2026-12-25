@@ -68,6 +68,7 @@ export default function CalendarAdminPage() {
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventDetailDto | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showRemindersModal, setShowRemindersModal] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
   const pendingCreateRef = useRef<PendingCreate | null>(null);
   const createBusyRef = useRef<object | null>(null);
@@ -611,6 +612,14 @@ export default function CalendarAdminPage() {
               Reload events
             </Button>
             <Button
+              variant="outline"
+              size="sm"
+              disabled={sessionLoading || !accessToken || !user}
+              onClick={() => setShowRemindersModal(true)}
+            >
+              Annual reminders
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               disabled={sessionLoading || !accessToken || !user}
@@ -623,8 +632,6 @@ export default function CalendarAdminPage() {
         }
       />
 
-      <RecurringReminders events={events} />
-
       {message && (
         <Alert variant={message.type === 'success' ? 'success' : 'error'}>{message.text}</Alert>
       )}
@@ -635,22 +642,6 @@ export default function CalendarAdminPage() {
           onRetry={() => void loadEvents()}
         />
       )}
-
-      {accessToken && <CalendarPeriod token={accessToken} />}
-      {accessToken && (
-        <details className="rounded-xl border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-900">
-            Browse all calendar events
-          </summary>
-          <div className="mt-4">
-            <CalendarBrowse token={accessToken} />
-          </div>
-        </details>
-      )}
-      <p className="text-xs text-slate-600">
-        The management list shows up to 100 events. Use Browse all calendar events to reach earlier
-        records.
-      </p>
 
       {loading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" aria-label="Loading events">
@@ -833,6 +824,34 @@ export default function CalendarAdminPage() {
           ))}
         </div>
       )}
+
+      {accessToken && <CalendarPeriod token={accessToken} />}
+      {accessToken && (
+        <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+            Browse all calendar events
+          </summary>
+          <div className="mt-4">
+            <CalendarBrowse token={accessToken} />
+          </div>
+        </details>
+      )}
+      <p className="text-xs text-slate-600">
+        The management list shows up to 100 events. Use Browse all calendar events to reach earlier
+        records.
+      </p>
+
+      {/* Annual Reminders Dialog */}
+      <Dialog
+        open={showRemindersModal}
+        onClose={() => setShowRemindersModal(false)}
+        title="Annual reminders"
+        description="Set up private annual reminders for your events or review pending reminders."
+        variant="drawer"
+        size="lg"
+      >
+        <RecurringReminders events={events} />
+      </Dialog>
 
       {/* Event Details Side Panel */}
       <Dialog

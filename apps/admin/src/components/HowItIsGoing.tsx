@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Role } from '@kashyap/contracts';
 import { useAuth } from '../context/auth-context';
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, ApiError } from '../lib/api-client';
 import { formatDateTimeNepal } from '../lib/format';
 import { Card, CardContent, ErrorState, Skeleton } from './ui';
 
@@ -97,9 +97,14 @@ export function HowItIsGoing({ fullPage = false }: { fullPage?: boolean }) {
         '/analytics/how-it-is-going',
         accessToken,
       );
+      if (!value || !value.invitedJoined7d) throw new Error('Could not load these numbers');
       setData(value);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Could not load these numbers');
+      setError(
+        e instanceof ApiError && e.status < 500
+          ? e.message
+          : 'Please try again in a moment.',
+      );
     }
   }, [accessToken, isOwner]);
 

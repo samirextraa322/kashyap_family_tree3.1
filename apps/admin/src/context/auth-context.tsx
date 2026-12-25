@@ -299,7 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const isAdmin = Boolean(
-    user && user.roles.some(role => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN].includes(role)),
+    user && user.roles.some(role => [Role.SUPER_ADMIN, Role.CENTRAL_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER].includes(role)),
   );
 
   return (
