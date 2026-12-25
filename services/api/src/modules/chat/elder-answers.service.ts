@@ -51,6 +51,44 @@ export interface ElderAnswerDto {
   canManage: boolean;
 }
 
+export interface ElderChoiceDto {
+  personId: string;
+  nameNepali: string | null;
+  nameEnglish: string | null;
+}
+
+export interface ElderChoices {
+  eldest: boolean;
+  elders: ElderChoiceDto[];
+  others: ElderChoiceDto[];
+}
+
+type Birth = { day: string | null; year: number } | null;
+
+/** When someone was born, as closely as it is recorded; BS years are placed in the AD year they mostly fall in. */
+function birthOf(p: PersonMinorRow): Birth {
+  if (p.birth_date_ad) {
+    const ad = p.birth_date_ad instanceof Date
+      ? `${p.birth_date_ad.getFullYear()}-${String(p.birth_date_ad.getMonth() + 1).padStart(2, '0')}-${String(p.birth_date_ad.getDate()).padStart(2, '0')}`
+      : p.birth_date_ad;
+    return { day: ad, year: Number(ad.slice(0, 4)) };
+  }
+  const bs = p.birth_date_bs ? Number(p.birth_date_bs.slice(0, 4)) : p.birth_year_bs;
+  return bs ? { day: null, year: bs - 57 } : null;
+}
+
+function bornBefore(a: Birth, b: Birth): boolean {
+  if (!a || !b) return false;
+  return a.day && b.day ? a.day < b.day : a.year < b.year;
+}
+
+interface ElderCandidateRow extends PersonMinorRow {
+  user_id: string | null;
+  reachable: boolean;
+  name_ne: string | null;
+  name_en: string | null;
+}
+
 interface PersonMinorRow {
   id: string;
   branch_id: string | null;
@@ -304,6 +342,83 @@ export class ElderAnswersService {
   }
 
   /**
+   * Who "Ask an elder" may go to: living, older relatives with the app whom the viewer may message,
+   * grandparents first, then parents, then other older relatives. `others` are the rest of the family a
+   * message can reach. `eldest` is true when nobody living in the viewer's circle is older.
+   */
+  async elders(user: AuthenticatedUser): Promise<ElderChoices> {
+    const none: ElderChoices = { eldest: false, elders: [], others: [] };
+    return this.db.transaction(async (client) => {
+      const viewer = await this.viewerContext(user, client);
+      const myId = viewer.personId;
+      if (!myId) return none;
+      const circle = [...(viewer.circles?.seen.keys() ?? [])].filter((id) => id !== myId);
+      // Ancestors and descendants by recorded parent links, with how many steps away.
+      const line = async (from: 'child_id' | 'parent_id', to: 'child_id' | 'parent_id') =>
+        new Map((await client.query<{ id: string; depth: number }>(
+          `WITH RECURSIVE line(id, depth) AS (
+             SELECT ${to}, 1 FROM parent_links WHERE ${from} = $1 AND confidence = 'VERIFIED'
+             UNION
+             SELECT l.${to}, line.depth + 1 FROM parent_links l JOIN line ON l.${from} = line.id
+              WHERE l.confidence = 'VERIFIED' AND line.depth < 6)
+           SELECT id, min(depth)::int AS depth FROM line GROUP BY id`,
+          [myId],
+        )).rows.map((r) => [r.id, r.depth]));
+      const up = await line('child_id', 'parent_id');
+      const down = await line('parent_id', 'child_id');
+      const spousesOf = async (ids: string[]) => (await client.query<{ id: string }>(
+        `SELECT CASE WHEN person_id = ANY($1::uuid[]) THEN spouse_id ELSE person_id END AS id FROM spouse_links
+          WHERE status = 'CURRENT' AND confidence = 'VERIFIED' AND (person_id = ANY($1::uuid[]) OR spouse_id = ANY($1::uuid[]))`,
+        [ids],
+      )).rows.map((r) => r.id);
+      // Uncles, aunts, great-uncles: the other children of a grandparent or further, and their spouses.
+      const grand = [...up].filter(([, depth]) => depth >= 2).map(([id]) => id);
+      const auncles = (await client.query<{ child_id: string }>(
+        `SELECT child_id FROM parent_links WHERE confidence = 'VERIFIED' AND parent_id = ANY($1::uuid[])`, [grand],
+      )).rows.map((r) => r.child_id).filter((id) => !up.has(id));
+      const above = new Set([...auncles, ...(await spousesOf([...auncles, ...up.keys()]))]);
+      const mySpouses = new Set(await spousesOf([myId]));
+
+      const people = (await client.query<ElderCandidateRow>(
+        `SELECT p.id, ${PERSON_SELECT_COLUMNS}, u.unlinked_profile, u.id AS user_id,
+           (u.id IS NOT NULL AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role NOT IN ('GUEST', 'REGISTERED_USER'))
+             AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id = $2 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = $2))) AS reachable,
+           (SELECT n.full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'ne' ORDER BY n.is_primary DESC, n.id LIMIT 1) AS name_ne,
+           (SELECT n.full_name FROM person_names n WHERE n.person_id = p.id AND n.language = 'en' ORDER BY n.is_primary DESC, n.id LIMIT 1) AS name_en
+         FROM persons p
+         LEFT JOIN user_accounts u ON u.person_id = p.id AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
+         WHERE p.id = ANY($1::uuid[]) AND p.is_archived = FALSE`,
+        [[...new Set([myId, ...circle, ...up.keys()])], user.id],
+      )).rows;
+      const me = people.find((p) => p.id === myId);
+      if (!me) return none;
+      const mine = birthOf(me);
+      const living = people.filter((p) => p.id !== myId && p.living_status !== LivingStatus.DECEASED);
+      const older = (p: ElderCandidateRow) =>
+        !down.has(p.id) && !mySpouses.has(p.id) && (up.has(p.id) || above.has(p.id) || bornBefore(birthOf(p), mine));
+      // My own age must allow messaging at all.
+      const mayWrite = !this.privacy.isMinorOrUncertainAge(me);
+      const reachable = living.filter((p) => mayWrite && circle.includes(p.id) && p.reachable && !this.privacy.isMinorOrUncertainAge(p));
+      // 0 grandparents and further, 1 parents, 2 the generation above, 3 born earlier.
+      const rank = (p: ElderCandidateRow) => {
+        const depth = up.get(p.id);
+        return depth !== undefined ? (depth >= 2 ? 0 : 1) : above.has(p.id) ? 2 : 3;
+      };
+      const name = (p: ElderCandidateRow) => p.name_en ?? p.name_ne ?? '';
+      const dto = (p: ElderCandidateRow) => ({ personId: p.id, nameNepali: p.name_ne, nameEnglish: p.name_en });
+      const elders = reachable.filter(older)
+        .sort((a, b) => rank(a) - rank(b) || (up.get(a.id) ?? 0) - (up.get(b.id) ?? 0) || name(a).localeCompare(name(b)));
+      const others = reachable.filter((p) => !older(p)).sort((a, b) => name(a).localeCompare(name(b)));
+      return {
+        // Only when it can be known: my own birth is recorded and there is family to tell.
+        eldest: mine !== null && living.some((p) => circle.includes(p.id)) && !living.some(older),
+        elders: elders.slice(0, 30).map(dto),
+        others: others.slice(0, 30).map(dto),
+      };
+    });
+  }
+
+  /**
    * The elder (and ONLY the elder) chooses once after sending an answer:
    * - PRIVATE ("No, only for <asker>"): recorded so they are not asked again; never shared.
    * - IMMEDIATE_FAMILY ("Yes, close family"): kept for close family.
@@ -311,11 +426,14 @@ export class ElderAnswersService {
    */
   async decide(answerMessageIdRaw: string, user: AuthenticatedUser, body: unknown) {
     const answerMessageId = uuid(answerMessageIdRaw, 'answer message');
-    allowedFields(body, ['audience']);
+    allowedFields(body, ['audience', 'questionId']);
     const audience = (body as { audience?: unknown }).audience;
     if (audience !== 'PRIVATE' && audience !== 'IMMEDIATE_FAMILY' && audience !== 'RELATIVES') {
       throw new BadRequestException('Choose PRIVATE, IMMEDIATE_FAMILY or RELATIVES');
     }
+    // Given for a story nobody asked for: the eldest tells it on this week's question.
+    const told = (body as { questionId?: unknown }).questionId;
+    const storyQuestionId = told === undefined || told === null ? null : uuid(told, 'question');
 
     return this.db.transaction(async (client) => {
       await this.assertActiveMember(user, client);
@@ -343,24 +461,9 @@ export class ElderAnswersService {
       if (answerMsg.sender_id !== user.id) {
         throw new ForbiddenException('Only the elder who answered can choose whether to keep it');
       }
-      if (!answerMsg.reply_to_message_id) {
-        throw new BadRequestException('This message is not a reply to a weekly question');
-      }
-
-      const questionMsg = (
-        await client.query<{ id: string; conversation_id: string; sender_id: string; question_id: string | null; deleted_at: Date | null }>(
-          'SELECT id, conversation_id, sender_id, question_id, deleted_at FROM chat_messages WHERE id = $1 FOR SHARE',
-          [answerMsg.reply_to_message_id],
-        )
-      ).rows[0];
-      if (
-        !questionMsg ||
-        questionMsg.conversation_id !== answerMsg.conversation_id ||
-        !questionMsg.question_id ||
-        questionMsg.sender_id === user.id
-      ) {
-        throw new BadRequestException('Only an answer to a question asked by someone else can be kept');
-      }
+      const questionMsg = storyQuestionId
+        ? await this.storyAsAnswer(answerMsg, storyQuestionId, user.id, client)
+        : await this.askedQuestion(answerMsg, user.id, client);
 
       const existing = (
         await client.query<{ id: string }>('SELECT id FROM elder_question_answers WHERE answer_message_id = $1 FOR UPDATE', [
@@ -416,6 +519,51 @@ export class ElderAnswersService {
         keptAt: inserted.kept_at ? new Date(inserted.kept_at).toISOString() : null,
       };
     });
+  }
+
+  /** The question this message replies to, asked by someone else. */
+  private async askedQuestion(
+    answerMsg: { conversation_id: string; reply_to_message_id: string | null },
+    userId: string,
+    client: PoolClient,
+  ): Promise<{ id: string; sender_id: string; question_id: string }> {
+    if (!answerMsg.reply_to_message_id) {
+      throw new BadRequestException('This message is not a reply to a weekly question');
+    }
+    const asked = (
+      await client.query<{ id: string; conversation_id: string; sender_id: string; question_id: string | null }>(
+        'SELECT id, conversation_id, sender_id, question_id FROM chat_messages WHERE id = $1 FOR SHARE',
+        [answerMsg.reply_to_message_id],
+      )
+    ).rows[0];
+    if (!asked || asked.conversation_id !== answerMsg.conversation_id || !asked.question_id || asked.sender_id === userId) {
+      throw new BadRequestException('Only an answer to a question asked by someone else can be kept');
+    }
+    return { id: asked.id, sender_id: asked.sender_id, question_id: asked.question_id };
+  }
+
+  /** The teller's own words or voice stand as the answer; the person told takes the asker's place. */
+  private async storyAsAnswer(
+    answerMsg: { id: string; conversation_id: string },
+    questionId: string,
+    userId: string,
+    client: PoolClient,
+  ): Promise<{ id: string; sender_id: string; question_id: string }> {
+    const fits = (
+      await client.query<{ listener: string | null }>(
+        `SELECT (SELECT user_id FROM chat_participants WHERE conversation_id = m.conversation_id AND user_id <> $2 LIMIT 1) AS listener
+           FROM chat_messages m
+          WHERE m.id = $1 AND m.event_id IS NULL AND m.question_id IS NULL
+            AND EXISTS(SELECT 1 FROM cultural_weekly_questions q WHERE q.id = $3)
+            AND NOT EXISTS(SELECT 1 FROM chat_message_attachments l JOIN media_assets a ON a.id = l.asset_id
+                            WHERE l.message_id = m.id AND a.mime_type <> $4)`,
+        [answerMsg.id, userId, questionId, CHAT_AUDIO_MIME_TYPE],
+      )
+    ).rows[0];
+    if (!fits?.listener) {
+      throw new BadRequestException('Only your own words or voice can be kept as a story');
+    }
+    return { id: answerMsg.id, sender_id: fits.listener, question_id: questionId };
   }
 
   /** Only the elder may change the audience of a kept answer, invalidating older audio URLs. */
