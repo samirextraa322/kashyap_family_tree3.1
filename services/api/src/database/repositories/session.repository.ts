@@ -23,10 +23,18 @@ export interface UserSessionRecord {
   mfa_generation: number | null;
 }
 
+/**
+ * ADMIN_LIMIT: admin roles sign in again after one hour. OWNER: a device removed, or a new password.
+ * SECURITY: an already used token came back. CLOSED: the account is suspended or gone. OLD: past its last day.
+ */
+export type SessionEndReason = 'ADMIN_LIMIT' | 'OWNER' | 'SECURITY' | 'CLOSED' | 'OLD' | 'ENDED';
+
 export interface SessionRotationResult {
   status: 'SUCCESS' | 'REUSED' | 'EXPIRED' | 'NOT_FOUND';
   oldSession?: UserSessionRecord;
   newSession?: UserSessionRecord;
+  /** Why it cannot be renewed, for the sign-in page. Only the holder of the token is told. */
+  endReason?: SessionEndReason;
   /** The same renewal asked again after its reply was lost. */
   repeated?: boolean;
 }
@@ -129,7 +137,7 @@ export class SessionRepository {
       // 2. Token reuse / replay check: if already revoked, trigger universal user session revocation (EC-0020)
       if (session.revoked_at !== null) {
         // A user-ended login must not sign out their other devices on a late refresh.
-        if (session.owner_revoked_at) return complete({ status: 'EXPIRED', oldSession: session });
+        if (session.owner_revoked_at) return complete({ status: 'EXPIRED', oldSession: session, endReason: 'OWNER' });
         // The reply to this same renewal was lost: only the phone that chose the next token can name it.
         if (newSessionData.chosenByClient) {
           const repeated = (await client.query<UserSessionRecord>(
@@ -139,11 +147,12 @@ export class SessionRepository {
           )).rows[0];
           if (repeated) return complete({ status: 'SUCCESS', oldSession: session, newSession: repeated, repeated: true });
         }
+        const endReason = await this.endReason(client, session);
         await client.query(
           `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL;`,
           [session.user_id],
         );
-        return complete({ status: 'REUSED', oldSession: session });
+        return complete({ status: 'REUSED', oldSession: session, endReason });
       }
 
       // Current authority and original OTP time survive every refresh successor.
@@ -154,7 +163,7 @@ export class SessionRepository {
           `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = $1;`,
           [session.id],
         );
-        return complete({ status: 'EXPIRED', oldSession: session });
+        return complete({ status: 'EXPIRED', oldSession: session, endReason: await this.endReason(client, session) });
       }
 
       // 4. Revoke the old session
@@ -193,6 +202,20 @@ export class SessionRepository {
         newSession: insertRes.rows[0],
       });
     });
+  }
+
+  private async endReason(client: PoolClient, session: UserSessionRecord): Promise<SessionEndReason> {
+    const account = (await client.query<{ open: boolean; roles: Role[]; renewed: boolean }>(
+      `SELECT u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AS open,
+         ARRAY(SELECT r.role::text FROM user_roles r WHERE r.user_id = u.id) AS roles,
+         EXISTS(SELECT 1 FROM user_sessions s WHERE s.session_family_id = $2 AND s.id <> $3 AND s.created_at >= $4) AS renewed
+       FROM user_accounts u WHERE u.id = $1`,
+      [session.user_id, session.session_family_id, session.id, session.created_at],
+    )).rows[0];
+    if (!account?.open) return 'CLOSED';
+    if (session.revoked_at !== null && account.renewed) return 'SECURITY';
+    if (privilegedSessionExpired(account.roles, session.authenticated_at)) return 'ADMIN_LIMIT';
+    return session.revoked_at === null ? 'OLD' : 'ENDED';
   }
 
   async revokeSession(sessionId: string, client?: PoolClient): Promise<void> {

@@ -93,6 +93,9 @@ class GenealogyApiService {
   bool _disputeBusy = false;
   Future<void> _sessionStorageWork = Future<void>.value();
   void Function()? onSessionExpired;
+  /// Why the server ended the last sign-in; null when the person left themselves.
+  String? get sessionEndReason => _sessionEndReason;
+  String? _sessionEndReason;
   void Function()? onMfaRequired;
   void Function()? onAccountDeleted;
 
@@ -367,8 +370,9 @@ class GenealogyApiService {
     }
   }
 
-  Future<void> _clearSession() async {
+  Future<void> _clearSession({String? endedBecause}) async {
     final generation = _advanceSessionGeneration();
+    _sessionEndReason = endedBecause;
     unawaited(NativeVoiceAudio.releaseAll());
     _authToken = null;
     _refreshToken = null;
@@ -418,7 +422,15 @@ class GenealogyApiService {
     _lastAnswer = DateTime.now();
     if (generation != _sessionGeneration) { throw StateError('Session changed during refresh'); }
     if (response.statusCode == 401 || response.statusCode == 403) {
-      await _clearSession();
+      var why = 'ENDED';
+      try {
+        final said = json.decode(response.body);
+        if (said is Map) {
+          if (said['reason'] is String) { why = said['reason'] as String; }
+          else if (said['errorCode'] == 'AUTH_1007') { why = 'CLOSED'; }
+        }
+      } on FormatException { /* The plain line is enough. */ }
+      await _clearSession(endedBecause: why);
       return false;
     }
     if (response.statusCode != 200) { throw Exception('Session refresh failed (${response.statusCode})'); }
@@ -456,7 +468,7 @@ class GenealogyApiService {
       if (_authToken != tokenUsed || await _refreshSession()) { response = await send(); }
     }
     checkSession();
-    if (authenticated && response.statusCode == 401 && _authToken != null) { await _clearSession(); }
+    if (authenticated && response.statusCode == 401 && _authToken != null) { await _clearSession(endedBecause: 'ENDED'); }
     if (authenticated && response.statusCode == 403) {
       try {
         final value = json.decode(response.body);

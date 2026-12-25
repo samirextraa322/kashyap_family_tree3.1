@@ -344,6 +344,40 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: token }),
     });
 
+    it('tells the holder of the token why the sign-in ended, in one word', async () => {
+      const person = () => loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
+      const why = async (token: string) => {
+        const response = await refresh(token);
+        expect(response.status).toBe(401);
+        return (await response.json() as any).reason;
+      };
+      // An admin role given to somebody who signed in more than an hour ago.
+      const helper = await person();
+      await userRepo.assignRole(helper.userId, Role.COMMUNITY_MODERATOR);
+      await dbService.query("UPDATE user_sessions SET authenticated_at=CURRENT_TIMESTAMP-INTERVAL '61 minutes' WHERE user_id=$1", [helper.userId]);
+      expect((await me(helper.accessToken)).status).toBe(401);
+      expect(await why(helper.refreshToken)).toBe('ADMIN_LIMIT');
+
+      const removed = await person();
+      await dbService.query('UPDATE user_sessions SET revoked_at=CURRENT_TIMESTAMP,owner_revoked_at=CURRENT_TIMESTAMP WHERE user_id=$1', [removed.userId]);
+      expect(await why(removed.refreshToken)).toBe('OWNER');
+
+      const old = await person();
+      await dbService.query("UPDATE user_sessions SET expires_at=CURRENT_TIMESTAMP-INTERVAL '1 day' WHERE user_id=$1", [old.userId]);
+      expect(await why(old.refreshToken)).toBe('OLD');
+
+      const copied = await person();
+      expect((await refresh(copied.refreshToken)).status).toBe(200);
+      expect(await why(copied.refreshToken)).toBe('SECURITY');
+
+      const closed = await person();
+      await userRepo.setSuspension(closed.userId, true);
+      expect(await why(closed.refreshToken)).toBe('CLOSED');
+
+      // A token nobody knows is told nothing.
+      expect(await why('0'.repeat(64))).toBeUndefined();
+    });
+
     it('repeats a renewal whose reply was lost, but still treats any other reuse as theft', async () => {
       const user = await loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
       const renew = (refreshToken: string, nextRefreshToken?: unknown) => fetch(`${baseUrl}/auth/native/refresh`, {
