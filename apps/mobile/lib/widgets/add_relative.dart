@@ -9,7 +9,6 @@ import '../services/genealogy_api_service.dart';
 /// Starts from [personId]. With [type] the first question is already answered,
 /// and with [usesApp] the second. [waitsForId] is one of the member's own
 /// additions still waiting; only somebody new can be added to them.
-/// [knownParents] is how many parents the tree already shows.
 Future<void> showAddRelative(
   BuildContext context, {
   required GenealogyApiService api,
@@ -18,7 +17,6 @@ Future<void> showAddRelative(
   String? type,
   String? waitsForId,
   bool? usesApp,
-  int knownParents = 0,
 }) async {
   final picked = await showModalBottomSheet<(String, bool)>(
     context: context,
@@ -38,7 +36,6 @@ Future<void> showAddRelative(
             personName: personName,
             initialType: relative,
             waitsForId: waitsForId,
-            knownParents: knownParents,
             apiService: api));
     return;
   }

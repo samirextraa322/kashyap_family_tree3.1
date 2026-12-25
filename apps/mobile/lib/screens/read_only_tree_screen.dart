@@ -798,8 +798,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     await showAddRelative(context,
         api: widget.apiService,
         personId: node.id,
-        personName: _nodeName(context, node),
-        knownParents: node.ancestors.length + (node.hiddenAncestors ?? 0));
+        personName: _nodeName(context, node));
     if (mounted && !_expired) await _loadWaiting(refit: true);
   }
 

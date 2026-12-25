@@ -57,6 +57,7 @@ class Server {
   Map<String, String> answers = {};
   bool invites = true;
   bool chat = true;
+  List<String> parents = [];
   String? personId = 'me';
   final posts = <(String, Object?)>[];
 
@@ -111,6 +112,19 @@ class Server {
         return jsonResponse({'id': 'c1', 'type': 'DIRECT', 'isParticipant': true}, 201);
       }
       return jsonResponse({'message': 'Not here'}, chat ? 404 : 500);
+    }
+    if (path == '/genealogy/people/me') {
+      return jsonResponse({
+        ...person('me', 'सीता परीक्षण', 'Sita Test'),
+        'parents': [
+          for (final id in parents)
+            {
+              'targetPersonId': id,
+              'relationshipType': 'PARENT',
+              'person': person(id, 'गीता परीक्षण', 'Gita Test')
+            }
+        ],
+      });
     }
     if (path.endsWith('/tree')) {
       return jsonResponse({
@@ -351,14 +365,13 @@ void main() {
   });
 
   testWidgets('no third parent is offered when the tree already shows one', (tester) async {
-    final s = server(tester);
+    final s = server(tester)..parents = ['mum'];
     await show(
         tester,
         ChangeRequestScreen(
             personId: 'me',
             personName: 'Sita Test',
             initialType: 'ADD_PARENT',
-            knownParents: 1,
             apiService: s.api));
     await tester.enterText(key('parent-nepali-name'), 'Ram Test');
     await tapVisible(tester, find.text('Male'));

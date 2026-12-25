@@ -38,15 +38,11 @@ class ChangeRequestScreen extends StatefulWidget {
     this.existingRelative = false,
     this.recordedBirth,
     this.waitsForId,
-    this.knownParents = 0,
   });
 
   /// Adds to one of the member's own additions that is still waiting, instead
   /// of to [personId].
   final String? waitsForId;
-
-  /// How many parents the tree already shows for [personId].
-  final int knownParents;
 
   /// Set when the member came only to change their birth date: the recorded
   /// one, so nothing else is asked.
@@ -258,6 +254,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   WaitingAdditions _waiting = WaitingAdditions.none;
   WaitingAddition? _added;
   bool _addedNew = false;
+
+  /// Parents the tree already shows for the person this page is about. Two
+  /// until it is known, so a third is never offered.
+  int _parents = 2;
   String _addedName = '';
 
   @override
@@ -345,6 +345,9 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _waiting = waiting;
         _added = waiting.byId('$id');
       });
+      if (_changeType != 'ADD_PARENT' || _waitsFor != null) return;
+      final person = await _api.getPerson(widget.personId);
+      if (_current) setState(() => _parents = person.parents.length);
     } catch (_) {}
   }
 
@@ -883,7 +886,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     // Two birth parents at most, counting those still waiting.
     final parents = _changeType != 'ADD_PARENT'
         ? 2
-        : (_waitsFor == null ? widget.knownParents : 0) +
+        : (_waitsFor == null ? _parents : 0) +
             (_waitsFor == null
                     ? _waiting.on(widget.personId)
                     : _waiting.onWaiting(_waitsFor!))
