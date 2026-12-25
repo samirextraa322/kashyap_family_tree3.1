@@ -381,8 +381,9 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
               entityId: personId,
               actorId: userId,
               actorRole: 'MEMBER',
-              oldValue: { currentAddress: targetPerson.current_address, occupation: targetPerson.occupation },
-              newValue: { currentAddress: dto.currentAddress, occupation: dto.occupation, biography: dto.biography },
+              // Undoing a mistaken join puts these back.
+              oldValue: { currentAddress: targetPerson.current_address, occupation: targetPerson.occupation, education: targetPerson.education, biography: targetPerson.biography },
+              newValue: { currentAddress: dto.currentAddress ?? dto.current_address, occupation: dto.occupation, education: dto.education, biography: dto.biography },
             },
             client,
           );

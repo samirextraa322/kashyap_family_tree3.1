@@ -41,6 +41,7 @@ import { PersonRepository } from '../../database/repositories/person.repository'
 import { BranchRepository } from '../../database/repositories/branch.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import * as crypto from 'crypto';
 import { joinAccountToPerson, lockAccountAndPerson } from './person-join';
 
@@ -1178,6 +1179,7 @@ export class ClaimsService {
        VALUES ('PROFILE_CLAIM', $1, $2, 'SUPERSEDED', $3, $4)`,
       [claim.id, claim.status, actorId, notes],
     );
+    await clearAfterSeparation(client, { accountId: claim.claimant_user_id, personId: claim.target_person_id, since: claim.created_at });
   }
 
   async withdrawClaim(claimId: string, claimantUserId: string): Promise<ClaimDetailDto> {
