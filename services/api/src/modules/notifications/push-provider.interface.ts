@@ -15,11 +15,11 @@ export class CalendarPushDeferred extends Error {
 export type PushBatchOutcome = PushProviderOutcome | { status: 'TRANSIENT' };
 
 /** `eventType` only chooses the general wording of the notification. */
-export interface PushBatchItem { token: string; deliveryId: string; eventType?: string }
+export interface PushBatchItem { token: string; deliveryId: string; eventType?: string; language?: string | null }
 
 /** Acceptance is an authenticated provider acknowledgement, never device delivery. */
 export interface PushNotificationProvider {
-  send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string): Promise<PushProviderOutcome>;
+  send(token: string, deliveryId: string, authorize: () => Promise<boolean>, eventType?: string, language?: string | null): Promise<PushProviderOutcome>;
   /**
    * E0-6: send up to 500 tokens in one call and answer per token, in input order. A rejected promise
    * means nothing is known about any item (callers record UNKNOWN, never resend).

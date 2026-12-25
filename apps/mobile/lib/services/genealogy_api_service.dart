@@ -1050,8 +1050,16 @@ class GenealogyApiService {
     if (!RegExp(r'^[A-Za-z0-9_:.-]{16,500}$').hasMatch(token) || !['ANDROID', 'IOS'].contains(resolved)) {
       throw const FormatException('Invalid push registration');
     }
-    return _pushRegistration('PUT', data: {'token': token, 'platform': resolved});
+    final language = pushLanguage;
+    return _pushRegistration('PUT', data: {
+      'token': token,
+      'platform': resolved,
+      if (language != null) 'language': language,
+    });
   }
+
+  /// The language chosen in the app, for phone alerts. Null until one is chosen.
+  String? pushLanguage;
 
   Future<dynamic> currentPushRegistration() => _pushRegistration('GET');
 

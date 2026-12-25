@@ -1,6 +1,7 @@
 /**
  * What a phone notification says on a lock screen: the kind of update only. Never a name, title,
  * message, place or date, because anyone near the phone can read it. Details open inside the app.
+ * In the one language the phone's owner chose in the app; both when that is not known.
  */
 const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
   ['CHAT_VOICE_MESSAGE', 'नयाँ आवाज सन्देश / New voice message'],
@@ -25,7 +26,9 @@ const TEXT: ReadonlyArray<readonly [prefix: string, body: string]> = [
 ];
 const DEFAULT_TEXT = 'नयाँ जानकारी / You have a new update';
 
-export function pushText(eventType: string | null | undefined): { title: string; body: string } {
-  const body = TEXT.find(([prefix]) => prefix.endsWith('_') ? eventType?.startsWith(prefix) : eventType === prefix)?.[1];
-  return { title: 'Nepali Bansawali', body: body ?? DEFAULT_TEXT };
+export function pushText(eventType: string | null | undefined, language?: string | null): { title: string; body: string } {
+  const both = TEXT.find(([prefix]) => prefix.endsWith('_') ? eventType?.startsWith(prefix) : eventType === prefix)?.[1] ?? DEFAULT_TEXT;
+  // Every entry is "Nepali / English".
+  const [nepali, english] = both.split(' / ');
+  return { title: 'Nepali Bansawali', body: language === 'ne' ? nepali : language === 'en' ? english : both };
 }

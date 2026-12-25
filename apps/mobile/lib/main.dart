@@ -143,6 +143,8 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
           : await SharedPreferencesAsync().getString(_languageKey);
       if (mounted && _locale == null && (language == 'en' || language == 'ne')) {
         setState(() => _locale = Locale(language!));
+        _apiService.pushLanguage = language;
+        _resumePush();
       }
     } catch (_) {
       // The system language remains usable when preferences are unavailable.
@@ -152,6 +154,9 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   void _selectLanguage(Locale locale) {
     setState(() => _locale = locale);
     unawaited(_persistLanguage(locale.languageCode));
+    // Tells the server, so this phone's alerts change language too.
+    _apiService.pushLanguage = locale.languageCode;
+    _resumePush();
   }
 
   Future<void> _persistLanguage(String languageCode) async {
