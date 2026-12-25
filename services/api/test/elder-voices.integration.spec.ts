@@ -17,6 +17,7 @@ import { createDisposableDatabase, DisposableDatabase, assertDatabaseIsolation }
 
 interface TestActor {
   id: string;
+  phoneNumber: string;
   personId: string;
   sessionId: string;
   token: string;
@@ -114,6 +115,7 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
     );
     return {
       id: u.id,
+      phoneNumber: phone,
       personId: person.id,
       sessionId: session.id,
       token,
