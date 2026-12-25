@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/date_typing.dart';
 import 'package:flutter/services.dart';
+
+import 'community/community_photo.dart' show communityUploadId;
 
 import '../services/bs_calendar.dart';
 import '../services/calendar_time.dart';
@@ -243,6 +247,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   final _reasonController = TextEditingController();
   bool _submitting = false;
   String? _message;
+  String? _clientRequestId;
+  String? _attemptFingerprint;
   bool _isSuccess = false;
 
   /// Whom the next person is added to. It moves on to somebody just added, so
@@ -496,15 +502,31 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         };
       }
 
+      final effectiveReason = reason.isEmpty
+          ? copy(ne: 'टिप्पणी दिइएको छैन।', en: 'No note was given.')
+          : reason;
+      final evidenceIds = _evidence.keys.toList()..sort();
+      final fingerprint = jsonEncode({
+        'type': _changeType,
+        'target': widget.personId,
+        'waitsFor': _waitsFor,
+        'changes': proposedChanges,
+        'reason': effectiveReason,
+        'evidence': evidenceIds,
+      });
+      if (_attemptFingerprint != fingerprint) {
+        _attemptFingerprint = fingerprint;
+        _clientRequestId = communityUploadId();
+      }
+
       final sent = await widget.apiService.submitChangeRequest(
         targetPersonId: widget.personId,
         waitsForRequestId: _waitsFor,
         type: _changeType,
         proposedChanges: proposedChanges,
-        reason: reason.isEmpty
-            ? copy(ne: 'टिप्पणी दिइएको छैन।', en: 'No note was given.')
-            : reason,
-        evidenceAssetIds: _evidence.keys.toList(),
+        reason: effectiveReason,
+        evidenceAssetIds: evidenceIds,
+        clientRequestId: _clientRequestId,
       );
 
       if (!mounted ||
@@ -512,6 +534,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           widget.apiService.pushSessionGeneration != _session) {
         return;
       }
+      _clientRequestId = null;
+      _attemptFingerprint = null;
       final nepali = proposedChanges['primaryNameNepali'] as String? ?? '';
       final english = proposedChanges['primaryNameEnglish'] as String? ?? '';
       setState(() {

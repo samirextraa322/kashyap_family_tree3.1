@@ -317,7 +317,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         final response = await api.requestJson(
           '/community/posts',
           method: 'POST',
-          data: outgoing.data,
+          data: {
+            ...outgoing.data,
+            'clientPostId': outgoing.clientPostId,
+          },
         );
         if (!_current) return;
         outgoing.noticeKey = communitySubmitNoticeKey(response);
@@ -1067,8 +1070,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
 /// A post on its way to the server.
 class _Outgoing {
-  _Outgoing(this.data, this.photo);
+  _Outgoing(this.data, this.photo) : clientPostId = communityUploadId();
 
+  final String clientPostId;
   final Map<String, dynamic> data;
   CommunityPickedPhoto? photo;
   String? postId;
