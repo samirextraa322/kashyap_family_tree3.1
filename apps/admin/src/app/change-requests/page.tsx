@@ -352,8 +352,9 @@ export default function ChangeRequestsAdminPage() {
                 {activeRequest.type === 'ADD_ME' && accessToken ? (
                   <AddMePanel key={JSON.stringify([scope, activeRequest.id])} token={accessToken}
                     request={activeRequest}
+                    mainAdmin={hasRole(Role.SUPER_ADMIN)}
                     onDone={() => {
-                      setMessage({ type: 'success', text: 'Added to the family tree' });
+                      setMessage({ type: 'success', text: 'Done. They are in the family tree.' });
                       void loadRequests();
                     }} />
                 ) : (

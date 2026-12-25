@@ -206,7 +206,7 @@ const List<HelpGroup> helpGroups = [
   ),
   HelpGroup(
     id: 'family',
-    glyph: AppGlyph.people,
+    glyph: AppGlyph.family,
     titleEn: 'Family',
     titleNe: 'परिवार',
     items: [

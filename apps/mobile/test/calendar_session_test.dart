@@ -40,7 +40,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('calendar-more')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Browse all events')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Find events by year and month')); await tester.pumpAndSettle();
     expect(find.byType(CalendarBrowseScreen), findsOneWidget);
     expect(paths, ['/calendar/events', '/calendar/browse']);
     expect(find.byType(AlertDialog), findsNothing);

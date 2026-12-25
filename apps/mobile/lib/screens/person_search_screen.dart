@@ -1,6 +1,7 @@
 import '../config/app_layout.dart';
 import '../widgets/family_code.dart';
 import '../widgets/heritage.dart';
+import '../widgets/old_account.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/messages_icon_button.dart';
 import '../widgets/person_avatar.dart';
@@ -806,6 +807,20 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                               en: 'This is my record')),
                         ),
                       ),
+                    // Joined already: no button to claim it, so say what to do.
+                    if (discovery &&
+                        person.livingStatus == LivingStatus.living &&
+                        person.isClaimed)
+                      Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton(
+                              key: ValueKey('search-taken-${person.id}'),
+                              onPressed: () => showOldAccountHelp(context,
+                                  api: widget.apiService,
+                                  onSignOut: widget.onSignOut,
+                                  recordTaken: true),
+                              child: Text(copy(
+                                  ne: 'यो तपाईं हो?', en: 'Is this you?')))),
                   ]),
             )),
       ],
@@ -828,6 +843,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
           onSignIn: widget.onSignIn,
           onFindFamily: _canFindFamily ? _openFamilyDiscovery : null,
           onViewVerification: _openVerification,
+          onSignOut: widget.onSignOut,
           onTurnOnAlerts: widget.onEnablePush == null
               ? null
               : () => widget.onEnablePush!(),

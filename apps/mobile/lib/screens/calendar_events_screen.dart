@@ -1336,8 +1336,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
               PopupMenuItem(
                   value: 'browse',
                   child: Text(copy(
-                      ne: 'सबै कार्यक्रम खोज्नुहोस्',
-                      en: 'Browse all events'))),
+                      ne: 'वर्ष र महिनाबाट कार्यक्रम खोज्ने',
+                      en: 'Find events by year and month'))),
               if (widget.apiService.hasPendingCalendarCreate &&
                   !_resolvingCreate)
                 PopupMenuItem(
@@ -1533,7 +1533,7 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
     return Scaffold(
       appBar: AppBar(
           title: Text(context.launchText(
-              ne: 'कार्यक्रम खोज्नुहोस्', en: 'Browse all events'))),
+              ne: 'वर्ष र महिनाबाट', en: 'By year and month'))),
       body: !calendarSessionCurrent
           ? Center(
               child: Text(

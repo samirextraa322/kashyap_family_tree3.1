@@ -5,6 +5,7 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
+import 'start/ask_to_be_added_screen.dart';
 import 'claim_status_screen.dart';
 import 'my_claims_screen.dart';
 import '../widgets/look/look_parts.dart';
@@ -30,7 +31,7 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
   late final GenealogyApiService _api;
   late final int _generation;
   bool truth = false, notice = false, busy = false, expired = false;
-  bool _openingClaims = false, _recoveryFinished = false, _proofOpen = false;
+  bool _openingClaims = false, _recoveryFinished = false, _proofOpen = false, _taken = false;
   String type = 'family_photo';
   String? messageKey;
   String? submittedClaimId;
@@ -215,8 +216,15 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
           truth = notice = false;
         });
       }
-    } catch (_) {
-      if (current) {
+    } catch (error) {
+      if (error is ApiRequestException &&
+          error.errorCode == 'PERSON_ALREADY_CLAIMED') {
+        // A clear no. Sending again cannot help, so the attempt is closed.
+        try {
+          await _api.resolvePendingProfileClaim();
+        } catch (_) {}
+        if (current) setState(() => _taken = true);
+      } else if (current) {
         setState(() {
           messageKey = 'unconfirmed';
         });
@@ -277,6 +285,27 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                         : null,
                     icon: const Icon(Icons.fact_check_outlined),
                     label: Text(labels['check']!),
+                  ),
+                ] else if (_taken) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: HeritageHeading(
+                      copy(
+                          ne: 'यो नाम पहिले नै जोडिएको छ',
+                          en: 'This record is already joined'),
+                      icon: Icons.info_outline,
+                      subtitle: copy(
+                          ne: 'यो नाम एउटा खातासँग जोडिएको छ। त्यो तपाईंकै पुरानो खाता हो भने पहिलेको नम्बर वा इमेलबाट साइन इन गर्नुहोस्। होइन भने थपिदिन अनुरोध गर्नुहोस्, वा परिवारको व्यवस्थापकलाई भन्नुहोस्।',
+                          en: 'An account is joined to this record. If it is your own older account, sign in with the number or e-mail you used before. If not, ask to be added, or tell the family admin.'),
+                    ),
+                  ),
+                  FilledButton(
+                    key: const Key('claim-taken-ask'),
+                    onPressed: () => Navigator.of(context).pushReplacement(
+                        MaterialPageRoute<bool>(
+                            builder: (_) => AskToBeAddedScreen(api: _api))),
+                    child:
+                        Text(copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added')),
                   ),
                 ] else if (_recoveryFinished) ...[
                   HeritageHeading(

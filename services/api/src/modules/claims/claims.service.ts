@@ -41,9 +41,8 @@ import { PersonRepository } from '../../database/repositories/person.repository'
 import { BranchRepository } from '../../database/repositories/branch.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
-import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import * as crypto from 'crypto';
-import { joinAccountToPerson, lockAccountAndPerson } from './person-join';
+import { joinAccountToPerson, undoApprovedJoin } from './person-join';
 
 export interface OwnClaimSummary {
   id: string; targetPersonId: string; status: ClaimStatus;
@@ -1139,49 +1138,7 @@ export class ClaimsService {
    * undoing a relative's invitation. The caller holds the claim row and has made the recusal checks.
    */
   async undoApprovedJoin(client: PoolClient, claim: ClaimRecord, actorId: string, notes: string): Promise<void> {
-    await lockAccountAndPerson(client, claim.claimant_user_id, claim.target_person_id);
-    await client.query(
-      `UPDATE profile_claims SET status = 'SUPERSEDED', version = version + 1, updated_at = NOW() WHERE id = $1`,
-      [claim.id],
-    );
-
-    // Safe unlinking: ONLY unlink if the claimant user is currently linked to THIS target person
-    await client.query(
-      'UPDATE user_accounts SET person_id = NULL, updated_at = NOW() WHERE id = $1 AND person_id = $2',
-      [claim.claimant_user_id, claim.target_person_id],
-    );
-
-    // ONLY clear person claimed_user_id if currently claimed by this specific claimant
-    await client.query(
-      'UPDATE persons SET claimed_user_id = NULL, is_claimed = FALSE, version = version + 1, updated_at = NOW() WHERE id = $1 AND claimed_user_id = $2',
-      [claim.target_person_id, claim.claimant_user_id],
-    );
-
-    // The member access that came with this claim goes with it, unless the account is linked elsewhere. It was
-    // given by the second reviewer, the relative who confirmed the invitation, or the relative who was asked.
-    await client.query(
-      `DELETE FROM user_roles r USING persons p
-        WHERE p.id = $2 AND r.user_id = $1 AND r.role = 'VERIFIED_MEMBER' AND r.branch_id IS NOT DISTINCT FROM p.branch_id
-          AND r.granted_by IN (
-            SELECT $3::uuid WHERE $3::uuid IS NOT NULL
-            UNION SELECT $5::uuid WHERE $5::uuid IS NOT NULL
-            UNION SELECT issuer_user_id FROM person_link_invitations WHERE target_person_id = $2 AND consumed_by = $1
-            UNION SELECT inviter_user_id FROM relative_invitations WHERE claim_id = $4 AND status = 'JOINED'
-            UNION SELECT parent_account_id FROM link_requests WHERE created_person_id = $2 AND child_account_id = $1 AND status = 'committed')
-          AND NOT EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)`,
-      [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by ?? null, claim.id, claim.reviewed_by ?? null],
-    );
-    await client.query(
-      `UPDATE relative_invitations SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'JOINED'`,
-      [claim.id, actorId],
-    );
-
-    await client.query(
-      `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)
-       VALUES ('PROFILE_CLAIM', $1, $2, 'SUPERSEDED', $3, $4)`,
-      [claim.id, claim.status, actorId, notes],
-    );
-    await clearAfterSeparation(client, { accountId: claim.claimant_user_id, personId: claim.target_person_id, since: claim.created_at });
+    await undoApprovedJoin(client, claim, actorId, notes);
   }
 
   async withdrawClaim(claimId: string, claimantUserId: string): Promise<ClaimDetailDto> {

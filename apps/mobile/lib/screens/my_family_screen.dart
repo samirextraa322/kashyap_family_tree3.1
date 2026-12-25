@@ -147,7 +147,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 rootPersonId: personId, apiService: api, myPersonId: personId),
           ),
         link(
-          AppIcon(AppGlyph.people, color: context.colors.text),
+          AppIcon(AppGlyph.family, color: context.colors.text),
           copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
           () => LinkRequestsScreen(api: api),
         ),

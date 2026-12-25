@@ -224,9 +224,9 @@ class _NeedsReplyRow extends StatelessWidget {
   }
 }
 
-/// An invitation with Going, Maybe and Can't go on the card. Once answered it
-/// says what was sent, with "Change"; the rest of the card opens the event.
-class _EventReplyCard extends StatefulWidget {
+/// An invitation with Going, Maybe and Can't go on the card. The rest of the
+/// card opens the event.
+class _EventReplyCard extends StatelessWidget {
   const _EventReplyCard({
     required this.api,
     required this.event,
@@ -245,10 +245,77 @@ class _EventReplyCard extends StatefulWidget {
   final Future<bool> Function(FamilyDateItem, String) onAnswer;
 
   @override
-  State<_EventReplyCard> createState() => _EventReplyCardState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 2),
+        Text(subtitle, style: theme.textTheme.bodySmall),
+      ],
+    );
+    return SoftCard(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        key: ValueKey('home-reply-open-${event.id}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(builder: (context, box) {
+                final narrow =
+                    box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+                        210;
+                return narrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          leading,
+                          const SizedBox(height: 8),
+                          words,
+                        ],
+                      )
+                    : Row(children: [
+                        leading,
+                        const SizedBox(width: 12),
+                        Expanded(child: words),
+                      ]);
+              }),
+              const SizedBox(height: 10),
+              EventReplyBox(api: api, event: event, onAnswer: onAnswer),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _EventReplyCardState extends State<_EventReplyCard> {
+/// Going, Maybe and Can't go, for one event. Once answered it says what was
+/// sent, with "Change".
+class EventReplyBox extends StatefulWidget {
+  const EventReplyBox({
+    super.key,
+    required this.api,
+    required this.event,
+    required this.onAnswer,
+  });
+
+  final GenealogyApiService api;
+  final FamilyDateItem event;
+
+  /// Sends the answer; true once the server has it.
+  final Future<bool> Function(FamilyDateItem, String) onAnswer;
+
+  @override
+  State<EventReplyBox> createState() => _EventReplyBoxState();
+}
+
+class _EventReplyBoxState extends State<EventReplyBox> {
   String? _sent;
   QueuedEventRsvp? _queued;
   bool _busy = false, _changing = false, _failed = false;
@@ -290,117 +357,78 @@ class _EventReplyCardState extends State<_EventReplyCard> {
     final theme = Theme.of(context);
     final known = widget.event.myRsvp;
     final answer = _sent ?? (known == 'INVITED' ? null : known);
-    final words = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(widget.title, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 2),
-        Text(widget.subtitle, style: theme.textTheme.bodySmall),
-      ],
-    );
-    return SoftCard(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        key: ValueKey('home-reply-open-${widget.event.id}'),
-        onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LayoutBuilder(builder: (context, box) {
-                final narrow =
-                    box.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
-                        210;
-                return narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          widget.leading,
-                          const SizedBox(height: 8),
-                          words,
-                        ],
-                      )
-                    : Row(children: [
-                        widget.leading,
-                        const SizedBox(width: 12),
-                        Expanded(child: words),
-                      ]);
-              }),
-              const SizedBox(height: 10),
-              if (answer != null && !_changing)
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                          switch (answer) {
-                            'GOING' => copy(
-                                ne: 'तपाईंको जवाफ: जानेछु',
-                                en: 'Your reply: Going'),
-                            'MAYBE' => copy(
-                                ne: 'तपाईंको जवाफ: सायद',
-                                en: 'Your reply: Maybe'),
-                            _ => copy(
-                                ne: 'तपाईंको जवाफ: जान सक्दिन',
-                                en: 'Your reply: Can’t go'),
-                          },
-                          key: ValueKey('home-reply-sent-${widget.event.id}'),
-                          style: theme.textTheme.titleSmall),
-                    ),
-                    TextButton(
-                      key: ValueKey('home-reply-change-${widget.event.id}'),
-                      onPressed: () => setState(() => _changing = true),
-                      child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
-                    ),
-                  ],
-                )
-              else
-                EventReplyButtons(
-                  keyPrefix: 'home-rsvp-${widget.event.id}',
-                  compact: true,
-                  selected: answer,
-                  onSelected: _busy ? null : _answer,
-                ),
-              if (_queued?.isPending == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                      copy(ne: 'पठाइनेछ', en: 'Will be sent'),
-                      key: ValueKey('home-rsvp-queued-${widget.event.id}'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: context.colors.marigoldInk,
-                        fontWeight: FontWeight.w600,
-                      )),
-                )
-              else if (_queued?.needsConfirm == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                      copy(
-                          ne: 'यो कार्यक्रम फेरियो। एक पटक हेरेर फेरि जवाफ दिनुहोस्।',
-                          en: 'This event changed. Look again, then reply.'),
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: context.colors.accent)),
-                )
-              else if (_failed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                      copy(
-                          ne: 'जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
-                          en: 'Your reply was not saved. Please try again.'),
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: context.colors.accent)),
-                ),
-            ],
-          ),
+      if (answer != null && !_changing)
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                  switch (answer) {
+                    'GOING' => copy(
+                        ne: 'तपाईंको जवाफ: जानेछु',
+                        en: 'Your reply: Going'),
+                    'MAYBE' => copy(
+                        ne: 'तपाईंको जवाफ: सायद',
+                        en: 'Your reply: Maybe'),
+                    _ => copy(
+                        ne: 'तपाईंको जवाफ: जान सक्दिन',
+                        en: 'Your reply: Can’t go'),
+                  },
+                  key: ValueKey('home-reply-sent-${widget.event.id}'),
+                  style: theme.textTheme.titleSmall),
+            ),
+            TextButton(
+              key: ValueKey('home-reply-change-${widget.event.id}'),
+              onPressed: () => setState(() => _changing = true),
+              child: Text(copy(ne: 'बदल्नुहोस्', en: 'Change')),
+            ),
+          ],
+        )
+      else
+        EventReplyButtons(
+          keyPrefix: 'home-rsvp-${widget.event.id}',
+          compact: true,
+          selected: answer,
+          onSelected: _busy ? null : _answer,
         ),
-      ),
+      if (_queued?.isPending == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              copy(ne: 'पठाइनेछ', en: 'Will be sent'),
+              key: ValueKey('home-rsvp-queued-${widget.event.id}'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: context.colors.marigoldInk,
+                fontWeight: FontWeight.w600,
+              )),
+        )
+      else if (_queued?.needsConfirm == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              copy(
+                  ne: 'यो कार्यक्रम फेरियो। एक पटक हेरेर फेरि जवाफ दिनुहोस्।',
+                  en: 'This event changed. Look again, then reply.'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: context.colors.accent)),
+        )
+      else if (_failed)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              copy(
+                  ne: 'जवाफ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।',
+                  en: 'Your reply was not saved. Please try again.'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: context.colors.accent)),
+        ),
+      ],
     );
   }
 }
@@ -1679,7 +1707,7 @@ class HomeNextStep extends StatelessWidget {
       leading: photo
           ? HeritageAvatar(
               name: name.isEmpty ? copy(ne: 'म', en: 'Me') : name, size: 42)
-          : AppIcon(AppGlyph.people, size: 36, color: context.colors.accent),
+          : AppIcon(AppGlyph.family, size: 36, color: context.colors.accent),
       title: photo
           ? copy(ne: 'आफ्नो फोटो थप्नुहोस्', en: 'Add your photo')
           : invite

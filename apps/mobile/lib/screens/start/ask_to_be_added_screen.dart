@@ -42,6 +42,9 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
   String _birth = '', _calendar = 'AD';
   String? _error;
   bool _busy = false, _searched = false, _keepDraft = false;
+
+  /// Told to the admin, who then looks for their own record first.
+  late bool _usedBefore = widget.waiting?.usedBefore ?? false;
   int _serial = 0;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
@@ -67,6 +70,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
         _relativeId ??= draft['relativeId'] as String?;
         _relativeName = draft['relativeName'] as String?;
         _relativeUsesApp = draft['usesApp'] == true;
+        _usedBefore = _usedBefore || draft['usedBefore'] == true;
       });
     }
     _relativeName ??= widget.waiting?.names.values.firstOrNull;
@@ -113,6 +117,7 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
       'relativeId': _relativeId,
       'relativeName': _relativeName,
       'usesApp': _relativeUsesApp,
+      'usedBefore': _usedBefore,
     });
   }
 
@@ -235,7 +240,8 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
       await widget.api.askToBeAdded(
           relativePersonId: _relativeId,
           fatherName: father,
-          motherName: mother);
+          motherName: mother,
+          usedBefore: _usedBefore);
       await _done();
     } catch (error) {
       if (!mounted || !_current) return;
@@ -403,6 +409,21 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                       '${copy(ne: 'जन्ममिति', en: 'Birth date')}: $_birth'
                       '${_birth.isEmpty ? '' : bs ? copy(ne: ' वि.सं.', en: ' BS') : copy(ne: ' ई.सं.', en: ' AD')}',
                       textAlign: TextAlign.center)),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                  key: const Key('ask-used-before'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _usedBefore,
+                  onChanged: _busy
+                      ? null
+                      : (value) {
+                          setState(() => _usedBefore = value ?? false);
+                          _store();
+                        },
+                  title: Text(copy(
+                      ne: 'पहिले अर्को नम्बर वा इमेलबाट एप चलाएको थिएँ',
+                      en: 'I used the app before, with another number or e-mail'))),
               if (_error != null)
                 Padding(
                     padding: const EdgeInsets.only(top: 12),

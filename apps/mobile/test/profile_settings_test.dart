@@ -61,7 +61,6 @@ void main() {
     await tester.pumpAndSettle();
     for (final label in [
       'Change photo',
-      'Generation 4',
       'Edit profile',
       'Invite family',
       'My family',
@@ -71,7 +70,14 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     // Culture is inside Our roots; the language and logging out are in Settings.
-    for (final label in ['Culture', 'English', 'Log out', 'Not provided']) {
+    // A bare generation number says nothing under one's own name.
+    for (final label in [
+      'Culture',
+      'English',
+      'Log out',
+      'Not provided',
+      'Generation 4',
+    ]) {
       expect(find.text(label), findsNothing, reason: label);
     }
   });

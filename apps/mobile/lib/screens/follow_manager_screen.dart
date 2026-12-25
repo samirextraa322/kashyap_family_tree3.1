@@ -167,7 +167,7 @@ class _FollowManagerScreenState extends State<FollowManagerScreen> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: person == null
-          ? const CircleAvatar(radius: 22, child: AppIcon(AppGlyph.people))
+          ? const CircleAvatar(radius: 22, child: AppIcon(AppGlyph.follow))
           : PersonAvatar(
               api: widget.apiService,
               personId: person.id,

@@ -53,11 +53,16 @@ class HomeHeroCard extends StatelessWidget {
       required this.title,
       required this.lines,
       required this.button,
+      this.ask,
       this.photo});
 
   final String label, title;
   final List<String> lines;
   final Widget button;
+
+  /// The question with its answers. Large words put it right under the title,
+  /// so it is seen without scrolling on a small phone.
+  final Widget? ask;
 
   /// The birthday person's picture, 112 wide; null draws none.
   final Widget? photo;
@@ -66,6 +71,11 @@ class HomeHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final person = photo;
+    final ask = this.ask;
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final facts = [
+      for (final line in lines) Text(line, style: theme.textTheme.bodySmall),
+    ];
     final words = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -74,11 +84,22 @@ class HomeHeroCard extends StatelessWidget {
               style: theme.textTheme.titleSmall
                   ?.copyWith(color: context.colors.accent)),
           const SizedBox(height: 4),
-          Text(title, style: theme.textTheme.headlineMedium),
-          const SizedBox(height: 4),
-          for (final line in lines)
-            Text(line, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 16),
+          Text(title,
+              style: large && ask != null
+                  ? theme.textTheme.titleLarge
+                  : theme.textTheme.headlineMedium),
+          if (large && ask != null) ...[
+            const SizedBox(height: 8),
+            ask,
+            const SizedBox(height: 12),
+            ...facts,
+            const SizedBox(height: 4),
+          ] else ...[
+            const SizedBox(height: 4),
+            ...facts,
+            const SizedBox(height: 16),
+            if (ask != null) ask,
+          ],
           button,
         ]);
     return OnCard(

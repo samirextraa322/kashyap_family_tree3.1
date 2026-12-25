@@ -9,6 +9,7 @@ import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
 import '../widgets/stale_notice.dart';
 import '../widgets/nepal_day.dart';
 import '../services/friendly_error.dart';
@@ -271,28 +272,28 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           _agenda(context),
           if (calendarSessionCurrent) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => _open(CalendarEventsScreen(
-                    apiService: widget.api,
-                    preferredAdDate: _day.ad,
-                  )),
-                  icon: const AppIcon(AppGlyph.event, size: 20),
-                  label: Text(context.launchText(
-                      ne: 'कार्यक्रम व्यवस्थापन', en: 'Manage events')),
-                ),
-                TextButton.icon(
-                  onPressed: () => _open(CalendarBrowseScreen(api: widget.api),
-                      refresh: false),
-                  icon: const Icon(Icons.filter_list),
-                  label: Text(context.launchText(
-                      ne: 'कार्यक्रम खोज्नुहोस्', en: 'Browse events')),
-                ),
-              ],
-            ),
+            RowsCard(children: [
+              LinkRow(
+                key: const ValueKey('calendar-change-events'),
+                glyph: AppGlyph.edit,
+                title: context.launchText(
+                    ne: 'कार्यक्रम थप्ने वा बदल्ने',
+                    en: 'Add or change events'),
+                onTap: () => _open(CalendarEventsScreen(
+                  apiService: widget.api,
+                  preferredAdDate: _day.ad,
+                )),
+              ),
+              LinkRow(
+                key: const ValueKey('calendar-find-events'),
+                glyph: AppGlyph.search,
+                title: context.launchText(
+                    ne: 'वर्ष र महिनाबाट कार्यक्रम खोज्ने',
+                    en: 'Find events by year and month'),
+                onTap: () => _open(CalendarBrowseScreen(api: widget.api),
+                    refresh: false),
+              ),
+            ]),
           ],
         ],
       ),

@@ -305,17 +305,35 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
+          // One layer, or the covered strip shows through at the corners.
+          clipBehavior: Clip.antiAliasWithSaveLayer,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: RepaintBoundary(
-              key: _cardKey,
-              child: EventShareCard(
-                title: _eventTitle(context),
-                dateLine: eventDateText(context, widget.event),
-                venue: _cleanVenue(),
-                brandName: copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
-                link: _cleanLink(),
-              ),
+            child: Stack(
+              children: [
+                RepaintBoundary(
+                  key: _cardKey,
+                  child: EventShareCard(
+                    title: _eventTitle(context),
+                    dateLine: eventDateText(context, widget.event),
+                    venue: _cleanVenue(),
+                    brandName:
+                        copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                    link: _cleanLink(),
+                  ),
+                ),
+                // The woven strip belongs to the picture that is sent, not to
+                // the app's own screens: covered here, outside the picture.
+                const Positioned(
+                  key: ValueKey('event-card-strip-cover'),
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  // One more, so no hair of it shows when the card is made smaller.
+                  height: EventShareCard.ribbonHeight + 1,
+                  child: ColoredBox(color: EventShareCard.paper),
+                ),
+              ],
             ),
           ),
         ),

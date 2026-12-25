@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -462,5 +462,45 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
     Path()
       ..moveTo(6.7, 12)
       ..lineTo(12.5, 12),
+  ),
+  // Two grown-ups with a child between them.
+  AppGlyph.family: (
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(6.5, 6.8), radius: 2.8))
+      ..addOval(Rect.fromCircle(center: const Offset(17.5, 6.8), radius: 2.8))
+      ..addOval(Rect.fromCircle(center: const Offset(12, 13.2), radius: 2.1))
+      ..moveTo(7.8, 20.5)
+      ..cubicTo(7.8, 18.6, 9.6, 17.6, 12, 17.6)
+      ..cubicTo(14.4, 17.6, 16.2, 18.6, 16.2, 20.5)
+      ..close(),
+    Path()
+      ..moveTo(2.5, 17.5)
+      ..cubicTo(2.5, 14.2, 4.2, 12.4, 7.4, 12.6)
+      ..moveTo(21.5, 17.5)
+      ..cubicTo(21.5, 14.2, 19.8, 12.4, 16.6, 12.6),
+  ),
+  // One person, chosen.
+  AppGlyph.follow: (
+    Path()
+      ..addOval(Rect.fromCircle(center: const Offset(9.5, 8.3), radius: 3.6))
+      ..moveTo(3, 19.5)
+      ..cubicTo(3, 16.2, 5.8, 14.5, 9.5, 14.5)
+      ..cubicTo(13.2, 14.5, 16, 16.2, 16, 19.5)
+      ..close(),
+    Path()
+      ..moveTo(15.9, 10.4)
+      ..lineTo(17.9, 12.4)
+      ..lineTo(21.6, 8.3),
+  ),
+  // A written page.
+  AppGlyph.post: (
+    Path()..addRRect(_box(5, 4, 19, 20)),
+    Path()
+      ..moveTo(8.5, 8.7)
+      ..lineTo(15.5, 8.7)
+      ..moveTo(8.5, 12.2)
+      ..lineTo(15.5, 12.2)
+      ..moveTo(8.5, 15.7)
+      ..lineTo(12.5, 15.7),
   ),
 };

@@ -15,15 +15,17 @@ type Written = { old_value: Record<string, unknown> | null; new_value: Record<st
  * stays with the Person (invitations), and whatever the account did under that name goes: its place in the family's
  * chats, its stories, its details and privacy choices. Otherwise all of it would show again after the next join.
  * The caller holds the account and the Person and has already separated them. `since` is when the join was made.
+ * `samePerson`: it was the right person, who lost the account. Their stories and what they wrote about themself are
+ * true and stay on their page; the account they left still loses the family's chats, posts and invitations.
  */
 export async function clearAfterSeparation(
   client: PoolClient,
-  join: { accountId: string; personId: string; since: Date | string; personArchived?: boolean },
+  join: { accountId: string; personId: string; since: Date | string; personArchived?: boolean; samePerson?: boolean },
 ): Promise<void> {
   const { accountId, personId, since } = join;
   await returnInvitations(client, accountId, personId, join.personArchived === true);
   await leaveChats(client, accountId, since);
-  await client.query(
+  if (!join.samePerson) await client.query(
     `UPDATE elder_question_answers
         SET audience = 'PRIVATE', withdrawn_at = COALESCE(withdrawn_at, NOW()), audio_access_version = audio_access_version + 1, updated_at = NOW()
       WHERE elder_user_id = $1 AND elder_person_id = $2`,
@@ -37,7 +39,7 @@ export async function clearAfterSeparation(
         AND ((parent_account_id = $1 AND parent_person_id = $2) OR (proposer_account_id = $1 AND child_person_id = $2))`,
     [accountId, personId],
   );
-  if (!join.personArchived) await restoreDetails(client, accountId, personId, since);
+  if (!join.personArchived && !join.samePerson) await restoreDetails(client, accountId, personId, since);
 }
 
 /** The Person stays invited. An answer the account gave for itself was never this Person's answer. */

@@ -10,17 +10,26 @@ import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
+import { requireCurrentSuperAdmin } from '../../common/authority/super-admin';
 import { canReviewEvidenceContext } from '../../media/evidence-access.policy';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { DuplicateService, isMinorProtectedOnCreate, LinkService, minorFromBirthFacts, nptDayWindow } from '../genealogy';
 import { applyAddition, finalizeApproval, type AdditionChanges, type ChangeRequestRecord } from '../change-requests';
-import { assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson } from '../claims';
+import {
+  assertAccountCanJoin, assertNoOpenClaim, assertPersonAvailable, identityTransaction, joinAccountToPerson, lockAccountAndPerson,
+  undoApprovedJoin, type ApprovedJoin, type JoiningAccount, type JoiningPerson,
+} from '../claims';
 import { readPersonalProfile, selfReportedAdBirthDate } from '../profile';
 
 /**
  * START-RIGHT: what a person who is not yet in the tree is waiting for, and the one thing they can ask when
  * they cannot find themself: "please add me". That is a change request of type ADD_ME, so an admin meets it
  * in the same queue as every other change. Only an admin who is not close family can carry it out.
+ *
+ * LAST-GAPS: two answers only the main admin can give. The rules are written out in docs/architecture/JOINING_RULES.md.
+ *  - addFirst: the tree is empty, so there is no relative to choose. The newcomer becomes its first person.
+ *  - moveJoin: the newcomer's record is joined to another account of theirs (a new phone number or e-mail).
+ *    The old join is undone and the new one approved, together or not at all.
  */
 
 export const ASKS_PER_DAY = 5;
@@ -45,15 +54,18 @@ export interface WaitingToJoinItem {
   /** The relative or record the request names; only one the newcomer already sees, and never after a refusal. */
   name?: Names;
   /** What was typed for ADD_ME, so it can be changed. */
-  asked?: { relativePersonId?: string; fatherName?: string; motherName?: string };
+  asked?: { relativePersonId?: string; fatherName?: string; motherName?: string; usedBefore?: boolean };
 }
 
 type Asked = AdditionChanges & {
   fatherName?: string; motherName?: string; relativePersonId?: string; invitedPersonId?: string;
-  linkRequestId?: string; invitationId?: string; relativeRelation?: string;
+  linkRequestId?: string; invitationId?: string; relativeRelation?: string; usedBefore?: boolean;
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
+const conflict = (errorCode: string, message: string, more: Record<string, unknown> = {}) => new ConflictException({ errorCode, message, ...more });
+/** Starts the note on an undone join that went to the person's new account; `waiting` reads it for the old one. */
+const MOVED_NOTE = 'Moved to a new account';
 const alreadyWaiting = () => new ConflictException({
   errorCode: 'ALREADY_WAITING', message: 'You already have a request waiting. Take it back to ask another way.',
 });
@@ -86,8 +98,9 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
   /** "Please add me", or a change to the one already waiting. Says nothing about who else is in the tree. */
   async ask(userId: string, body: unknown): Promise<{ id: string }> {
-    allowedFields(body, ['relativePersonId', 'fatherName', 'motherName']);
-    const input = body as { relativePersonId?: unknown; fatherName?: unknown; motherName?: unknown };
+    allowedFields(body, ['relativePersonId', 'fatherName', 'motherName', 'usedBefore']);
+    const input = body as { relativePersonId?: unknown; fatherName?: unknown; motherName?: unknown; usedBefore?: unknown };
+    if (input.usedBefore !== undefined && typeof input.usedBefore !== 'boolean') throw new BadRequestException('Say whether you used the app before');
     const relativePersonId = input.relativePersonId === undefined ? undefined : uuid(input.relativePersonId, 'Relative');
     const parent = (value: unknown, label: string) =>
       value === undefined || value === '' ? undefined : textField(value, label, 100);
@@ -122,6 +135,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         ...(relativePersonId ? { relativePersonId } : {}),
         ...(fatherName ? { fatherName } : {}),
         ...(motherName ? { motherName } : {}),
+        ...(input.usedBefore ? { usedBefore: true } : {}),
       };
       if (open) {
         // What an escalation filled in from the relative's request stays with it.
@@ -149,12 +163,17 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Everything this account is waiting for, or was just told no about. Empty once in the tree. */
-  async waiting(userId: string): Promise<{ items: WaitingToJoinItem[] }> {
+  async waiting(userId: string): Promise<{ items: WaitingToJoinItem[]; movedAt?: string }> {
     return this.db.transaction(async (tx) => {
       const user = (await tx.query('SELECT person_id FROM user_accounts WHERE id = $1', [userId])).rows[0];
       if (!user || user.person_id) return { items: [] };
       const items: WaitingToJoinItem[] = [];
       const recent = `NOW() - INTERVAL '${SHOW_CLOSED_DAYS} days'`;
+      // Their place went to another account. Whoever still holds this one is told, so a wrong move is noticed.
+      const moved = (await tx.query<{ created_at: Date }>(
+        `SELECT t.created_at FROM workflow_state_transitions t JOIN profile_claims c ON c.id = t.entity_id
+          WHERE t.entity_type = 'PROFILE_CLAIM' AND t.to_state = 'SUPERSEDED' AND t.reason_notes LIKE $2 AND t.created_at > ${recent}
+            AND c.claimant_user_id = $1 ORDER BY t.created_at DESC LIMIT 1`, [userId, `${MOVED_NOTE}%`])).rows[0];
 
       const asks = (await tx.query<{ id: string; status: string; created_at: Date; proposed_changes: Asked }>(
         `SELECT id, status, created_at, proposed_changes FROM genealogy_change_requests
@@ -168,7 +187,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
           id: row.id, kind: 'ADD_ME', state: waiting ? 'WAITING' : 'REFUSED', since: iso(row.created_at), who: 'ADMIN',
           ...(waiting ? {
             ...(asked.relativePersonId ? { name: await this.seenName(tx, userId, asked.relativePersonId) } : {}),
-            asked: { relativePersonId: asked.relativePersonId, fatherName: asked.fatherName, motherName: asked.motherName },
+            asked: { relativePersonId: asked.relativePersonId, fatherName: asked.fatherName, motherName: asked.motherName, usedBefore: asked.usedBefore },
           } : {}),
         });
       }
@@ -218,7 +237,10 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
       // What still waits comes first; an old refusal is only news while nothing newer is waiting.
       const live = items.filter((item) => item.state === 'WAITING' || item.state === 'MORE_NEEDED');
-      return { items: live.length ? live : items.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 1) };
+      return {
+        items: live.length ? live : items.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 1),
+        ...(moved ? { movedAt: iso(moved.created_at) } : {}),
+      };
     });
   }
 
@@ -321,10 +343,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
 
     return identityTransaction(this.db, async (tx) => {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
-      const gcr = (await tx.query<ChangeRequestRecord>(
-        "SELECT * FROM genealogy_change_requests WHERE id = $1 AND request_type = 'ADD_ME' FOR UPDATE", [id])).rows[0];
-      if (!gcr) throw new NotFoundException('Request not found');
-      if (gcr.requester_user_id === actor.id) throw new ForbiddenException('You cannot answer your own request');
+      const gcr = await this.lockAsk(tx, id, actor.id);
       const asked = gcr.proposed_changes as Asked;
       const subjectId = (connectId ?? relativeId)!;
       const subject = (await tx.query('SELECT * FROM persons WHERE id = $1 AND is_archived = FALSE FOR UPDATE', [subjectId])).rows[0];
@@ -338,6 +357,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
         if (joined?.person_id) return { status: 'ADDED' as const, personId: joined.person_id };
       }
       if (gcr.status !== 'PENDING') throw new ConflictException('This request is already closed');
+      if (connectId && subject.claimed_user_id) throw await this.recordHasAccount(tx, subject.claimed_user_id, reviewer.roles);
 
       let personId = connectId;
       const user = (await tx.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [gcr.requester_user_id])).rows[0];
@@ -345,8 +365,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       assertAccountCanJoin(user);
 
       if (!personId) {
-        const minor = minorFromBirthFacts(user.unlinked_profile,
-          selfReportedAdBirthDate({ calendar: asked.birthDateBs ? 'BS' : 'AD', value: asked.birthDateBs ?? asked.birthDateAd }), null) !== false;
+        const minor = this.mayBeMinor(user, asked);
         if (minor && relation !== 'CHILD') throw new ConflictException('Someone who may be under 18 can only be added as a child');
         const changes: AdditionChanges = {
           primaryNameNepali: asked.primaryNameNepali, primaryNameEnglish: asked.primaryNameEnglish,
@@ -366,23 +385,187 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       const { person } = await lockAccountAndPerson(tx, user.id, personId);
       assertPersonAvailable(person);
       await assertNoOpenClaim(tx, person.id, user.id);
-      await joinAccountToPerson(tx, this.users, user.id, person, actor.id);
-      // The record of the join, so a wrong one can be disputed and undone like any other.
-      await tx.query(
-        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_by, reviewed_at)
-         VALUES ($1, $2, 'APPROVED', 'verifier', 'Asked to be added', TRUE, $3, NOW())`, [person.id, user.id, actor.id]);
-      await tx.query(
-        `UPDATE link_requests SET status = 'withdrawn', decided_by = $2, decided_at = NOW(), updated_at = NOW()
-          WHERE child_account_id = $1 AND status IN ('proposed', 'half_accepted', 'needs_review')`, [user.id, actor.id]);
-      await tx.query(
-        `UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $2, decided_at = CURRENT_TIMESTAMP
-          WHERE opened_by = $1 AND status = 'WAITING'`, [user.id, actor.id]);
-      await finalizeApproval(tx, this.audit, {
-        gcr, requestType: 'ADD_ME', reviewerId: actor.id, actorId: actor.id,
-        actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN), reviewNotes: null,
-        transitionNote: 'Added to the family tree', action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
-      });
+      await this.joinAndClose(tx, actor, gcr, user.id, person, 'Asked to be added', 'Added to the family tree');
       return { status: 'ADDED' as const, personId: person.id };
+    });
+  }
+
+  /** Whether the tree has nobody in it yet, so the main admin is offered the first-person step. */
+  async treeIsEmpty(actor: AuthenticatedUser): Promise<{ empty: boolean }> {
+    return this.db.transaction(async (tx) => {
+      await requireCurrentSuperAdmin(tx, actor.id);
+      return { empty: await this.nobodyInTree(tx) };
+    });
+  }
+
+  /** The first person of an empty tree, written from what they typed themself and joined to their account. */
+  async addFirst(actor: AuthenticatedUser, requestId: string, body: unknown): Promise<{ status: 'ADDED'; personId: string }> {
+    const id = uuid(requestId, 'Request');
+    allowedFields(body, ['branchId']);
+    const branchId = uuid((body as { branchId?: unknown }).branchId, 'Branch');
+
+    return identityTransaction(this.db, async (tx) => {
+      // Everything that writes a person takes this lock, so two first persons cannot both find the tree empty.
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      await requireCurrentSuperAdmin(tx, actor.id);
+      const gcr = await this.lockAsk(tx, id, actor.id);
+      const user = (await tx.query('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [gcr.requester_user_id])).rows[0];
+      if (gcr.status === 'APPROVED' && user?.person_id) return { status: 'ADDED' as const, personId: user.person_id };
+      if (gcr.status !== 'PENDING') throw new ConflictException('This request is already closed');
+      if (!(await this.nobodyInTree(tx))) {
+        throw conflict('TREE_NOT_EMPTY', 'The family tree already has people in it. Choose a relative instead.');
+      }
+      await this.assertUsableAccount(tx, user);
+      const asked = gcr.proposed_changes as Asked;
+      if (this.mayBeMinor(user, asked)) throw new ConflictException('Someone who may be under 18 cannot be the first person. Add a parent first.');
+      if (!(await tx.query('SELECT 1 FROM branches WHERE id = $1 FOR SHARE', [branchId])).rowCount) throw new NotFoundException('Branch not found');
+
+      const personId = (await tx.query<{ id: string }>(
+        `INSERT INTO persons (gender, living_status, branch_id, birth_date_bs, birth_year_bs, birth_date_ad, created_via, birth_source, is_minor_protected)
+         VALUES ('UNKNOWN', 'LIVING', $1, $2, $3, $4, 'admin_direct', 'self_reported', FALSE) RETURNING id`,
+        [branchId, asked.birthDateBs ?? null, asked.birthDateBs ? Number(asked.birthDateBs.slice(0, 4)) : null, asked.birthDateAd ?? null])).rows[0].id;
+      for (const [language, full] of [['ne', asked.primaryNameNepali], ['en', asked.primaryNameEnglish]] as const) {
+        if (!full) continue;
+        const parts = full.trim().split(/\s+/);
+        await tx.query(
+          `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary) VALUES ($1, $2, $3, $4, $5, TRUE)`,
+          [personId, language, parts[0], parts.slice(1).join(' '), full]);
+      }
+      const { person } = await lockAccountAndPerson(tx, user.id, personId);
+      assertPersonAvailable(person);
+      await assertNoOpenClaim(tx, person.id, user.id);
+      await this.joinAndClose(tx, actor, gcr, user.id, person, 'First person of the family tree', 'Added as the first person of the family tree');
+      return { status: 'ADDED' as const, personId: person.id };
+    });
+  }
+
+  /**
+   * The newcomer already has a record, joined to an account they can no longer use or have left. Makes both sets
+   * of checks, undoing a join and approving one, then does the two in one transaction.
+   */
+  async moveJoin(actor: AuthenticatedUser, requestId: string, body: unknown): Promise<{ status: 'MOVED'; personId: string }> {
+    const id = uuid(requestId, 'Request');
+    allowedFields(body, ['personId', 'reason']);
+    const input = body as { personId?: unknown; reason?: unknown };
+    const personId = uuid(input.personId, 'Person').toLowerCase();
+    const reason = textField(input.reason, 'Reason', 1000);
+    if (reason.length < 5) throw new BadRequestException('Write how you know it is the same person');
+
+    return identityTransaction(this.db, async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      await requireCurrentSuperAdmin(tx, actor.id);
+      const gcr = await this.lockAsk(tx, id, actor.id);
+      const newId = gcr.requester_user_id;
+      const seen = (await tx.query<{ claimed_user_id: string | null; joined: string | null }>(
+        `SELECT claimed_user_id, (SELECT person_id FROM user_accounts WHERE id = $2) AS joined FROM persons WHERE id = $1`, [personId, newId])).rows[0];
+      if (!seen) throw new NotFoundException('Person not found');
+      if (gcr.status === 'APPROVED' && seen.claimed_user_id === newId && seen.joined === personId) return { status: 'MOVED' as const, personId };
+      if (gcr.status !== 'PENDING') throw new ConflictException('This request is already closed');
+      const oldId = seen.claimed_user_id;
+      if (!oldId) throw conflict('RECORD_HAS_NO_ACCOUNT', 'No account uses this record. Press "This record is them" instead.');
+      if (oldId === actor.id) throw new ForbiddenException('Another main admin must move your own place');
+
+      // The order of a dispute decision: the claim first, then accounts and person, each in id order.
+      let claim = (await tx.query<ApprovedJoin>(
+        `SELECT * FROM profile_claims WHERE target_person_id = $1 AND claimant_user_id = $2 AND status = 'APPROVED'
+          ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE`, [personId, oldId])).rows[0];
+      const locks = [[oldId, 'user_accounts'], [newId, 'user_accounts'], [personId, 'persons']].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      const accounts = new Map<string, JoiningAccount>();
+      let record: JoiningPerson | undefined;
+      for (const [key, table] of locks) {
+        if (table === 'persons') record = (await tx.query<JoiningPerson>('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [key])).rows[0];
+        else accounts.set(key, (await tx.query<JoiningAccount>('SELECT * FROM user_accounts WHERE id = $1 FOR UPDATE', [key])).rows[0]);
+      }
+      const old = accounts.get(oldId), user = accounts.get(newId);
+      if (record?.claimed_user_id !== oldId || old?.person_id !== personId) throw conflict('JOIN_CHANGED', 'This record has just changed. Press Refresh and look again.');
+
+      // Undoing: not the admin's own join or close family's, nor one they confirmed as a relative; no open dispute.
+      const reviewer = await this.reviewer(tx, actor.id);
+      const context = { kind: 'CLAIM' as const, target_person_id: personId, branch_id: record.branch_id };
+      const invitedByActor = claim && (await tx.query('SELECT 1 FROM relative_invitations WHERE claim_id = $1 AND inviter_user_id = $2', [claim.id, actor.id])).rowCount;
+      if (invitedByActor || !(await canReviewEvidenceContext(tx, { ...context, requester_user_id: oldId }, reviewer))
+        || !(await canReviewEvidenceContext(tx, { ...context, requester_user_id: newId }, reviewer))) {
+        throw new ForbiddenException('Another main admin, who is not close family, must answer');
+      }
+      await assertNoOpenClaim(tx, personId, newId);
+      if ((await tx.query("SELECT 1 FROM user_roles WHERE user_id = $1 AND role NOT IN ('VERIFIED_MEMBER', 'REGISTERED_USER', 'GUEST') LIMIT 1", [oldId])).rowCount) {
+        throw conflict('OLD_ACCOUNT_HAS_ROLE', 'The old account helps to run the app. Take away its admin role under Members first.');
+      }
+      await this.assertUsableAccount(tx, user);
+
+      // A join made before claims were kept for every route gets its line now, so the history shows both accounts.
+      const since = claim?.created_at ?? old.created_at;
+      claim ??= (await tx.query<ApprovedJoin>(
+        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth)
+         VALUES ($1, $2, 'APPROVED', 'invitation', 'Joined earlier; written down when the place was moved', TRUE) RETURNING *`, [personId, oldId])).rows[0];
+      await undoApprovedJoin(tx, claim, actor.id, `${MOVED_NOTE}: ${reason}`, { samePerson: true, since });
+      // Nobody stands behind the old account any more, whoever gave it access.
+      await tx.query("DELETE FROM user_roles WHERE user_id = $1 AND role = 'VERIFIED_MEMBER'", [oldId]);
+      await this.audit.recordAuditIntent({
+        action: 'JOIN_UNDONE_FOR_NEW_ACCOUNT', entityType: 'PROFILE_CLAIM', entityId: claim.id, actorId: actor.id, actorRole: Role.SUPER_ADMIN,
+        oldValue: { status: 'APPROVED', accountId: oldId, personId }, newValue: { status: 'SUPERSEDED', newAccountId: newId, requestId: id, reason },
+      }, tx);
+
+      const free = (await tx.query('SELECT * FROM persons WHERE id = $1', [personId])).rows[0];
+      assertPersonAvailable(free);
+      await this.joinAndClose(tx, actor, gcr, newId, free, 'Same person, new account', `${MOVED_NOTE}: ${reason}`);
+      return { status: 'MOVED' as const, personId };
+    });
+  }
+
+  private async lockAsk(tx: PoolClient, id: string, actorId: string): Promise<ChangeRequestRecord> {
+    const gcr = (await tx.query<ChangeRequestRecord>(
+      "SELECT * FROM genealogy_change_requests WHERE id = $1 AND request_type = 'ADD_ME' FOR UPDATE", [id])).rows[0];
+    if (!gcr) throw new NotFoundException('Request not found');
+    if (gcr.requester_user_id === actorId) throw new ForbiddenException('You cannot answer your own request');
+    return gcr;
+  }
+
+  private async nobodyInTree(tx: PoolClient): Promise<boolean> {
+    return !(await tx.query('SELECT 1 FROM persons WHERE is_archived = FALSE LIMIT 1')).rowCount;
+  }
+
+  private async assertUsableAccount(tx: PoolClient, user: JoiningAccount | undefined): Promise<void> {
+    const verified = user?.is_phone_verified || (user && (await tx.query(
+      'SELECT 1 FROM account_email_identities WHERE user_id = $1 AND verified_at IS NOT NULL', [user.id])).rowCount);
+    if (!user?.is_active || user.is_suspended || user.deleted_at || !verified) throw new ConflictException('Their account is not active');
+    assertAccountCanJoin(user);
+  }
+
+  private mayBeMinor(user: { unlinked_profile: unknown }, asked: Asked): boolean {
+    return minorFromBirthFacts(user.unlinked_profile,
+      selfReportedAdBirthDate({ calendar: asked.birthDateBs ? 'BS' : 'AD', value: asked.birthDateBs ?? asked.birthDateAd }), null) !== false;
+  }
+
+  /** Tells the admin what to do. Only the main admin, who can move the place, learns when the other account was used. */
+  private async recordHasAccount(tx: PoolClient, accountId: string, roles: Role[]): Promise<ConflictException> {
+    if (!roles.includes(Role.SUPER_ADMIN)) {
+      return conflict('RECORD_HAS_ACCOUNT', 'Another account already uses this record. If it is the same person with a new number or e-mail, ask the main admin.');
+    }
+    const last = (await tx.query<{ at: Date | null }>('SELECT max(created_at) AS at FROM user_sessions WHERE user_id = $1', [accountId])).rows[0].at;
+    return conflict('RECORD_HAS_ACCOUNT', 'Another account already uses this record.', { canMove: true, lastSignInAt: last ? iso(last) : null });
+  }
+
+  /** Joins the account, keeps the record of it, and closes what the newcomer was waiting for. Every check is made before. */
+  private async joinAndClose(
+    tx: PoolClient, actor: AuthenticatedUser, gcr: ChangeRequestRecord, userId: string,
+    person: { id: string; branch_id: string | null }, description: string, transitionNote: string,
+  ): Promise<void> {
+    await joinAccountToPerson(tx, this.users, userId, person, actor.id);
+    // The record of the join, so a wrong one can be disputed and undone like any other.
+    await tx.query(
+      `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_by, reviewed_at)
+       VALUES ($1, $2, 'APPROVED', 'verifier', $4, TRUE, $3, NOW())`, [person.id, userId, actor.id, description]);
+    await tx.query(
+      `UPDATE link_requests SET status = 'withdrawn', decided_by = $2, decided_at = NOW(), updated_at = NOW()
+        WHERE child_account_id = $1 AND status IN ('proposed', 'half_accepted', 'needs_review')`, [userId, actor.id]);
+    await tx.query(
+      `UPDATE relative_invitations SET status = 'WITHDRAWN', decided_by = $2, decided_at = CURRENT_TIMESTAMP
+        WHERE opened_by = $1 AND status = 'WAITING'`, [userId, actor.id]);
+    await finalizeApproval(tx, this.audit, {
+      gcr, requestType: 'ADD_ME', reviewerId: actor.id, actorId: actor.id,
+      actorRole: highestRole(actor.roles, Role.BRANCH_ADMIN), reviewNotes: null,
+      transitionNote, action: 'CHANGE_REQUEST_APPROVED_AND_MERGED',
     });
   }
 

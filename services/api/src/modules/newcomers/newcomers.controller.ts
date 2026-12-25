@@ -30,4 +30,27 @@ export class NewcomersController {
   add(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
     return this.newcomers.add(user, id, body);
   }
+
+  @Get('empty-tree')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(Role.SUPER_ADMIN)
+  emptyTree(@CurrentUser() user: AuthenticatedUser) {
+    return this.newcomers.treeIsEmpty(user);
+  }
+
+  @Post(':id/add-first')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(Role.SUPER_ADMIN)
+  addFirst(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.newcomers.addFirst(user, id, body);
+  }
+
+  @Post(':id/move-join')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(Role.SUPER_ADMIN)
+  moveJoin(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.newcomers.moveJoin(user, id, body);
+  }
 }

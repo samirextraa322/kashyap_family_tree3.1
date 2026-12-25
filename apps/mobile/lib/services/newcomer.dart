@@ -12,7 +12,8 @@ class WaitingItem {
       this.names = const {},
       this.relativePersonId,
       this.fatherName,
-      this.motherName});
+      this.motherName,
+      this.usedBefore = false});
 
   /// ADD_ME, LINK, CLAIM or INVITE.
   final String kind;
@@ -29,6 +30,9 @@ class WaitingItem {
   final bool adminToo;
   final Map<String, String> names;
   final String? relativePersonId, fatherName, motherName;
+
+  /// They said they used the app before, with another number or e-mail.
+  final bool usedBefore;
 
   bool get open => state == 'WAITING' || state == 'MORE_NEEDED';
 
@@ -57,28 +61,39 @@ class WaitingItem {
         },
         relativePersonId: asked['relativePersonId'] as String?,
         fatherName: asked['fatherName'] as String?,
-        motherName: asked['motherName'] as String?);
+        motherName: asked['motherName'] as String?,
+        usedBefore: asked['usedBefore'] == true);
   }
 }
 
 extension NewcomerApi on GenealogyApiService {
-  Future<List<WaitingItem>> waitingToJoin() async {
+  Future<List<WaitingItem>> waitingToJoin() async =>
+      (await joinState()).items;
+
+  /// What waits, and when an admin moved this account's place in the tree to
+  /// another account, if that happened lately.
+  Future<({List<WaitingItem> items, DateTime? movedAt})> joinState() async {
     final answer = await requestJson('/newcomers/waiting');
     final rows = answer is Map ? answer['items'] : null;
     if (rows is! List) throw const FormatException('Unavailable');
-    return rows.map(WaitingItem.parse).nonNulls.toList();
+    return (
+      items: rows.map(WaitingItem.parse).nonNulls.toList(),
+      movedAt: DateTime.tryParse('${answer['movedAt']}')
+    );
   }
 
   Future<void> askToBeAdded(
           {String? relativePersonId,
           String? fatherName,
-          String? motherName}) =>
+          String? motherName,
+          bool usedBefore = false}) =>
       requestJson('/newcomers/ask', method: 'POST', data: {
         if (relativePersonId != null) 'relativePersonId': relativePersonId,
         if (fatherName != null && fatherName.isNotEmpty)
           'fatherName': fatherName,
         if (motherName != null && motherName.isNotEmpty)
           'motherName': motherName,
+        if (usedBefore) 'usedBefore': true,
       });
 
   Future<void> takeBack(WaitingItem item) {

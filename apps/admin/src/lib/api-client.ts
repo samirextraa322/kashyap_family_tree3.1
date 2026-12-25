@@ -45,6 +45,8 @@ export class ApiError extends Error {
     public code: string | undefined,
     message: string,
     public blockers?: Record<string, number>,
+    /** The whole refusal, for a page that offers the next step. */
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -62,7 +64,7 @@ export class ApiClient {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new ApiError(response.status, data.errorCode, data.message || 'That did not work. Try again.');
+    if (!response.ok) throw new ApiError(response.status, data.errorCode, data.message || 'That did not work. Try again.', undefined, data);
     return data as T;
   }
 
