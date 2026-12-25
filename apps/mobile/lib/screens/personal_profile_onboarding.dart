@@ -42,6 +42,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   bool _canFindFamily = false;
   // Only set by a save in this run, so the family step is offered once.
   bool _showFamilyStep = false;
+  bool _findMyself = false;
   String? _error;
   /// The link last put on screen, so closing it does not open it again.
   int _offeredLink = 0;
@@ -167,6 +168,14 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
       return FamilyStep(
           api: widget.api,
           canAddChild: !_canFindFamily,
+          onFind: () {
+            if (_current) {
+              setState(() {
+                _findMyself = true;
+                _showFamilyStep = false;
+              });
+            }
+          },
           onDone: () {
             if (_current) setState(() => _showFamilyStep = false);
           });
@@ -174,7 +183,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     if (_ready) {
       return KeyedSubtree(
           key: ValueKey(_homeEpoch),
-          child: widget.content(false, _canFindFamily));
+          child: widget.content(_findMyself, _canFindFamily));
     }
     if (_profile != null && _error == null) {
       return PersonalProfileOnboarding(

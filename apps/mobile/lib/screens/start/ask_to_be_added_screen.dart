@@ -15,7 +15,18 @@ import '../link_request_create_screen.dart';
 /// "I could not find myself": name one relative, or the parents, check your own
 /// name and birth date, and somebody who can answer gets it. Pops true once sent.
 class AskToBeAddedScreen extends StatefulWidget {
-  const AskToBeAddedScreen({super.key, required this.api, this.waiting});
+  const AskToBeAddedScreen(
+      {super.key,
+      required this.api,
+      this.waiting,
+      this.relativeName = '',
+      this.isParent = false});
+
+  /// A name already searched for, so it is not typed twice.
+  final String relativeName;
+
+  /// It was looked for as a parent: the reader may say which one.
+  final bool isParent;
 
   final GenealogyApiService api;
 
@@ -76,6 +87,10 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
     }
     _relativeName ??= widget.waiting?.names.values.firstOrNull;
     _keepDraft = true;
+    if (widget.relativeName.isNotEmpty && _relativeId == null) {
+      _query.text = widget.relativeName;
+      _typed(widget.relativeName);
+    }
     _father.addListener(_store);
     _mother.addListener(_store);
     await _loadProfile();
@@ -376,6 +391,24 @@ class _AskToBeAddedScreenState extends State<AskToBeAddedScreen> {
                           en: 'Not found. Write your father’s and mother’s names below.'))),
               ],
               heading(copy(ne: 'बुबा र आमा', en: 'Father and mother')),
+              if (widget.isParent && widget.relativeName.isNotEmpty) ...[
+                Text(
+                    copy(
+                        ne: '“${widget.relativeName}” तपाईंको बुबा कि आमा?',
+                        en: 'Is “${widget.relativeName}” your father or your mother?'),
+                    style: theme.textTheme.bodyLarge),
+                Wrap(spacing: 8, children: [
+                  ActionChip(
+                      key: const Key('ask-carried-father'),
+                      label: Text(copy(ne: 'बुबा', en: 'Father')),
+                      onPressed: () => _father.text = widget.relativeName),
+                  ActionChip(
+                      key: const Key('ask-carried-mother'),
+                      label: Text(copy(ne: 'आमा', en: 'Mother')),
+                      onPressed: () => _mother.text = widget.relativeName),
+                ]),
+                const SizedBox(height: 8),
+              ],
               TextField(
                   key: const Key('ask-father'),
                   controller: _father,
