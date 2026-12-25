@@ -124,6 +124,8 @@ const CALENDAR_NOTICE_ACTIONS = new Set([
   'CALENDAR_EVENT_REMINDER_DUE',
   'CALENDAR_EVENT_RSVP_CHANGED',
   'CALENDAR_EVENT_DAY_REMINDER',
+  'CALENDAR_EVENT_RSVP_REMINDER',
+  'CALENDAR_EVENT_PHOTOS_ADDED',
 ]);
 
 @Injectable()
@@ -152,7 +154,7 @@ export class NotificationInboxService {
       category: 'CHAT', destination: destinations.CHAT,
       message: chatNoticeMessage(newValue),
     };
-    if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER'].includes(action)) return {
+    if (['CALENDAR_EVENT_CREATED','CALENDAR_EVENT_UPDATED','CALENDAR_EVENT_CANCELLED','CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_RSVP_CHANGED','CALENDAR_EVENT_DAY_REMINDER','CALENDAR_EVENT_RSVP_REMINDER','CALENDAR_EVENT_PHOTOS_ADDED'].includes(action)) return {
       category: 'EVENT', destination: destinations.EVENT,
       message: action === 'CALENDAR_EVENT_CANCELLED' ? 'कार्यक्रम रद्द भएको छ। (An event was cancelled)'
         : action === 'CALENDAR_EVENT_DAY_REMINDER' && newValue?.reminderKind === 'EVENING_BEFORE'
@@ -160,6 +162,8 @@ export class NotificationInboxService {
         : ['CALENDAR_EVENT_REMINDER_DUE','CALENDAR_EVENT_DAY_REMINDER'].includes(action) ? 'कार्यक्रमको सम्झना उपलब्ध छ। (An event reminder is available)'
         : action === 'CALENDAR_EVENT_RSVP_CHANGED' ? 'कार्यक्रमको उपस्थितिसम्बन्धी जवाफ अपडेट भएको छ। (An event attendance response was updated)'
         : action === 'CALENDAR_EVENT_CREATED' ? 'नयाँ पारिवारिक कार्यक्रम थपिएको छ। (A new family event was added)'
+        : action === 'CALENDAR_EVENT_RSVP_REMINDER' ? 'कार्यक्रमको जवाफ दिनुहोस्। (Please reply to a family event)'
+        : action === 'CALENDAR_EVENT_PHOTOS_ADDED' ? 'कार्यक्रममा नयाँ फोटो थपिए। (New event photos were added)'
         : 'कार्यक्रम अपडेट उपलब्ध छ। (An event update is available)',
     };
     if (action.startsWith('CLAIM_') || claimDisputeNotice(action)) return {

@@ -47,6 +47,9 @@ export function eventManageability(e = 'e', u = 'u'): string {
 export function calendarNoticeEligibility(nr = 'nr', o = 'o', e = 'e', u = 'u'): string {
   return `${nr}.event_version=${e}.version AND ${eventVisibility(e,u)}
     AND (${o}.action<>'CALENDAR_EVENT_RSVP_CHANGED' OR ${u}.id=${e}.host_user_id)
+    AND (${o}.action<>'CALENDAR_EVENT_RSVP_REMINDER' OR NOT EXISTS(SELECT 1 FROM event_invitations answered
+      WHERE answered.event_id=${e}.id AND answered.revoked_at IS NULL AND answered.rsvp_status<>'INVITED'
+        AND (answered.invited_user_id=${u}.id OR answered.invited_person_id=${u}.person_id)))
     AND (${u}.id=${e}.host_user_id OR EXISTS(SELECT 1 FROM event_invitations ci
       WHERE ci.event_id=${e}.id AND ci.revoked_at IS NULL
         AND (ci.invited_user_id=${u}.id OR ci.invited_person_id=${u}.person_id)))

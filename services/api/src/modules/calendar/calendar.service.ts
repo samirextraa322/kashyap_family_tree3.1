@@ -11,7 +11,7 @@ import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { AnalyticsAudiencePreset, AnalyticsEventName, AnalyticsRecipientBucket, AnalyticsRsvpFirstOrChange, AnalyticsRsvpVia, CreateCalendarEventDto, ResolveCalendarCreationDto, CalendarCreationResolutionDto, CalendarEventDetailDto, CalendarEventRosterDto, CalendarEventRsvpDto, EventAudienceScope, ErrorCode, LivingStatus, PrivacyVisibility, Role, EventType } from '@kashyap/contracts';
 import { AnalyticsService, recipientBucket } from '../analytics';
-import { FamilyCirclesService, PrivacyEngineService } from '../genealogy';
+import { FamilyCirclesService, PersonPhotoService, PrivacyEngineService } from '../genealogy';
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
@@ -47,7 +47,7 @@ import { eventChanges, namesByPerson } from './calendar-event-view';
 @Injectable()
 export class CalendarService {
   private readonly privacy = new PrivacyEngineService();
-  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly circles?:FamilyCirclesService){}
+  constructor(private readonly db:DatabaseService,private readonly delivery:CalendarDeliveryService,private readonly audiences:CalendarAudienceService,private readonly settings:ApplicationSettingsService,@Optional() private readonly analytics?:AnalyticsService,@Optional() private readonly circles?:FamilyCirclesService,@Optional() private readonly photos?:PersonPhotoService){}
   private validateBsYear(year?:number|null){
     if(year!==undefined&&year!==null&&(!Number.isInteger(year)||year<2000||year>2090))
       throw new BadRequestException(`Bikram Sambat year ${year} is outside supported range (BS 2000 - BS 2090)`);
@@ -516,6 +516,20 @@ export class CalendarService {
     await client.query('UPDATE calendar_events SET audience_preview_id=$2 WHERE id=$1',[e.id,previewId]);
     e.audience_preview_id=previewId;
   }
+  /** Organizer only: asks those who have not answered to reply. */
+  async remindUnanswered(eventId:string,actor:AuthenticatedUser):Promise<{sent:number}>{
+    const id=uuid(eventId,'event');
+    return this.db.transaction(async client=>{
+      const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client))throw new NotFoundException('Calendar event not found');
+      await this.actor(actor.id,client);
+      if(e.host_user_id!==actor.id)throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the organizer may send a reminder'});
+      if(e.lifecycle_state!=='ACTIVE')throw new ConflictException({errorCode:'EVENT_CANCELLED',message:'Event is cancelled'});
+      if(e.starts_at&&nepalDay(new Date(e.starts_at))<nepalDay(new Date()))throw new ConflictException({errorCode:'EVENT_OVER',message:'Event is over'});
+      if(e.audience_stale_since)throw new ConflictException('Concurrent change; reload and preview again');
+      return {sent:await this.delivery.remindUnanswered(e,client)};
+    });
+  }
   async cancelEvent(id:string,actor:AuthenticatedUser,body:any){
     allowedFields(body,['version','reason']);
     const reason=body.reason===undefined||body.reason===null?'':textField(body.reason,'Cancellation reason',1000,0).trim();
@@ -547,6 +561,7 @@ export class CalendarService {
       if(!e||e.recurrence_rule_id||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event roster unavailable');
       await this.actor(actor.id,client);
       interface RosterQueryRow extends CalendarRosterRow {
+        nameVisible: boolean;
         p_id: string | null;
         p_branch_id: string | null;
         p_living_status: LivingStatus | null;
@@ -568,7 +583,6 @@ export class CalendarService {
         pp_profile_visibility: PrivacyVisibility | null;
         pp_claimed_user_id: string | null;
         proxyByPersonId: string | null;
-        nameVisible: boolean;
         proxyRuleAllowed: boolean;
         notDeceased: boolean;
       }
@@ -577,32 +591,12 @@ export class CalendarService {
            i.id AS "invitationId",
            COALESCE(i.invited_person_id,iu.person_id) AS "personId",
            au.id AS "userId",
-           (p.id IS NOT NULL
-             AND p.is_archived=FALSE
-             AND p.is_minor_protected=FALSE
-             AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR au.id=$2)) AS "nameVisible",
-           CASE
-             WHEN p.id IS NOT NULL
-               AND p.is_archived=FALSE
-               AND p.is_minor_protected=FALSE
-               AND (p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR au.id=$2)
-             THEN COALESCE(NULLIF(BTRIM(pn.full_name),''),'Member')
-             ELSE 'Member'
-           END AS "displayName",
+           COALESCE(NULLIF(BTRIM(pn.full_name),''),'Member') AS "displayName",
            i.rsvp_status AS "response",
            (au.id IS NOT NULL) AS "hasApp",
            i.proxy_by AS "proxyBy",
            pu.person_id AS "proxyByPersonId",
-           CASE
-             WHEN i.proxy_by IS NOT NULL
-               AND pp.id IS NOT NULL
-               AND pp.is_archived=FALSE
-               AND pp.is_minor_protected=FALSE
-               AND (pp.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY') OR pu.id=$2)
-             THEN COALESCE(NULLIF(BTRIM(ppn.full_name),''),'Member')
-             WHEN i.proxy_by IS NOT NULL THEN 'Member'
-             ELSE NULL
-           END AS "proxyByName",
+           CASE WHEN i.proxy_by IS NOT NULL THEN COALESCE(NULLIF(BTRIM(ppn.full_name),''),'Member') END AS "proxyByName",
            i.responded_at AS "respondedAt",
            p.id AS "p_id",
            p.branch_id AS "p_branch_id",
@@ -668,8 +662,28 @@ export class CalendarService {
          WHERE e.id=$1`,
         [eventId,actor.id],
       )).rows;
+      // When the start time last moved: an answer from before it was given for the old time.
+      const moved = (await client.query<{ at: Date | null }>(
+        `SELECT max(created_at) AS at FROM (
+           SELECT created_at, snapshot->>'starts_at' AS starts, row_number() OVER w AS n, lag(snapshot->>'starts_at') OVER w AS before
+           FROM calendar_event_revisions WHERE event_id=$1 WINDOW w AS (ORDER BY version, created_at)
+         ) r WHERE n>1 AND starts IS DISTINCT FROM before`,
+        [eventId],
+      )).rows[0]?.at;
       const needsViewer = e.lifecycle_state === 'ACTIVE' && rows.some((r) => !r.hasApp && r.p_id !== null && r.proxyRuleAllowed && r.notDeceased);
       const viewer = needsViewer ? await loadProxyViewerContext(this.db, actor.id, this.circles, client) : undefined;
+      // The person page's own decision: the organizer reads close relatives' names, and nobody else's
+      // that they could not read there. Everyone else stays "Member".
+      const ids = [...new Set(rows.flatMap((r) => [r.personId, r.proxyByPersonId]).filter((id): id is string => Boolean(id)))];
+      const account = await this.actor(actor.id, client);
+      const shown = await this.audiences.namesShownTo(
+        { userId: actor.id, personId: account.person_id ?? null, roles: actor.roles }, ids, client);
+      for (const r of rows) {
+        r.nameVisible = Boolean(r.userId === actor.id || (r.personId && shown.has(r.personId)));
+        if (!r.nameVisible) r.displayName = 'Member';
+        if (r.proxyByName && !(r.proxyBy === actor.id || (r.proxyByPersonId && shown.has(r.proxyByPersonId)))) r.proxyByName = 'Member';
+      }
+      const photos = await this.photos?.personPhotos(ids.filter((id) => shown.has(id)), actor);
       const nameIds = new Set<string>();
       for (const r of rows) {
         if (r.nameVisible && r.personId) nameIds.add(r.personId);
@@ -710,7 +724,7 @@ export class CalendarService {
           displayName: r.displayName,
           displayNameNepali: personNames?.displayNameNepali ?? null,
           displayNameEnglish: personNames?.displayNameEnglish ?? null,
-          photoVersion: null,
+          photoVersion: (r.personId && photos?.get(r.personId)) || null,
           response: r.response,
           hasApp: r.hasApp,
           proxyBy: r.proxyBy,
@@ -720,6 +734,7 @@ export class CalendarService {
           answeredByMe: Boolean(r.proxyBy && r.proxyBy === actor.id),
           canAnswerFor,
           respondedAt: r.respondedAt,
+          answeredForOldTime: Boolean(moved && r.respondedAt && r.response !== 'INVITED' && new Date(r.respondedAt) < new Date(moved)),
         };
       });
       return buildCalendarEventRoster(e.id, enrichedRows);

@@ -205,6 +205,8 @@ export interface CalendarEventRosterPersonDto {
   canAnswerFor?: boolean;
   answeredByLabel: string | null;
   respondedAt: string | null;
+  /** The time was changed after this answer was given. */
+  answeredForOldTime?: boolean;
 }
 
 export interface CalendarEventRosterGroupDto {

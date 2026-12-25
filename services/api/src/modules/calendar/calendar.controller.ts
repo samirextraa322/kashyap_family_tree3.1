@@ -84,6 +84,12 @@ export class CalendarController {
     return this.calendarService.changeGuests(id, user, body);
   }
 
+  @Post('events/:id/remind')
+  @Header('Cache-Control','private, no-store')
+  remind(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.calendarService.remindUnanswered(id, user);
+  }
+
   @Post('events/:id/cancel')
   cancel(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: any) {
     return this.calendarService.cancelEvent(id, user, body);
