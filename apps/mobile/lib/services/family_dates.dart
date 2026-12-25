@@ -85,6 +85,15 @@ class FamilyDateItem {
 
   bool get isBirthday => kind == FamilyDateKind.birthday;
 
+  /// An event with a clock time whose end, or start when no end is known, has
+  /// gone by.
+  bool hasPassed(DateTime now) {
+    if (isBirthday || isAllDay) return false;
+    final end = rawEvent?['endsAt'];
+    final at = DateTime.tryParse((end is String ? end : startsAt) ?? '');
+    return at != null && at.isBefore(now);
+  }
+
   FamilyDateItem _in(int days) => _copy(daysAway: days);
 
   FamilyDateItem answered(String response) => _copy(

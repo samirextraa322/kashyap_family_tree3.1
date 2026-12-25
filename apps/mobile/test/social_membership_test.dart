@@ -129,7 +129,7 @@ void main() {
       await capture(tester, '$screenshotName-pending');
       expect(find.text('Find my family'), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
-      await tester.tap(find.text('View review status'));
+      await tester.tap(find.text('Check my request'));
       await tester.pumpAndSettle();
       expect(find.byType(MyClaimsScreen), findsOneWidget);
 

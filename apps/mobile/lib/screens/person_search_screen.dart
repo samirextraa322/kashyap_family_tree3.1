@@ -144,6 +144,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.apiService.sessionChanges.addListener(_sessionChanged);
+    widget.apiService.chatReads.addListener(_chatRead);
     if (!_shows(_tab)) _tab = _tabs.firstOrNull?.tab ?? AppTab.home;
     if (widget.findFamilyOnOpen && _shows(AppTab.tree)) {
       _tab = AppTab.tree;
@@ -156,6 +157,13 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   List<AppTabConfig> get _tabs => widget.tabs ?? visibleAppTabs;
 
   bool _shows(AppTab tab) => _tabs.any((entry) => entry.tab == tab);
+
+  /// The server has noted messages as read, in whichever way the chat was opened.
+  void _chatRead() {
+    if (!mounted) return;
+    _loadUnread();
+    _loadUnreadNotices();
+  }
 
   void _sessionChanged() {
     if (mounted) setState(() {});
@@ -294,6 +302,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.apiService.sessionChanges.removeListener(_sessionChanged);
+    widget.apiService.chatReads.removeListener(_chatRead);
     _searchController.dispose();
     super.dispose();
   }
@@ -425,7 +434,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                         apiService: widget.apiService,
                         onEnablePush: widget.onEnablePush,
                         onDisablePush: widget.onDisablePush)));
-            if (mounted) await _loadUnreadNotices();
+            // A chat may have been read from there.
+            if (mounted) {
+              await Future.wait([_loadUnread(), _loadUnreadNotices()]);
+            }
           });
     }
     if (widget.onSignIn == null) return null;
@@ -886,7 +898,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             TextButton(
               onPressed: _openWaiting,
               child: Text(context.launchText(
-                  ne: 'मेरो अनुरोध कहाँ पुग्यो?', en: 'Check my request')),
+                  ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')),
             ),
             const SizedBox(height: 8),
           ],

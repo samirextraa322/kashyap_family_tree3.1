@@ -191,8 +191,8 @@ class SocialMembershipCard extends StatelessWidget {
                   ),
                   onPressed: () => open(MyClaimsScreen(api: api)),
                   child: Text(context.launchText(
-                    ne: 'समीक्षा स्थिति हेर्नुहोस्',
-                    en: 'View review status',
+                    ne: 'मेरो अनुरोध हेर्नुहोस्',
+                    en: 'Check my request',
                   )),
                 ),
               TextButton(

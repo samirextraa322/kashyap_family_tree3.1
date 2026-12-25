@@ -433,8 +433,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   LinkRow(
                                     icon: Icons.link,
                                     title: copy(
-                                      ne: 'परिवारको निमन्त्रणा स्वीकार गर्नुहोस्',
-                                      en: 'Accept family invitation',
+                                      ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
+                                      en: 'Use invitation code',
                                     ),
                                     onTap: () => _open(
                                         PersonInvitationScreen(
@@ -443,8 +443,8 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                                   LinkRow(
                                     icon: Icons.assignment_ind_outlined,
                                     title: copy(
-                                      ne: 'जोडिने अनुरोधको स्थिति',
-                                      en: 'Check family link requests',
+                                      ne: 'मेरो अनुरोध हेर्नुहोस्',
+                                      en: 'Check my request',
                                     ),
                                     onTap: () =>
                                         _open(MyClaimsScreen(api: widget.api)),

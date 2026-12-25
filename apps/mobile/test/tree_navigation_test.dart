@@ -219,7 +219,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last.id, 'son');
     // Every word is now counted from the son, so the page says so.
-    expect(find.textContaining('Seen from son'), findsOneWidget);
+    expect(find.textContaining('counted from son'), findsOneWidget);
     expect(find.text('You'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('tree-back-to-me')));
     await tester.pumpAndSettle();
@@ -240,7 +240,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Your family'), findsNothing);
-    expect(find.textContaining('Seen from'), findsNothing);
+    expect(find.textContaining('counted from'), findsNothing);
+    // The buttons lie under the drawing, never on a name.
+    expect(tester.getTopLeft(find.byKey(const ValueKey('tree-find-me'))).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey('tree-double-tap'))).dy));
     // Nothing runs off the right edge.
     expect(tester.getBottomRight(find.byKey(const ValueKey('tree-find-me'))).dx, lessThanOrEqualTo(320));
     await listView(tester);
@@ -248,7 +251,7 @@ void main() {
       expect(find.text(heading), findsOneWidget, reason: heading);
     }
     await tapNode(tester, 'mother', 'tree-focus-mother');
-    expect(find.textContaining('Seen from mother'), findsOneWidget);
+    expect(find.textContaining('counted from mother'), findsOneWidget);
     expect(find.text('You · Child of mother'), findsOneWidget);
     await listView(tester);
     expect(find.text('You'), findsOneWidget);

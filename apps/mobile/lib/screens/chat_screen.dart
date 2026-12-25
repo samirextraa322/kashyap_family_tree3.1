@@ -709,7 +709,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : Text(
             today
                 ? friendlyClock(date, nepali: context.usesNepali)
-                : friendlyDate(date, nepali: context.usesNepali),
+                : DateUtils.isSameDay(
+                        date, DateUtils.addDaysToDate(DateTime.now(), -1))
+                    ? context.launchText(ne: 'हिजो', en: 'Yesterday')
+                    : friendlyDate(date, nepali: context.usesNepali),
             style: Theme.of(context).textTheme.bodySmall,
           );
     final count = unread > 0
@@ -761,8 +764,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             children: [
               group
                   ? Container(
-                      width: 52,
-                      height: 52,
+                      // The same as a person's photo, so names start in line.
+                      width: 46,
+                      height: 46,
                       decoration: BoxDecoration(
                         color: context.colors.field,
                         shape: BoxShape.circle,
@@ -1187,6 +1191,9 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     return null;
   }
 
+  /// How far the server says this member has read; null before the first answer.
+  num? _readTo;
+
   void _maybeAskKeepAnswer(List<dynamic> rows) {
     if (_keepSheetOpen || !mounted || widget.conversation['type'] != 'DIRECT') return;
     if (!_hasFirstSnapshot) return;
@@ -1430,6 +1437,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               }
             }
           }
+          num readTo=_readTo??0;
+          for(final m in rows){
+            if(m['senderUserId']!=widget.userId&&m['readByUserIds'] is List&&(m['readByUserIds'] as List).contains(widget.userId)&&(m['sequence'] as num)>readTo){readTo=m['sequence'] as num;}
+          }
+          if(_readTo!=null&&readTo>_readTo!){widget.api.chatReads.value++;}
+          _readTo=readTo;
           final wasInitialized=_hasFirstSnapshot;
           setState((){_messages=rows;_typing=(frame['typingUserIds'] as List).isNotEmpty;_live=true;_staleAt=null;_attempt=0;_error=null;_newWhileScrolledUp+=newlyArrivedOthers;});
           // Keep the last 30 messages (scrubbed by lastSeenCopy) for offline opening.

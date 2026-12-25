@@ -149,6 +149,9 @@ void main() {
     await _tap(tester, choose);
     expect(find.text('Close and extended family'), findsOneWidget);
     expect(find.textContaining('close family'), findsNothing);
+    // "Choose people" opens on choosing people; a group is one tap away.
+    expect(find.byType(TextField), findsWidgets);
+    await _tap(tester, find.text('Close and extended family'));
     await _tap(tester, find.byKey(const Key('audience-check')));
     expect(find.text('Fictional Hari'), findsOneWidget);
     await _tap(tester, find.byKey(const Key('audience-use')));
@@ -175,7 +178,7 @@ void main() {
     server.event = _event({'lifecycleState': 'CANCELLED', 'version': 3});
     api.eventNotices.value++;
     await tester.pumpAndSettle();
-    expect(find.text('This event was cancelled'), findsOneWidget);
+    expect(find.text('This event is cancelled'), findsOneWidget);
     expect(_going, findsNothing);
   });
 
@@ -202,7 +205,7 @@ void main() {
       ..event = _event({'lifecycleState': 'CANCELLED', 'version': 2});
     await _tap(tester, _going);
     expect(server.sent.single['seenVersion'], 1);
-    expect(find.text('This event was cancelled'), findsOneWidget);
+    expect(find.text('This event is cancelled'), findsOneWidget);
     expect(find.textContaining('could not save'), findsNothing);
   });
 

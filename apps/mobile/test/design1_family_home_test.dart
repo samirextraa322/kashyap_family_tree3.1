@@ -605,7 +605,7 @@ void main() {
         ];
       await tester.pumpWidget(_home(backend.api()));
       await tester.pumpAndSettle();
-      expect(find.text('View review status'), findsOneWidget);
+      expect(find.text('Check my request'), findsOneWidget);
     });
 
     testWidgets('asks a signed-out visitor to sign in', (tester) async {

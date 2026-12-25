@@ -208,7 +208,8 @@ class BusyLine extends StatelessWidget {
           child: const LinearProgressIndicator()));
 }
 
-/// The app's own mark while it opens, where the phone's start screen had it.
+/// The app's own mark while it opens, where the phone's start screen
+/// had it: Android 12 and later draw the icon as a circle of 160.
 /// It stays until there is something to show, so nothing flashes in between.
 class StartPage extends StatelessWidget {
   const StartPage({super.key});
@@ -220,7 +221,7 @@ class StartPage extends StatelessWidget {
             label: context.launchText(ne: 'खुल्दै छ…', en: 'Opening…'),
             child: ClipOval(
               child: Image.asset('assets/heritage/app_icon.png',
-                  width: 112, height: 112, excludeFromSemantics: true),
+                  width: 160, height: 160, excludeFromSemantics: true),
             ),
           ),
         ),

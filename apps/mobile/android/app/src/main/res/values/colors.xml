@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Used only by the night launch screen; release builds need a default here too. -->
-    <color name="launch_background_dark">#FF151110</color>
+    <!-- The first screen and the window behind the app: the same as AppColors.light.background. -->
+    <color name="launch_background">#FFFFFFFF</color>
 </resources>

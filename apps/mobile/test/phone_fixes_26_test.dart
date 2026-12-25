@@ -16,6 +16,7 @@ import 'package:kashyap_mobile/screens/community/community_comments_screen.dart'
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/profile_privacy_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
+import 'package:kashyap_mobile/theme/app_theme.dart';
 
 import 'chat_outbox_test.dart' show conversation;
 import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
@@ -389,5 +390,55 @@ void main() {
     await tester.pumpAndSettle();
     expect((sent as Map)['proposedChanges'],
         {'primaryNameEnglish': 'Maya Sample'});
+  });
+
+  testWidgets('12: a sheet with few words is as wide as the phone', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                    context: context, builder: (_) => const Text('Short')),
+                child: const Text('open')))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final sheet = find.descendant(
+        of: find.byType(BottomSheet), matching: find.byType(Material)).first;
+    expect(tester.getSize(sheet).width, 400);
+  });
+
+  testWidgets('Badge: the unread number is asked again as soon as the server has noted the reading', (tester) async {
+    final chat = FakeChatConnection();
+    final api = ChatTestApi(chat, MockClient((_) async => jsonResponse([])));
+    addTearDown(api.dispose);
+    var noted = 0;
+    api.chatReads.addListener(() => noted++);
+    await tester.pumpWidget(MaterialApp(
+        home: ChatConversationScreen(
+            api: api,
+            conversation: const {'id': conversation, 'type': 'DIRECT', 'partnerName': 'Sita', 'isParticipant': true},
+            userId: 'viewer')));
+    await tester.pump();
+    void arrive(List<String> readBy) => chat.events.add({
+          'type': 'snapshot', 'conversationId': conversation, 'typingUserIds': <String>[],
+          'messages': [
+            {'id': 'm-1', 'senderUserId': 'sita', 'sequence': 1, 'content': 'Namaste', 'isDeleted': false,
+              'readByUserIds': readBy, 'deliveredToUserIds': <String>[]},
+          ],
+        });
+    arrive([]);
+    await tester.pumpAndSettle();
+    expect(noted, 0);
+    arrive(['viewer']);
+    await tester.pumpAndSettle();
+    expect(noted, 1);
+    arrive(['viewer']);
+    await tester.pumpAndSettle();
+    expect(noted, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 }

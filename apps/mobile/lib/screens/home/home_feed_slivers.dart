@@ -221,12 +221,16 @@ class HomeFeedTopBlock extends StatelessWidget {
   const HomeFeedTopBlock({
     super.key,
     required this.authorName,
+    this.personId,
+    this.photoVersion,
     required this.controller,
     required this.onCompose,
     required this.onRetry,
   });
 
   final String authorName;
+  final String? personId;
+  final String? photoVersion;
   final HomeFeedController controller;
   final VoidCallback onCompose;
   final VoidCallback onRetry;
@@ -245,6 +249,8 @@ class HomeFeedTopBlock extends StatelessWidget {
         const SizedBox(height: 10),
         HomeComposerBar(
           authorName: authorName,
+          personId: personId,
+          photoVersion: photoVersion,
           onCompose: onCompose,
           api: controller.api,
         ),

@@ -134,6 +134,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       ];
   List<PersonSummary> _family = [];
   Map<String, RelationToMe> _roles = const {};
+  String? _myPhoto;
 
   /// True once the server has answered; until then an empty list means nothing.
   bool _familyKnown = false;
@@ -203,6 +204,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _dates = null;
         _remembrances = const [];
         _family = [];
+        _myPhoto = null;
         _familyKnown = false;
         _hasParent = null;
         _claimStatus = null;
@@ -336,6 +338,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   void _takeFamily(PersonDetail me) {
     _family = closeFamilyOf(me);
     _roles = closeFamilyRoles(me);
+    _myPhoto = me.photoVersion;
   }
 
   Future<PersonDetail?> _savedFamily(String id) async {
@@ -779,7 +782,8 @@ class _HomeDashboardState extends State<HomeDashboard>
         ),
       (_, _, true) => (
           widget.onViewVerification,
-          context.launchText(ne: 'समीक्षा स्थिति', en: 'View review status')
+          context.launchText(
+              ne: 'मेरो अनुरोध हेर्नुहोस्', en: 'Check my request')
         ),
       _ when _checkingFamily && _profile == null => (null, ''),
       _ when widget.onFindFamily != null => (
@@ -798,8 +802,9 @@ class _HomeDashboardState extends State<HomeDashboard>
             _profile == null && !_profileFailed && _claimStatus == null);
     final unlinkedReady =
         authenticated && !linked && (_profile != null || _claimStatus != null);
+    final now = widget.now?.call() ?? DateTime.now();
     final todayOrTomorrowFirst = _upcoming?.items
-        .where((item) => item.daysAway <= 1)
+        .where((item) => item.daysAway <= 1 && !item.hasPassed(now))
         .firstOrNull;
     final heroEventId = todayOrTomorrowFirst != null &&
             !todayOrTomorrowFirst.isBirthday
@@ -811,13 +816,17 @@ class _HomeDashboardState extends State<HomeDashboard>
         : _soon
             .where((item) =>
                 item.isBirthday ||
-                !item.isPrivate &&
+                !item.hasPassed(now) &&
+                    !item.isPrivate &&
                     item.myRsvp != null &&
                     !above.contains(item.id))
             .firstOrNull;
     final waiting = authenticated && linked
         ? _feed.needsReply(
-            upcomingDates: _upcoming?.items ?? const [],
+            upcomingDates: [
+              for (final item in _upcoming?.items ?? const <FamilyDateItem>[])
+                if (!item.hasPassed(now)) item
+            ],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: {if (heroEventId != null) heroEventId},
@@ -835,7 +844,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
-            upcomingDates: _soon,
+            upcomingDates: [
+              for (final item in _soon)
+                if (!item.hasPassed(now)) item
+            ],
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: shownAboveEventIds,
@@ -915,6 +927,12 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (widget.searchResultWidgets != null) {
         topBlocks.addAll(widget.searchResultWidgets!);
       }
+    } else if (authenticated && !linked && !unlinkedReady && !_profileFailed) {
+      // Nothing is known yet: one calm picture, not a page that jumps.
+      topBlocks.add(const Padding(
+          key: ValueKey('home-opening'),
+          padding: EdgeInsets.only(bottom: 24),
+          child: LoadingCard()));
     } else if (unlinkedReady) {
       topBlocks.add(Padding(
           key: const ValueKey('home-section-greeting'),
@@ -1048,6 +1066,8 @@ class _HomeDashboardState extends State<HomeDashboard>
           padding: const EdgeInsets.only(bottom: 8),
           child: HomeFeedTopBlock(
             authorName: name,
+            personId: myPersonIdStr,
+            photoVersion: _myPhoto,
             controller: _feed,
             onCompose: _composePost,
             onRetry: () => _feed.loadFeed(
@@ -1279,7 +1299,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     final copy = context.launchText;
     final dates = _upcoming;
     if (dates == null) return const LoadingCard();
-    final near = dates.items.where((item) => item.daysAway <= 1).firstOrNull;
+    final now = widget.now?.call() ?? DateTime.now();
+    final near = dates.items
+        .where((item) => item.daysAway <= 1 && !item.hasPassed(now))
+        .firstOrNull;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       HomeSectionTitle(copy(ne: 'आउँदै गरेका', en: 'Upcoming'),
           action: TextButton(

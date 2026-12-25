@@ -26,7 +26,6 @@ import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
 import 'tree_picture_sheet.dart';
-import '../widgets/look/look_parts.dart';
 import '../widgets/look/quiet_loading.dart';
 
 class ReadOnlyTreeScreen extends StatefulWidget {
@@ -575,34 +574,41 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ),
         if (_away) _seenFrom(context),
         Expanded(
-          child: Stack(children: [
-            Positioned.fill(
-              child: _listView
-                  ? ListView(
-                      // The last row can be scrolled clear of the buttons.
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 160),
-                      children: _listNodes(context, _treeRoot!, null),
-                    )
-                  : _graph(context),
-            ),
-            Positioned(right: 16, bottom: 16, child: _floating(context)),
-          ]),
+          child: _listView
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  children: _listNodes(context, _treeRoot!, null),
+                )
+              : _graph(context),
+        ),
+        // Under the drawing, so they never lie on a name.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: _buttons(context),
         ),
       ],
     );
   }
 
-  /// The two things done most, above the drawing.
-  Widget _floating(BuildContext context) {
+  /// The two things done most, and at first how to make it bigger.
+  Widget _buttons(BuildContext context) {
     final copy = context.launchText;
     final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
     final canAdd =
         widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
     final room = MediaQuery.sizeOf(context).width - 32;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
       children: [
+        if (_hints && !_listView)
+          Text(
+              copy(
+                  ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
+                  en: 'Tap twice to make it bigger'),
+              style: Theme.of(context).textTheme.bodySmall),
         if (canAdd)
           _hints
               ? ConstrainedBox(
@@ -624,8 +630,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   child: const AppIcon(AppGlyph.plus,
                       size: 24, color: Colors.white),
                 ),
-        if (!_listView) ...[
-          const SizedBox(height: 12),
+        if (!_listView)
           FloatingActionButton.small(
             key: const ValueKey('tree-find-me'),
             heroTag: null,
@@ -638,7 +643,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 _away ? _loadTree(focus: widget.myPersonId) : _fit(),
             child: const AppIcon(AppGlyph.target),
           ),
-        ],
       ],
     );
   }
@@ -716,8 +720,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         children: [
           Text(
             context.launchText(
-                ne: '$name बाट हेर्दा: आमाबुबा, सन्तान भनेको $name को हो।',
-                en: 'Seen from $name: parent, child and so on mean $name’s.'),
+                ne: 'आमाबुबा, सन्तान जस्ता शब्द $name बाट गनिएका हुन्।',
+                en: 'Words like parent and child are counted from $name.'),
             key: const ValueKey('tree-seen-from'),
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -869,22 +873,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             ),
           ),
         ),
-        if (_hints)
-          Positioned(
-            left: 16,
-            bottom: 24,
-            right: 96,
-            child: IgnorePointer(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: SoftPill(
-                    copy(
-                        ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
-                        en: 'Tap twice to make it bigger'),
-                    background: context.colors.field),
-              ),
-            ),
-          ),
       ]),
     );
   }

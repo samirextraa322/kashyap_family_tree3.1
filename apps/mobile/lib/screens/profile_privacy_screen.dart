@@ -100,7 +100,7 @@ String _meaning(BuildContext context, String field, _Visibility scope) {
         ne: 'तपाईंको प्रोफाइल खोल्न सक्ने सबैले देख्न सक्छन्।',
         en: 'Everyone who can open your profile can see it.'),
     _Visibility.family => copy(
-        ne: 'आमाबुबा, छोराछोरी, श्रीमान्/श्रीमती र पारिवारिक एडमिनले देख्न सक्छन्।',
+        ne: 'आमाबुबा, छोराछोरी, श्रीमान्/श्रीमती र परिवारको व्यवस्थापकले देख्न सक्छन्।',
         en: 'Your parents, children, spouse and family admins can see it.'),
     _Visibility.private => birthday
         ? copy(
@@ -111,11 +111,11 @@ String _meaning(BuildContext context, String field, _Visibility scope) {
     _ => birthday
         ? copy(
             ne:
-                'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्, र नातेदारले सम्झना पाउन सक्छन्।',
+                'नातेदार र परिवारको व्यवस्थापकले देख्न सक्छन्, र नातेदारले सम्झना पाउन सक्छन्।',
             en:
                 'Relatives and family admins can see it, and relatives can be reminded.')
         : copy(
-            ne: 'नातेदार र पारिवारिक एडमिनले देख्न सक्छन्।',
+            ne: 'नातेदार र परिवारको व्यवस्थापकले देख्न सक्छन्।',
             en: 'Relatives and family admins can see it.'),
   };
   if (!birthday ||
@@ -615,13 +615,25 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       );
     }
 
-    final sections = [_visibilitySection(context), _detailsSection(context)];
     return SingleChildScrollView(
       padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 4, 20, 28)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ...widget.editDetails ? sections.reversed : sections,
+          if (widget.editDetails) ...[
+            _detailsSection(context),
+            const SizedBox(height: 20),
+            LinkRow(
+              icon: Icons.lock_outline,
+              title: copy(
+                  ne: 'मेरो विवरण कसले देख्छ', en: 'Who can see my details'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ProfilePrivacyScreen(apiService: _api))),
+            ),
+          ] else ...[
+            _visibilitySection(context),
+            _detailsSection(context),
+          ],
           const SizedBox(height: 28),
           const SizedBox(height: 8),
           // Last and in words, so nobody presses it by mistake.
@@ -724,6 +736,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 key: const Key('profile-name-change'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
                 onPressed: _editable ? _askToChangeName : null,
                 child: Text(copy(
                     ne: 'सच्याउन अनुरोध गर्नुहोस्', en: 'Ask to change it')),

@@ -178,6 +178,9 @@ class GenealogyApiService {
   bool get hasSession => _authToken != null && _refreshToken != null;
   int get pushSessionGeneration => _sessionGeneration;
   Listenable get sessionChanges => _sessionChanges;
+
+  /// Goes up when the server has noted that this member read chat messages.
+  final ValueNotifier<int> chatReads = ValueNotifier<int>(0);
   bool get pushRemovalPending => _pushRemovalPending;
 
   Map<String, dynamic> _storedSession(String access, String refresh, {required bool removalPending, bool includeCalendar = true, bool includeProfileClaim = true, bool includeDispute = true}) => {
@@ -603,6 +606,7 @@ class GenealogyApiService {
     _disposed = true;
     _advanceSessionGeneration(); // Fence requests without notifying unmounting widgets.
     _sessionChanges.dispose();
+    chatReads.dispose();
     joinInvitation.dispose();
     _chatOutbox?.dispose();
     eventRsvpOutbox.dispose();

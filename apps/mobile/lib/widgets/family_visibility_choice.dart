@@ -57,7 +57,7 @@ class FamilyVisibilityChoice extends StatelessWidget {
         FamilyVisibility.me,
         copy(ne: 'म मात्र', en: 'Only me'),
         copy(
-            ne: 'पारिवारिक एडमिनले पनि देख्छन्। ठेगाना र जन्मदिन पनि अरूबाट लुक्छ।',
+            ne: 'परिवारको व्यवस्थापकले पनि देख्छन्। ठेगाना र जन्मदिन पनि अरूबाट लुक्छ।',
             en: 'Family admins see you too. Your address and birthday are also hidden from others.'),
       ),
       (

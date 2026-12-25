@@ -406,6 +406,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                     .push<Map<String, dynamic>>(MaterialPageRoute(
                         builder: (_) => CalendarAudiencePicker(
                             api: widget.apiService,
+                            startWithPeople: true,
                             initial:
                                 audience?['choice'] as AudienceChoice?)));
                 if (dialogContext.mounted &&
