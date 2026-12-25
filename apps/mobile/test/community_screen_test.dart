@@ -169,6 +169,7 @@ void main() {
         }
         return http.Response(jsonEncode(rows),200);
       }
+      if(request.url.path=='/profile/me')return http.Response('{"roles":["COMMUNITY_MODERATOR"]}',200);
       return http.Response(jsonEncode([{'id':'post-id','title':'Fictional discussion','content':'Fictional body',
         'moderationStatus':'PUBLISHED','isLiked':false,'likesCount':0,'commentsCount':1,'canModerate':false,'canDelete':false}]),200);
     }));
@@ -218,7 +219,7 @@ void main() {
     expect(requests.last,''); expect(find.text('Older parent'),findsNothing);
     expect(find.text('Latest comments'), findsNothing);
   });
-  testWidgets('Comment removal requires a reason and reloads retained child with unavailable parent', (tester) async {
+  testWidgets('Removing somebody else\'s comment requires a reason and reloads retained child with unavailable parent', (tester) async {
     tester.view.physicalSize = const Size(1200,1800); tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
     var removed=false; Map<String,dynamic>? submitted;
@@ -235,9 +236,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('post-comments-post-id')));await tester.pumpAndSettle();
     expect(find.byTooltip('Remove comment'),findsOneWidget);
     await tester.tap(find.byTooltip('Remove comment'));await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm comment removal')).onPressed,isNull);
-    await tester.enterText(find.byType(TextField),'Remove incorrect fictional comment');await tester.pump();
-    await tester.tap(find.text('Confirm comment removal'));await tester.pumpAndSettle();
+    final confirm=find.byKey(const Key('comment-remove-confirm'));
+    expect(tester.widget<FilledButton>(confirm).onPressed,isNull);
+    expect(find.text('Write at least 5 letters.'),findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField,'Why remove it?'),'Remove incorrect fictional comment');await tester.pump();
+    await tester.tap(confirm);await tester.pumpAndSettle();
     expect(submitted,{'reason':'Remove incorrect fictional comment'});
     expect(find.text('Fictional removal parent'),findsNothing);expect(find.text('Fictional child remains'),findsOneWidget);
     expect(find.text('Reply to: Parent comment unavailable'),findsOneWidget);
@@ -289,6 +292,7 @@ void main() {
         return http.Response('{"id":"new-post","moderationStatus":"PENDING"}', 201);
       }
       if (request.method == 'PUT') { liked = (jsonDecode(request.body) as Map)['liked'] as bool; return http.Response('{}', 200); }
+      if(request.url.path=='/profile/me')return http.Response('{"roles":["COMMUNITY_MODERATOR"]}',200);
       return http.Response(jsonEncode([{'id':'post-id','title':'Fictional discussion','content':'A fictional message',
         'moderationStatus':'PUBLISHED','isLiked':liked,'likesCount':liked ? 1 : 0,'commentsCount':0,'canModerate':false,'canDelete':false}]), 200);
     }));
@@ -327,6 +331,7 @@ void main() {
           {'version':1,'title':'Fictional discussion','content':'Original fictional message','category':'DISCUSSION','reason':'Initial submission','createdAt':'2026-10-03T00:00:00Z'},
         ]),200);
       }
+      if(request.url.path=='/profile/me')return http.Response('{"roles":["COMMUNITY_MODERATOR"]}',200);
       return http.Response(jsonEncode([{'id':'post-id','title':'Fictional discussion','content':content,'category':'DISCUSSION','version':2,
         'moderationStatus':status,'isLiked':false,'likesCount':0,'commentsCount':0,'canModerate':false,'canDelete':false,'canEdit':true,'canViewRevisions':true}]),200);
     }));
@@ -378,7 +383,7 @@ void main() {
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"image-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();
-    await _openPostMenu(tester, 'post-id', 'Add image');
+    await _openPostMenu(tester, 'post-id', 'Add photo');
     await tester.tap(find.text('Choose image'));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Fictional image reason');await tester.pump();
     await tester.tap(find.text('Submit image for review'));await tester.pumpAndSettle();
@@ -391,7 +396,7 @@ void main() {
     Map? submitted;
     final service=GenealogyApiService(sessionStore:MemorySessionStore(),client:MockClient((request) async {
       if(request.method=='PUT'){submitted=jsonDecode(request.body) as Map;return http.Response('{"version":6,"moderationStatus":"PENDING"}',200);}
-      return http.Response(jsonEncode([{'id':'post-id','title':'Fictional sharing','content':'Fictional content','moderationStatus':'PUBLISHED','version':5,'canEdit':true,'sharing':{'localityVisibility':'PRIVATE','contactVisibility':'PRIVATE','contactConsent':false}}]),200);
+      return http.Response(jsonEncode([{'id':'post-id','title':'Fictional sharing','content':'Fictional content','moderationStatus':'PUBLISHED','version':5,'canEdit':true,'locality':{'district':'','municipality':''},'sharing':{'localityVisibility':'PRIVATE','contactVisibility':'PRIVATE','contactConsent':false}}]),200);
     }));
     service.setAuthToken('header.${base64Url.encode(utf8.encode('{"sub":"sharing-owner"}'))}.signature');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CommunityScreen(apiService:service)));await tester.pumpAndSettle();

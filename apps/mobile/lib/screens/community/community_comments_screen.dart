@@ -6,6 +6,7 @@ import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/content_report_dialog.dart';
 import '../../widgets/person_avatar.dart';
 import '../../widgets/look/app_icon.dart';
 import '../blocked_people_screen.dart' show confirmBlockMember;
@@ -153,21 +154,22 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   }
 
   Future<void> _report(Map comment) async {
-    final result = await Navigator.push<Map>(
+    final result = await askReport(
       context,
-      MaterialPageRoute(builder: (_) => const CommentReportEditor()),
+      titleNe: 'यो टिप्पणी रिपोर्ट गर्ने?',
+      titleEn: 'Report this comment?',
     );
     if (!mounted || result == null) return;
     final submittedMsg = context.launchText(
-      ne: 'टिप्पणी रिपोर्ट स्वतन्त्र समीक्षाका लागि पठाइयो।',
-      en: 'Comment report submitted for independent review.',
+      ne: 'धन्यवाद। व्यवस्थापकले यो टिप्पणी हेर्नुहुनेछ।',
+      en: 'Thank you. An admin will look at this comment.',
     );
     setState(() => _busy = true);
     try {
       await widget.api.requestJson(
         '/community/posts/${widget.post['id']}/comments/${comment['id']}/flag',
         method: 'POST',
-        data: Map<String, dynamic>.from(result),
+        data: {'category': result.category, 'reason': result.reason},
       );
       if (mounted) {
         setState(() => _error = null);
@@ -186,9 +188,11 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   }
 
   Future<void> _remove(Map comment) async {
-    final reason = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => const _CommentRemovalReasonScreen()),
+    final own = comment['authorUserId'] is String &&
+        comment['authorUserId'] == widget.api.chatAccountId;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _RemoveCommentDialog(own: own),
     );
     if (!mounted || reason == null) return;
     setState(() => _busy = true);
@@ -446,7 +450,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   Future<void> _blockCommentAuthor(Map comment) async {
     final authorUserId = comment['authorUserId'];
     if (authorUserId is! String || authorUserId.isEmpty) return;
-    if (!await confirmBlockMember(context) || !mounted) return;
+    final name = memberName(comment, 'authorName', nepali: context.usesNepali);
+    if (!await confirmBlockMember(context, name: name) || !mounted) return;
     setState(() => _busy = true);
     try {
       await widget.api.requestJson(
@@ -597,16 +602,18 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   }
 }
 
-class _CommentRemovalReasonScreen extends StatefulWidget {
-  const _CommentRemovalReasonScreen();
+/// Nobody explains why they take back their own words. Someone who removes
+/// another person's comment does, for the record.
+class _RemoveCommentDialog extends StatefulWidget {
+  const _RemoveCommentDialog({required this.own});
+
+  final bool own;
 
   @override
-  State<_CommentRemovalReasonScreen> createState() =>
-      _CommentRemovalReasonScreenState();
+  State<_RemoveCommentDialog> createState() => _RemoveCommentDialogState();
 }
 
-class _CommentRemovalReasonScreenState
-    extends State<_CommentRemovalReasonScreen> {
+class _RemoveCommentDialogState extends State<_RemoveCommentDialog> {
   final _reason = TextEditingController();
 
   @override
@@ -618,37 +625,38 @@ class _CommentRemovalReasonScreenState
   @override
   Widget build(BuildContext context) {
     final copy = context.launchText;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(copy(ne: 'टिप्पणी हटाउनुहोस्', en: 'Remove comment')),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        children: [
-          Text(
-            copy(
-              ne: 'यो टिप्पणी कुराकानीबाट हटाउनुहोस्। जवाफहरू रहन्छन् र मूल विवरण अभिलेखका लागि सुरक्षित रहन्छ।',
-              en: 'Remove this comment from the conversation. Replies remain; the original is retained for governed records.',
+    final words = _reason.text.trim();
+    final short = !widget.own && words.length < minReasonLetters;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(copy(ne: 'यो टिप्पणी हटाउने?', en: 'Remove this comment?')),
+      content: widget.own
+          ? null
+          : TextField(
+              controller: _reason,
+              maxLength: 1000,
+              minLines: 1,
+              maxLines: 3,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: copy(ne: 'किन हटाउने?', en: 'Why remove it?'),
+                helperText: short ? reasonTooShort(context) : null,
+              ),
             ),
-          ),
-          TextField(
-            controller: _reason,
-            maxLength: 1000,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: copy(ne: 'हटाउने कारण', en: 'Comment removal reason'),
-            ),
-          ),
-          FilledButton(
-            onPressed: _reason.text.trim().length < 5
-                ? null
-                : () => Navigator.pop(context, _reason.text.trim()),
-            child: Text(
-              copy(ne: 'टिप्पणी हटाउने पुष्टि', en: 'Confirm comment removal'),
-            ),
-          ),
-        ],
-      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(copy(ne: 'रद्द', en: 'Cancel')),
+        ),
+        FilledButton(
+          key: const Key('comment-remove-confirm'),
+          onPressed: short
+              ? null
+              : () => Navigator.pop(
+                  context, widget.own ? 'Removed by its writer' : words),
+          child: Text(copy(ne: 'हटाउनुहोस्', en: 'Remove')),
+        ),
+      ],
     );
   }
 }

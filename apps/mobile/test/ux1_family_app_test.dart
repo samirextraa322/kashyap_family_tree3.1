@@ -198,10 +198,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('post-menu-p-owner')));
       await tester.pumpAndSettle();
       expect(find.text('Edit'), findsOneWidget);
-      expect(find.text('Location/contact sharing'), findsOneWidget);
-      expect(find.text('Revision history'), findsOneWidget);
-      expect(find.text('Moderation history'), findsOneWidget);
-      expect(find.text('Report'), findsOneWidget);
+      expect(find.text('Add photo'), findsOneWidget);
+      expect(find.text('Location/contact sharing'), findsNothing);
+      expect(find.text('Revision history'), findsNothing);
+      expect(find.text('Moderation history'), findsNothing);
+      expect(find.text('Report'), findsNothing);
       expect(find.text('Remove'), findsOneWidget);
       expect(find.text('Review'), findsNothing);
       await tester.tapAt(const Offset(5, 5));

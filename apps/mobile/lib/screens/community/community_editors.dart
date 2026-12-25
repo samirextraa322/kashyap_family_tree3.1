@@ -13,6 +13,8 @@ import '../../theme/app_theme.dart';
 import 'community_audience.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
+import '../../widgets/content_report_dialog.dart'
+    show minReasonLetters, reasonTooShort;
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/look/app_icon.dart';
@@ -436,9 +438,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
                   ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
                   : widget.review
                       ? copy(ne: 'समीक्षा', en: 'Review')
-                      : widget.appeal
-                          ? copy(ne: 'अपिल', en: 'Appeal')
-                          : copy(ne: 'रिपोर्ट', en: 'Report'),
+                      : copy(ne: 'अपिल', en: 'Appeal'),
         ),
       ),
       body: ListView(
@@ -453,6 +453,9 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: copy(ne: 'कारण', en: 'Reason / notes'),
+              helperText: _notes.text.trim().length < minReasonLetters
+                  ? reasonTooShort(context)
+                  : null,
             ),
           ),
           if (widget.review)
@@ -490,10 +493,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
                       )
                     : widget.mediaChange
                         ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
-                        : widget.appeal
-                            ? copy(ne: 'अपिल पठाउनुहोस्', en: 'Submit appeal')
-                            : copy(
-                                ne: 'रिपोर्ट पठाउनुहोस्', en: 'Submit report'),
+                        : copy(ne: 'अपिल पठाउनुहोस्', en: 'Submit appeal'),
               ),
             ),
         ],

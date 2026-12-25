@@ -54,7 +54,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Block'));
     await tester.pumpAndSettle();
-    expect(find.text('Block this person?'), findsOneWidget);
+    expect(find.text('Block Fictional Neighbour?'), findsOneWidget);
     await tester.tap(find.text('Block'));
     await tester.pumpAndSettle();
     expect(calls, contains('POST /chat/blocks'));

@@ -1,4 +1,6 @@
 // What the phone tester still found, made for version 26.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,7 +11,17 @@ import 'package:kashyap_mobile/screens/nepali_calendar_screen.dart';
 import 'package:kashyap_mobile/services/bs_calendar.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
+import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'package:kashyap_mobile/screens/community/community_comments_screen.dart';
+import 'package:kashyap_mobile/screens/person_search_screen.dart';
+import 'package:kashyap_mobile/screens/sign_in_screen.dart';
+
+import 'chat_outbox_test.dart' show conversation;
+import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
+import 'family_feed_test.dart' show Server;
 import 'heritage_ui_test.dart' show shell;
+import 'native_session_test.dart' show MemorySessionStore;
+import 'chat_outbox_test.dart' show MemoryChatOutboxStore;
 import 'native_session_test.dart' show jsonResponse;
 
 /// A linked member whose Home has a story from an elder.
@@ -152,5 +164,179 @@ void main() {
     await open();
     expect(find.descendant(of: tile('Made-up puja'), matching: find.text('Cancelled')),
         findsOneWidget);
+  });
+
+  testWidgets('M6: Back on the Community tab asks nothing when nothing is written, and an unsent post waits there',
+      (tester) async {
+    final server = Server();
+    final api = server.api();
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: PersonSearchScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Community'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Your post is not sent yet'), findsNothing);
+    expect(find.byType(HomeDashboard), findsOneWidget);
+
+    await tester.tap(find.text('Community'));
+    await tester.pumpAndSettle();
+    server.postStatus = 503;
+    await tester.tap(find.text('Share with your family'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('new-post-content')), 'Words worth keeping');
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('new-post-send')));
+    await tester.tap(find.byKey(const ValueKey('new-post-send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your post was not sent.'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Your post is not sent yet'), findsNothing);
+    await tester.tap(find.text('Community'));
+    await tester.pumpAndSettle();
+    expect(find.text('Words worth keeping'), findsOneWidget);
+    server.postStatus = 201;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your post was not sent.'), findsNothing);
+  });
+
+  testWidgets('M3: removing your own comment asks once, without a reason',
+      (tester) async {
+    Object? sent;
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.method == 'DELETE') {
+        sent = jsonDecode(request.body);
+        return jsonResponse({'success': true});
+      }
+      return jsonResponse({
+        'items': [
+          {
+            'id': 'c1',
+            'authorUserId': 'me',
+            'content': 'My made-up comment',
+            'canRemove': true
+          },
+        ],
+        'nextBefore': null,
+      });
+    }))
+      ..setAuthToken('h.eyJzdWIiOiJtZSJ9.s');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: CommunityCommentsScreen(api: api, post: const {'id': 'p1'})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove comment'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove this comment?'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        findsNothing);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    // The server still wants words for its record.
+    expect(sent, {'reason': 'Removed by its writer'});
+  });
+
+  testWidgets('M8: a chat with somebody you blocked has a line instead of the box',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final calls = <String>[];
+    final api = ChatTestApi(FakeChatConnection(), MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      return jsonResponse({'success': true});
+    }))
+      ..setAuthToken('h.eyJzdWIiOiJtZSJ9.s');
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+            data: const MediaQueryData(
+                size: Size(320, 700), textScaler: TextScaler.linear(2)),
+            child: ChatConversationScreen(api: api, userId: 'me', conversation: const {
+              'id': conversation,
+              'type': 'DIRECT',
+              'partnerName': 'Maya',
+              'isParticipant': true,
+              'blockedByMe': true,
+            }))));
+    await tester.pumpAndSettle();
+    expect(find.text('You blocked Maya.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.byKey(const Key('chat-unblock')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Unblock'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('POST /chat/conversations/$conversation/unblock'));
+    expect(find.byType(TextField), findsOneWidget);
+    // Blocking again names the person and closes the box at once.
+    await tester.tap(find.byTooltip('Conversation options'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Block messages'));
+    await tester.tap(find.text('Block messages'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block Maya?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Block'));
+    await tester.pumpAndSettle();
+    expect(find.text('You blocked Maya.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('5: the sign-in page says why the server ended the sign-in, and nothing after signing out oneself',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Object refusal = {'errorCode': 'AUTH_1011', 'reason': 'ADMIN_LIMIT'};
+    GenealogyApiService api(MemorySessionStore store) {
+      final made = GenealogyApiService(
+        sessionStore: store,
+        chatOutboxStore: MemoryChatOutboxStore(),
+        client: MockClient((request) async =>
+            request.url.path == '/auth/logout'
+                ? jsonResponse({'success': true})
+                : jsonResponse(refusal, 401)),
+      );
+      addTearDown(made.dispose);
+      return made;
+    }
+
+    MemorySessionStore saved() => MemorySessionStore()
+      ..value = jsonEncode({'accessToken': 'old', 'refreshToken': 'ended'});
+    final line = find.byKey(const Key('session-ended-reason'));
+    Future<void> show(GenealogyApiService service) async {
+      await tester.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          home: MediaQuery(
+              data: const MediaQueryData(
+                  size: Size(320, 700), textScaler: TextScaler.linear(2)),
+              child: SignInScreen(apiService: service, onSignedIn: () {}))));
+      await tester.pumpAndSettle();
+    }
+
+    final admin = api(saved());
+    expect(await admin.restoreSession(), isFalse);
+    await show(admin);
+    expect(line, findsOneWidget);
+    expect(find.text('You help run this app, so you sign in again every hour.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // A server that does not say why yet.
+    refusal = {'errorCode': 'AUTH_1006'};
+    final other = api(saved());
+    expect(await other.restoreSession(), isFalse);
+    await show(other);
+    expect(find.text('Your sign-in has ended. Please sign in again.'),
+        findsOneWidget);
+
+    final leaving = api(MemorySessionStore())..setAuthToken('h.e30.s');
+    await leaving.logout();
+    await show(leaving);
+    expect(line, findsNothing);
   });
 }

@@ -11,6 +11,7 @@ import '../services/genealogy_api_service.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/content_report_dialog.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/voice_message.dart';
@@ -677,42 +678,12 @@ class _PersonStoriesSectionState extends State<PersonStoriesSection> {
 
   Future<void> _report(ElderAnswer answer) async {
     final copy = context.launchText;
-    var reason = '';
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text(copy(ne: 'उजुरी', en: 'Report story')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(copy(
-                ne: 'तपाईंको कारण समीक्षकलाई पठाइनेछ।',
-                en: 'Your reason will be sent to a moderator.',
-              )),
-              TextField(
-                maxLength: 1000,
-                decoration: InputDecoration(
-                  labelText: copy(ne: 'कारण', en: 'Reason'),
-                ),
-                onChanged: (value) => update(() => reason = value),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(copy(ne: 'रद्द', en: 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: reason.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, reason.trim()),
-              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send')),
-            ),
-          ],
-        ),
-      ),
+    final submitted = await askContentReportReason(
+      context,
+      titleNe: 'यो कथा रिपोर्ट गर्ने?',
+      titleEn: 'Report this story?',
+      hintNe: 'व्यवस्थापकले यो हेर्नुहुनेछ।',
+      hintEn: 'An admin will look at it.',
     );
     if (submitted == null || !_current) return;
     try {

@@ -9,16 +9,20 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 
 /// Shared confirmation dialog before blocking another member in community or chat.
-Future<bool> confirmBlockMember(BuildContext context) async {
+/// [name] is what the viewer sees of them; without one they stay "this person".
+Future<bool> confirmBlockMember(BuildContext context, {String? name}) async {
   final copy = context.launchText;
+  final who = name?.trim() ?? '';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: Text(copy(ne: 'यो व्यक्तिलाई रोक्ने?', en: 'Block this person?')),
+      title: Text(who.isEmpty
+          ? copy(ne: 'यो व्यक्तिलाई रोक्ने?', en: 'Block this person?')
+          : copy(ne: '$who लाई रोक्ने?', en: 'Block $who?')),
       content: Text(
         copy(
-          ne: 'रोकेपछि तपाईंहरूले एकअर्काको सन्देश, पोस्ट र टिप्पणी देख्नुहुने छैन। पछि सेटिङको "रोकिएका व्यक्ति" बाट फेरि खोल्न सक्नुहुन्छ।',
-          en: 'You will no longer see each other’s messages, posts, or comments. You can undo this later in Settings under Blocked people.',
+          ne: 'रोकेपछि तपाईंहरू एकअर्कालाई सन्देश पठाउन र एकअर्काको पोस्ट र टिप्पणी देख्न सक्नुहुने छैन। पछि सेटिङको "रोकिएका व्यक्ति" बाट फेरि खोल्न सक्नुहुन्छ।',
+          en: 'You can no longer write to each other, or see each other’s posts and comments. You can undo this later in Settings under Blocked people.',
         ),
       ),
       actions: [
@@ -94,8 +98,8 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
         title: Text(copy(ne: 'रोक हटाउने?', en: 'Unblock this person?')),
         content: Text(
           copy(
-            ne: 'फेरि सन्देश, पोस्ट र टिप्पणी देख्न सक्नुहुनेछ।',
-            en: 'You will be able to see each other’s messages, posts, and comments again.',
+            ne: 'फेरि सन्देश पठाउन र पोस्ट र टिप्पणी देख्न सक्नुहुनेछ।',
+            en: 'You can write to each other and see each other’s posts and comments again.',
           ),
         ),
         actions: [

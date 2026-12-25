@@ -24,6 +24,7 @@ import 'social_membership.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../localization/member_name.dart';
+import 'blocked_people_screen.dart' show confirmBlockMember;
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../widgets/chat_parts.dart';
@@ -883,6 +884,8 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
   Map<String,String>? _attachment;
   Map<dynamic,dynamic>? _replyTo;
   late bool _isMuted=widget.conversation['isMuted']==true;
+  /// Only one's own block: the other person's is never told.
+  late bool _blockedByMe=widget.conversation['blockedByMe']==true;
   num? _initialLastReadSequence;
   bool _initializedReadBoundary=false;
   final _scrollController=ScrollController();
@@ -1506,21 +1509,21 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     final copy = context.launchText;
     final title = action == 'Leave'
         ? copy(ne: 'कुराकानी छोड्ने?', en: 'Leave conversation?')
-        : action == 'Block'
-            ? copy(ne: 'सन्देश रोक्ने?', en: 'Block messages?')
             : action == 'Unblock'
             ? copy(ne: 'सन्देश फेरि खोल्ने?', en: 'Unblock messages?')
             : '$action conversation?';
     final confirmLabel = action == 'Leave'
         ? copy(ne: 'छोड्नुहोस्', en: 'Leave')
-        : action == 'Block'
-            ? copy(ne: 'रोक्नुहोस्', en: 'Block')
             : action == 'Unblock'
             ? copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')
             : action;
-    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
+    final partner=memberName(widget.conversation,'partnerName',nepali:context.usesNepali);
+    final confirmed=action=='Block'?await confirmBlockMember(context,name:partner)
+      :await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(copy(ne:'रद्द',en:'Cancel'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(confirmLabel))]));
     if(confirmed!=true){return;}
-    try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(mounted){Navigator.pop(context);}}
+    try{await widget.api.requestJson('$_path/${action.toLowerCase()}',method:'POST');if(!mounted)return;
+      if(action=='Leave'){Navigator.pop(context);}
+      else{setState(()=>_blockedByMe=action=='Block');}}
     catch(e){if(mounted){setState(()=>_error=friendlyError(e, nepali: context.usesNepali));}}
   }
   String _eventCardRsvpLabel(BuildContext context, String rsvp) {
@@ -2227,7 +2230,39 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
     );
   }
 
+  /// In place of the box, for the one who blocked.
+  Widget _blockedLine(BuildContext context) {
+    final copy = context.launchText;
+    final name = memberName(widget.conversation, 'partnerName',
+        nepali: context.usesNepali);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        key: const Key('chat-blocked-line'),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            name == null
+                ? copy(
+                    ne: 'तपाईंले यो व्यक्तिलाई रोक्नुभएको छ।',
+                    en: 'You blocked this person.')
+                : copy(
+                    ne: 'तपाईंले $name लाई रोक्नुभएको छ।',
+                    en: 'You blocked $name.'),
+            textAlign: TextAlign.center,
+          ),
+          TextButton(
+            key: const Key('chat-unblock'),
+            onPressed: () => _action('Unblock'),
+            child: Text(copy(ne: 'फेरि खोल्नुहोस्', en: 'Unblock')),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _buildComposer(BuildContext context) {
+    if (_blockedByMe) return _blockedLine(context);
     final copy = context.launchText;
     final canSend =
         !_sending && (_text.text.trim().isNotEmpty || _attachment != null);
@@ -2439,10 +2474,10 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
               ),
               if (widget.conversation['type'] == 'DIRECT')
                 PopupMenuItem(
-                  value: widget.conversation['blockedByMe'] == true
+                  value: _blockedByMe
                       ? 'Unblock'
                       : 'Block',
-                  child: Text(widget.conversation['blockedByMe'] == true
+                  child: Text(_blockedByMe
                       ? copy(
                           ne: 'सन्देश फेरि खोल्नुहोस्', en: 'Unblock messages')
                       : copy(ne: 'सन्देश रोक्नुहोस्', en: 'Block messages')),

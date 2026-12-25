@@ -706,12 +706,13 @@ void main() {
     await openMenu(tester, 'p1');
     await tester.tap(find.text('Report'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'A fictional reason');
+    await tester.tap(find.text('Hurtful or rude'));
     await tester.pump();
     server.posts = [server.posts.last];
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-    expect(server.count('POST /community/posts/p1/flag'), 1);
+    expect(server.bodies['POST /community/posts/p1/flag'],
+        {'reason': 'Hurtful or rude'});
     expect(find.text('Fictional news p1'), findsNothing);
     expect(find.textContaining('hidden for you'), findsOneWidget);
   });

@@ -144,9 +144,15 @@ void main() {
     )));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    final send = find.byKey(const Key('content-report-submit'));
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    expect(find.text('Choose a reason.'), findsOneWidget);
+    await tester.tap(find.text('Something else'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('content-report-reason')), 'bad');
     await tester.pump();
-    expect(tester.widget<FilledButton>(find.byKey(const Key('content-report-submit'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    expect(find.text('Write at least 5 letters.'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('content-report-reason')), 'Wrong date listed');
     await tester.pump();
     await tester.tap(find.byKey(const Key('content-report-submit')));
@@ -183,6 +189,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Report event'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Something else'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('content-report-reason')), 'Spam content in event');
     await tester.pump();
     await tester.tap(find.byKey(const Key('content-report-submit')));
@@ -214,6 +222,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('event-photo-report')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Something else'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('content-report-reason')), 'Private photo posted');
     await tester.pump();
