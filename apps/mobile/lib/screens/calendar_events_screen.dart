@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
+import '../theme/app_theme.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
@@ -1350,18 +1351,35 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('calendar-add'),
-        tooltip: pending
-            ? copy(ne: 'बाँकी सिर्जना पुनः प्रयास', en: 'Retry pending creation')
-            : labels['create'],
-        onPressed: !calendarSessionCurrent ? null : _create,
-        icon: const AppIcon(AppGlyph.plus, size: 22, color: Colors.white),
-        label: Text(pending
-            ? copy(ne: 'पुनः प्रयास', en: 'Retry')
-            : labels['create']!),
-      ),
-      body: !calendarSessionCurrent
+      // The button stands above the list, so it never lies on an event.
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: Tooltip(
+              message: pending
+                  ? copy(
+                      ne: 'बाँकी सिर्जना पुनः प्रयास',
+                      en: 'Retry pending creation')
+                  : labels['create']!,
+              child: OutlinedButton.icon(
+                key: const ValueKey('calendar-add'),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: context.colors.accent),
+                onPressed: !calendarSessionCurrent ? null : _create,
+                icon: AppIcon(AppGlyph.plus,
+                    size: 22, color: context.colors.accent),
+                label: Text(
+                    pending
+                        ? copy(ne: 'पुनः प्रयास', en: 'Retry')
+                        : labels['create']!,
+                    textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: !calendarSessionCurrent
           ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
           : _loading && _events.isEmpty
               ? const Center(child: CircularProgressIndicator())
@@ -1404,7 +1422,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: _events.isEmpty ? 1 : _events.length,
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                        padding: EdgeInsets.fromLTRB(12, 12, 12,
+                            24 + MediaQuery.paddingOf(context).bottom),
                         itemBuilder: (context, index) {
                           if (_events.isEmpty) {
                             return Padding(
@@ -1437,7 +1456,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                           ),
                         ],
                       ),
-                    ),
+                    )),
+      ]),
     );
   }
 }
