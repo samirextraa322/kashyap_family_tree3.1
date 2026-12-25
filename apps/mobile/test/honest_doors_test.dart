@@ -154,4 +154,65 @@ void main() {
       });
     }
   });
+
+  group('ask an elder', () {
+    Future<void> home(WidgetTester tester, Object? choices,
+        {String language = 'en'}) async {
+      _tall(tester);
+      final api = _api({
+        '/profile/me': () => {'personId': 'me-person'},
+        '/calendar/events': () => <Object>[],
+        '/community/posts': () => {'items': <Object>[]},
+        '/cultural/content/questions/this-week': () => {
+              'question': {
+                'id': 'q-1',
+                'textNepali': 'विद्यालय कस्तो थियो?',
+                'textEnglish': 'What was school like?',
+              }
+            },
+        if (choices != null) '/elder-answers/elders': () => choices,
+      });
+      await tester.pumpWidget(_app(_home(api), language: language));
+      await tester.pumpAndSettle();
+    }
+
+    Map<String, Object> person(String id, String en, String ne) =>
+        {'personId': id, 'nameEnglish': en, 'nameNepali': ne};
+
+    testWidgets('the button names the elder the server put first, and someone '
+        'else can be chosen', (tester) async {
+      await home(tester, {
+        'eldest': false,
+        'elders': [
+          person('g', 'Hajuraama Devi', 'हजुरआमा देवी'),
+          person('p', 'Parent One', 'आमाबुबा एक'),
+        ],
+        'others': [person('s', 'Sibling Two', 'दुई')],
+      });
+      expect(find.text('Ask Hajuraama Devi'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('elder-someone-else')));
+      await tester.pumpAndSettle();
+      expect(find.text('Parent One'), findsOneWidget);
+      expect(find.text('Sibling Two'), findsOneWidget);
+    });
+
+    testWidgets('nobody to ask means no card', (tester) async {
+      await home(tester,
+          {'eldest': false, 'elders': <Object>[], 'others': <Object>[]});
+      expect(find.textContaining('What was school like?'), findsNothing);
+    });
+
+    testWidgets('the eldest is asked to tell a story', (tester) async {
+      await home(tester, {
+        'eldest': true,
+        'elders': <Object>[],
+        'others': [person('c', 'Child One', 'एक')],
+      });
+      expect(find.text('Tell a story'), findsWidgets);
+      expect(find.textContaining('Ask an elder'), findsNothing);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Tell a story'));
+      await tester.pumpAndSettle();
+      expect(find.text('Child One'), findsOneWidget);
+    });
+  });
 }
