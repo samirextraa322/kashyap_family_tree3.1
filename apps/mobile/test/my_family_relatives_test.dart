@@ -64,7 +64,7 @@ Widget _app(Widget home, String locale) => MaterialApp(
 
 void main() {
   for (final (locale, name, role, add) in [
-    ('en', 'Govinda', 'Parent', 'Add relative'),
+    ('en', 'Govinda', 'Father', 'Add relative'),
     ('ne', 'गोविन्द', 'बुबा', 'नातेदार थप्नुहोस्'),
   ]) {
     testWidgets('My family shows the closest relatives and Add relative ($locale)',

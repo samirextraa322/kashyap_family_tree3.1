@@ -121,6 +121,13 @@ describe('INVITE-LINK: a relative invites, a link asks, only the inviter lets in
     expect(audit).not.toContain(token); expect(audit).not.toContain(sita.email);
   });
 
+  it('lists no relative to a stranger or to an unconfirmed newcomer', async () => {
+    await family();
+    for (const who of [await account({ profile: false }), await account({ name: 'Sita Newcomer' })]) {
+      expect(await service.mine(who)).toEqual({ relatives: [], replies: [] });
+    }
+  });
+
   it('tells the one who waits that the invitation ran out, and names nobody', async () => {
     const { hari, sitaPerson } = await family();
     const issued = await service.issue(hari, { personId: sitaPerson });
