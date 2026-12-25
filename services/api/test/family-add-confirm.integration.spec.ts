@@ -1,6 +1,7 @@
 import { ChangeRequestStatus, ChangeRequestType, Role } from '@kashyap/contracts';
 import { ChangeRequestsService } from '../src/modules/change-requests/change-requests.service';
 import { FamilyAddService } from '../src/modules/change-requests/family-add.service';
+import { WaitingAdditionsService } from '../src/modules/change-requests/waiting-additions.service';
 import { NotificationDispatcherService } from '../src/modules/notifications/notification-dispatcher.service';
 import { familyFixture, FamilyFixture, Member } from './helpers/family-fixture';
 
@@ -91,6 +92,20 @@ describe('FAMILY-ADD relative confirmation (PostgreSQL)', () => {
     const own = await cr.getRequestById(request.id, { id: son.userId, roles: [Role.VERIFIED_MEMBER], roleAssignments: [] } as never);
     expect(own.reviewedByUserId).toBeUndefined();
     expect(JSON.stringify(own)).not.toContain(daughter.userId);
+  });
+
+  it('names whoever can confirm in both languages, primary or not', async () => {
+    const { father, son, tag } = await family();
+    // As seeded records are kept: the Nepali name is the primary one, the English one is not.
+    await f.db.query("UPDATE person_names SET is_primary = FALSE WHERE person_id = $1 AND language = 'en'", [father.personId]);
+    await f.db.query(
+      `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
+       VALUES ($1, 'ne', 'बुबा', 'नमूना', 'बुबा नमूना', TRUE)`, [father.personId]);
+    await expect(fam.names(f.db as never, father.personId)).resolves.toEqual({ ne: 'बुबा नमूना', en: `Dad${tag} Test` });
+    await grandmother(son, father, 'Bishnu Old');
+    const [waiting] = await f.moduleRef.get(WaitingAdditionsService, { strict: false }).mine(son.userId);
+    expect(waiting.canConfirm.find((person) => person.personId === father.personId)?.name)
+      .toEqual({ ne: 'बुबा नमूना', en: `Dad${tag} Test` });
   });
 
   it('two relatives confirming at once add one person', async () => {

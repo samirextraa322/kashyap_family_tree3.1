@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/app_icon.dart';
 import 'tree_layout.dart';
 
 /// Every card is as wide, whatever is on it.
@@ -203,6 +204,83 @@ class RenderTreeCanvas extends RenderBox
       defaultHitTestChildren(result, position: position);
 }
 
+/// A soft fade and a small arrow on a side of the screen, only while somebody's
+/// card is beyond it. Taps and drags go through.
+class TreeEdges extends StatelessWidget {
+  const TreeEdges({super.key, required this.view, required this.plan});
+
+  final TransformationController view;
+
+  /// The drawing as it stands, null before it has a size.
+  final TreePlan? Function() plan;
+
+  static const _fade = 36.0;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+          child: ExcludeSemantics(
+              child: LayoutBuilder(
+        builder: (context, box) => ValueListenableBuilder<Matrix4>(
+          valueListenable: view,
+          builder: (context, now, _) {
+            final cards = plan()?.cards.values;
+            if (cards == null || cards.isEmpty) return const SizedBox.expand();
+            final scale = now.getMaxScaleOnAxis();
+            final move = now.getTranslation().x;
+            final left = cards.map((card) => card.left).reduce(math.min);
+            final right = cards.map((card) => card.right).reduce(math.max);
+            return Stack(fit: StackFit.expand, children: [
+              if (move + left * scale < -1) _side(context, onLeft: true),
+              if (move + right * scale > box.maxWidth + 1)
+                _side(context, onLeft: false),
+            ]);
+          },
+        ),
+      )));
+
+  Widget _side(BuildContext context, {required bool onLeft}) {
+    final colors = context.colors;
+    return Positioned(
+      key: ValueKey(onLeft ? 'tree-more-left' : 'tree-more-right'),
+      top: 0,
+      bottom: 0,
+      left: onLeft ? 0 : null,
+      right: onLeft ? null : 0,
+      width: _fade,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+            gradient: LinearGradient(
+                begin: onLeft ? Alignment.centerLeft : Alignment.centerRight,
+                end: onLeft ? Alignment.centerRight : Alignment.centerLeft,
+                colors: [
+              colors.background,
+              colors.background.withValues(alpha: 0),
+            ])),
+        child: Align(
+          alignment: onLeft ? Alignment.centerLeft : Alignment.centerRight,
+          child: Container(
+            width: 26,
+            height: 36,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(13),
+                boxShadow: [
+                  BoxShadow(
+                      color: colors.shadow.withValues(alpha: .2),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2))
+                ]),
+            child: AppIcon(onLeft ? AppGlyph.back : AppGlyph.next,
+                size: 18, color: colors.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A soft card with a face, the name and short lines beside it.
 class TreePerson extends StatelessWidget {
   const TreePerson({
@@ -217,6 +295,7 @@ class TreePerson extends StatelessWidget {
     this.memory,
     this.focus = false,
     this.waiting = false,
+    this.stacked = false,
   });
 
   final String name;
@@ -233,6 +312,10 @@ class TreePerson extends StatelessWidget {
 
   /// Not in the tree yet: a flat card without a shadow.
   final bool waiting;
+
+  /// Face over name because a card beside this one needs it, so that the
+  /// cards of one row look alike.
+  final bool stacked;
   final String semanticsLabel;
   final Key tapKey;
   final VoidCallback onTap;
@@ -240,16 +323,37 @@ class TreePerson extends StatelessWidget {
   static const face = 48.0, nameSize = 17.0;
   static const _side = 10.0;
 
+  TreePerson asStacked() => TreePerson(
+        key: key,
+        name: name,
+        avatar: avatar,
+        semanticsLabel: semanticsLabel,
+        tapKey: tapKey,
+        onTap: onTap,
+        lines: lines,
+        you: you,
+        memory: memory,
+        focus: focus,
+        waiting: waiting,
+        stacked: true,
+      );
+
+  TextStyle _nameStyle(BuildContext context) => TextStyle(
+      fontSize: nameSize,
+      height: context.usesNepali ? 1.35 : 1.25,
+      fontWeight: focus ? FontWeight.w700 : FontWeight.w600,
+      color: context.colors.text);
+
+  /// Whether this card's own name has to go under the face.
+  bool needsStack(BuildContext context) =>
+      !_fitsBeside(context, _nameStyle(context));
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final nameStyle = TextStyle(
-        fontSize: nameSize,
-        height: context.usesNepali ? 1.35 : 1.25,
-        fontWeight: focus ? FontWeight.w700 : FontWeight.w600,
-        color: colors.text);
-    final stacked = !_fitsBeside(context, nameStyle);
+    final nameStyle = _nameStyle(context);
+    final stacked = this.stacked || needsStack(context);
     final align = stacked ? TextAlign.center : TextAlign.start;
     final words = Column(
       mainAxisSize: MainAxisSize.min,

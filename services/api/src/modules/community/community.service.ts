@@ -17,9 +17,19 @@ import { branchAccess, canModerate, globalAdmin, member } from '../auth/membersh
 import { CommunityAnswersService } from './community-answers.service';
 import { hiddenForReporterSql, inAudienceSql, NO_REASON_GIVEN, postAudience, REPORTS_THAT_HIDE, type NoRelativesReason } from './community-audience';
 
-const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'];
+const POST_CATEGORIES = ['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM', 'MEMORY'];
 /** COM-04: money or safety risk, so these are reviewed before publication even with auto-publish on. */
 const REVIEWED_CATEGORIES = ['MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE'];
+
+/** One category, or several joined by commas; every one is checked. Null asks for all. */
+function categoryFilter(raw: unknown): string[] | null {
+  if (raw === undefined) return null;
+  const asked = typeof raw === 'string' ? raw.split(',') : [];
+  if (!asked.length || !asked.every(one => POST_CATEGORIES.includes(one))) {
+    throw new BadRequestException({ code: 'INVALID_CATEGORY', message: 'Invalid category' });
+  }
+  return asked;
+}
 const notBlockedSql = (me: string, other: string) =>
   `NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=${me} AND b.blocked_id=${other}) OR (b.blocker_id=${other} AND b.blocked_id=${me}))`;
 
@@ -157,7 +167,7 @@ export class CommunityService {
     if (options.branchId) branchAccess(user, uuid(options.branchId, 'branch'));
     const page = options.page ?? 1;
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new BadRequestException('Invalid page');
-    if (options.category !== undefined && !POST_CATEGORIES.includes(options.category)) throw new BadRequestException({ code: 'INVALID_CATEGORY', message: 'Invalid category' });
+    const categories = categoryFilter(options.category);
     const pattern = searchPattern(options.q);
     const limit = feedLimit(options.limit);
     const cursor = options.cursor === undefined ? null : decodeCursor(options.cursor);
@@ -220,12 +230,12 @@ export class CommunityService {
              WHERE m.post_id=p.id AND m.removed_at IS NULL AND m.reel_status IS NOT NULL
                AND m.reel_status <> 'READY' AND p.author_user_id <> $1
            )) OR NOT EXISTS (SELECT 1 FROM community_post_media m WHERE m.post_id=p.id AND m.reel_status IS NOT NULL) END)
-         AND ($11::text IS NULL OR p.category = $11)
+         AND ($11::text[] IS NULL OR p.category = ANY($11::text[]))
          AND ($12::text IS NULL OR p.title ILIKE $12 ESCAPE '\\' OR p.content ILIKE $12 ESCAPE '\\')
          AND ($13::timestamp IS NULL OR (p.created_at, p.id) < ($13::timestamp AT TIME ZONE 'UTC', $14::uuid))
        ORDER BY p.created_at DESC, p.id DESC LIMIT $15 OFFSET $8`,
       [user.id, globalAdmin(user) || moderatorAll, branches, options.branchId || null, !!options.queue, moderatorAll, modBranches, cursor ? 0 : (page - 1) * limit, !!options.reels, reelsEnabled,
-        options.category ?? null, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1, this.nearPersons(viewer), options.id ?? null]);
+        categories, pattern, cursor?.ts ?? null, cursor?.id ?? null, limit + 1, this.nearPersons(viewer), options.id ?? null]);
     const rows = result.rows.slice(0, limit);
     const names = await memberNames(this.db, rows.map(row => row.author_user_id), user.id, undefined, await this.sees(user, undefined, viewer));
     const items = await this.withPhotos(rows.map(row => this.dto(row, user, names)), names, user);
@@ -292,7 +302,7 @@ export class CommunityService {
     const title = textField(body.title, 'Title', 180);
     const content = textField(body.content, 'Content', 10000);
     const clientPostId = body.clientPostId !== undefined ? uuid(body.clientPostId, 'clientPostId').toLowerCase() : null;
-    if (!['ANNOUNCEMENT', 'DISCUSSION', 'RITUAL', 'ACHIEVEMENT', 'MISSING_PERSON', 'PROPERTY_ROOM', 'ASSISTANCE', 'COMMUNITY_PROGRAM'].includes(body.category)) throw new BadRequestException('Invalid category');
+    if (!POST_CATEGORIES.includes(body.category)) throw new BadRequestException('Invalid category');
     if (body.category === 'ANNOUNCEMENT' && !canModerate(user, branchId)) throw new ForbiddenException('Announcements require moderator authority');
     const replayExisting = async (client: PoolClient) => {
       if (!clientPostId) return null;
@@ -342,7 +352,7 @@ export class CommunityService {
     const content = textField(body.content, 'Content', 10000);
     const reason = body.reason === undefined ? NO_REASON_GIVEN : textField(body.reason, 'Edit reason', 1000, 5);
     if (!Number.isSafeInteger(body.version) || body.version < 1) throw new BadRequestException('Invalid version');
-    if (!['ANNOUNCEMENT','DISCUSSION','RITUAL','ACHIEVEMENT','MISSING_PERSON','PROPERTY_ROOM','ASSISTANCE','COMMUNITY_PROGRAM'].includes(body.category)) throw new BadRequestException('Invalid category');
+    if (!POST_CATEGORIES.includes(body.category)) throw new BadRequestException('Invalid category');
     return this.db.transaction(async client => {
       const post = await this.visiblePost(id, user, client);
       if (post.author_user_id !== user.id) throw new ForbiddenException('Only the author may edit this post');

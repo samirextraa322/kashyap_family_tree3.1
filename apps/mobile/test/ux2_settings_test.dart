@@ -150,7 +150,7 @@ void main() {
     await tester.pumpWidget(_app(DeviceSessionsScreen(apiService: api)));
     await tester.pumpAndSettle();
     expect(find.text('This phone'), findsOneWidget);
-    expect(find.text('Signed in: 24 Dec 2026, 2:08 AM'), findsWidgets);
+    expect(find.text('Signed in: 24 Dec 2026, 2:08\u00A0AM'), findsWidgets);
     expect(find.textContaining('2026-12-23T'), findsNothing);
     await tester.scrollUntilVisible(find.text('Web browser'), 150,
         scrollable: find.byType(Scrollable).first);

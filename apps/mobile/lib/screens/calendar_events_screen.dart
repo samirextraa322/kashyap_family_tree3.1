@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
+import '../theme/app_theme.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
@@ -420,7 +421,18 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                   });
                 }
               }
-              return Scaffold(
+              return _askBeforeLosing(
+                  dialogContext,
+                  busy: busy,
+                  // Once sent, the request is kept for trying again.
+                  typed: () =>
+                      !submitted &&
+                      (title.text.trim() != widget._title.trim() ||
+                          description.text.trim().isNotEmpty ||
+                          location.text.trim().isNotEmpty ||
+                          selected != null ||
+                          audience != null),
+                  child: Scaffold(
                   key: const ValueKey('calendar-create-form'),
                   appBar: AppBar(
                     automaticallyImplyLeading: false,
@@ -438,7 +450,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           checkCalendarSession() &&
                                           !busy &&
                                           _activeDialog?.isCurrent == true) {
-                                        Navigator.pop(dialogContext);
+                                        Navigator.maybePop(dialogContext);
                                       }
                                     },
                               icon: const Icon(Icons.close),
@@ -1008,7 +1020,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       ],
                     ),
                   ),
-                );
+                ));
             }),
       );
       _activeDialog = route;
@@ -1058,11 +1070,17 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       });
     }
     _clearDialogDraft = () {title.clear(); description.clear(); location.clear(); start.clear();};
+    final was = [title.text, description.text, location.text, start.text];
     try {
       final route = DialogRoute<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, update) {
         final copy = context.launchText;
         final labels = calendarLabels(nepali: context.usesNepali);
-        return AlertDialog(
+        return _askBeforeLosing(
+          dialogContext,
+          busy: busy,
+          typed: () => !needsReload && (title.text != was[0] || description.text != was[1] ||
+              location.text != was[2] || start.text != was[3]),
+          child: AlertDialog(
         scrollable: true,
         title: Text(cancel
             ? copy(ne: 'यो कार्यक्रम रद्द गर्ने?', en: 'Cancel this event?')
@@ -1213,7 +1231,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           }, child: Text(error != null && !needsReload
               ? copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')
               : cancel ? copy(ne: 'कार्यक्रम रद्द गर्नुहोस्', en: 'Cancel the event') : labels['save']!)),
-          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.pop(dialogContext);},
+          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.maybePop(dialogContext);},
               child: Text(cancel ? copy(ne: 'रद्द नगर्ने', en: 'Keep it') : labels['close']!)),
           if(needsReload) TextButton(onPressed: busy ? null : () async {
             if(!dialogContext.mounted || !checkCalendarSession() || busy || _activeDialog?.isCurrent != true) return;
@@ -1221,7 +1239,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             await _loadEvents();
           }, child: Text(labels['closeReload']!)),
         ]))],
-      );
+      ));
       }));
       _activeDialog=route;
       await Navigator.of(context).push(route);
@@ -1231,6 +1249,48 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       title.dispose(); description.dispose(); location.dispose(); start.dispose();
     }
   }
+
+  /// Back and Close ask first when something typed would be lost.
+  Widget _askBeforeLosing(BuildContext dialogContext,
+          {required bool busy,
+          required bool Function() typed,
+          required Widget child}) =>
+      PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) async {
+            if (didPop || busy) return;
+            if (typed()) {
+              final copy = dialogContext.launchText;
+              final leave = await showDialog<bool>(
+                  context: dialogContext,
+                  builder: (ask) => AlertDialog(
+                        scrollable: true,
+                        title: Text(copy(
+                            ne: 'नसुरक्षित गरी बन्द गर्ने?',
+                            en: 'Close without saving?')),
+                        content: Text(copy(
+                            ne: 'तपाईंले लेखेको हराउनेछ।',
+                            en: 'What you typed will be lost.')),
+                        actions: [
+                          TextButton(
+                              key: const ValueKey('calendar-leave'),
+                              onPressed: () => Navigator.pop(ask, true),
+                              child: Text(
+                                  copy(ne: 'बन्द गर्नुहोस्', en: 'Close'))),
+                          FilledButton(
+                              key: const ValueKey('calendar-stay'),
+                              onPressed: () => Navigator.pop(ask, false),
+                              child: Text(
+                                  copy(ne: 'लेखिरहनुहोस्', en: 'Keep writing'))),
+                        ],
+                      ));
+              if (leave != true) return;
+            }
+            if (dialogContext.mounted && checkCalendarSession()) {
+              Navigator.pop(dialogContext);
+            }
+          },
+          child: child);
 
   /// How many a cancellation reaches.
   int _toldOf(Map event) {
@@ -1350,18 +1410,35 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('calendar-add'),
-        tooltip: pending
-            ? copy(ne: 'बाँकी सिर्जना पुनः प्रयास', en: 'Retry pending creation')
-            : labels['create'],
-        onPressed: !calendarSessionCurrent ? null : _create,
-        icon: const AppIcon(AppGlyph.plus, size: 22, color: Colors.white),
-        label: Text(pending
-            ? copy(ne: 'पुनः प्रयास', en: 'Retry')
-            : labels['create']!),
-      ),
-      body: !calendarSessionCurrent
+      // The button stands above the list, so it never lies on an event.
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: Tooltip(
+              message: pending
+                  ? copy(
+                      ne: 'बाँकी सिर्जना पुनः प्रयास',
+                      en: 'Retry pending creation')
+                  : labels['create']!,
+              child: OutlinedButton.icon(
+                key: const ValueKey('calendar-add'),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: context.colors.accent),
+                onPressed: !calendarSessionCurrent ? null : _create,
+                icon: AppIcon(AppGlyph.plus,
+                    size: 22, color: context.colors.accent),
+                label: Text(
+                    pending
+                        ? copy(ne: 'पुनः प्रयास', en: 'Retry')
+                        : labels['create']!,
+                    textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: !calendarSessionCurrent
           ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
           : _loading && _events.isEmpty
               ? const Center(child: CircularProgressIndicator())
@@ -1404,7 +1481,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: _events.isEmpty ? 1 : _events.length,
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                        padding: EdgeInsets.fromLTRB(12, 12, 12,
+                            24 + MediaQuery.paddingOf(context).bottom),
                         itemBuilder: (context, index) {
                           if (_events.isEmpty) {
                             return Padding(
@@ -1437,7 +1515,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                           ),
                         ],
                       ),
-                    ),
+                    )),
+      ]),
     );
   }
 }

@@ -104,9 +104,15 @@ void main() {
       await tester.pumpWidget(wrap(
           CommunityScreen(apiService: server.api(), now: () => now)));
       await _save(tester, '1-community-$tag');
-      await tester.tap(find.byKey(const ValueKey('community-composer-audience')));
+      await tester.tap(find.byKey(const ValueKey('community-write')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('community-write-post')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-post-audience')));
       await _save(tester, '2-choice-$tag');
       await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView), const Offset(0, -400));
       leave(tester);

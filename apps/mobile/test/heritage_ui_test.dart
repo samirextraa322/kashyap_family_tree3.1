@@ -74,8 +74,11 @@ void main() {
     await tester.pumpAndSettle();
     // The app's own letters, so the widths are the real ones.
     final line = tester.getSize(find.text('Home')).height;
+    // A long name may be a little smaller in its equal tab, never two lines.
     for (final name in ['Events', 'Community', 'Profile']) {
-      expect(tester.getSize(find.text(name)).height, line, reason: name);
+      expect(tester.getSize(find.text(name)).height, lessThanOrEqualTo(line),
+          reason: name);
+      expect(tester.widget<Text>(find.text(name)).maxLines, 1, reason: name);
     }
   });
 

@@ -53,6 +53,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   var _eventDays = <String>{};
   String? _loadedMonth;
   DateTime? _staleAt;
+  late final AppLifecycleListener _onReturn;
 
   @override
   GenealogyApiService get calendarApi => widget.api;
@@ -65,6 +66,16 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
     });
+    // Somebody may have changed or cancelled something while the app was away.
+    _onReturn = AppLifecycleListener(onResume: () {
+      if (mounted) _load(refreshMonth: true, quiet: !_loading && !_failed);
+    });
+  }
+
+  @override
+  void dispose() {
+    _onReturn.dispose();
+    super.dispose();
   }
 
   @override
@@ -125,7 +136,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
         ]
       : null;
 
-  Future<void> _load({bool refreshMonth = false}) async {
+  /// [quiet] reads again behind what is shown, and shows nothing until it has
+  /// the answer.
+  Future<void> _load({bool refreshMonth = false, bool quiet = false}) async {
     if (!checkCalendarSession()) return;
     final day = _day;
     final first = BsDay(day.year, day.month, 1);
@@ -133,21 +146,23 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final lastAd = firstAd.add(Duration(days: day.daysInMonth! - 1));
     final request = ++_request;
     final loadMonth = refreshMonth || _loadedMonth != first.iso;
-    setState(() {
-      _loading = true;
-      _failed = false;
-      _staleAt = null;
-      _events = [];
-      if (loadMonth) {
-        _eventDays = {};
-        _loadedMonth = null;
-      }
-    });
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+        _staleAt = null;
+        _events = [];
+        if (loadMonth) {
+          _eventDays = {};
+          _loadedMonth = null;
+        }
+      });
+    }
     bool latest() => mounted && request == _request && calendarSessionCurrent;
     final saved = await _savedMonth(first.iso);
     if (!latest()) return;
     final agenda = _agendaOf(saved?.agendas[day.iso]);
-    if (saved != null) {
+    if (saved != null && !quiet) {
       setState(() {
         if (loadMonth) _eventDays = saved.days;
         if (agenda != null) {
@@ -197,6 +212,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           _loadedMonth = first.iso;
         }
         _loading = false;
+        _staleAt = null;
       });
       final latestDays = _eventDays;
       await widget.api.lastSeen.put('calendar/${first.iso}', {
@@ -216,6 +232,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     } catch (error) {
       if (const {403, 404}.contains(failureStatus(error))) {
         await widget.api.lastSeen.remove('calendar/${first.iso}');
+      } else if (quiet) {
+        // What is on the screen stays when a quiet read cannot get through.
+        return;
       }
       final kept = await _savedMonth(first.iso);
       if (!latest()) return;

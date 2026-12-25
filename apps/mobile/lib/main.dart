@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'services/launch_look.dart';
 import 'services/genealogy_api_service.dart';
 import 'services/api_endpoint_config.dart';
 import 'services/firebase_push_source.dart';
@@ -44,6 +45,8 @@ Future<void> main() async {
     // The app follows the phone and tries again once it is running.
   }
   runApp(KashyapApp(initialThemeMode: themeMode));
+  // Also for a look chosen before the phone was told.
+  if (themeMode != null) unawaited(tellPhoneLook(themeMode.name));
 }
 
 const _themeKey = 'display_theme';
@@ -187,6 +190,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
   void _selectTheme(ThemeMode mode) {
     setState(() => _themeMode = mode);
     unawaited(_persistTheme(mode.name));
+    unawaited(tellPhoneLook(mode.name));
   }
 
   Future<void> _persistTheme(String name) async {

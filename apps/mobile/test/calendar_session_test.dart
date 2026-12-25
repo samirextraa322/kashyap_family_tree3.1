@@ -57,7 +57,7 @@ void main() {
     expect(find.text('Private fictional invitation'), findsNothing);
     expect(find.text(calendarSessionChangedMessage()), findsOneWidget);
     expect(reads, 1);
-    expect(tester.widget<FloatingActionButton>(find.byType(FloatingActionButton)).onPressed, isNull);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('calendar-add'))).onPressed, isNull);
   });
 
   testWidgets('replacing service identity expires existing calendar route before new reads', (tester) async {
@@ -220,6 +220,6 @@ void main() {
     expect(api.authToken,'new-access'); expect(api.pushSessionGeneration,generation);
     expect(refreshes, 1); expect(calendarReads, 3);
     expect(find.text('Private fictional invitation'), findsOneWidget); expect(find.text(calendarSessionChangedMessage()), findsNothing);
-    expect(tester.widget<FloatingActionButton>(find.byType(FloatingActionButton)).onPressed,isNotNull);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('calendar-add'))).onPressed,isNotNull);
   });
 }

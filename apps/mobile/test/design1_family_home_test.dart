@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/widgets/messages_icon_button.dart';
 import 'package:kashyap_mobile/config/app_layout.dart';
 import 'package:kashyap_mobile/screens/access_invite_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_event_card.dart';
@@ -416,8 +417,7 @@ void main() {
 
   group('Messages icon', () {
     Finder badge(String text) => find.descendant(
-        of: find.byKey(const ValueKey('appbar-messages-button')),
-        matching: find.text(text));
+        of: find.byType(MessagesIconButton), matching: find.text(text));
     const badgeKey = ValueKey('messages-unread-badge');
 
     testWidgets('shows unread, and reloads after returning from Messages',
@@ -731,6 +731,10 @@ void main() {
       expect(face.photoVersion, 'v1');
       final frame = tester.getSize(_inNext(find.byType(RoundFrame)));
       expect(frame.width, frame.height);
+      // Small beside the name, with room for one thin ring only.
+      expect(frame.width, lessThanOrEqualTo(96));
+      expect(tester.widget<RoundFrame>(_inNext(find.byType(RoundFrame))).size,
+          lessThan(100));
     });
 
     testWidgets('family comes before the news, each with what they are to me',

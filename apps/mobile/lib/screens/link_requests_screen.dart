@@ -1021,8 +1021,15 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
     bool waits(LinkRequest r) => r.open && !_alreadyFamily(r);
     final incoming = _incoming.where(waits).toList();
     final outgoing = _outgoing.where(waits).toList();
-    final finishedIncoming = _incoming.where((r) => !waits(r)).toList();
-    final finishedOutgoing = _outgoing.where((r) => !waits(r)).toList();
+    // Several left-over requests about one relative are said once. The one
+    // that can still be taken back speaks for them.
+    final said = <String>{};
+    bool first(LinkRequest r) =>
+        !_alreadyFamily(r) || said.add(r.otherPersonId!);
+    final finishedOutgoing =
+        _outgoing.where((r) => !waits(r)).where(first).toList();
+    final finishedIncoming =
+        _incoming.where((r) => !waits(r)).where(first).toList();
     return Scaffold(
         appBar: AppBar(
             title:

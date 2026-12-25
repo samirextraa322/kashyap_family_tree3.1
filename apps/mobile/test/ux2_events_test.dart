@@ -80,7 +80,7 @@ void main() {
         const Duration(minutes: 345);
     expect(
         find.textContaining(
-            'Thu, 24 Dec 2093 · 2:08 AM${outside ? ' · Nepal time' : ''}'),
+            'Thu, 24 Dec 2093 · 2:08\u00A0AM${outside ? ' · Nepal\u00A0time' : ''}'),
         findsOneWidget);
     expect(find.byType(Chip), findsNothing);
     expect(
@@ -210,7 +210,7 @@ void main() {
     expect(at(const Duration(hours: 24)), 'Yesterday');
     expect(at(const Duration(days: 4)), '20 Dec 2026');
     expect(friendlyDateTime('2026-12-23T20:23:11.803Z', nepali: false),
-        '24 Dec 2026, 2:08 AM');
+        '24 Dec 2026, 2:08\u00A0AM');
     expect(friendlyDateTime('not a time', nepali: false), 'Time unavailable');
   });
 }

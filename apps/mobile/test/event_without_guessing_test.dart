@@ -165,14 +165,14 @@ void main() {
       (tester) async {
     final server = _Server(_event());
     final api = await _open(tester, server);
-    expect(find.textContaining('10:00 AM'), findsOneWidget);
+    expect(find.textContaining('10:00\u00A0AM'), findsOneWidget);
     expect(_news, findsNothing);
 
     server.event = _event({'startsAt': '2027-01-02T16:15:00Z', 'version': 2});
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.textContaining('10:00 PM'), findsOneWidget);
+    expect(find.textContaining('10:00\u00A0PM'), findsOneWidget);
     expect(find.text('The time changed'), findsOneWidget);
 
     server.event = _event({'lifecycleState': 'CANCELLED', 'version': 3});
@@ -239,7 +239,7 @@ void main() {
       },
     }));
     await _open(tester, server);
-    expect(find.text('Time: 10:00 AM is now 10:00 PM'), findsOneWidget);
+    expect(find.text('Time: 10:00\u00A0AM is now 10:00\u00A0PM'), findsOneWidget);
     expect(find.text('Place: Fictional hall is now Fictional garden'),
         findsOneWidget);
     expect(find.text('Invited by Fictional Host'), findsOneWidget);

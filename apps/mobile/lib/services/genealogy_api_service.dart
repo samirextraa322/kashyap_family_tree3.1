@@ -12,6 +12,7 @@ import 'chat_outbox.dart';
 import 'voice_audio.dart';
 import 'api_endpoint_config.dart';
 import 'article_writing.dart';
+import 'unsent_words.dart';
 import 'family_sending.dart';
 import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
@@ -49,6 +50,7 @@ class GenealogyApiService {
   final EventRsvpOutboxStore _eventRsvpOutboxStore;
   final ArticleDraftStore _articleDraftStore;
   final FamilyDraftStore _familyDraftStore;
+  final UnsentWordsStore _unsentWordsStore;
   /// The copy of what was last on screen; see [LastSeenCache].
   late final LastSeenCache lastSeen = LastSeenCache(
       store: _lastSeenStore, server: baseUrl, owner: () => chatAccountId);
@@ -85,6 +87,9 @@ class GenealogyApiService {
   /// What was typed on "Add my close family" and not sent yet.
   late final FamilyDraft familyDraft = FamilyDraft(
       store: _familyDraftStore, server: baseUrl, owner: () => chatAccountId);
+  /// A post or comment being written and not sent yet.
+  late final UnsentWords unsentWords = UnsentWords(
+      store: _unsentWordsStore, server: baseUrl, owner: () => chatAccountId);
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
   /// Where signing in was left.
@@ -120,7 +125,10 @@ class GenealogyApiService {
     JoinInvitationStore? joinInvitationStore,
     SignInDraftStore? signInDraftStore,
     FamilyDraftStore? familyDraftStore,
-  }) : _familyDraftStore = familyDraftStore ??
+    UnsentWordsStore? unsentWordsStore,
+  }) : _unsentWordsStore = unsentWordsStore ??
+           (client == null ? SecureUnsentWordsStore() : MemoryUnsentWordsStore()),
+       _familyDraftStore = familyDraftStore ??
            (client == null ? SecureFamilyDraftStore() : MemoryFamilyDraftStore()),
        signInDraft = signInDraftStore ??
            (client == null ? SecureSignInDraftStore() : MemorySignInDraftStore()),
@@ -307,7 +315,7 @@ class GenealogyApiService {
       _refreshToken = refresh;
       _nextRefreshToken = null;
       // Reading them removes the ones another account left here.
-      if (replacement) { unawaited(articleDrafts.get(null)); unawaited(familyDraft.read()); }
+      if (replacement) { unawaited(articleDrafts.get(null)); unawaited(familyDraft.read()); unawaited(unsentWords.read('post')); }
     });
   }
 
@@ -579,6 +587,7 @@ class GenealogyApiService {
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
     unawaited(familyDraft.clear());
+    unawaited(unsentWords.clear());
     await _clearSession();
     if (_sessionGeneration != generation + 1 || _authToken != null) {
       throw StateError('Session changed');
@@ -596,6 +605,7 @@ class GenealogyApiService {
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
     unawaited(familyDraft.clear());
+    unawaited(unsentWords.clear());
     await _clearSession();
   }
 
@@ -605,6 +615,7 @@ class GenealogyApiService {
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
     unawaited(familyDraft.clear());
+    unawaited(unsentWords.clear());
     try {
       if (_refreshing != null) { await _refreshing; }
       if (generation != _sessionGeneration) { throw StateError('Session changed during logout'); }

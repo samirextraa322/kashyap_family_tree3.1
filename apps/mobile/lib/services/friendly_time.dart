@@ -25,10 +25,15 @@ String friendlyDate(DateTime wall, {required bool nepali}) => localDigits(
     '${wall.day} ${(nepali ? _neMonths : _enMonths)[wall.month - 1]} ${wall.year}',
     nepali: nepali);
 
+/// A space a line is never broken at: a time stays whole.
+const _together = '\u00A0';
+
 String friendlyClock(DateTime wall, {required bool nepali}) {
   final hour = wall.hour % 12 == 0 ? 12 : wall.hour % 12;
   final minute = wall.minute.toString().padLeft(2, '0');
-  if (!nepali) return '$hour:$minute ${wall.hour < 12 ? 'AM' : 'PM'}';
+  if (!nepali) {
+    return '$hour:$minute$_together${wall.hour < 12 ? 'AM' : 'PM'}';
+  }
   final part = wall.hour >= 4 && wall.hour < 12
       ? 'बिहान'
       : wall.hour >= 12 && wall.hour < 16
@@ -36,7 +41,7 @@ String friendlyClock(DateTime wall, {required bool nepali}) {
           : wall.hour >= 16 && wall.hour < 20
               ? 'साँझ'
               : 'राति';
-  return '$part ${localDigits('$hour:$minute', nepali: true)}';
+  return '$part$_together${localDigits('$hour:$minute', nepali: true)}';
 }
 
 String friendlyWall(DateTime wall, {required bool nepali}) =>
@@ -149,7 +154,7 @@ String friendlyEventDateTime(
   final timePart = friendlyClock(wall, nepali: nepali);
   final zoneSuffix =
       isOutsideNepalTimeZone(reference: parsed, deviceOffset: deviceOffset)
-          ? (nepali ? ' · नेपाल समय' : ' · Nepal time')
+          ? (nepali ? ' · नेपाल$_togetherसमय' : ' · Nepal${_together}time')
           : '';
   return '$datePart · $timePart$zoneSuffix';
 }

@@ -80,6 +80,16 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     final bs = BsDay.today(now);
     final items = _items;
     final first = items?.firstOrNull;
+    final ask = RowsCard(children: [
+      LinkRow(
+          key: const Key('newcomer-ask'),
+          icon: Icons.person_add_alt,
+          title: copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
+          subtitle: copy(
+              ne: 'वंशावलीमा आफू नभेटिए',
+              en: 'If you cannot find yourself in the tree'),
+          onTap: () => _open(AskToBeAddedScreen(api: widget.api))),
+    ]);
     return Column(
         key: const Key('newcomer-home'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -119,16 +129,27 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                   onTap: () => _open(WaitingScreen(api: widget.api))),
             ])
           else if (items != null)
-            RowsCard(children: [
-              LinkRow(
-                  key: const Key('newcomer-ask'),
-                  icon: Icons.person_add_alt,
-                  title: copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
-                  subtitle: copy(
-                      ne: 'वंशावलीमा आफू नभेटिए',
-                      en: 'If you cannot find yourself in the tree'),
-                  onTap: () => _open(AskToBeAddedScreen(api: widget.api))),
-            ]),
+            ask
+          else
+            // Its room is kept while the server answers, so nothing below
+            // moves under a finger.
+            Visibility(
+                visible: false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: KeyedSubtree(
+                    key: const Key('newcomer-ask-room'),
+                    child: RowsCard(children: [
+                      LinkRow(
+                          icon: Icons.person_add_alt,
+                          title: copy(
+                              ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
+                          subtitle: copy(
+                              ne: 'वंशावलीमा आफू नभेटिए',
+                              en: 'If you cannot find yourself in the tree'),
+                          onTap: () {}),
+                    ]))),
           Text(
               [
                 if (bs != null) context.bsDayMonth(bs),

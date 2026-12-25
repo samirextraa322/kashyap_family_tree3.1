@@ -29,8 +29,11 @@ class HomeHeroCard extends StatelessWidget {
   /// so it is seen without scrolling on a small phone.
   final Widget? ask;
 
-  /// The birthday person's picture, 112 wide; null draws none.
+  /// The birthday person's picture, [faceSize] wide; null draws none.
   final Widget? photo;
+
+  /// Small enough for the name to lead the card, with one thin ring.
+  static const faceSize = 80.0;
 
   @override
   Widget build(BuildContext context) {
@@ -97,9 +100,7 @@ class HomeHeroCard extends StatelessWidget {
   }
 
   Widget _withPhoto(BuildContext context, Widget words, Widget person) {
-    final frame = RoundFrame(
-        size: 112,
-        child: person);
+    final frame = RoundFrame(size: faceSize, child: person);
     return LayoutBuilder(builder: (context, box) {
       final room = box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
       // Narrow screens and large text: the photo sits under the words.

@@ -141,7 +141,7 @@ void main() {
       expect(
           name == 'Messages'
               ? find.byType(FloatingActionButton)
-              : find.byTooltip(name == 'Reels' ? 'Upload reel' : 'Create post'),
+              : find.byTooltip(name == 'Reels' ? 'Upload reel' : 'Write'),
           findsOneWidget);
       if (name == 'Messages') {
         await tester.enterText(find.byType(TextField), 'no match');

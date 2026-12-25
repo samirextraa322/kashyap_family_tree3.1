@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
@@ -237,29 +235,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     final dates = _dates?.asOf(widget.now?.call());
     // Any signed-in member may create an event; hide it until events load.
     final canCreate = signedIn && dates != null && !dates.eventsFailed;
-    final media = MediaQuery.of(context);
-    final crowded = media.textScaler.scale(16) > 24 && media.size.width < 360;
     return Scaffold(
-      // Over the list, which runs on behind it and ends with room to spare.
-      floatingActionButton: canCreate && !crowded
-          ? FloatingActionButton.extended(
-              key: const ValueKey('events-add'),
-              heroTag: 'events-add',
-              onPressed: _add,
-              icon: const AppIcon(AppGlyph.plus, size: 22, color: Colors.white),
-              label: Text(copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')),
-            )
-          : null,
       body: RefreshIndicator(
         onRefresh: _load,
         child: StatusShade(child: Builder(builder: (below) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: pageInsets(
-              below,
-              EdgeInsets.only(
-                  bottom: canCreate && !crowded
-                      ? 56 * math.max(1, media.textScaler.scale(1)) + 32
-                      : 24)),
+          padding: pageInsets(below, const EdgeInsets.only(bottom: 24)),
           children: [
             PageHeader(
                 leading: widget.showBackButton ? const HeaderBack() : null,
@@ -270,17 +251,20 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                     subtitle: todayLine(context, widget.now?.call()))),
             ...[
             _switch(context),
-            // With large words on a small phone a fixed bar would hide the
-            // list, so the button takes its place at the top of it.
-            if (canCreate && crowded)
+            // In the page itself, so it never lies on a date.
+            if (canCreate)
               Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: FilledButton.icon(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: OutlinedButton.icon(
                       key: const ValueKey('events-add'),
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: context.colors.accent),
                       onPressed: _add,
-                      icon: const AppIcon(AppGlyph.plus, size: 22),
+                      icon: AppIcon(AppGlyph.plus,
+                          size: 22, color: context.colors.accent),
                       label: Text(
-                          copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event')))),
+                          copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event'),
+                          textAlign: TextAlign.center))),
             if (signedIn && _staleAt != null)
               StaleNotice(savedAt: _staleAt!, onRetry: _load),
             if (!signedIn)
@@ -374,18 +358,33 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
             : CalendarEventDetailScreen(api: widget.api, eventId: item.id)),
       ))));
     }
-    children.add(Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton(
-          key: const ValueKey('events-past'),
-          onPressed: () =>
-              _open(PastEventsScreen(api: widget.api, now: widget.now)),
-          child: Text(copy(ne: 'बितेका कार्यक्रम', en: 'Past events')),
-        ),
-      ),
-    ));
+    // A row like the ones above it, with an arrow: it opens a page.
+    children.add(SoftCard(
+        key: const ValueKey('events-past'),
+        margin: const EdgeInsets.only(top: 16),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: () =>
+                _open(PastEventsScreen(api: widget.api, now: widget.now)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(children: [
+                  Expanded(
+                      child: Text(copy(ne: 'बितेका कार्यक्रम', en: 'Past events'),
+                          style: Theme.of(context).textTheme.titleMedium)),
+                  const SizedBox(width: 8),
+                  AppIcon(AppGlyph.next,
+                      size: 22, color: context.colors.muted),
+                ]),
+              ),
+            ),
+          ),
+        )));
     return children;
   }
 }

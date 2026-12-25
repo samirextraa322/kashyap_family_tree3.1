@@ -12,9 +12,9 @@ void main() {
             ? -4
             : -5);
     expect(phoneTimeText('2027-01-02T04:15:00Z', nepali: false),
-        'Fri 1 Jan, 11:15 PM');
+        'Fri 1 Jan, 11:15\u00A0PM');
     expect(phoneTimeText('2027-06-02T04:15:00Z', nepali: false),
-        'Wed 2 Jun, 12:15 AM');
+        'Wed 2 Jun, 12:15\u00A0AM');
   });
 
   test('the phone\'s own zone rules are what is used', () {
@@ -34,7 +34,7 @@ void main() {
   test('Nepali words and digits, one language only', () {
     phoneOffsetAt = (_) => const Duration(hours: 1);
     expect(yourTimeLine('2027-01-02T22:30:00Z', nepali: true),
-        'तपाईंको समय: शनि २ जनवरी, राति ११:३०');
+        'तपाईंको समय: शनि २ जनवरी, राति\u00A0११:३०');
   });
 
   test('nothing for a plain date, an all-day event or a bad value', () {

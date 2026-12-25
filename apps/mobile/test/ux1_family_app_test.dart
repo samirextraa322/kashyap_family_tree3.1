@@ -272,8 +272,10 @@ void main() {
 
       await tester.pumpWidget(_localizedApp(CommunityScreen(apiService: api)));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Create post'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Write'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
+    await tester.pumpAndSettle();
 
       expect(find.text('Posts in this category are checked before they appear.'), findsNothing);
       await tester.tap(find.text('More'));
@@ -294,8 +296,10 @@ void main() {
       expect(find.text('Posted'), findsOneWidget);
 
       submitStatus = 'SOME_OTHER';
-      await tester.tap(find.byTooltip('Create post'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Write'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('community-write-post')));
+    await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const ValueKey('new-post-content')), 'Body');
       await tester.ensureVisible(find.text('Post'));

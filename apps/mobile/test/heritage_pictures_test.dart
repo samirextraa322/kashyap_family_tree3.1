@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,6 +21,20 @@ void main() {
       total += bytes.length;
     }
     expect(total, lessThan(700 * 1024));
+  });
+
+  test('the temple has a clean edge, no haze around it', () async {
+    final codec = await ui.instantiateImageCodec(
+        File('assets/heritage/temple_cut.webp').readAsBytesSync());
+    final image = (await codec.getNextFrame()).image;
+    final data = (await image.toByteData())!.buffer.asUint8List();
+    var half = 0;
+    for (var i = 3; i < data.length; i += 4) {
+      if (data[i] >= 20 && data[i] < 200) half++;
+    }
+    // Haze is a wide field of half-seen pixels; an edge is a thin line.
+    expect(half / (data.length / 4), lessThan(.03));
+    image.dispose();
   });
 
   test('no sample portrait ever ships in the app', () {

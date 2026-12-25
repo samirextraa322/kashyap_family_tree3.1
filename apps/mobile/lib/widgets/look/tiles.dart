@@ -38,6 +38,11 @@ class TileGrid extends StatelessWidget {
         ]);
       });
 
+  static const _icon = 30.0;
+
+  /// The same line on the screen as the 22 wide icons of the bottom bar.
+  static const _stroke = 1.7 * 22 / _icon;
+
   Widget _tile(BuildContext context, Tile tile) {
     final ink = context.colors.text;
     return Semantics(
@@ -51,14 +56,16 @@ class TileGrid extends StatelessWidget {
                 child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 100),
                     child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 12),
+                        // From the top, so the pictures of a row stay in
+                        // one line when a name takes two.
+                        padding: const EdgeInsets.fromLTRB(6, 22, 6, 14),
                         child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               tile.glyph != null
-                                  ? AppIcon(tile.glyph!, size: 30, color: ink)
-                                  : Icon(tile.icon, size: 30, color: ink),
+                                  ? AppIcon(tile.glyph!,
+                                      size: _icon, stroke: _stroke, color: ink)
+                                  : Icon(tile.icon,
+                                      size: _icon, weight: 300, color: ink),
                               const SizedBox(height: 8),
                               Text(tile.label,
                                   textAlign: TextAlign.center,
