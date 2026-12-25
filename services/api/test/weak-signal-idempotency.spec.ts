@@ -265,7 +265,7 @@ describe('WEAK-SIGNAL idempotency', () => {
         {} as never,
         {} as never,
         { recordAuditIntent: jest.fn() } as never,
-        { generateVisualDiff: jest.fn(() => undefined) } as never,
+        { computeVisualDiff: jest.fn(() => undefined) } as never,
         {} as never,
         { canSeePerson: jest.fn(async () => true) } as never,
         {} as never,
