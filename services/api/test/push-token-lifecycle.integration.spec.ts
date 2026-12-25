@@ -129,6 +129,17 @@ describe('Push token lifecycle (real PostgreSQL and authenticated HTTP)',()=>{
     expect(rotations.map(r=>r.status)).toEqual([200,200]);
     expect((await db.query('SELECT id FROM push_token_registrations WHERE user_id=$1',[winner.id])).rows).toHaveLength(1);
   });
+  it('keeps the language chosen in the app with the phone, and nothing until one is chosen',async()=>{
+    const owner=await member(),secret=credential();
+    const stored=async()=>(await db.query('SELECT language FROM push_token_registrations WHERE user_id=$1',[owner.id])).rows[0].language;
+    const put=(extra:object)=>request(app.getHttpServer()).put(path).set('Authorization',auth(owner)).send({token:secret,platform:'ANDROID',...extra});
+    await put({}).expect(200);expect(await stored()).toBeNull();
+    await put({language:'ne'}).expect(200);expect(await stored()).toBe('ne');
+    await put({language:'en'}).expect(200);expect(await stored()).toBe('en');
+    // A later registration that does not say keeps what is known.
+    await put({}).expect(200);expect(await stored()).toBe('en');
+    await put({language:'fr'}).expect(400);
+  });
   it('supports iOS registration for an iOS session',async()=>{
     const owner=await member('ios');expect((await register(owner,credential(),'IOS').expect(200)).body.platform).toBe('IOS');
   });

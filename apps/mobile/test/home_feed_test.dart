@@ -338,7 +338,8 @@ void main() {
 
     final source = ServerElderQuestionSource(api);
     final question = await source.fetchWeeklyQuestion();
-    expect(asked.single, endsWith('/cultural/content/questions/this-week'));
+    // Who to ask is fetched after the question itself.
+    expect(asked.first, endsWith('/cultural/content/questions/this-week'));
     expect(question!.questionNe, 'पहिलो घर कस्तो थियो?');
     expect(question.questionEn, question.questionNe);
     body = {'question': null};

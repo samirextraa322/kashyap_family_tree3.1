@@ -136,12 +136,12 @@ void main() {
         of: find.byKey(parentsStep), matching: find.text('Add')));
     await tester.pumpAndSettle();
     expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
-    // The keyboard is already in the one field of the page.
+    // The page is read first: no keyboard over the choices.
     expect(
         tester
             .widget<TextField>(find.byKey(const Key('link-search')))
             .autofocus,
-        isTrue);
+        isFalse);
   });
 
   testWidgets('both done, or a parent asked for: nothing more to do',

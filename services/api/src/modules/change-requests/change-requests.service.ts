@@ -71,6 +71,20 @@ export interface ChangeRequestRecord {
   updated_at: string;
 }
 
+/** The record whose branch answers: a newcomer's "add me" has no target, but may name a relative. */
+function reviewPersonId(req: ChangeRequestRecord): string | null {
+  if (req.request_type !== 'ADD_ME') return req.target_person_id ?? null;
+  const asked = (req.proposed_changes ?? {}) as { invitedPersonId?: string; relativePersonId?: string };
+  return asked.invitedPersonId ?? asked.relativePersonId ?? null;
+}
+
+/** Without a named relative no branch can be told, so only the main admin answers. */
+function assertMayAnswerNewcomer(req: ChangeRequestRecord, actor: AuthenticatedUser): void {
+  if (req.request_type === 'ADD_ME' && !reviewPersonId(req) && !actor.roles.includes(Role.SUPER_ADMIN)) {
+    throw new ForbiddenException('Only the main admin can answer this request');
+  }
+}
+
 @Injectable()
 export class ChangeRequestsService {
   constructor(
@@ -98,6 +112,9 @@ export class ChangeRequestsService {
         message: 'A detailed justification reason is mandatory for change requests',
       });
     }
+
+    // Made only by /newcomers/ask, which checks who may ask and what they may name.
+    if ((dto.type as string) === 'ADD_ME') throw new BadRequestException('Unsupported request type');
 
     const clientRequestId =
       dto.clientRequestId !== undefined ? uuid(dto.clientRequestId, 'clientRequestId').toLowerCase() : null;
@@ -342,9 +359,11 @@ export class ChangeRequestsService {
         throw new ForbiddenException('Reviewers cannot request corrections on their own proposals');
       }
 
-      await this.validateBranchAuthority(client, actor, gcr.target_person_id);
+      assertMayAnswerNewcomer(gcr, actor);
+      await this.validateBranchAuthority(client, actor, reviewPersonId(gcr));
       await this.validateFamilyRecusal(client, actor, gcr);
       this.assertActiveRequest(gcr.status);
+      if (gcr.request_type === 'ADD_ME') throw new BadRequestException('Answer by adding or refusing');
 
       const updatedRes = await client.query<ChangeRequestRecord>(
         `UPDATE genealogy_change_requests 
@@ -522,7 +541,8 @@ export class ChangeRequestsService {
         throw new NotFoundException('Change request not found');
       }
 
-      await this.validateBranchAuthority(client, actor, gcr.target_person_id);
+      assertMayAnswerNewcomer(gcr, actor);
+      await this.validateBranchAuthority(client, actor, reviewPersonId(gcr));
       await this.validateFamilyRecusal(client, actor, gcr);
       this.assertActiveRequest(gcr.status);
 
@@ -581,7 +601,8 @@ export class ChangeRequestsService {
         });
       }
 
-      await this.validateBranchAuthority(client, reviewer, gcr.target_person_id);
+      assertMayAnswerNewcomer(gcr, reviewer);
+      await this.validateBranchAuthority(client, reviewer, reviewPersonId(gcr));
       await this.validateFamilyRecusal(client, reviewer, gcr);
 
       // Genuine Idempotency check: authorized idempotent retry
@@ -652,6 +673,8 @@ export class ChangeRequestsService {
       // APPROVAL FLOW with Concurrency Conflict & Graph Mutations
       const requestType = gcr.request_type || gcr.type;
       const changes = gcr.proposed_changes || {};
+      // Approving here would add nobody: the admin says where the newcomer belongs, at /newcomers/:id/add.
+      if (requestType === 'ADD_ME') throw new BadRequestException('Choose where to add this person first');
 
       let addedId: string | null = null;
       let targetPerson: any = null;
@@ -978,8 +1001,9 @@ export class ChangeRequestsService {
     // Actor authorization: requester, branch admin/verifier for the branch, or Super Admin
     if (actor && !actor.roles?.includes(Role.SUPER_ADMIN) && req.requester_user_id !== actor.id) {
       let targetBranchId: string | null = null;
-      if (req.target_person_id) {
-        const pRes = await this.db.query('SELECT branch_id FROM persons WHERE id = $1', [req.target_person_id]);
+      const placedBy = reviewPersonId(req);
+      if (placedBy) {
+        const pRes = await this.db.query('SELECT branch_id FROM persons WHERE id = $1', [placedBy]);
         targetBranchId = pRes.rows[0]?.branch_id;
       }
 
@@ -1080,7 +1104,9 @@ export class ChangeRequestsService {
     let sql = `
       SELECT r.*, p.branch_id as person_branch_id
       FROM genealogy_change_requests r
-      LEFT JOIN persons p ON r.target_person_id = p.id
+      LEFT JOIN persons p ON p.id = CASE WHEN r.request_type = 'ADD_ME'
+        THEN COALESCE(r.proposed_changes->>'invitedPersonId', r.proposed_changes->>'relativePersonId')::uuid
+        ELSE r.target_person_id END
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -1129,7 +1155,10 @@ export class ChangeRequestsService {
         .map((ra) => ra.branchId)
         .filter((b): b is string => b !== null);
 
-      rows = rows.filter((r: any) => !r.person_branch_id || authorizedBranches.includes(r.person_branch_id));
+      rows = rows.filter((r: any) => r.person_branch_id
+        ? authorizedBranches.includes(r.person_branch_id)
+        // A newcomer who named nobody in the tree is only for the main admin.
+        : r.request_type !== 'ADD_ME' || r.requester_user_id === actor.id);
     }
 
     return Promise.all(rows.map(async (r: any) =>
@@ -1143,7 +1172,8 @@ export class ChangeRequestsService {
       assignment => assignment.role === Role.BRANCH_ADMIN || assignment.role === Role.BRANCH_VERIFIER);
     if (!reviewer) return false;
     try {
-      await this.validateBranchAuthority(this.db, actor, req.target_person_id);
+      assertMayAnswerNewcomer(req, actor);
+      await this.validateBranchAuthority(this.db, actor, reviewPersonId(req));
       await this.validateFamilyRecusal(this.db, actor, req);
       return true;
     } catch (error) {

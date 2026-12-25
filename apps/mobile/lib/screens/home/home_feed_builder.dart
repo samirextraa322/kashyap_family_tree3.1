@@ -580,7 +580,11 @@ BuiltHomeFeed buildHomeFeed({
 
   // Prepare candidate extras (question first, then culture articles).
   final extraQueue = <HomeFeedItem>[
-    if (elderQuestion != null)
+    // No card when there is nobody to ask and no story to tell.
+    if (elderQuestion != null &&
+        (elderQuestion.suggestedPersonId != null ||
+            (elderQuestion.choices?.elders.isNotEmpty ?? false) ||
+            (elderQuestion.choices?.eldest ?? false)))
       HomeFeedItem(
         id: elderQuestion.id,
         kind: HomeFeedItemKind.elderQuestion,
@@ -590,6 +594,7 @@ BuiltHomeFeed buildHomeFeed({
         elderQuestionNe: elderQuestion.questionNe,
         elderPersonId: elderQuestion.suggestedPersonId,
         elderPersonName: elderQuestion.suggestedPersonName,
+        elderChoices: elderQuestion.choices,
       ),
     for (final article in cultureArticles)
       HomeFeedItem(

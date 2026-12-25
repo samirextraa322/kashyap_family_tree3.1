@@ -87,7 +87,7 @@ export const errorMessages: Record<ErrorCode, { en: string; ne: string }> = {
   },
   [ErrorCode.DUPLICATE_PARENT_LINK]: {
     en: 'Parent link already exists.',
-    ne: 'अभिभावक सम्बन्ध पहिले नै अवस्थित छ।'
+    ne: 'आमाबुबासँगको सम्बन्ध पहिले नै छ।'
   },
   [ErrorCode.DUPLICATE_SPOUSE_LINK]: {
     en: 'Spouse link already exists.',
@@ -159,7 +159,7 @@ export const errorMessages: Record<ErrorCode, { en: string; ne: string }> = {
   },
   [ErrorCode.MERGE_CONFLICTING_PARENTS]: {
     en: 'Cannot automatically merge: conflicting parent links require manual resolution.',
-    ne: 'अभिभावक विवरण बाझिएकाले स्वतः गाभ्न सकिएन।'
+    ne: 'आमाबुबाको विवरण बाझिएकाले आफैँ गाभ्न सकिएन।'
   },
   [ErrorCode.CANNOT_MERGE_CLAIMED_PERSONS]: {
     en: 'Cannot merge two persons that are both claimed by active user accounts.',

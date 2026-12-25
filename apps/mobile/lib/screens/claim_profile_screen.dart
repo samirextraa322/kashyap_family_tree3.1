@@ -48,6 +48,27 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     _api = widget.apiService;
     _generation = _api.pushSessionGeneration;
     _api.sessionChanges.addListener(changed);
+    _restoreDraft();
+  }
+
+  /// What was written stays when the app is closed before sending.
+  String get _draftKey => '/draft/claim/${widget.personId}';
+
+  Future<void> _restoreDraft() async {
+    final saved = await _api.lastSeen.get(_draftKey);
+    if (!current) return;
+    final text = saved?.value is Map ? (saved!.value as Map)['description'] : null;
+    if (text is String && description.text.isEmpty) description.text = text;
+    description.addListener(_storeDraft);
+  }
+
+  void _storeDraft() {
+    if (!current) return;
+    if (description.text.isEmpty) {
+      _api.lastSeen.remove(_draftKey);
+    } else {
+      _api.lastSeen.put(_draftKey, {'description': description.text});
+    }
   }
 
   void changed() {

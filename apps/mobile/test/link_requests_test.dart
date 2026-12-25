@@ -108,6 +108,7 @@ void main() {
       await press(tester, add);
       if (relation == 'CHILD_OF_ME') {
         await press(tester, const Key('link-relation-child'));
+        await press(tester, const Key('link-more'));
         await press(tester, const Key('link-role-adoptive'));
       }
       await pick(tester, 'target-1');

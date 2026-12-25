@@ -69,7 +69,7 @@ void main() {
     (
       'a wrong code',
       () => http.Response('{}', 400),
-      'Couldn’t verify that code. Check the code or request a new one.'
+      'That code is not right. Open the newest email and type the six numbers again.'
     ),
   ]) {
     testWidgets('$label while verifying is explained as what it is',

@@ -137,7 +137,7 @@ String rsvpStatusWord(BuildContext context, Object? status) {
   final copy = context.launchText;
   return switch (status) {
     'GOING' => copy(ne: 'जानेछु', en: 'Going'),
-    'MAYBE' => copy(ne: 'सम्भवतः', en: 'Maybe'),
+    'MAYBE' => copy(ne: 'सायद', en: 'Maybe'),
     'DECLINED' => copy(ne: 'जान सक्दिन', en: 'Can’t go'),
     _ => copy(ne: 'जवाफ बाँकी', en: 'Not replied yet'),
   };

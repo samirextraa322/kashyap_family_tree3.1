@@ -93,7 +93,7 @@ export class PushDeliveryService {
           else {
             token=openPushToken(registration.token_envelope,JSON.stringify([registration.id,userId,registration.session_family_id,registration.platform,registration.generation]));
             try {
-              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize(),row.event_type);
+              outcome=await this.provider.send(token,dispatchId,async()=>!!await this.registration(userId,row) && await authorize(),row.event_type,registration.language);
               if (!outcome || !['ACCEPTED','INVALID_TOKEN','REJECTED','UNKNOWN','SKIPPED'].includes(outcome.status) ||
                 (outcome.status==='ACCEPTED' && !/^[a-f0-9]{64}$/.test(outcome.receiptHash))) outcome={status:'UNKNOWN'};
             } catch (err) {

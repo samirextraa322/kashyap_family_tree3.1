@@ -16,7 +16,7 @@ const FIELD_METADATA: Record<string, { labelNe: string; labelEn: string }> = {
   education: { labelNe: 'शिक्षा', labelEn: 'Education' },
   currentAddress: { labelNe: 'हालको ठेगाना', labelEn: 'Current Address' },
   biography: { labelNe: 'जीवनी', labelEn: 'Biography' },
-  parentIds: { labelNe: 'अभिभावकहरू', labelEn: 'Parents' },
+  parentIds: { labelNe: 'आमाबुबा', labelEn: 'Parents' },
   spouseIds: { labelNe: 'दाम्पत्य सम्बन्ध', labelEn: 'Spouses' },
 };
 

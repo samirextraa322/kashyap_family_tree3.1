@@ -94,6 +94,10 @@ class _Backend {
             : null,
       });
     }
+    // Somebody a message cannot reach has not joined here.
+    if (path == '/chat/reach/p-1') {
+      return jsonResponse({'action': 'INVITE'});
+    }
     if (path == '/claims/mine') {
       return jsonResponse({'items': claims, 'nextCursor': null});
     }
@@ -287,7 +291,8 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump();
-      expect(words('10 Poush · Fri, 25 Dec'), findsOneWidget);
+      // The page's own date line, and the next event's Nepali and Western date.
+      expect(words('10 Poush · Fri, 25 Dec'), findsWidgets);
       expect(words('Tomorrow'), findsNothing);
       expect(words('Today'), findsWidgets);
       server.hold!.complete();
@@ -514,7 +519,7 @@ void main() {
     testWidgets('says when there are no dates', (tester) async {
       await tester.pumpWidget(screen(_Backend().api(), _now));
       await tester.pumpAndSettle();
-      expect(find.text('No family dates in the next 30 days'), findsOneWidget);
+      expect(find.text('No family dates coming up'), findsOneWidget);
     });
 
     testWidgets('offers retry when events fail and keeps birthdays',
@@ -863,7 +868,7 @@ void main() {
       card = calendarEventDateLine(context, event);
       return const SizedBox.shrink();
     })));
-    expect(row, 'Fri, 25 Dec');
+    expect(row, '10 Poush · Fri, 25 Dec');
     expect(card, '10 Poush 2083 BS · Fri, 25 Dec 2026');
   });
 

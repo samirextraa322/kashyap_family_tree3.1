@@ -1,3 +1,4 @@
+import '../../services/elder_answers.dart';
 import '../../services/family_dates.dart';
 import '../../services/relative_invitations.dart';
 import '../link_requests_screen.dart';
@@ -212,6 +213,7 @@ class HomeFeedItem {
     this.elderQuestionNe,
     this.elderPersonId,
     this.elderPersonName,
+    this.elderChoices,
   });
 
   final String id;
@@ -231,6 +233,13 @@ class HomeFeedItem {
   final String? elderQuestionNe;
   final String? elderPersonId;
   final String? elderPersonName;
+  final ElderChoices? elderChoices;
+
+  /// The eldest is asked for a story instead of being sent to someone younger.
+  bool get tellsStory => elderChoices?.eldest ?? false;
+
+  /// Who the question goes to; null when there is nobody to name.
+  ElderChoice? get elder => elderChoices?.elders.firstOrNull;
 
   /// Culture and elder question items obey the anti-bunching / 1-per-4 rule.
   bool get isExtra =>

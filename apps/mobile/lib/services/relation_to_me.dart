@@ -44,24 +44,34 @@ RelationToMe? relationToMe(PersonDetail person, String? myPersonId,
   return null;
 }
 
-String relationToMeLabel(RelationToMe relation, {required bool nepali}) =>
+/// What to call one parent in Nepali: father or mother only as recorded.
+String parentWordNepali(Gender? gender) => switch (gender) {
+      Gender.male => 'बुबा',
+      Gender.female => 'आमा',
+      _ => 'आमाबुबा मध्ये एक',
+    };
+
+/// [gender] is that of the person being described.
+String relationToMeLabel(RelationToMe relation,
+        {required bool nepali, Gender? gender}) =>
     switch (relation) {
       RelationToMe.self => nepali ? 'तपाईं' : 'You',
-      RelationToMe.parent => nepali ? 'तपाईंको अभिभावक' : 'Your parent',
+      RelationToMe.parent => nepali ? 'तपाईंको ${parentWordNepali(gender)}' : 'Your parent',
       RelationToMe.child => nepali ? 'तपाईंको सन्तान' : 'Your child',
       RelationToMe.spouse => nepali ? 'तपाईंको जीवनसाथी' : 'Your spouse',
       RelationToMe.parentsParent =>
-        nepali ? 'तपाईंको अभिभावकको अभिभावक' : 'Your parent’s parent',
+        nepali ? 'तपाईंको आमाबुबाका आमाबुबा मध्ये एक' : 'Your parent’s parent',
       RelationToMe.childsChild =>
         nepali ? 'तपाईंको सन्तानको सन्तान' : 'Your child’s child',
       RelationToMe.parentsChild =>
-        nepali ? 'तपाईंको अभिभावकको सन्तान' : 'Your parent’s child',
+        nepali ? 'तपाईंका आमाबुबाको सन्तान' : 'Your parent’s child',
     };
 
 /// The short word under a face on Home; null where a sentence is needed.
-String? closeRoleLabel(RelationToMe? relation, {required bool nepali}) =>
+String? closeRoleLabel(RelationToMe? relation,
+        {required bool nepali, Gender? gender}) =>
     switch (relation) {
-      RelationToMe.parent => nepali ? 'अभिभावक' : 'Parent',
+      RelationToMe.parent => nepali ? parentWordNepali(gender) : 'Parent',
       RelationToMe.child => nepali ? 'सन्तान' : 'Child',
       RelationToMe.spouse => nepali ? 'जीवनसाथी' : 'Spouse',
       _ => null,

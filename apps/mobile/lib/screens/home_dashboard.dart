@@ -17,6 +17,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/birthday_wishes.dart';
+import '../widgets/elder_picker.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/family_date_tile.dart';
 import '../widgets/look/app_icon.dart';
@@ -33,6 +34,7 @@ import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community_screen.dart';
 import 'home/elder_question_source.dart';
+import '../widgets/newcomer_home.dart';
 import 'home/home_feed_cards.dart';
 import 'home/home_feed_controller.dart';
 import 'home/home_feed_models.dart';
@@ -121,6 +123,12 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// What is coming, counted from today.
   FamilyDatesLoadResult? get _upcoming => _dates?.asOf(widget.now?.call());
+
+  /// The next 30 days. Only what waits for an answer looks further.
+  List<FamilyDateItem> get _soon => [
+        for (final item in _upcoming?.items ?? const <FamilyDateItem>[])
+          if (item.daysAway <= 30) item
+      ];
   List<PersonSummary> _family = [];
   Map<String, RelationToMe> _roles = const {};
 
@@ -668,22 +676,42 @@ class _HomeDashboardState extends State<HomeDashboard>
     );
   }
 
-  Future<void> _askElder(HomeFeedItem item) async {
+  /// The question goes to the suggested elder or one the member picks; the
+  /// eldest instead picks who to tell, and answers it themself.
+  Future<void> _askElder(HomeFeedItem item, {bool someoneElse = false}) async {
     if (!_current) return;
-    final targetId = item.elderPersonId ??
-        _family.where((p) => p.livingStatus == LivingStatus.living).firstOrNull?.id;
     final question = context.launchText(
       ne: item.elderQuestionNe ?? '',
       en: item.elderQuestionEn ?? '',
     );
-    if (targetId == null || question.isEmpty) return;
+    if (question.isEmpty) return;
+    final story = item.tellsStory;
+    final choices = item.elderChoices;
+    var targetId = item.elder?.personId ?? item.elderPersonId;
+    if (story || someoneElse) {
+      final picked = await pickElder(
+          context,
+          story
+              ? context.launchText(
+                  ne: 'कसलाई सुनाउने?', en: 'Who will you tell?')
+              : context.launchText(ne: 'कसलाई सोध्ने?', en: 'Who will you ask?'),
+          [
+            if (!story) ...?choices?.elders.skip(1),
+            ...?choices?.others,
+          ]);
+      if (!mounted) return;
+      targetId = picked?.personId;
+    }
+    if (targetId == null || !_current) return;
     await openDirectChatWithPerson(
       context: context,
       api: widget.api,
       personId: targetId,
       isCurrent: () => _current,
-      initialDraft: question,
-      initialQuestionId: item.elderQuestionId,
+      initialDraft: story ? null : question,
+      initialQuestionId: story ? null : item.elderQuestionId,
+      storyQuestionId: story ? item.elderQuestionId : null,
+      storyQuestion: story ? question : null,
     );
   }
 
@@ -758,7 +786,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     // Nothing today or tomorrow: the next date, unless it is asked about above.
     FamilyDateItem? later(Set<String> above) => todayOrTomorrowFirst != null
         ? null
-        : _upcoming?.items
+        : _soon
             .where((item) =>
                 item.isBirthday ||
                 !item.isPrivate &&
@@ -785,7 +813,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
     final builtFeed = authenticated && linked
         ? _feed.buildFeed(
-            upcomingDates: _upcoming?.items ?? const [],
+            upcomingDates: _soon,
             closeFamily: _family,
             nepali: usesNepali,
             excludeEventIds: shownAboveEventIds,
@@ -895,6 +923,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ? () => _feed.dismissTreeGap('join:expired')
                 : null,
             onRefresh: _checkingFamily ? null : _refreshDashboard,
+            newcomer: NewcomerHome(
+                api: widget.api,
+                onCalendar: widget.onCalendar,
+                onProfile: widget.onProfile,
+                stamp: _checkingFamily,
+                now: widget.now),
           )));
     } else {
       for (final entry in homeSections) {
@@ -910,7 +944,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                   action: action,
                   caption: caption),
           HomeSection.nextInFamily =>
-            authenticated ? _nextInFamily(context, linked: linked, later: laterItem) : null,
+            authenticated
+                ? _nextInFamily(context,
+                    linked: linked,
+                    later: laterItem,
+                    waiting: waiting.isNotEmpty)
+                : null,
           HomeSection.myFamily =>
             _myFamily(context, people, linked: authenticated && linked),
           HomeSection.search => widget.searchField,
@@ -1205,7 +1244,9 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   Widget _nextInFamily(BuildContext context,
-      {required bool linked, required FamilyDateItem? later}) {
+      {required bool linked,
+      required FamilyDateItem? later,
+      required bool waiting}) {
     final copy = context.launchText;
     final dates = _upcoming;
     if (dates == null) return const LoadingCard();
@@ -1240,7 +1281,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             onOpen: () => later.isBirthday
                 ? openBirthdayPerson(context, widget.api, later)
                 : _openEvent(later))
-      else if (!dates.eventsFailed)
+      else if (!dates.eventsFailed && !waiting)
         Text(
             copy(
                 ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
@@ -1409,7 +1450,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: nameStyle),
-                      if (closeRoleLabel(_roles[p.id], nepali: usesNepali)
+                      if (closeRoleLabel(_roles[p.id],
+                              nepali: usesNepali, gender: p.gender)
                           case final role?)
                         Text(role,
                             textAlign: TextAlign.center,

@@ -28,6 +28,9 @@ export class ChatController {
  @Post('conversations/:id/messages/:messageId/report') report(@Param('id') id:string,@Param('messageId') msg:string,@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.reportMessage(id,msg,u,b);}
  @Get('conversations') list(@CurrentUser() u:AuthenticatedUser){return this.chat.list(u);}
  @Post('conversations') create(@CurrentUser() u:AuthenticatedUser,@Body() b:any){return this.chat.create(u,b);}
+ @Get('reach/:personId')
+ @Header('Cache-Control','private, no-store')
+ reach(@Param('personId') personId:string,@CurrentUser() user:AuthenticatedUser){return this.chat.reach(personId,user);}
  @Post('event-organizers/:eventId')
  @Header('Cache-Control','private, no-store')
  eventOrganizer(@Param('eventId') id:string,@CurrentUser() user:AuthenticatedUser){return this.chat.openEventOrganizerChat(id,user);}

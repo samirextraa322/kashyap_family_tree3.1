@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import 'change_request_screen.dart';
 import 'claim_profile_screen.dart';
+import 'member_disputes_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'my_claims_screen.dart';
 import '../widgets/look/look_parts.dart';
@@ -59,6 +60,15 @@ class MyRequestsScreen extends StatelessWidget {
               subtitle: copy(
                   ne: 'परिवारको विवरण सच्याउन पठाएका अनुरोध',
                   en: 'Changes you asked for in family details')),
+          ]),
+          RowsCard(children: [
+          link(
+              Icons.person_off_outlined,
+              copy(ne: 'म गलत व्यक्तिसँग जोडिएँ', en: 'I am joined to the wrong person'),
+              () => open(MemberDisputesScreen(api: api)),
+              subtitle: copy(
+                  ne: 'व्यवस्थापकले जाँचेर सच्याउँछन्',
+                  en: 'An admin looks and puts it right')),
           ]),
           const SizedBox(height: 16),
         ],

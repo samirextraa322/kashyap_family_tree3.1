@@ -84,7 +84,7 @@ export class BranchGuard implements CanActivate {
           throw new ForbiddenException({
             errorCode: ErrorCode.BRANCH_MISMATCH,
             message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentBranchId} (GEN-002).`,
-            messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग अभिभावकको शाखाको लागि प्रशासनिक अधिकार छैन।',
+            messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग आमाबुबाको शाखाको लागि प्रशासनिक अधिकार छैन।',
           });
         }
       }
@@ -146,7 +146,7 @@ export class BranchGuard implements CanActivate {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
               message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentPerson.branch_id} (GEN-002).`,
-              messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग अभिभावकको शाखाको लागि प्रशासनिक अधिकार छैन।',
+              messageNepali: 'अन्तर-शाखा सम्बन्ध बेमेल: तपाईंसँग आमाबुबाको शाखाको लागि प्रशासनिक अधिकार छैन।',
             });
           }
         }

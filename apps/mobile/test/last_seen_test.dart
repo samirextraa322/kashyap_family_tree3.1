@@ -456,9 +456,8 @@ void main() {
     await tester.pumpWidget(app(const SizedBox()));
     await tester.pumpWidget(app(page()));
     await tester.pumpAndSettle();
-    expect(find.text('Hari Testperson'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('onboarding-next')));
-    await tester.pumpAndSettle();
+    // It opens on the step that was left.
+    expect(find.byKey(const Key('onboarding-name')), findsNothing);
     expect(find.text('1990-01-02'), findsOneWidget);
     backend.offline = true;
     await tester.tap(find.byKey(const Key('onboarding-save')));
@@ -485,10 +484,6 @@ void main() {
         onCompleted: (_) {},
         onSignOut: () async {})));
     await tester.pumpAndSettle();
-    for (final key in const ['onboarding-next']) {
-      await tester.tap(find.byKey(Key(key)));
-      await tester.pumpAndSettle();
-    }
     await tester.tap(find.byKey(const Key('onboarding-save')));
     await tester.pumpAndSettle();
     expect(store.value, isNot(contains('Hari Testperson')));

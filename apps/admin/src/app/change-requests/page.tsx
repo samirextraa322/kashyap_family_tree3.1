@@ -26,6 +26,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import { ReviewEvidence } from './review-evidence';
+import { AddMePanel } from './add-me';
 
 function RelationshipPreview({ token, id, version }: { token: string; id: string; version: number }) {
   const [preview, setPreview] = useState<{ before: boolean; after: boolean } | null>();
@@ -143,7 +144,9 @@ export default function ChangeRequestsAdminPage() {
           }
         : {
             title: `Reject the change for ${targetName}?`,
-            message: `The family record for ${targetName} stays as it is.`,
+            message: asksForSelf
+              ? `${targetName} is told the request was not accepted.`
+              : `The family record for ${targetName} stays as it is.`,
             confirmLabel: 'Yes, reject',
             danger: true,
           },
@@ -168,7 +171,11 @@ export default function ChangeRequestsAdminPage() {
   const proposedRelationship = activeRequest?.visualDiff?.graphImpact?.proposedRelationship;
   const names = useProposedNames(accessToken, activeRequest, hasRole(Role.SUPER_ADMIN));
   const detailsRef = useReveal(activeRequest?.id);
+  const asksForSelf = activeRequest?.type === 'ADD_ME';
   const targetName =
+    (asksForSelf
+      ? activeRequest.proposedChanges.primaryNameNepali || activeRequest.proposedChanges.primaryNameEnglish
+      : undefined) ||
     activeRequest?.currentSnapshot?.primaryNameNepali ||
     activeRequest?.currentSnapshot?.primaryNameEnglish ||
     (activeRequest?.targetPersonId ? 'This person' : 'A new person');
@@ -282,7 +289,7 @@ export default function ChangeRequestsAdminPage() {
                     <p className="mt-1 break-words text-sm font-medium text-slate-900">
                       {[req.currentSnapshot?.primaryNameNepali, req.currentSnapshot?.primaryNameEnglish]
                         .filter(Boolean)
-                        .join(' · ') || (req.targetPersonId ? 'Name not shown' : 'A new person')}
+                        .join(' · ') || req.proposedChanges?.primaryNameNepali || req.proposedChanges?.primaryNameEnglish || (req.targetPersonId ? 'Name not shown' : 'A new person')}
                     </p>
                     <p className="mt-1 truncate text-xs text-slate-600">{req.reason}</p>
                     <p className="mt-1.5 text-[11px] text-slate-500">
@@ -342,6 +349,14 @@ export default function ChangeRequestsAdminPage() {
                   </Alert>
                 )}
 
+                {activeRequest.type === 'ADD_ME' && accessToken ? (
+                  <AddMePanel key={JSON.stringify([scope, activeRequest.id])} token={accessToken}
+                    request={activeRequest}
+                    onDone={() => {
+                      setMessage({ type: 'success', text: 'Added to the family tree' });
+                      void loadRequests();
+                    }} />
+                ) : (
                 <div>
                   <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
                     What changes
@@ -367,8 +382,9 @@ export default function ChangeRequestsAdminPage() {
                     </dl>
                   )}
                 </div>
+                )}
 
-                {accessToken && activeRequest.requesterUserId !== user?.id && (
+                {accessToken && activeRequest.type !== 'ADD_ME' && activeRequest.requesterUserId !== user?.id && (
                   <ReviewEvidence
                     key={JSON.stringify([scope, activeRequest.id])}
                     requestId={activeRequest.id}
@@ -421,14 +437,16 @@ export default function ChangeRequestsAdminPage() {
                 <div className="flex flex-wrap gap-2">
                   {activeRequest.status === 'PENDING' ? (
                     <>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void handleReview('APPROVED')}
-                        disabled={actionLoading}
-                      >
-                        Approve and apply
-                      </Button>
+                      {activeRequest.type !== 'ADD_ME' && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => void handleReview('APPROVED')}
+                          disabled={actionLoading}
+                        >
+                          Approve and apply
+                        </Button>
+                      )}
                       <Button
                         variant="danger"
                         size="sm"
