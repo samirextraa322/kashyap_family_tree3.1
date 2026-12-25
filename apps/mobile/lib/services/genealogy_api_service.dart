@@ -507,6 +507,14 @@ class GenealogyApiService {
         }
       } else if (method == 'GET' && status == 200 && keepsLastSeen(path)) {
         final copy = lastSeenCopy(path, json.decode(response.body));
+        if (path == '/profile/me' && copy is Map) {
+          // Taken off a place in the tree, or moved to another one: what this
+          // phone kept about the former family goes.
+          final before = (await lastSeen.get(path))?.value;
+          if (before is Map && before['personId'] is String && before['personId'] != copy['personId']) {
+            await Future.wait([lastSeen.clear(), photoDiskCache.clear(), eventRsvpOutbox.clear()]);
+          }
+        }
         if (copy == null) { await lastSeen.remove(path); }
         else { await lastSeen.put(path, copy); }
       }
