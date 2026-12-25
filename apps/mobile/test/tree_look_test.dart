@@ -6,6 +6,7 @@ import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/models/tree_node.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/screens/tree_graph.dart';
+import 'package:kashyap_mobile/screens/tree_layout.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/person_avatar.dart';
 import 'tree_navigation_test.dart' show TreeApi;
@@ -102,19 +103,21 @@ void main() {
     });
   }
 
-  testWidgets('every line is as thick, and my own line is gold', (tester) async {
+  testWidgets('every line is gold, and only what is recorded has one',
+      (tester) async {
     await open(tester);
     await tester.pumpAndSettle();
     await showGenerations(tester, 3);
-    final painter = tester
-        .widgetList<CustomPaint>(find.byType(CustomPaint))
-        .map((paint) => paint.painter)
-        .whereType<TreeLinesPainter>()
-        .single;
-    // Two lines up and one to the child; spouse and grandchild are not mine.
-    expect(painter.links.where((link) => link.own).length, 3);
-    expect(painter.links.where((link) => !link.own).length, 2);
-    expect(TreeLinesPainter.lineWidth, 2);
+    final canvas = tester.widget<TreeCanvas>(find.byType(TreeCanvas));
+    expect(canvas.line, AppTheme.gold);
+    final plan =
+        tester.renderObject<RenderTreeCanvas>(find.byType(TreeCanvas)).plan;
+    // Two up, one marriage, the child and the grandchild. Nobody said that the
+    // spouse is the child's parent, so it hangs from one.
+    expect(plan.lines, hasLength(5));
+    expect(plan.lines.where((line) => line.kind == TreeLineKind.couple),
+        hasLength(1));
+    expect(plan.lines.every((line) => line.from.length == 1), isTrue);
   });
 
   testWidgets('opens with readable names and whole faces', (tester) async {

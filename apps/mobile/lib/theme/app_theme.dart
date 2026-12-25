@@ -260,15 +260,6 @@ class AppTheme {
 
   /// The main tabs: white cards resting on a warm page, with a soft shadow and
   /// no edge. Dark already has lighter cards on a warm near-black.
-  /// The warm page alone, for the tree: its cards keep their own look.
-  static ThemeData tabPage(ThemeData base) {
-    final colors = tabLook(base).extension<AppColors>()!;
-    final own = base.extension<AppColors>() ?? AppColors.light;
-    return base.copyWith(
-        extensions: [own.copyWith(background: colors.background)],
-        scaffoldBackgroundColor: colors.background);
-  }
-
   static ThemeData tabLook(ThemeData base) => _tabs[base] ??= (() {
         var colors = base.extension<AppColors>() ?? AppColors.light;
         if (base.brightness == Brightness.light) {
