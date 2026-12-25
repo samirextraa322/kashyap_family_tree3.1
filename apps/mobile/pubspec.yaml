@@ -36,6 +36,10 @@ flutter:
     - assets/heritage/temple.jpg
     - assets/heritage/window.jpg
     - assets/heritage/family.jpg
+    - assets/heritage/header_morning.webp
+    - assets/heritage/header_evening.webp
+    - assets/heritage/village.webp
+    - assets/heritage/temple_cut.webp
   fonts:
     - family: Mukta
       fonts:
