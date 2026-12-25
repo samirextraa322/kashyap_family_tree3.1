@@ -157,11 +157,7 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => open(ChangePasswordScreen(api: api)),
               ),
             ],
-            LinkRow(
-              icon: Icons.verified_user_outlined,
-              title: copy(ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
-              onTap: () => Navigator.push(context, securityRoute(api)),
-            ),
+            _ExtraCheckRow(api: api),
             LinkRow(
               icon: Icons.description_outlined,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
@@ -187,4 +183,50 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Extra sign-in check" means nothing to most members: it is offered to
+/// admins, and to anyone who already set it up.
+class _ExtraCheckRow extends StatefulWidget {
+  const _ExtraCheckRow({required this.api});
+
+  final GenealogyApiService api;
+
+  @override
+  State<_ExtraCheckRow> createState() => _ExtraCheckRowState();
+}
+
+class _ExtraCheckRowState extends State<_ExtraCheckRow> {
+  bool _offered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  Future<void> _ask() async {
+    void use(Object? status) {
+      if (!mounted || status is! Map) return;
+      setState(() => _offered =
+          status['eligible'] == true || status['enrolled'] == true);
+    }
+
+    try {
+      use((await widget.api.lastSeen.get('/auth/mfa/status'))?.value);
+      use(await widget.api.requestJson('/auth/mfa/status'));
+    } catch (_) {
+      // Without an answer the last one stands.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _offered
+      ? LinkRow(
+          icon: Icons.verified_user_outlined,
+          title: context.launchText(
+              ne: 'थप सुरक्षा जाँच', en: 'Extra sign-in check'),
+          onTap: () => Navigator.push(context, securityRoute(widget.api)),
+        )
+      : const SizedBox.shrink();
 }

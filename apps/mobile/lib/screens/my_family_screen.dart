@@ -5,7 +5,6 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import 'access_invite_screen.dart';
-import 'follow_manager_screen.dart';
 import 'link_requests_screen.dart';
 import 'read_only_tree_screen.dart';
 
@@ -90,11 +89,6 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
                 en: 'Invite family member'),
             () => AccessInviteScreen(api: api),
           ),
-        link(
-          AppIcon(AppGlyph.bell, color: context.colors.text),
-          copy(ne: 'अनुसरण', en: 'Following'),
-          () => FollowManagerScreen(apiService: api),
-        ),
       ]),
     );
   }

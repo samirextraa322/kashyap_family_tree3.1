@@ -31,6 +31,9 @@ class CalendarEventDetailScreen extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic>)? onEdit, onCancel;
   final bool openAnswerFor;
   final String? focusPersonId;
+
+  /// Opened from "new photos": the page starts at the album.
+  final bool showPhotos;
   const CalendarEventDetailScreen(
       {super.key,
       required this.api,
@@ -38,7 +41,8 @@ class CalendarEventDetailScreen extends StatefulWidget {
       this.onEdit,
       this.onCancel,
       this.openAnswerFor = false,
-      this.focusPersonId});
+      this.focusPersonId,
+      this.showPhotos = false});
   @override
   State<CalendarEventDetailScreen> createState() =>
       _CalendarEventDetailScreenState();
@@ -66,6 +70,8 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
   /// True once the photo has scrolled under the app bar.
   bool _pastPhoto = false;
   bool _autoOpenedAnswerFor = false;
+  final _album = GlobalKey();
+  bool _albumShown = false;
 
   String? _errorMessage(BuildContext context) {
     final copy = context.launchText;
@@ -205,6 +211,16 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
         _event = event;
         _staleAt = null;
       });
+      if (widget.showPhotos && !_albumShown) {
+        _albumShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _album.currentContext;
+          if (mounted && target != null) {
+            Scrollable.ensureVisible(target,
+                duration: const Duration(milliseconds: 250));
+          }
+        });
+      }
       // The server says who manages the event; yearly events have no list.
       if (event['canManage'] == true && event['recurrenceRuleId'] == null) {
         unawaited(_loadRoster());
@@ -933,11 +949,14 @@ class _CalendarEventDetailScreenState extends State<CalendarEventDetailScreen>
       const SizedBox(height: 18),
       ..._actions(context, event),
       ..._errorBlock(context),
-      EventPhotosSection(
-        key: ValueKey('event-photos-${widget.eventId}'),
-        api: widget.api,
-        eventId: widget.eventId,
-        canAdd: !cancelled && widget.api.chatAccountId != null,
+      KeyedSubtree(
+        key: _album,
+        child: EventPhotosSection(
+          key: ValueKey('event-photos-${widget.eventId}'),
+          api: widget.api,
+          eventId: widget.eventId,
+          canAdd: !cancelled && widget.api.chatAccountId != null,
+        ),
       ),
       const SizedBox(height: 20),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

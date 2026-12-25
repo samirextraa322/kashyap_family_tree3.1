@@ -53,7 +53,11 @@ class RosterPerson {
     this.answeredByEnglish,
     this.answeredByMe = false,
     this.canAnswerFor = false,
+    this.answeredForOldTime = false,
   });
+
+  /// Answered before the time was changed.
+  final bool answeredForOldTime;
 
   final String? personId;
 
@@ -117,6 +121,7 @@ class EventRoster {
           answeredByEnglish: shown(row['proxyByNameEnglish']),
           answeredByMe: row['answeredByMe'] == true,
           canAnswerFor: row['canAnswerFor'] == true,
+          answeredForOldTime: row['answeredForOldTime'] == true,
         ),
     ];
     // The server's order (by name) is kept; unnamed people go last.
