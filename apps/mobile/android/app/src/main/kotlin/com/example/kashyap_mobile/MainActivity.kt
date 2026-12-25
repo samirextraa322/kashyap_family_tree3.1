@@ -2,6 +2,7 @@ package com.example.kashyap_mobile
 
 import android.app.Activity
 import android.app.Dialog
+import android.app.NotificationManager
 import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
@@ -381,6 +382,12 @@ class MainActivity : FlutterActivity() {
                 ))
                 "openBatterySettings" -> result.success(tryStartIntents(batteryIntents()))
                 "openAutostartSettings" -> result.success(tryStartIntents(autostartIntents()))
+                "noticesAllowed" -> result.success(
+                    getSystemService(NotificationManager::class.java)?.areNotificationsEnabled())
+                "openNoticeSettings" -> result.success(tryStartIntents(listOf(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                    openAppSettingsIntent())))
                 "openAppSettings" -> result.success(tryStartIntents(listOf(openAppSettingsIntent())))
                 else -> result.notImplemented()
             }

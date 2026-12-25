@@ -292,6 +292,29 @@ class OemBatteryService {
         _hasShownOverride = hasShown,
         _markShownOverride = markShown;
 
+  /// Whether the phone lets this app show notices; null when it cannot say.
+  Future<bool?> noticesAllowed() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await channel.invokeMethod<bool>('noticesAllowed');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// The phone's own page about notices from this app.
+  Future<bool> openNoticeSettings() async {
+    try {
+      return await channel.invokeMethod<bool>('openNoticeSettings') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<OemVendor> detectVendor() async {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return OemVendor.generic;
