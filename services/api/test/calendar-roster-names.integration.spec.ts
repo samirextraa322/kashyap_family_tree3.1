@@ -1,15 +1,27 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import * as request from 'supertest';
+import { ImageDerivativesService } from '../src/media/image-derivatives.service';
+import { ProfileService } from '../src/modules/profile/profile.service';
 import { familyFixture, FamilyFixture, Member } from './helpers/family-fixture';
+
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=';
 
 /** EASY-EVENTS H and I: whose names the guest list shows, and answers given for an earlier time. Made-up family only. */
 describe('Guest list names follow the person page', () => {
   let f: FamilyFixture;
   let host: Member, child: Member, closeOnly: Member, onlyMe: Member, stranger: Member, farClose: Member;
   let eventId: string;
+  let storage: string;
+  const oldStorage = process.env.STORAGE_PATH;
   const as = new Map<string, { Authorization: string }>();
   const http = () => request(f.app.getHttpServer());
 
   beforeAll(async () => {
+    storage = fs.mkdtempSync(path.join(os.tmpdir(), 'kft-roster-'));
+    process.env.STORAGE_PATH = storage;
     f = await familyFixture('calendar_roster_names');
     host = await f.member('Hari Host');
     child = await f.member('Chandra Child');
@@ -27,10 +39,19 @@ describe('Guest list names follow the person page', () => {
     for (const m of [closeOnly, onlyMe, stranger, farClose]) {
       await f.db.query('INSERT INTO event_invitations(event_id,invited_user_id,invited_person_id) VALUES($1,$2,$3)', [eventId, m.userId, m.personId]);
     }
+    // Photos for one relative the organizer may see and two people they may not.
+    for (const m of [child, onlyMe, stranger]) {
+      await f.moduleRef.get(ProfileService).uploadPhoto(m.userId, 'image/png', PNG);
+    }
+    while (await f.moduleRef.get(ImageDerivativesService).processPending()) { /* until none waits */ }
   }, 60000);
-  afterAll(async () => { await f?.close(); });
+  afterAll(async () => {
+    await f?.close();
+    process.env.STORAGE_PATH = oldStorage;
+    fs.rmSync(storage, { recursive: true, force: true });
+  });
 
-  type Row = { personId: string; displayName: string; answeredForOldTime?: boolean };
+  type Row = { personId: string; displayName: string; photoVersion?: string | null; proxyByName?: string | null; answeredForOldTime?: boolean };
   const roster = async (): Promise<Row[]> =>
     (await http().get(`/calendar/events/${eventId}/roster`).set(as.get(host.userId)!).expect(200)).body.people;
 
@@ -47,6 +68,17 @@ describe('Guest list names follow the person page', () => {
       expect(page.status).not.toBe(200);
     }
     expect(JSON.stringify(people)).not.toMatch(/Purna|Stranger|Faraway/);
+  });
+
+  it('shows a face only where the person page would, and never a hidden name as "answered by"', async () => {
+    await f.db.query('UPDATE event_invitations SET proxy_by=$3 WHERE event_id=$1 AND invited_user_id=$2', [eventId, closeOnly.userId, onlyMe.userId]);
+    const people = await roster();
+    const row = (m: Member) => people.find((p) => p.personId === m.personId)!;
+    expect(row(child).photoVersion).toEqual(expect.any(String));
+    expect(row(onlyMe).photoVersion).toBeFalsy();
+    expect(row(stranger).photoVersion).toBeFalsy();
+    expect(row(closeOnly).proxyByName).toBe('Member');
+    expect(JSON.stringify(people)).not.toContain('Purna');
   });
 
   it('marks an answer given before the time was changed, and clears it when answered again', async () => {

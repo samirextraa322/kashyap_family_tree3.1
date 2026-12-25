@@ -1,8 +1,9 @@
 // EASY-EVENTS: the changed screens at 320 px with 2x text, both languages and looks.
-// ignore_for_file: depend_on_referenced_packages
+// ignore_for_file: depend_on_referenced_packages, prefer_const_constructors, prefer_const_literals_to_create_immutables
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/models/person.dart';
 import 'package:kashyap_mobile/screens/calendar_audience_picker.dart';
 import 'package:kashyap_mobile/screens/calendar_event_detail_screen.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
@@ -32,10 +33,10 @@ const _event = <String, dynamic>{
   'myRsvp': 'INVITED',
 };
 
-GenealogyApiService _api() {
+GenealogyApiService _api({int saveStatus = 500}) {
   final api = GenealogyApiService(client: MockClient((request) async {
     final path = request.url.path;
-    if (request.method == 'PATCH') return jsonResponse({}, 500);
+    if (request.method == 'PATCH') return jsonResponse({}, saveStatus);
     if (path.endsWith('/remind')) {
       return jsonResponse({'errorCode': 'REMINDER_QUIET_HOURS'}, 409);
     }
@@ -81,7 +82,7 @@ void main() {
     });
 
     testWidgets('home reply card ${look.name}', (tester) async {
-      final item = FamilyDateItem(
+      const item = FamilyDateItem(
         kind: FamilyDateKind.event,
         id: 'event',
         title: 'Made-up family puja',
@@ -146,6 +147,58 @@ void main() {
           tester, CalendarAudiencePicker(api: _api(), editingGuests: true));
       expect(tester.takeException(), isNull);
       await picture(tester, 'ee-guests-${look.name}');
+    });
+
+    testWidgets('edit box: changed by someone else ${look.name}',
+        (tester) async {
+      final api = _api(saveStatus: 409);
+      await show(
+          tester,
+          Builder(
+              builder: (context) => Scaffold(
+                  body: TextButton(
+                      onPressed: () =>
+                          manageCalendarEvent(context, api, _event),
+                      child: const Text('edit')))),
+          height: 640);
+      await tester.tap(find.text('edit'));
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(
+          FilledButton, ne ? 'सुरक्षित गर्नुहोस्' : 'Save');
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('calendar-copy-typed')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-copy-typed')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await picture(tester, 'ee-edit-conflict-${look.name}');
+    });
+
+    testWidgets('guest picker with today\'s guests ${look.name}',
+        (tester) async {
+      await show(
+          tester,
+          CalendarAudiencePicker(
+              api: _api(),
+              editingGuests: true,
+              initial: AudienceChoice(type: 'PEOPLE', people: [
+                for (final (id, name) in [
+                  ('p-1', 'Asha Made-up'),
+                  ('p-2', ne ? 'सदस्य' : 'Member'),
+                  ('p-3', 'Bina Fictional-Longname')
+                ])
+                  PersonSummary(
+                      id: id,
+                      primaryNameNepali: name,
+                      primaryNameEnglish: name,
+                      gender: Gender.other,
+                      livingStatus: LivingStatus.living),
+              ])));
+      expect(tester.takeException(), isNull);
+      await picture(tester, 'ee-guests-full-${look.name}');
     });
 
     testWidgets('guest list ${look.name}', (tester) async {
