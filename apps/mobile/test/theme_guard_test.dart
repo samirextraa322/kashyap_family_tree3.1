@@ -147,7 +147,7 @@ void main() {
       'keyboard_arrow_down_rounded', 'language', 'link', 'list', 'login',
       'logout', 'more_vert', 'north', 'radio_button_unchecked', 'refresh',
       'schedule', 'search', 'south', 'undo', 'child_care', 'person_add_alt',
-      'event_busy', 'content_paste', 'copy', 'sync_problem', 'link_off', 'wifi_off', 'update', 'add', 'remove', 'task_alt',
+      'event_busy', 'content_paste', 'copy', 'sync_problem', 'link_off', 'wifi_off', 'update', 'add', 'remove', 'task_alt', 'check',
       'phone_android', 'restart_alt', 'south_east',
       // The marks of a player, as on every phone.
       'play_arrow', 'play_arrow_rounded', 'pause_rounded', 'mic',

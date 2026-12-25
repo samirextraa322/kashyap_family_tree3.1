@@ -91,13 +91,11 @@ class ElderQuestionChatCard extends StatelessWidget {
             FilledButton.icon(
               key: ValueKey('elder-answer-voice-$messageId'),
               style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.sindoor,
-                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(54),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               onPressed: onAnswerByVoice,
-              icon: const Icon(Icons.mic_none_rounded, size: 24),
+              icon: const Icon(Icons.mic, size: 24),
               label: Text(
                 copy(ne: 'आवाजमा जवाफ दिनुहोस्', en: 'Answer by voice'),
                 textAlign: TextAlign.center,

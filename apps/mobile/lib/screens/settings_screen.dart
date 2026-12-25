@@ -164,7 +164,9 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => open(ChangePasswordScreen(api: api)),
               ),
             ],
-            _ExtraCheckRow(api: api),
+            // Asked again for the next account.
+            _ExtraCheckRow(
+                key: ValueKey('extra-check-${api.chatAccountId}'), api: api),
             LinkRow(
               icon: Icons.description_outlined,
               title: copy(ne: 'नियम र गोपनीयता', en: 'Rules and privacy'),
@@ -195,7 +197,7 @@ class SettingsScreen extends StatelessWidget {
 /// "Extra sign-in check" means nothing to most members: it is offered to
 /// admins, and to anyone who already set it up.
 class _ExtraCheckRow extends StatefulWidget {
-  const _ExtraCheckRow({required this.api});
+  const _ExtraCheckRow({super.key, required this.api});
 
   final GenealogyApiService api;
 
