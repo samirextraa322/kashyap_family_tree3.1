@@ -9,8 +9,12 @@ async function signIn(page: Page, role = 'SUPER_ADMIN') {
   );
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: 'mock-token', user } }));
   await page.route('**/auth/mfa/status', (route) => route.fulfill({ json: { required: false, verified: true } }));
-  await page.route('**/audit/delivery*', (route) => route.fulfill({ json: { status: 'DISABLED', recentFailures: [] } }));
+  await page.route('**/audit/delivery/recovery*', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
+  await page.route('**/audit/delivery/pushes*', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
+  await page.route('**/audit/delivery', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
   await page.route('**/calendar/recurrences*', (route) => route.fulfill({ json: { items: [], nextAfter: null } }));
+  await page.route('**/calendar/period*', (route) => route.fulfill({ json: { items: [], days: [], nextAfter: null } }));
+  await page.route('**/calendar/browse*', (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   await page.route('**/analytics/how-it-is-going', (route) => route.fulfill({ status: 404, json: { message: 'Not found' } }));
   return user;
 }
@@ -66,7 +70,7 @@ test('signed-out visit to a protected page goes to sign-in with next param', asy
 test('IdWithCopy hides raw UUID and shows Copy ID button', async ({ page }) => {
   await signIn(page);
   const rawId = '11111111-2222-4333-8444-555555555555';
-  await page.route('**/audit?*', (route) =>
+  await page.route(/:\d+\/audit\?/, (route) =>
     route.fulfill({
       json: {
         items: [{
@@ -85,7 +89,7 @@ test('IdWithCopy hides raw UUID and shows Copy ID button', async ({ page }) => {
   );
   await page.goto('/audit');
   await expect(page.getByText('Fictional Super Volunteer')).toBeVisible();
-  await expect(page.getByText('Super Admin', { exact: true })).toBeVisible();
+  await expect(page.locator('#main-content').getByText('Super Admin', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy ID' })).toBeVisible();
   await expect(page.getByText(rawId)).toHaveCount(0);
 });
