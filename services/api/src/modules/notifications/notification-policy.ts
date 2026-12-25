@@ -1,3 +1,4 @@
+
 // Exact durable dispute actions emitted by ClaimsService; unknown audit actions stay silent.
 export function claimDisputeNotice(action: string): boolean {
   return ['DISPUTE_FILED', 'DISPUTE_RESOLVED', 'DISPUTE_DISMISSED'].includes(action);
@@ -7,6 +8,7 @@ export function claimDisputeNotice(action: string): boolean {
 export function notificationCategoryEnabled(action: string, prefs: any): boolean {
   if (action === 'NOTIFICATION_BROADCAST_CREATED') return true;
   if (action === 'COMMUNITY_POST_MODERATED') return prefs.community_posts_enabled !== false && prefs.workflow_enabled !== false;
+  if (action === 'COMMUNITY_POST_COMMENTED') return prefs.post_answers_enabled !== false;
   if (action === 'BIRTHDAY_TODAY') return prefs.birthdays_enabled !== false;
   if (action.startsWith('REMEMBRANCE_')) return prefs.family_events_enabled !== false;
   if (action === 'CHAT_MESSAGE_CREATED') return prefs.chat_enabled !== false;

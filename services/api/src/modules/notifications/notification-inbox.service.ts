@@ -11,7 +11,7 @@ import { memberNames, type MemberName } from '../../common/names/member-names';
 import { relativeJoinedTexts } from './relative-joined-notices';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
-import { communityNoticeEligibility } from '../community/community-notice-eligibility';
+import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
 import { eligibleDirectConversationIds } from '../chat/direct-chat-safety';
 
 type Category = 'WORKFLOW' | 'CHAT' | 'EVENT' | 'BROADCAST' | 'BIRTHDAY' | 'REMEMBRANCE';
@@ -100,6 +100,14 @@ export function chatLineTexts(unread: number, voice: boolean): { message: string
   return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
 }
 
+/** How many people answered a post; never who. */
+export function postAnsweredTexts(people: number): { message: string; messageNe: string; messageEn: string } {
+  const digits = String(people).replace(/\d/g, (d) => '०१२३४५६७८९'[Number(d)]);
+  const messageNe = `${digits} जनाले तपाईंको पोस्टमा जवाफ दिनुभयो`;
+  const messageEn = people === 1 ? '1 person answered your post' : `${people} people answered your post`;
+  return { message: `${messageNe} (${messageEn})`, messageNe, messageEn };
+}
+
 /** Stored notices hold "Nepali (English)". Clients show one language, so both halves are also sent apart. */
 export function inboxTexts(message: string): { messageNe: string; messageEn: string } {
   const match = /^([^()]*\p{Script=Devanagari}[^()]*?)\s*\(((?:(?!\p{Script=Devanagari})[^()])+)\)$/u.exec(message);
@@ -112,6 +120,7 @@ export type DeliveryTarget =
   | { kind: 'chat'; id: string }
   | { kind: 'event'; id: string }
   | { kind: 'remembrance'; id: string }
+  | { kind: 'post'; id: string }
   | { kind: 'familyConnections' }
   | { kind: 'myRequests' }
   | { kind: 'inbox' };
@@ -208,7 +217,9 @@ export class NotificationInboxService {
 
   // Chat notices are rechecked at read time, so leaving a group, a block,
   // or deleting a message revokes even a previously queued notice.
-  private visible(directIdsParameter: string) { return `(
+  // Likewise a line about answers goes when nobody is left to count.
+  private visible(directIdsParameter: string, answeredParameter: string) { return `(
+    (n.action <> '${POST_ANSWERED_ACTION}' OR n.outbox_id=ANY(${answeredParameter}::uuid[])) AND
     (n.action <> 'COMMUNITY_POST_MODERATED' OR EXISTS(SELECT 1 FROM audit_outbox o
       JOIN community_posts p ON p.id::text=o.entity_id JOIN user_accounts u ON u.id=n.recipient_user_id
       WHERE o.id=n.outbox_id AND ${communityNoticeEligibility()})) AND
@@ -250,8 +261,9 @@ export class NotificationInboxService {
       before = [new Date(parts[0]).toISOString(), parts[1]];
     }
     // The calendar notices are caught up before anything is listed or counted.
-    const [directIds] = await Promise.all([eligibleDirectConversationIds(this.db,userId), syncLateClaimerCalendarInbox(this.db, userId)]);
-    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
+    const [directIds, answers] = await Promise.all([eligibleDirectConversationIds(this.db,userId), postAnswers(this.db,this.circles,userId,'LINE'), syncLateClaimerCalendarInbox(this.db, userId)]);
+    const answered = [...answers.keys()];
+    const [rows, count] = await Promise.all([this.db.query(`SELECT n.id,n.outbox_id,n.category,n.action,n.message,n.destination,n.created_at,n.read_at,
       CASE WHEN n.category='BROADCAST' AND n.action='NOTIFICATION_BROADCAST_CREATED' THEN (
         SELECT b.id FROM audit_outbox o JOIN notification_broadcasts b ON b.id::text=o.entity_id
         JOIN notification_broadcast_recipients r ON r.broadcast_id=b.id AND r.user_id=n.recipient_user_id
@@ -279,7 +291,7 @@ export class NotificationInboxService {
           (count(*) FILTER (WHERE n.read_at IS NULL) OVER (PARTITION BY COALESCE(m.conversation_id,n.id)))::int AS chat_unread,
           row_number() OVER (PARTITION BY COALESCE(m.conversation_id,n.id) ORDER BY n.created_at DESC,n.id DESC) AS line
         FROM notification_inbox n LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
-        WHERE n.recipient_user_id=$1 AND ${this.visible('$5')}
+        WHERE n.recipient_user_id=$1 AND ${this.visible('$5','$6')}
       ) n JOIN user_accounts u ON u.id=n.recipient_user_id
       LEFT JOIN LATERAL (
         SELECT e.id AS calendar_event_id,
@@ -294,12 +306,12 @@ export class NotificationInboxService {
       ) ev ON TRUE
       WHERE n.recipient_user_id=$1 AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
       AND n.line=1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2::timestamptz,$3::uuid))
-      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds]),
+      ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[userId,before?.[0]??null,before?.[1]??null,number+1,directIds,answered]),
     this.db.query(`SELECT count(DISTINCT COALESCE(m.conversation_id,n.id))::int AS count FROM notification_inbox n
       LEFT JOIN chat_messages m ON n.category='CHAT' AND m.id=n.chat_message_id
       JOIN user_accounts u ON u.id=n.recipient_user_id WHERE n.recipient_user_id=$1
       AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
-      AND n.read_at IS NULL AND ${this.visible('$2')}`,[userId,directIds])]);
+      AND n.read_at IS NULL AND ${this.visible('$2','$3')}`,[userId,directIds,answered])]);
     const pageRows = rows.rows.slice(0,number);
     const rsvpActorIds = pageRows
       .filter(r => r.category==='EVENT' && r.action==='CALENDAR_EVENT_RSVP_CHANGED' && r.rsvp_actor_id && r.rsvp_response)
@@ -316,7 +328,7 @@ export class NotificationInboxService {
     const senderIds = pageRows.filter(r => r.chat?.type==='DIRECT').map(r => r.chat_sender_id as string);
     const senderNames = senderIds.length ? await memberNames(this.db, senderIds, userId) : new Map<string, MemberName>();
     const remembered = await this.remembranceNames(userId, pageRows.flatMap(r => r.remembrance_person_id ?? []));
-    const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId);
+    const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
       const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
@@ -328,13 +340,14 @@ export class NotificationInboxService {
         : null;
       const join = joined.get(r.id as string);
       const detail = eventDetails.get(r.id);
-      const texts = chatTexts ?? rsvpTexts
+      const answer = r.action === POST_ANSWERED_ACTION ? answers.get(r.outbox_id as string) : undefined;
+      const texts = chatTexts ?? rsvpTexts ?? (answer ? postAnsweredTexts(answer.userIds.length) : null)
         ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
-        ...(r.subject ? {subject:r.subject} : {}),destination:r.destination,createdAt:r.created_at,
+        ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
         readAt:r.chat&&r.chat_unread>0 ? null : r.read_at,
         ...(r.chat ? {conversationId:r.chat_conversation_id,messageCount:r.chat_unread} : {}),
         ...(subjectEn ? {subject:subjectEn,subjectNe,subjectEn} : {}),
@@ -368,15 +381,19 @@ export class NotificationInboxService {
     return found;
   }
 
+  private async answered(userId: string): Promise<string[]> {
+    return [...(await postAnswers(this.db, this.circles, userId, 'LINE')).keys()];
+  }
+
   async markRead(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const directIds=await eligibleDirectConversationIds(this.db,userId);
+    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
     const updated=await this.db.query(`WITH target AS (
       SELECT n.id,n.action,n.read_at AS prev_read_at FROM notification_inbox n
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3')}
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4')}
     )
     UPDATE notification_inbox n SET read_at=COALESCE(n.read_at,NOW())
-      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds]);
+      FROM target t WHERE n.id=t.id RETURNING n.id,n.read_at,t.action,t.prev_read_at`,[id,userId,directIds,answered]);
     if(!updated.rows.length)throw new NotFoundException();
     const row=updated.rows[0];
     // One line stands for the whole chat, so opening it reads all of that chat's notices.
@@ -384,7 +401,7 @@ export class NotificationInboxService {
       WHERE n.recipient_user_id=$2 AND n.read_at IS NULL AND n.category='CHAT' AND n.chat_message_id IN (
         SELECT s.id FROM notification_inbox x JOIN chat_messages t ON t.id=x.chat_message_id
         JOIN chat_messages s ON s.conversation_id=t.conversation_id
-        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3')}`,[id,userId,directIds]);
+        WHERE x.id=$1 AND x.recipient_user_id=$2) AND ${this.visible('$3','$4')}`,[id,userId,directIds,answered]);
     if(row.prev_read_at===null){
       this.analytics?.record(AnalyticsEventName.PUSH_OPENED,userId,{kind:classifyPushKind(row.action)});
     }
@@ -460,6 +477,10 @@ export class NotificationInboxService {
       const event = eventRes.rows[0];
       return event ? { kind: 'event', id: event.event_id } : { kind: 'inbox' };
     }
+    if (action === POST_COMMENTED_ACTION) {
+      const line = row.outbox_id ? (await postAnswers(this.db, this.circles, userId, 'ALERT', row.outbox_id)).get(row.outbox_id) : undefined;
+      return line ? { kind: 'post', id: line.postId } : { kind: 'inbox' };
+    }
     if (isRemembranceAction(action)) {
       const person = await this.db.query<{ person_id: string }>(
         `SELECT person_id FROM shraddha_notice_recipients WHERE outbox_id=$1 AND user_id=$2 AND ${remembranceNoticeStillValid('$1', '$2')}`,
@@ -502,38 +523,38 @@ export class NotificationInboxService {
 
   async markUnread(userId:string,id:string) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw new NotFoundException();
-    const directIds=await eligibleDirectConversationIds(this.db,userId);
+    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
     const updated=await this.db.query(`UPDATE notification_inbox n SET read_at=NULL
-      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3')} RETURNING n.id`,[id,userId,directIds]);
+      WHERE n.id=$1 AND n.recipient_user_id=$2 AND ${this.visible('$3','$4')} RETURNING n.id`,[id,userId,directIds,answered]);
     if(!updated.rows.length)throw new NotFoundException();
     return {id:updated.rows[0].id,readAt:null};
   }
 
   async markAllRead(userId:string) {
     await syncLateClaimerCalendarInbox(this.db, userId);
-    const directIds=await eligibleDirectConversationIds(this.db,userId);
+    const [directIds,answered]=await Promise.all([eligibleDirectConversationIds(this.db,userId),this.answered(userId)]);
     const result=await this.db.query(`UPDATE notification_inbox n SET read_at=NOW()
-      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2')}`,[userId,directIds]);
+      WHERE n.recipient_user_id=$1 AND n.read_at IS NULL AND ${this.visible('$2','$3')}`,[userId,directIds,answered]);
     return {updated:result.rowCount};
   }
 
   async preferences(userId:string) {
-    const rows=await this.db.query(`SELECT in_app_enabled,workflow_enabled,chat_enabled,family_events_enabled,birthdays_enabled,
+    const rows=await this.db.query(`SELECT in_app_enabled,workflow_enabled,chat_enabled,family_events_enabled,birthdays_enabled,post_answers_enabled,
       quiet_hours_use_device_tz,quiet_hours_timezone
       FROM notification_preferences WHERE user_id=$1`,[userId]);
     const p=rows.rows[0];return {inAppEnabled:p?.in_app_enabled??true,workflowEnabled:p?.workflow_enabled??true,
       chatEnabled:p?.chat_enabled??true,familyEventsEnabled:p?.family_events_enabled??true,
-      birthdaysEnabled:p?.birthdays_enabled??true,
+      birthdaysEnabled:p?.birthdays_enabled??true,postAnswersEnabled:p?.post_answers_enabled??true,
       quietHoursUseDeviceTz:p?.quiet_hours_use_device_tz??false,quietHoursTimezone:p?.quiet_hours_timezone??null};
   }
 
   async updatePreferences(userId:string,body:Record<string,unknown>) {
     const boolKeys:Preference[]=['inAppEnabled','workflowEnabled','chatEnabled','familyEventsEnabled'];
-    const allowed=[...boolKeys,'birthdaysEnabled','quietHoursUseDeviceTz','quietHoursTimezone'];
+    const allowed=[...boolKeys,'birthdaysEnabled','postAnswersEnabled','quietHoursUseDeviceTz','quietHoursTimezone'];
     if(!body || Array.isArray(body) || typeof body!=='object' || !Object.keys(body).length ||
       Object.keys(body).some(key=>!allowed.includes(key)))
       throw new BadRequestException('Expected valid notification preferences');
-    for (const key of [...boolKeys,'birthdaysEnabled','quietHoursUseDeviceTz']) {
+    for (const key of [...boolKeys,'birthdaysEnabled','postAnswersEnabled','quietHoursUseDeviceTz']) {
       if (key in body && typeof body[key] !== 'boolean') {
         throw new BadRequestException('Expected one or more boolean notification preferences');
       }
@@ -558,8 +579,9 @@ export class NotificationInboxService {
       quiet_hours_use_device_tz=COALESCE($6::boolean,quiet_hours_use_device_tz),
       quiet_hours_timezone=CASE WHEN $7::boolean THEN $8::varchar ELSE quiet_hours_timezone END,
       birthdays_enabled=COALESCE($9::boolean,birthdays_enabled),
+      post_answers_enabled=COALESCE($10::boolean,post_answers_enabled),
       updated_at=NOW()
-      WHERE user_id=$1`,[userId,...boolKeys.map(k=>body[k]??null),body.quietHoursUseDeviceTz??null,hasTz,tz,body.birthdaysEnabled??null]);
+      WHERE user_id=$1`,[userId,...boolKeys.map(k=>body[k]??null),body.quietHoursUseDeviceTz??null,hasTz,tz,body.birthdaysEnabled??null,body.postAnswersEnabled??null]);
     return this.preferences(userId);
   }
 }

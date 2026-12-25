@@ -286,7 +286,7 @@ describe('Community persistent HTTP workflows and isolation',()=>{
   await request(app.getHttpServer()).delete(`/community/posts/${created.id}`).set('Authorization',token(author)).expect(200);
   await request(app.getHttpServer()).post(endpoint).set('Authorization',token(secondModerator)).send(body).expect(404);
  });
- it('hides reported content and requires a current-version moderator decision',async()=>{
+ it('hides reported content from the reporter and requires a current-version moderator decision',async()=>{
   await request(app.getHttpServer()).post(`/community/posts/${post.id}/flag`).set('Authorization',token(reader)).send({reason:'Fictional policy review request'}).expect(201);
   const queue=(await request(app.getHttpServer()).get('/community/posts?queue=true').set('Authorization',token(moderator)).expect(200)).body;
   const pending=queue.find((p:any)=>p.id===post.id);expect(pending.reportsCount).toBe(1);
@@ -542,16 +542,16 @@ describe('Community persistent HTTP workflows and isolation',()=>{
   await request(app.getHttpServer()).get(`/community/posts/${created.id}/reports`).set('Authorization',token(reader)).expect(404);
   await request(app.getHttpServer()).get(`/community/posts/${created.id}/reports`).set('Authorization',token(outsider)).expect(403);
   const evidence=(await request(app.getHttpServer()).get(`/community/posts/${created.id}/reports`).set('Authorization',token(moderator)).expect(200)).body;
-  expect(evidence.version).toBe(3);expect(evidence.reports.items[0]).toMatchObject({reason:'Fictional private reporter concern',reportedVersion:2,status:'OPEN'});
+  expect(evidence.version).toBe(2);expect(evidence.reports.items[0]).toMatchObject({reason:'Fictional private reporter concern',reportedVersion:2,status:'OPEN'});
   expect(JSON.stringify(evidence)).not.toContain(reader.id);expect(JSON.stringify(evidence)).not.toContain(moderator.id);
-  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(author)).send({version:3,reason:'Author cannot escalate own case'}).expect(403);
-  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(outsider)).send({version:3,reason:'Foreign branch escalation'}).expect(403);
-  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(moderator)).send({version:2,reason:'Stale case escalation'}).expect(409);
-  const concurrent=await Promise.all([moderator,secondModerator].map(u=>request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(u)).send({version:3,reason:'Requires central review of fictional concern'})));
+  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(author)).send({version:2,reason:'Author cannot escalate own case'}).expect(403);
+  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(outsider)).send({version:2,reason:'Foreign branch escalation'}).expect(403);
+  await request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(moderator)).send({version:1,reason:'Stale case escalation'}).expect(409);
+  const concurrent=await Promise.all([moderator,secondModerator].map(u=>request(app.getHttpServer()).post(`/community/posts/${created.id}/escalate`).set('Authorization',token(u)).send({version:2,reason:'Requires central review of fictional concern'})));
   expect(concurrent.map(r=>r.status).sort()).toEqual([201,409]);
   let queued=(await request(app.getHttpServer()).get('/community/posts?queue=true').set('Authorization',token(moderator)).expect(200)).body.find((p:any)=>p.id===created.id);
-  expect(queued).toMatchObject({version:4,escalated:true,canModerate:false,canEscalate:false,canViewReports:true});
-  const edited=(await request(app.getHttpServer()).put(`/community/posts/${created.id}`).set('Authorization',token(author)).send({version:4,title:created.title,content:'Author revised fictional case evidence',category:'DISCUSSION',reason:'Correct content during central review'}).expect(200)).body;
+  expect(queued).toMatchObject({version:3,escalated:true,canModerate:false,canEscalate:false,canViewReports:true});
+  const edited=(await request(app.getHttpServer()).put(`/community/posts/${created.id}`).set('Authorization',token(author)).send({version:3,title:created.title,content:'Author revised fictional case evidence',category:'DISCUSSION',reason:'Correct content during central review'}).expect(200)).body;
   await request(app.getHttpServer()).post(`/community/posts/${created.id}/moderate`).set('Authorization',token(moderator)).send({version:edited.version,decision:'PUBLISHED',notes:'Branch review cannot bypass escalation'}).expect(403);
   await db.query("INSERT INTO user_roles(user_id,role,branch_id) VALUES($1,'CENTRAL_ADMIN',NULL)",[outsider.id]);
   try{
@@ -560,7 +560,7 @@ describe('Community persistent HTTP workflows and isolation',()=>{
    await request(app.getHttpServer()).post(`/community/posts/${created.id}/moderate`).set('Authorization',token(outsider)).send({version:edited.version,decision:'PUBLISHED',notes:'Independent central case resolution'}).expect(201);
    const resolved=(await request(app.getHttpServer()).get(`/community/posts/${created.id}/reports`).set('Authorization',token(moderator)).expect(200)).body;
    expect(resolved.reports.items[0]).toMatchObject({status:'RESOLVED',reviewNotes:'Independent central case resolution',reportedVersion:2});
-   expect(resolved.escalations.items[0]).toMatchObject({status:'RESOLVED',submittedVersion:3});expect(resolved.escalations.items[0].resolvedAt).not.toBeNull();
+   expect(resolved.escalations.items[0]).toMatchObject({status:'RESOLVED',submittedVersion:2});expect(resolved.escalations.items[0].resolvedAt).not.toBeNull();
    await request(app.getHttpServer()).get(`/community/posts/${created.id}/reports`).set('Authorization',token(reader)).expect(403);
   }finally{await db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='CENTRAL_ADMIN'",[outsider.id]);}
   await request(app.getHttpServer()).delete(`/community/posts/${created.id}`).set('Authorization',token(author)).expect(200);
