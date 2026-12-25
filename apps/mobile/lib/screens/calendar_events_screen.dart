@@ -906,7 +906,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           'reminderOffsets':
                                               reminder ? [60] : <int>[],
                                           if (!privateEvent)
-                                            'askPartySize': askPartySize,
+                                            if (askPartySize) 'askPartySize': true,
                                         });
                                         if (!checkCalendarSession()) return;
                                         await _rememberAudience(
@@ -1117,7 +1117,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                 data: {'version': event['version'],
                   if (!cancel || title.text.trim().isNotEmpty) (cancel ? 'reason' : 'title'): title.text.trim(),
                   if(ordinary) 'description': description.text.trim(), if(ordinary) 'location': location.text.trim(),
-                  if(ordinary && event['audienceScope'] != 'PRIVATE') 'askPartySize': askPartySize,
+                  if(ordinary && event['audienceScope'] != 'PRIVATE' && askPartySize != (event['askPartySize'] == true)) 'askPartySize': askPartySize,
                   if(updatedStart != null) 'startsAt': updatedStart});
               if(!checkCalendarSession()) return;
               if(dialogContext.mounted) Navigator.pop(dialogContext);

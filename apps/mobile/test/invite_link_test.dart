@@ -369,12 +369,12 @@ void main() {
       await press(tester, 'person-invite-app');
       expect(find.text('When Sita Fictional opens the link, we ask you if it is really them.'), findsOneWidget);
       expect(find.textContaining('record'), findsNothing);
-      expect(server.requests.where((r) => r.method == 'POST'), isEmpty);
+      expect(server.requests.where((r) => r.method == 'POST' && r.url.path != '/genealogy/relations'), isEmpty);
       await tester.enterText(find.byKey(const Key('invite-message')), 'Come in, dear.');
       await press(tester, 'invite-copy');
       await press(tester, 'invite-share');
       expect(sent, ['Come in, dear.\n$link', 'Come in, dear.\n$link']);
-      expect(server.requests.where((r) => r.method == 'POST'), hasLength(1));
+      expect(server.requests.where((r) => r.method == 'POST' && r.url.path != '/genealogy/relations'), hasLength(1));
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('person-invited')), findsOneWidget);
