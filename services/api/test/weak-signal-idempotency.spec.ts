@@ -20,6 +20,7 @@ const Q_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 const member: AuthenticatedUser = {
   id: USER_ID,
+  phoneNumber: '+9779800000000',
   personId: PERSON_ID,
   roles: [Role.VERIFIED_MEMBER],
   roleAssignments: [],
