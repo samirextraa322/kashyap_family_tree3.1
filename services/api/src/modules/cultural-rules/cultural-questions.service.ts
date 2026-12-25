@@ -5,6 +5,7 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import type { AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { isAdmin, standings } from './cultural-people';
+import { type FamilyTopic, isFamilyTopic } from './family-texts';
 
 /** Nepal is UTC+05:45 all year. */
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
@@ -20,8 +21,10 @@ export interface Question {
   textNepali: string;
   textEnglish: string | null;
   isActive: boolean;
+  /** Where answers to it appear on "Our roots"; null for an ordinary question. */
+  topic: FamilyTopic | null;
 }
-const COLUMNS = 'id, text_nepali AS "textNepali", text_english AS "textEnglish", is_active AS "isActive"';
+const COLUMNS = 'id, text_nepali AS "textNepali", text_english AS "textEnglish", is_active AS "isActive", topic';
 
 @Injectable()
 export class CulturalQuestionsService {
@@ -58,36 +61,39 @@ export class CulturalQuestionsService {
 
   private text(b: Record<string, unknown>) {
     const english = b.textEnglish === undefined || b.textEnglish === '' ? null : textField(b.textEnglish, 'English question', 300);
-    return { textNepali: textField(b.textNepali, 'Nepali question', 300), textEnglish: english };
+    const topic = b.topic === undefined || b.topic === null || b.topic === '' ? null : b.topic;
+    if (topic !== null && !isFamilyTopic(topic)) throw new BadRequestException('Unknown topic');
+    return { textNepali: textField(b.textNepali, 'Nepali question', 300), textEnglish: english, topic };
   }
 
   async add(u: AuthenticatedUser, b: Record<string, unknown>) {
-    allowedFields(b, ['textNepali', 'textEnglish']);
-    const { textNepali, textEnglish } = this.text(b);
+    allowedFields(b, ['textNepali', 'textEnglish', 'topic']);
+    const { textNepali, textEnglish, topic } = this.text(b);
     return this.change(u, async (c) => {
       const row = (await c.query<Question>(
-        `INSERT INTO cultural_weekly_questions(text_nepali,text_english,sort_order,updated_by)
-         VALUES($1,$2,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$3) RETURNING ${COLUMNS}`,
-        [textNepali, textEnglish, u.id],
+        `INSERT INTO cultural_weekly_questions(text_nepali,text_english,sort_order,updated_by,topic)
+         VALUES($1,$2,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$3,$4) RETURNING ${COLUMNS}`,
+        [textNepali, textEnglish, u.id, topic],
       )).rows[0];
-      await this.record(c, u, 'CULTURAL_QUESTION_ADDED', row.id, { textNepali, textEnglish });
+      await this.record(c, u, 'CULTURAL_QUESTION_ADDED', row.id, { textNepali, textEnglish, topic });
       return row;
     });
   }
 
   async edit(id: string, u: AuthenticatedUser, b: Record<string, unknown>) {
-    allowedFields(b, ['textNepali', 'textEnglish', 'isActive']);
+    allowedFields(b, ['textNepali', 'textEnglish', 'isActive', 'topic']);
     uuid(id);
     if (typeof b.isActive !== 'boolean') throw new BadRequestException('Say whether the question is on');
-    const { textNepali, textEnglish } = this.text(b);
+    const { textNepali, textEnglish, topic } = this.text(b);
     return this.change(u, async (c) => {
       const row = (await c.query<Question>(
-        `UPDATE cultural_weekly_questions SET text_nepali=$2,text_english=$3,is_active=$4,updated_by=$5,updated_at=NOW()
+        `UPDATE cultural_weekly_questions SET text_nepali=$2,text_english=$3,is_active=$4,updated_by=$5,updated_at=NOW(),
+           topic=CASE WHEN $6 THEN $7 ELSE topic END
          WHERE id=$1 RETURNING ${COLUMNS}`,
-        [id, textNepali, textEnglish, b.isActive, u.id],
+        [id, textNepali, textEnglish, b.isActive, u.id, b.topic !== undefined, topic],
       )).rows[0];
       if (!row) throw new NotFoundException('Question not found');
-      await this.record(c, u, 'CULTURAL_QUESTION_CHANGED', id, { textNepali, textEnglish, isActive: b.isActive });
+      await this.record(c, u, 'CULTURAL_QUESTION_CHANGED', id, { textNepali, textEnglish, isActive: b.isActive, topic: row.topic });
       return row;
     });
   }
