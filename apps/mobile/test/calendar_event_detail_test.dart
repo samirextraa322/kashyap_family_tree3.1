@@ -206,10 +206,10 @@ void main() {
         home: CalendarEventDetailScreen(api: api, eventId: 'event')));
     await tester.pumpAndSettle();
 
-    final nepalFinder = find.textContaining('3 Jan 2027 · 4:15 AM');
+    final nepalFinder = find.textContaining('3 Jan 2027 · 4:15\u00A0AM');
     final localFinder = find.byKey(const ValueKey('detail-device-local-time'));
     expect(nepalFinder, findsOneWidget);
-    expect(find.text('Your time: Sat 2 Jan, 5:30 PM'), findsOneWidget);
+    expect(find.text('Your time: Sat 2 Jan, 5:30\u00A0PM'), findsOneWidget);
     expect(tester.getTopLeft(nepalFinder).dy,
         lessThan(tester.getTopLeft(localFinder).dy));
   });

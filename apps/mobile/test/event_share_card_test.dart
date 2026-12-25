@@ -484,8 +484,8 @@ void main() {
     })));
     phoneOffsetAt = (_) => const Duration(hours: -5);
     final away = buildEventShareText(context, _fictionalEvent());
-    expect(away, contains('Nepal time'));
-    expect(away, contains('My time: Fri 1 Jan, 11:15 PM'));
+    expect(away, contains('Nepal\u00A0time'));
+    expect(away, contains('My time: Fri 1 Jan, 11:15\u00A0PM'));
     expect(away, isNot(contains('Your time')));
     phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
     expect(buildEventShareText(context, _fictionalEvent()),

@@ -199,7 +199,7 @@ void main(){
       _message('m3', 'asha', 3, 'Today words', at: now.toIso8601String()),
     ]);
     expect(find.text('5 Jan 2020'), findsOneWidget);
-    expect(find.text('8:00 PM'), findsOneWidget);
+    expect(find.text('8:00\u00A0PM'), findsOneWidget);
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
     await _closeChat(tester);

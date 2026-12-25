@@ -128,7 +128,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home:CalendarBrowseScreen(api:service)));
     await tester.pumpAndSettle();
     // Both calendars in words, no zone code.
-    expect(find.textContaining('1 Jan 2027 · 12:10 AM'), findsOneWidget);
+    expect(find.textContaining('1 Jan 2027 · 12:10\u00A0AM'), findsOneWidget);
     expect(find.textContaining('UTC'), findsNothing);
     expect(find.textContaining('15 Bhadra 2083 BS · '), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));

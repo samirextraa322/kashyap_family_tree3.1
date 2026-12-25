@@ -309,7 +309,7 @@ void main() {
       phoneOffsetAt = (_) => const Duration(minutes: 345);
       await events(tester);
       expect(find.textContaining('Your time'), findsNothing);
-      expect(find.textContaining('Nepal time'), findsNothing);
+      expect(find.textContaining('Nepal\u00A0time'), findsNothing);
     });
 
     testWidgets('large words on a narrow phone keep Add event out of the way',

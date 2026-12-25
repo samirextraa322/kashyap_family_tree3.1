@@ -82,7 +82,7 @@ void main() {
 
     expect(find.text('Fictional annual puja'), findsOneWidget);
     expect(find.text('1 Mangsir 2083 BS'), findsOneWidget);
-    expect(find.textContaining('16 Nov 2026 · 10:00 AM'), findsOneWidget);
+    expect(find.textContaining('16 Nov 2026 · 10:00\u00A0AM'), findsOneWidget);
     expect(find.text('Venue: Kaskikot Hall'), findsOneWidget);
     expect(find.text('Your reply: Going'), findsOneWidget);
 
