@@ -9,7 +9,7 @@ type Query = { query(text: string, params?: unknown[]): Promise<{ rows: { id: st
 /**
  * Who may decide this addition in the admin review queue now, by the rules of the review itself: a family admin
  * of the branch of the person added to (or the main admin), never the sender, the person added to, or that
- * person's parent, child or spouse. Nobody while it still waits for a relative or once it is decided.
+ * person's parent, child or spouse. Without a branch only the main admin can open it. Nobody while it still waits for a relative or once it is decided.
  */
 export async function additionReviewers(db: Query, requestId: string): Promise<string[]> {
   const found = await db.query(
@@ -22,7 +22,7 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
         AND COALESCE(r.relative_state = 'OPEN' AND r.relative_expires_at > NOW(), FALSE) = FALSE
         AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
-                    AND (t.branch_id IS NULL OR a.branch_id = t.branch_id))))
+                    AND a.branch_id = t.branch_id)))
         AND u.person_id IS DISTINCT FROM r.target_person_id
         AND NOT EXISTS (SELECT 1 FROM parent_links l
               WHERE (l.parent_id = u.person_id AND l.child_id = r.target_person_id)

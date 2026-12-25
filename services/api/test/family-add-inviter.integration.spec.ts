@@ -243,6 +243,18 @@ describe('INVITER-29 who confirms, and who is told (PostgreSQL)', () => {
       await expect(cr.reviewRequest(request.id, as(verifier, Role.BRANCH_VERIFIER, f.branchId), review)).resolves.toBeTruthy();
     });
 
+    it('without a branch only the main admin is told, the only one who can open the request', async () => {
+      const head = await staff(Role.SUPER_ADMIN, null);
+      const admin = await staff(Role.BRANCH_ADMIN, f.branchId);
+      const { daughter, tag } = await forAdmin();
+      await f.db.query('UPDATE persons SET branch_id = NULL WHERE id = $1', [daughter.personId]);
+      const request = await submit(daughter, ChangeRequestType.ADD_PARENT, daughter.personId,
+        { primaryNameEnglish: `Fourth${tag} Mother`, gender: 'FEMALE' });
+      const [line] = await outbox(ACTION, request.id);
+      expect(line.new_value.recipientIds).toEqual([head]);
+      expect(line.new_value.recipientIds).not.toContain(admin);
+    });
+
     it('is told when a relative says "not right" and when a confirmation is referred', async () => {
       const admin = await staff(Role.BRANCH_ADMIN, f.branchId);
       const a = await family();
