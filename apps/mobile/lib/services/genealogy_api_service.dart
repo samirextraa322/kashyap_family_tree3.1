@@ -1272,6 +1272,27 @@ class GenealogyApiService {
       throw TreeLoadFailed(response.statusCode);
     }
   }
+
+  /// The children recorded for [id] whom this account may see, from the
+  /// smallest tree around them. Offline it is what was last seen.
+  Future<Set<String>> recordedChildren(String id) async {
+    final path = '/genealogy/people/$id/tree?ancestorGenerations=1&descendantGenerations=1';
+    Object? body;
+    try {
+      body = await requestJson(path);
+    } catch (_) {
+      final saved = await lastSeen.get(path);
+      if (saved == null) rethrow;
+      body = saved.value;
+    }
+    final children = body is Map ? body['children'] : null;
+    return {
+      if (children is List)
+        for (final child in children)
+          if (child is Map && child['id'] is String) child['id'] as String,
+    };
+  }
+
   // Milestone 4: Profile Claims
   Future<Map<String, dynamic>> submitProfileClaim({
     required String targetPersonId,

@@ -27,6 +27,7 @@ import 'family_book_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'person_detail_screen.dart';
 import 'tree_graph.dart';
+import 'tree_layout.dart';
 import 'tree_picture_sheet.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/page_header.dart';
@@ -76,8 +77,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   final _viewportKey = GlobalKey();
   Timer? _sessionWatch;
   final TransformationController _transform = TransformationController();
-  final _linesKey = GlobalKey();
-  final Map<String, GlobalKey> _personKeys = {};
+  final _canvasKey = GlobalKey();
   late final AnimationController _motion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 300),
@@ -101,6 +101,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// The words beside the buttons, on the first visit only.
   bool _hints = false;
   Offset _tapped = Offset.zero;
+
+  /// The recorded children of a spouse who is drawn. A tree names the children
+  /// of one parent only; this tells which of them are the couple's.
+  final Map<String, Set<String>> _childrenOf = {};
+  final Set<String> _askedChildren = {};
 
   @override
   void initState() {
@@ -149,6 +154,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _request++;
         _treeRoot = null;
         _waiting = WaitingAdditions.none;
+        _childrenOf.clear();
         _staleAt = null;
         _history.clear();
         _isLoading = false;
@@ -164,6 +170,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final previous = _focusId;
     final target = focus ?? _focusId;
     final request = ++_request;
+    _askedChildren.clear();
     _motion.stop();
     setState(() {
       if (back && _history.isNotEmpty) {
@@ -198,7 +205,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _treeRoot = root;
       _isLoading = false;
       _transform.value = Matrix4.identity();
-      _personKeys.clear();
       _openPending = true;
       _drawn = _depth;
     });
@@ -218,6 +224,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _show(root);
       } else {
         setState(() => _treeRoot = root);
+        unawaited(_readBothParents());
       }
       setState(() => _staleAt = null);
     } catch (_) {
@@ -262,26 +269,74 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (refit || _openPending) {
         _fit();
-        return;
+      } else {
+        _keepPlace(before);
       }
-      final after = _middle();
-      if (!mounted || before == null || after == null) return;
-      _motion.stop();
-      final now = _transform.value;
-      final scale = now.getMaxScaleOnAxis();
-      final move = now.getTranslation();
-      _transform.value = _matrix(
-          Offset(move.x, move.y) - (after - before) * scale, scale);
     });
   }
 
+  /// After people were added to the drawing, the person in the middle is where
+  /// they were on the screen. [before] is their place from before.
+  void _keepPlace(Offset? before) {
+    final after = _middle();
+    if (!mounted || before == null || after == null) return;
+    if (_motion.isAnimating) {
+      _fit();
+      return;
+    }
+    if (after == before) return;
+    final now = _transform.value;
+    final scale = now.getMaxScaleOnAxis();
+    final move = now.getTranslation();
+    _transform.value =
+        _matrix(Offset(move.x, move.y) - (after - before) * scale, scale);
+  }
+
+  TreePlan? get _plan {
+    final canvas = _canvasKey.currentContext?.findRenderObject();
+    return canvas is RenderTreeCanvas && canvas.hasSize ? canvas.plan : null;
+  }
+
   /// Where the person in focus is inside the drawing.
-  Offset? _middle() {
-    final graph = _graphKey.currentContext?.findRenderObject();
-    final face = _personKeys['0']?.currentContext?.findRenderObject();
-    return graph is RenderBox && face is RenderBox && face.hasSize
-        ? face.localToGlobal(Offset.zero, ancestor: graph)
-        : null;
+  Offset? _middle() => _plan?.cards[_me]?.topLeft;
+
+  /// The place of the person in focus.
+  static const _me = '0';
+
+  /// More couples with children than this are not asked about at once; their
+  /// children hang from the one parent the tree names.
+  static const _mostCouples = 12;
+
+  /// Asks for the recorded children of the spouses drawn beside a parent, so a
+  /// child hangs from both only when both are recorded. Best effort: without
+  /// an answer the child hangs from the parent the tree names.
+  Future<void> _readBothParents() async {
+    final root = _treeRoot;
+    if (root == null || _expired || _openPending) return;
+    final request = _request;
+    final spouses = <String>[];
+    void look(TreeNode node, int left) {
+      if (left == 0 || node.children.isEmpty) return;
+      spouses.addAll(node.spouses.map((spouse) => spouse.id));
+      for (final child in node.children) {
+        look(child, left - 1);
+      }
+    }
+
+    look(root, _drawn);
+    final found = <String, Set<String>>{};
+    for (final id in spouses) {
+      if (_askedChildren.length >= _mostCouples) break;
+      if (!_askedChildren.add(id)) continue;
+      try {
+        found[id] = await widget.apiService.recordedChildren(id);
+      } catch (_) {}
+      if (!_current() || request != _request) return;
+    }
+    if (found.isEmpty) return;
+    final before = _middle();
+    setState(() => _childrenOf.addAll(found));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _keepPlace(before));
   }
 
   Future<void> _openWaiting(WaitingAddition item) async {
@@ -309,6 +364,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _session = widget.apiService.pushSessionGeneration;
       _expired = false;
       _waiting = WaitingAdditions.none;
+      _childrenOf.clear();
       _history.clear();
       _focusId = widget.rootPersonId;
       _loadTree();
@@ -513,8 +569,13 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   static bool _hasDown(TreeNode node) =>
       node.hasMoreDescendants || node.children.isNotEmpty;
 
+  /// White cards on the warm page, also when the tree is opened from elsewhere.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+      data: AppTheme.tabLook(Theme.of(context)),
+      child: Builder(builder: _page));
+
+  Widget _page(BuildContext context) {
     final copy = context.launchText;
     final errorMessage = _errorKey == 'sessionChanged'
         ? copy(
@@ -609,7 +670,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ),
         // Under the drawing, so they never lie on a name.
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
           child: _buttons(context),
         ),
       ],
@@ -622,28 +683,19 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final add = copy(ne: 'नातेदार थप्नुहोस्', en: 'Add relative');
     final canAdd =
         widget.apiService.authToken != null && _treeRoot?.nameOnly != true;
-    // Never below zero: the tree is built before the view has a size.
-    final room = math.max(0.0, MediaQuery.sizeOf(context).width - 32);
-    return Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
+    // Nobody around the member yet: the one page for all of them comes first.
+    final alone = canAdd &&
+        _treeRoot!.id == widget.myPersonId &&
+        _treeRoot!.spouses.isEmpty &&
+        _treeRoot!.children.isEmpty &&
+        _treeRoot!.ancestors.isEmpty;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_hints && !_listView)
-          Text(
-              copy(
-                  ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
-                  en: 'Tap twice to make it bigger'),
-              style: Theme.of(context).textTheme.bodySmall),
-        // Nobody around the member yet: the one page for all of them.
-        if (canAdd &&
-            _treeRoot!.id == widget.myPersonId &&
-            _treeRoot!.spouses.isEmpty &&
-            _treeRoot!.children.isEmpty &&
-            _treeRoot!.ancestors.isEmpty)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: room),
+        if (alone)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
             child: FilledButton(
               key: const ValueKey('tree-add-close'),
               onPressed: () async {
@@ -657,40 +709,52 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   textAlign: TextAlign.center),
             ),
           ),
-        if (canAdd)
-          _hints
-              ? ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: room),
-                  child: FloatingActionButton.extended(
-                    key: const ValueKey('tree-add'),
-                    heroTag: null,
-                    onPressed: () => _addRelative(_treeRoot!),
-                    icon: const AppIcon(AppGlyph.plus,
-                        size: 24, color: Colors.white),
-                    label: Flexible(child: Text(add)),
-                  ),
-                )
-              : FloatingActionButton(
-                  key: const ValueKey('tree-add'),
-                  heroTag: null,
-                  tooltip: add,
-                  onPressed: () => _addRelative(_treeRoot!),
-                  child: const AppIcon(AppGlyph.plus,
-                      size: 24, color: Colors.white),
-                ),
-        if (!_listView)
-          FloatingActionButton.small(
-            key: const ValueKey('tree-find-me'),
-            heroTag: null,
-            backgroundColor: context.colors.sheet,
-            foregroundColor: context.colors.text,
-            tooltip: widget.myPersonId == null
-                ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
-                : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
-            onPressed: () =>
-                _away ? _loadTree(focus: widget.myPersonId) : _fit(),
-            child: const AppIcon(AppGlyph.target),
+        if (_hints && !_listView)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+                copy(
+                    ne: 'ठूलो पार्न दुई पटक छुनुहोस्',
+                    en: 'Tap twice to make it bigger'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall),
           ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (canAdd)
+              Expanded(
+                child: FilledButton.icon(
+                  key: const ValueKey('tree-add'),
+                  // One red button at a time.
+                  style: alone
+                      ? FilledButton.styleFrom(
+                          backgroundColor: context.colors.stone,
+                          foregroundColor: context.colors.text)
+                      : null,
+                  onPressed: () => _addRelative(_treeRoot!),
+                  icon: AppIcon(AppGlyph.addPerson,
+                      size: 24,
+                      color: alone ? context.colors.text : AppTheme.onSindoor),
+                  label: Text(add, textAlign: TextAlign.center),
+                ),
+              ),
+            if (canAdd && !_listView) const SizedBox(width: 12),
+            if (!_listView)
+              FloatingActionButton.small(
+                key: const ValueKey('tree-find-me'),
+                heroTag: null,
+                backgroundColor: context.colors.sheet,
+                foregroundColor: context.colors.text,
+                tooltip: widget.myPersonId == null
+                    ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
+                    : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
+                onPressed: () =>
+                    _away ? _loadTree(focus: widget.myPersonId) : _fit(),
+                child: const AppIcon(AppGlyph.target),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -724,7 +788,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
             _listView
                 ? copy(ne: 'वंशवृक्षमा हेर्नुहोस्', en: 'See as a tree')
                 : copy(ne: 'सूचीमा हेर्नुहोस्', en: 'See as a list'),
-            () => setState(() => _listView = !_listView)),
+            _switchView),
         item(
             const ValueKey('tree-show'),
             const AppIcon(AppGlyph.people),
@@ -746,6 +810,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   apiService: widget.apiService, focusId: _focusId))),
       ],
     );
+  }
+
+  /// The drawing opens afresh: in the list somebody else may have been chosen.
+  void _switchView() {
+    setState(() {
+      _listView = !_listView;
+      if (!_listView) {
+        _openPending = true;
+        _drawn = _depth;
+      }
+    });
+    if (!_listView) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+    }
   }
 
   /// Looking at someone else's part of the tree while we know where "me" is.
@@ -868,8 +946,6 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   Widget _graph(BuildContext context) {
-    final links = <TreeLink>[];
-    final tree = _buildTree(context, _treeRoot!, links, path: '0', level: 0);
     final copy = context.launchText;
     return Semantics(
       container: true,
@@ -900,20 +976,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 opacity: _openPending ? 0 : 1,
                 child: Padding(
                   key: _graphKey,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  padding: EdgeInsets.zero,
                   child: Theme(
-                    data: _drawLight ? AppTheme.light : Theme.of(context),
+                    data: _drawLight
+                        ? AppTheme.tabLook(AppTheme.light)
+                        : Theme.of(context),
                     child: RepaintBoundary(
                       key: _pictureKey,
-                      child: CustomPaint(
-                        key: _linesKey,
-                        painter: TreeLinesPainter(links, _linesKey,
-                            branch: _drawLight
-                                ? AppColors.light.branch
-                                : context.colors.branch),
-                        child: RepaintBoundary(child: tree),
-                      ),
+                      child: Builder(builder: _drawing),
                     ),
                   ),
                 ),
@@ -922,6 +992,17 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           ),
         ),
       ]),
+    );
+  }
+
+  Widget _drawing(BuildContext context) {
+    final drawing = _Drawing();
+    final root = _spot(context, _treeRoot!, drawing, path: _me, level: 0);
+    return TreeCanvas(
+      key: _canvasKey,
+      root: root,
+      line: treeGold(context),
+      slots: drawing.inOrder(root),
     );
   }
 
@@ -943,34 +1024,63 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         !viewport.hasSize) {
       return;
     }
-    final fits = math.min(
-      (viewport.size.width - 16) / graph.size.width,
-      (viewport.size.height - 16) / graph.size.height,
-    );
-    // Rather fewer generations than small names or half faces.
-    if (open && !_ownDepth && fits < _readableScale && _drawn > 1) {
+    double fit(Size size) => math.min(viewport.size.width / size.width,
+        viewport.size.height / size.height);
+    // Rather fewer generations than small names or half cards.
+    if (open &&
+        !_ownDepth &&
+        fit(graph.size) < _readableScale &&
+        _drawn > 1) {
       setState(() => _drawn--);
       WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
       return;
     }
-    if (open) setState(() => _openPending = false);
-    final scale = _fittedScale = fits.clamp(_readableScale, 1.0).toDouble();
-    final face = _personKeys['0']?.currentContext?.findRenderObject();
-    final middle = face is RenderBox
-        ? face.localToGlobal(face.size.center(Offset.zero), ancestor: graph)
-        : graph.size.center(Offset.zero);
-    double place(double view, double full, double focus) => full <= view
-        ? (view - full) / 2
-        : (view / 2 - focus).clamp(view - full, 0).toDouble();
+    if (open) {
+      setState(() => _openPending = false);
+      unawaited(_readBothParents());
+    }
+    final plan = _plan!;
+    final me = plan.cards[_me]!;
+    // As much as can be read at once: everybody, or the person in focus with
+    // parents and spouses, or fewer of them.
+    var shown = Offset.zero & graph.size;
+    if (fit(shown.size) < _readableScale) {
+      final beside = plan.cards.keys.where((id) => _besides.hasMatch(id));
+      final parents = plan.cards.keys.where((id) => _parents.hasMatch(id));
+      final close = plan.around([_me, ...beside, ...parents])!;
+      shown = [
+        // With what stands folded above the parents.
+        Rect.fromLTRB(close.left, math.max(0, close.top - 64), close.right,
+            close.bottom),
+        close,
+        plan.around([_me, ...parents])!,
+        plan.around([_me, ...beside])!,
+        me,
+      ].map((rect) => rect.inflate(6)).firstWhere(
+          (rect) => fit(rect.size) >= _readableScale,
+          orElse: () => me.inflate(6));
+    }
+    // Rather a little smaller than cards cut off at the side.
+    final wide = viewport.size.width / graph.size.width;
+    final scale = _fittedScale = math
+        .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
+        .clamp(_readableScale, 1.0)
+        .toDouble();
+    double place(double view, double full, double from, double to) =>
+        full * scale <= view
+            ? (view - full * scale) / 2
+            : (view / 2 - (from + to) / 2 * scale)
+                .clamp(view - full * scale, 0)
+                .toDouble();
     final target = _matrix(
       Offset(
-        place(viewport.size.width, graph.size.width * scale, middle.dx * scale),
+        place(viewport.size.width, graph.size.width, shown.left, shown.right),
         place(
-            viewport.size.height, graph.size.height * scale, middle.dy * scale),
+            viewport.size.height, graph.size.height, shown.top, shown.bottom),
       ),
       scale,
     );
-    if (!open || face is! RenderBox) {
+    if (!open) {
       _glide(_transform.value.clone(), target);
       return;
     }
@@ -979,10 +1089,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       return;
     }
     _opening = _Opening(
-      focus: face.localToGlobal(
-        Offset(face.size.width / 2, focusFace / 2),
-        ancestor: graph,
-      ),
+      focus: me.center,
       centre: viewport.size.center(Offset.zero),
       scale: scale,
       target: target,
@@ -990,6 +1097,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _transform.value = _opening!.at(0);
     _motion.forward(from: 0);
   }
+
+  /// Places right beside, and one step above, the person in focus.
+  static final _besides = RegExp(r'^0\.[sw]\d+$'),
+      _parents = RegExp(r'^0\.a(\d+|\.w\d+)$');
 
   void _step() {
     final opening = _opening;
@@ -1002,10 +1113,12 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   static const _lowestScale = .35, _highestScale = 2.5;
 
-  /// Names are 17, so they are never drawn below 14 on opening.
-  /// Large text stays larger than that, but gives way a little to whole faces.
+  /// Names are never drawn below 14 on opening. Large text stays larger than
+  /// that, but gives way a little to whole cards.
   double get _readableScale =>
-      .83 / (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.3);
+      14.1 /
+      TreePerson.nameSize /
+      (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.15);
 
   /// Closer to the place that was tapped, or back to where it opened.
   void _toggleZoom() {
@@ -1099,158 +1212,94 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
   }
 
-  GlobalKey _personKey(String path) =>
-      _personKeys.putIfAbsent(path, GlobalKey.new);
-
-  /// [level] counts generations from the focus person along the direct line:
-  /// parents are 1, children -1. It is null for anyone off that line.
-  Widget _buildTree(
+  /// The place of [node] with everybody drawn around them; their cards go
+  /// into [drawing]. [level] counts generations from the focus person along the
+  /// direct line: parents are 1, children -1. It is null for anyone off it.
+  TreeSpot _spot(
     BuildContext context,
     TreeNode node,
-    List<TreeLink> links, {
+    _Drawing drawing, {
     required String path,
     required int? level,
   }) {
-    final focus = path == '0';
-    final size = focus
-        ? focusFace
-        : (level == 1 || level == -1)
-            ? closeFace
-            : otherFace;
-    final spouseSize = focus ? closeFace : otherFace;
-    final me = _personKey(path);
-    final row = _personKey('$path/row');
     final room = '.'.allMatches(path).length < _drawn;
     final up = _direction != 'Descendants' && node.ancestors.isNotEmpty;
     final down = _direction != 'Ancestors' && node.children.isNotEmpty;
-    final showUp = room && up, showDown = room && down;
     // Someone reached from below has their parents to show, not the way back.
     final cutUp = up && !room && !path.contains('.c');
     final cutDown = down && !room && !path.contains('.a');
 
     // The member's own waiting people, where the drawing has a place for them.
-    final waiting = _showWaiting ? _waiting.on(node.id) : const <WaitingAddition>[];
+    final waiting =
+        _showWaiting ? _waiting.on(node.id) : const <WaitingAddition>[];
     final above = _place(waiting, 'ADD_PARENT', !path.contains('.c'));
     final below = _place(waiting, 'ADD_CHILD', !path.contains('.a'));
     final beside = _place(waiting, 'ADD_SPOUSE', true);
     final elsewhere = [
       for (final item in waiting)
         if (![...above, ...below, ...beside].contains(item) &&
-            _direction != (item.type == 'ADD_PARENT' ? 'Descendants' : 'Ancestors'))
+            _direction !=
+                (item.type == 'ADD_PARENT' ? 'Descendants' : 'Ancestors'))
           item,
     ];
 
-    final parents = <Widget>[];
-    if (showUp) {
-      for (var i = 0; i < node.ancestors.length; i++) {
-        final next = '$path.a$i';
-        final higher = level != null && level >= 0 ? level + 1 : null;
-        links.add(TreeLink.branch(
-          _personKey(next),
-          me,
-          row: _personKey('$next/row'),
-          own: higher != null,
-        ));
-        parents.add(Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: _buildTree(context, node.ancestors[i], links,
-              path: next, level: higher),
-        ));
-      }
-    }
-
-    for (var i = 0; i < above.length; i++) {
-      parents.add(_waitingBranch(context, above[i], links,
-          path: '$path.a.w$i',
-          from: _personKey('$path.a.w$i'),
-          to: me,
-          row: _personKey('$path.a.w$i/row'),
-          level: level != null && level >= 0 ? level + 1 : null));
-    }
-
-    final couple = <Widget>[
-      _person(context, node, me, size,
-          level: level,
-          cutDown: cutDown ? node.children.length : 0,
-          waiting: elsewhere)
-    ];
+    // Older generations are above, so what is folded there is above too.
+    drawing.put(path, _person(context, node, level: level),
+        above: _foldedUp(context, node, cutUp ? node.ancestors.length : 0),
+        below: [
+          ..._foldedDown(context, node, cutDown ? node.children.length : 0),
+          if (elsewhere.isNotEmpty)
+            _waitingChip(
+                context, elsewhere, node.id, _nodeName(context, node)),
+        ]);
     for (var i = 0; i < node.spouses.length; i++) {
-      final key = _personKey('$path.s$i');
-      links.add(TreeLink.spouse(me, key, fromFace: size, toFace: spouseSize));
-      couple.add(Padding(
-        padding: const EdgeInsets.only(left: 8),
-        child: _person(context, node.spouses[i], key, spouseSize, spouse: true),
-      ));
+      final spouse = node.spouses[i];
+      final hers =
+          _showWaiting ? _waiting.on(spouse.id) : const <WaitingAddition>[];
+      drawing.put('$path.s$i', _person(context, spouse, spouse: true), below: [
+        ..._foldedUp(context, spouse),
+        ..._foldedDown(context, spouse, 0),
+        if (hers.isNotEmpty)
+          _waitingChip(context, hers, spouse.id, _nodeName(context, spouse)),
+      ]);
     }
 
-    for (var i = 0; i < beside.length; i++) {
-      final key = _personKey('$path.w$i');
-      links.add(TreeLink.spouse(me, key,
-          fromFace: size, toFace: spouseSize, waiting: true));
-      couple.add(Padding(
-        padding: const EdgeInsets.only(left: 8),
-        child: _waitingFace(context, beside[i], key, spouseSize, spouse: true),
-      ));
-    }
-
-    final children = <Widget>[];
-    if (showDown) {
-      for (var i = 0; i < node.children.length; i++) {
-        final next = '$path.c$i';
-        final lower = level != null && level <= 0 ? level - 1 : null;
-        links.add(TreeLink.branch(
-          me,
-          _personKey(next),
-          row: row,
-          own: focus,
-        ));
-        children.add(Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: _buildTree(context, node.children[i], links,
-              path: next, level: lower),
-        ));
-      }
-    }
-    for (var i = 0; i < below.length; i++) {
-      children.add(_waitingBranch(context, below[i], links,
-          path: '$path.c.w$i',
-          from: me,
-          to: _personKey('$path.c.w$i'),
-          row: row,
-          level: level != null && level <= 0 ? level - 1 : null));
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (parents.isNotEmpty) ...[
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: parents,
-          ),
-          const SizedBox(height: 36),
-        ],
-        // Older generations are above, so what is folded there is above too.
-        for (final chip in _foldedUp(
-            context, node, cutUp ? node.ancestors.length : 0))
-          Padding(padding: const EdgeInsets.only(bottom: 12), child: chip),
-        Row(
-          key: row,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: couple,
-        ),
-        if (children.isNotEmpty) ...[
-          const SizedBox(height: 36),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: children,
-          ),
-        ],
+    final higher = level != null && level >= 0 ? level + 1 : null;
+    final lower = level != null && level <= 0 ? level - 1 : null;
+    return TreeSpot(
+      path,
+      mates: [
+        for (var i = 0; i < node.spouses.length; i++) TreeMate('$path.s$i'),
+        ..._waitingMates(context, beside, drawing, path),
+      ],
+      parents: [
+        if (room && up)
+          for (var i = 0; i < node.ancestors.length; i++)
+            _spot(context, node.ancestors[i], drawing,
+                path: '$path.a$i', level: higher),
+        for (var i = 0; i < above.length; i++)
+          _waitingSpot(context, above[i], drawing,
+              path: '$path.a.w$i', level: higher),
+      ],
+      kids: [
+        if (room && down)
+          for (var i = 0; i < node.children.length; i++)
+            TreeKid(
+                _spot(context, node.children[i], drawing,
+                    path: '$path.c$i', level: lower),
+                mate: _otherParent(node, node.children[i])),
+        for (var i = 0; i < below.length; i++)
+          TreeKid(_waitingSpot(context, below[i], drawing,
+              path: '$path.c.w$i', level: lower)),
       ],
     );
+  }
+
+  /// Which of the spouses of [node] is recorded as the other parent.
+  int? _otherParent(TreeNode node, TreeNode child) {
+    final at = node.spouses.indexWhere(
+        (spouse) => _childrenOf[spouse.id]?.contains(child.id) ?? false);
+    return at < 0 ? null : at;
   }
 
   /// Those of [type] that can be drawn here; [free] says the space on that side
@@ -1266,87 +1315,57 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 if (item.type == type) item,
             ];
 
+  List<TreeMate> _waitingMates(BuildContext context,
+      List<WaitingAddition> beside, _Drawing drawing, String path) {
+    for (var i = 0; i < beside.length; i++) {
+      _putWaiting(context, beside[i], drawing, '$path.w$i', spouse: true);
+    }
+    return [
+      for (var i = 0; i < beside.length; i++)
+        TreeMate('$path.w$i', waiting: true),
+    ];
+  }
+
   /// A waiting person above or below somebody, with everyone hung on them.
-  Widget _waitingBranch(
+  TreeSpot _waitingSpot(
     BuildContext context,
     WaitingAddition item,
-    List<TreeLink> links, {
+    _Drawing drawing, {
     required String path,
-    required GlobalKey from,
-    required GlobalKey to,
-    required GlobalKey row,
     required int? level,
   }) {
-    links.add(TreeLink.branch(from, to, row: row, waiting: true));
-    final me = _personKey(path);
-    final own = _personKey('$path/row');
     final waiting = _waiting.onWaiting(item.id);
     final above = _place(waiting, 'ADD_PARENT', !path.contains('.c'));
     final below = _place(waiting, 'ADD_CHILD', !path.contains('.a'));
     final beside = _place(waiting, 'ADD_SPOUSE', true);
-    final size = level == 1 || level == -1 ? closeFace : otherFace;
-    Widget line(List<Widget> people, CrossAxisAlignment align) => Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: align,
-        children: people);
-    for (var i = 0; i < beside.length; i++) {
-      links.add(TreeLink.spouse(me, _personKey('$path.w$i'),
-          fromFace: size, toFace: otherFace, waiting: true));
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (above.isNotEmpty) ...[
-          line([
-            for (var i = 0; i < above.length; i++)
-              _waitingBranch(context, above[i], links,
-                  path: '$path.a.w$i',
-                  from: _personKey('$path.a.w$i'),
-                  to: me,
-                  row: _personKey('$path.a.w$i/row'),
-                  level: level != null && level >= 0 ? level + 1 : null),
-          ], CrossAxisAlignment.end),
-          const SizedBox(height: 36),
-        ],
-        Row(
-          key: own,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _waitingFace(context, item, me, size, level: level, more: [
-              for (final other in waiting)
-                if (![...above, ...below, ...beside].contains(other)) other,
-            ]),
-            for (var i = 0; i < beside.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: _waitingFace(
-                    context, beside[i], _personKey('$path.w$i'), otherFace,
-                    spouse: true),
-              ),
-          ],
-        ),
-        if (below.isNotEmpty) ...[
-          const SizedBox(height: 36),
-          line([
-            for (var i = 0; i < below.length; i++)
-              _waitingBranch(context, below[i], links,
-                  path: '$path.c.w$i',
-                  from: me,
-                  to: _personKey('$path.c.w$i'),
-                  row: own,
-                  level: level != null && level <= 0 ? level - 1 : null),
-          ], CrossAxisAlignment.start),
-        ],
-      ]),
+    _putWaiting(context, item, drawing, path, level: level, more: [
+      for (final other in waiting)
+        if (![...above, ...below, ...beside].contains(other)) other,
+    ]);
+    return TreeSpot(
+      path,
+      waiting: true,
+      mates: _waitingMates(context, beside, drawing, path),
+      parents: [
+        for (var i = 0; i < above.length; i++)
+          _waitingSpot(context, above[i], drawing,
+              path: '$path.a.w$i',
+              level: level != null && level >= 0 ? level + 1 : null),
+      ],
+      kids: [
+        for (var i = 0; i < below.length; i++)
+          TreeKid(_waitingSpot(context, below[i], drawing,
+              path: '$path.c.w$i',
+              level: level != null && level <= 0 ? level - 1 : null)),
+      ],
     );
   }
 
-  Widget _waitingFace(
+  void _putWaiting(
     BuildContext context,
     WaitingAddition item,
-    GlobalKey key,
-    double size, {
+    _Drawing drawing,
+    String path, {
     int? level,
     bool spouse = false,
     List<WaitingAddition> more = const [],
@@ -1356,28 +1375,26 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
         : _relation(context, level) ?? additionRelation(context, item.type);
     final line = waitingLine(context, item, _waiting);
-    final person = KeyedSubtree(
-      key: key,
-      child: TreePerson(
-        name: name,
-        face: size,
-        avatar: WaitingFace(name: name, size: size - 8),
-        lines: [relation, line],
-        semanticsLabel: [name, relation, line].join(', '),
-        tapKey: ValueKey('tree-waiting-${item.id}'),
-        onTap: () => _openWaiting(item),
-      ),
-    );
     final others = [...more, if (spouse) ..._waiting.onWaiting(item.id)];
-    return others.isEmpty
-        ? person
-        : Column(mainAxisSize: MainAxisSize.min, children: [
-            person,
-            Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _waitingChip(context, others, item.id, name)),
-          ]);
+    drawing.put(
+        path,
+        TreePerson(
+          name: name,
+          avatar: WaitingFace(name: name, size: TreePerson.face),
+          lines: [relation, line],
+          waiting: true,
+          semanticsLabel: [name, relation, line].join(', '),
+          tapKey: ValueKey('tree-waiting-${item.id}'),
+          onTap: () => _openWaiting(item),
+        ),
+        below: [
+          if (others.isNotEmpty) _waitingChip(context, others, item.id, name),
+        ]);
   }
+
+  /// Small enough for a button to be no wider than a card.
+  static final _chipWords = AppTheme.editorial
+      .copyWith(fontSize: 15, fontWeight: FontWeight.w600);
 
   /// Waiting people the drawing has no room for beside this person.
   Widget _waitingChip(BuildContext context, List<WaitingAddition> items,
@@ -1390,7 +1407,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         backgroundColor: context.colors.field,
         foregroundColor: context.colors.text,
         minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: _chipWords,
       ),
       onPressed: () async {
         final item = await showModalBottomSheet<WaitingAddition>(
@@ -1519,63 +1537,43 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   Widget _person(
     BuildContext context,
-    TreeNode node,
-    GlobalKey key,
-    double size, {
+    TreeNode node, {
     int? level,
     bool spouse = false,
-    int cutDown = 0,
-    List<WaitingAddition> waiting = const [],
   }) {
     final focus = node.id == _treeRoot?.id;
     final deceased = node.livingStatus == LivingStatus.deceased;
-    final relation = _isMe(node)
-        ? _you(context)
+    final me = _isMe(node);
+    final relation = me
+        ? null
         : spouse
             ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
             : _relation(context, level, node.gender);
-    final generation =
-        relation == null && (focus || node.nameOnly)
-            ? _generationText(context, node)
-            : null;
-    final person = KeyedSubtree(
-      key: key,
-      child: TreePerson(
-        name: _nodeName(context, node),
-        face: size,
-        focus: focus,
-        avatar: PersonAvatar(
-          api: widget.apiService,
-          personId: node.id,
-          photoVersion: node.photoVersion,
-          name: _nodeName(context, node),
-          size: size - 8,
-          deceased: deceased,
-        ),
-        lines: [
-          if (relation != null) relation,
-          if (deceased) _statusText(context, node),
-          if (generation != null) generation,
-        ],
-        semanticsLabel: _semanticsLabel(context, node, focus),
-        tapKey: ValueKey('tree-node-${node.id}'),
-        onTap: () => _showNodeActions(context, node, focus: focus),
+    final generation = !me && relation == null && (focus || node.nameOnly)
+        ? _generationText(context, node)
+        : null;
+    final name = _nodeName(context, node);
+    return TreePerson(
+      name: name,
+      focus: focus,
+      avatar: PersonAvatar(
+        api: widget.apiService,
+        personId: node.id,
+        photoVersion: node.photoVersion,
+        name: name,
+        size: TreePerson.face,
+        deceased: deceased,
       ),
+      lines: [
+        if (relation != null) relation,
+        if (generation != null) generation,
+      ],
+      you: me ? _you(context) : null,
+      memory: deceased ? _statusText(context, node) : null,
+      semanticsLabel: _semanticsLabel(context, node, focus),
+      tapKey: ValueKey('tree-node-${node.id}'),
+      onTap: () => _showNodeActions(context, node, focus: focus),
     );
-    final more = [
-      if (spouse) ..._foldedUp(context, node),
-      ..._foldedDown(context, node, cutDown),
-      if ([...waiting, if (spouse && _showWaiting) ..._waiting.on(node.id)]
-          case final items when items.isNotEmpty)
-        _waitingChip(context, items, node.id, _nodeName(context, node)),
-    ];
-    if (more.isEmpty) return person;
-    // Under the person and outside their key, so the lines still meet the face.
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      person,
-      for (final chip in more)
-        Padding(padding: const EdgeInsets.only(top: 12), child: chip),
-    ]);
   }
 
   /// "+12 more": parts of the family that are not drawn yet. One opens there.
@@ -1599,7 +1597,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final copy = context.launchText;
     final name = _nodeName(context, node);
     final number = context.bsNumber(count);
-    final colors = _drawLight ? AppColors.light : context.colors;
+    final colors = context.colors;
     final openThere = _isLoading ? null : () => _loadTree(focus: node.id);
     return Semantics(
       button: true,
@@ -1621,7 +1619,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           backgroundColor: colors.field,
           foregroundColor: colors.text,
           minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: _chipWords,
         ),
         onPressed: openThere,
         icon: Icon(up ? Icons.expand_less : Icons.expand_more, size: 20),
@@ -1791,6 +1790,44 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 }
 
+/// The cards and buttons of one drawing, by place.
+class _Drawing {
+  final _slots = <String, List<TreeSlot>>{};
+
+  /// [above] and [below] are buttons right above and below the card.
+  void put(String id, Widget card,
+      {List<Widget> above = const [], List<Widget> below = const []}) {
+    // Each its own layer: a photo that arrives repaints one card, and moving
+    // the tree paints none.
+    TreeSlot slot(TreePart part, int at, Widget child) => TreeSlot(
+        key: ValueKey((id, part, at)),
+        id: id,
+        part: part,
+        child: RepaintBoundary(child: child));
+    _slots[id] = [
+      for (final (i, chip) in above.indexed) slot(TreePart.above, i, chip),
+      slot(TreePart.card, 0, card),
+      for (final (i, chip) in below.indexed) slot(TreePart.below, i, chip),
+    ];
+  }
+
+  /// As a screen reader reads them, whatever stands to the left or right.
+  List<TreeSlot> inOrder(TreeSpot root) {
+    var order = 0;
+    return [
+      for (final id in treeOrder(root))
+        for (final slot in _slots[id]!)
+          TreeSlot(
+              key: slot.key,
+              id: slot.id,
+              part: slot.part,
+              child: Semantics(
+                  sortKey: OrdinalSortKey((order++).toDouble()),
+                  child: slot.child)),
+    ];
+  }
+}
+
 /// How the drawing moves.
 abstract class _Move {
   Matrix4 at(double t);
@@ -1817,7 +1854,7 @@ class _Opening implements _Move {
     required this.target,
   });
 
-  /// The focus face, in graph coordinates.
+  /// The middle of the focus card, in graph coordinates.
   final Offset focus;
   final Offset centre;
   final double scale;

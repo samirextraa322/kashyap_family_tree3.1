@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
+import 'package:kashyap_mobile/screens/tree_graph.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/look/event_share_card.dart';
 
@@ -92,10 +93,8 @@ void main() {
     expect(darkPage, 0);
     // The screen itself is dark again.
     expect(
-        tester
-            .widgetList<ColoredBox>(find.byType(ColoredBox))
-            .where((box) => box.color == AppColors.dark.background),
-        isNotEmpty);
+        Theme.of(tester.element(find.byType(TreePerson).first)).brightness,
+        Brightness.dark);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });

@@ -224,7 +224,7 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
           await openAddCloseFamily(context, widget.api);
           if (mounted) await _loadFamily();
         },
-        icon: const AppIcon(AppGlyph.family, color: Colors.white),
+        icon: const AppIcon(AppGlyph.family, color: AppTheme.onSindoor),
         label: Text(
             copy(
                 ne: 'मेरो नजिकको परिवार थप्नुहोस्', en: 'Add my close family'),

@@ -480,11 +480,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   Widget _aboveBar(BuildContext context) {
     final media = MediaQuery.of(context);
-    // All five wear the warm page; the tree keeps its own cards for now.
     var page = Theme(
-        data: _tab == AppTab.tree
-            ? AppTheme.tabPage(Theme.of(context))
-            : AppTheme.tabLook(Theme.of(context)),
+        data: AppTheme.tabLook(Theme.of(context)),
         child: Builder(
             builder: (context) => ColoredBox(
                 color: context.colors.background, child: _tabBody())))
