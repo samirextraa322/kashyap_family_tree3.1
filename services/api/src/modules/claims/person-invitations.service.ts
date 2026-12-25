@@ -125,6 +125,11 @@ export class PersonInvitationsService {
       await assertNoOpenClaim(tx, person.id, user.id);
       await joinAccountToPerson(tx, this.users, user.id, person, invitation.issuer_user_id);
       await tx.query('UPDATE person_link_invitations SET consumed_at=CURRENT_TIMESTAMP,consumed_by=$1 WHERE id=$2', [user.id, invitation.id]);
+      // The record of the join, so a wrong one can be disputed and undone like any other.
+      await tx.query(
+        `INSERT INTO profile_claims (target_person_id, claimant_user_id, status, via, relationship_description, statement_of_truth, reviewed_by, reviewed_at)
+         VALUES ($1, $2, 'APPROVED', 'verifier', 'Invited by an administrator', TRUE, $3, CURRENT_TIMESTAMP)`,
+        [person.id, user.id, invitation.issuer_user_id]);
       await this.audit.recordAuditIntent({ action: 'PERSON_LINK_INVITATION_REDEEMED', entityType: 'PERSON_LINK_INVITATION', entityId: invitation.id, actorId: user.id,
         newValue: { personId: person.id, issuerId: invitation.issuer_user_id, role: Role.VERIFIED_MEMBER, branchId: person.branch_id } }, tx);
       const daysSinceProfile = daysSince(await profileStartedAt(tx, user));

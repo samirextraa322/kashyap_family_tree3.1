@@ -41,6 +41,7 @@ import { PersonRepository } from '../../database/repositories/person.repository'
 import { BranchRepository } from '../../database/repositories/branch.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import * as crypto from 'crypto';
 import { joinAccountToPerson, lockAccountAndPerson } from './person-join';
 
@@ -1163,10 +1164,12 @@ export class ClaimsService {
         WHERE p.id = $2 AND r.user_id = $1 AND r.role = 'VERIFIED_MEMBER' AND r.branch_id IS NOT DISTINCT FROM p.branch_id
           AND r.granted_by IN (
             SELECT $3::uuid WHERE $3::uuid IS NOT NULL
+            UNION SELECT $5::uuid WHERE $5::uuid IS NOT NULL
+            UNION SELECT issuer_user_id FROM person_link_invitations WHERE target_person_id = $2 AND consumed_by = $1
             UNION SELECT inviter_user_id FROM relative_invitations WHERE claim_id = $4 AND status = 'JOINED'
             UNION SELECT parent_account_id FROM link_requests WHERE created_person_id = $2 AND child_account_id = $1 AND status = 'committed')
           AND NOT EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)`,
-      [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by ?? null, claim.id],
+      [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by ?? null, claim.id, claim.reviewed_by ?? null],
     );
     await client.query(
       `UPDATE relative_invitations SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'JOINED'`,
@@ -1178,6 +1181,7 @@ export class ClaimsService {
        VALUES ('PROFILE_CLAIM', $1, $2, 'SUPERSEDED', $3, $4)`,
       [claim.id, claim.status, actorId, notes],
     );
+    await clearAfterSeparation(client, { accountId: claim.claimant_user_id, personId: claim.target_person_id, since: claim.created_at });
   }
 
   async withdrawClaim(claimId: string, claimantUserId: string): Promise<ClaimDetailDto> {

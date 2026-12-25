@@ -206,5 +206,21 @@ describe('PrivacyEngineService (Direct Unit Tests & Edge Cases)', () => {
       expect(filtered.birthDateBs).toBe('2075 B.S.');
       expect(filtered.claimedByUserId).toBeUndefined();
     });
+
+    it('keeps a home address as closed after a death as it was in life', () => {
+      const adult = (livingStatus: LivingStatus, addressVisibility: PrivacyVisibility) => ({
+        ...baseMinor, id: 'p-adult-1', birthYearBs: 2010, birthDateBs: '2010-02-15', isMinorProtected: false, livingStatus,
+        privacy: { profileVisibility: PrivacyVisibility.PUBLIC, addressVisibility, phoneVisibility: PrivacyVisibility.PRIVATE, dobVisibility: PrivacyVisibility.PUBLIC },
+      });
+      const member = { userId: 'user-far', personId: 'p-far', roles: [Role.VERIFIED_MEMBER], isVerifiedMember: true };
+      const address = (life: LivingStatus, choice: PrivacyVisibility, viewer: object) =>
+        service.filterPersonDetail(adult(life, choice) as any, viewer as any).currentAddress;
+      for (const choice of [PrivacyVisibility.PRIVATE, PrivacyVisibility.IMMEDIATE_FAMILY, PrivacyVisibility.PUBLIC]) {
+        for (const viewer of [member, { roles: [] }]) {
+          expect(address(LivingStatus.DECEASED, choice, viewer)).toBe(address(LivingStatus.LIVING, choice, viewer));
+        }
+      }
+      expect(address(LivingStatus.DECEASED, PrivacyVisibility.PUBLIC, member)).toBe('गोप्य ठेगाना पोखरा');
+    });
   });
 });

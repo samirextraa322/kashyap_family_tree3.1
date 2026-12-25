@@ -31,6 +31,7 @@ class Backend {
   Completer<void>? hold;
   final refuse = <String, int>{};
   String name = 'Sita Testperson';
+  String? personId = 'p-me';
   String eventTitle = 'Fictional gathering';
   final requests = <String>[];
 
@@ -54,7 +55,7 @@ class Backend {
     if (path == '/profile/me') {
       return jsonResponse({
         'id': 'u-1',
-        'personId': 'p-me',
+        'personId': personId,
         'email': 'private@example.test',
         'phoneNumber': '+9779800000000',
         'person': {'primaryNameEnglish': name, 'primaryNameNepali': name},
@@ -220,6 +221,24 @@ void main() {
       expect(store.value, isNot(contains('p-kid')));
       expect(store.value, isNot(contains('Fictional gathering')));
       expect(await api.lastSeen.get('/genealogy/people/p-me'), isNotNull);
+    });
+
+    test('forgets the family when the account is taken off its place in it',
+        () async {
+      final api = service(backend, store);
+      addTearDown(api.dispose);
+      await api.requestJson('/profile/me');
+      await api.requestJson('/genealogy/people/p-me');
+      await api.requestJson('/calendar/events');
+      expect(store.value, contains('Kid Testperson'));
+      expect(store.value, contains('Fictional gathering'));
+
+      backend.personId = null;
+      await api.requestJson('/profile/me');
+
+      expect(store.value, isNot(contains('Kid Testperson')));
+      expect(store.value, isNot(contains('Fictional gathering')));
+      expect((await api.lastSeen.get('/profile/me'))?.value['personId'], isNull);
     });
 
     test('a damaged or old-format copy is removed, not a crash', () async {

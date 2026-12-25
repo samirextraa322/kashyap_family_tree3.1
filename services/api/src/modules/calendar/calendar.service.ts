@@ -194,7 +194,7 @@ export class CalendarService {
       const candidates=(await client.query(`SELECT DISTINCT u.id FROM user_accounts u JOIN persons p ON p.id=u.person_id
         JOIN person_names n ON n.person_id=p.id WHERE n.full_name ILIKE $1
         AND u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL AND p.is_archived=FALSE AND p.is_minor_protected=FALSE
-        AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','IMMEDIATE_FAMILY') AND ${seen}
+        AND p.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES','IMMEDIATE_FAMILY') AND ${seen}
         AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role NOT IN ('GUEST','REGISTERED_USER'))
         AND ($2::text<>'BRANCH' OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.branch_id=$3 AND r.role NOT IN ('GUEST','REGISTERED_USER')))
         ORDER BY u.id LIMIT $4`,params)).rows;
@@ -1110,10 +1110,17 @@ export class CalendarService {
       FROM event_invitations WHERE event_id=$1 AND revoked_at IS NULL`,[e.id],client)).rows[0];
     const rsvpProxies=canManage?(await this.db.query(
       `SELECT i.invited_person_id AS "personId",i.invited_user_id AS "userId",i.rsvp_status AS "response",i.proxy_by AS "proxyBy",
-        COALESCE(pn.full_name,'Member') AS "proxyByName"
+        COALESCE(pn.full_name,'Member') AS "proxyByName",pu.person_id AS "byPersonId"
        FROM event_invitations i JOIN user_accounts pu ON pu.id=i.proxy_by
        LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=pu.person_id ORDER BY is_primary DESC,id LIMIT 1)pn ON TRUE
        WHERE i.event_id=$1 AND i.revoked_at IS NULL AND i.proxy_by IS NOT NULL ORDER BY i.updated_at,i.id`,[e.id],client)).rows:undefined;
+    if(rsvpProxies?.length){
+      // The same name rule as the guest list: who answered is named only to somebody who may see that person.
+      const viewer=(await this.db.query(`SELECT u.person_id,ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id) AS roles FROM user_accounts u WHERE u.id=$1`,[userId],client)).rows[0];
+      const shown=await this.audiences.namesShownTo({userId,personId:viewer?.person_id??null,roles:viewer?.roles??[]},
+        [...new Set(rsvpProxies.flatMap(r=>r.byPersonId?[r.byPersonId as string]:[]))],client??this.db);
+      for(const r of rsvpProxies){if(r.proxyBy!==userId&&!(r.byPersonId&&shown.has(r.byPersonId)))r.proxyByName='Member';delete r.byPersonId;}
+    }
     return {recurrenceRuleId:e.recurrence_rule_id??null,recurrenceYear:e.recurrence_year??null,audienceSelection:selection,id:e.id,createdByUserId:e.host_user_id,title:e.title,description:e.description??undefined,eventType:e.event_type,
       audienceScope:e.audience_scope,branchId:e.branch_id,location:e.location,isAllDay:!e.starts_at||e.provenance?.source==='SOLAR_BS',solarDate:e.date_bs,
       tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,

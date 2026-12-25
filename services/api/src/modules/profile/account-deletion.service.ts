@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@ne
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { handOverGroup } from '../../database/repositories/separate-account';
 import { runsBackgroundJobs } from '../../platform/runtime/process-role';
 import { AnalyticsService } from '../analytics';
 import { ProfileService } from './profile.service';
@@ -216,7 +217,11 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
     await client.query(
       `UPDATE chat_messages SET deleted_at = COALESCE(deleted_at, NOW()), message_text = ''
        WHERE sender_id = $1 AND (deleted_at IS NULL OR message_text <> '')`, [userId]);
-    await client.query('UPDATE chat_participants SET left_at = COALESCE(left_at, NOW()) WHERE user_id = $1', [userId]);
+    const owned = (await client.query<{ id: string }>(
+      `SELECT c.id FROM chat_conversations c JOIN chat_participants p ON p.conversation_id = c.id AND p.user_id = $1
+        WHERE c.is_group AND p.group_role = 'OWNER' AND p.left_at IS NULL ORDER BY c.id FOR UPDATE OF c`, [userId])).rows;
+    await client.query("UPDATE chat_participants SET left_at = COALESCE(left_at, NOW()), group_role = 'MEMBER' WHERE user_id = $1", [userId]);
+    for (const { id } of owned) await handOverGroup(client, id);
   }
 
   private async removeCommunityContent(client: PoolClient, userId: string): Promise<{ postsRemoved: number; commentsRemoved: number }> {
