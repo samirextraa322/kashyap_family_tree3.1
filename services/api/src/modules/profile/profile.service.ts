@@ -291,6 +291,8 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       if (user.person_id) throw new ConflictException('Linked genealogy details require the governed correction workflow');
       const current = typeof user.unlinked_profile === 'string' ? JSON.parse(user.unlinked_profile) : (user.unlinked_profile || {});
       const previousProfile = readPersonalProfile(current.personalProfile);
+      // An app that does not ask (or a resave of the other details) keeps the earlier answer.
+      if (profile.gender === undefined && previousProfile?.gender) profile.gender = previousProfile.gender;
       if (JSON.stringify(previousProfile) !== JSON.stringify(profile)) {
         await client.query('UPDATE user_accounts SET unlinked_profile = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify({ ...current, personalProfile: profile }), userId]);
         await this.auditOutboxRepo.recordAuditIntent({

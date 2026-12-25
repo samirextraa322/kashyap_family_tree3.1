@@ -12,6 +12,8 @@ export interface CompletePersonalProfileDto {
   birthDate: { calendar: 'AD' | 'BS'; value: string };
   fatherName?: string;
   motherName?: string;
+  /** Optional, as the person says it themself. Left out keeps what was said before; 'UNKNOWN' takes it back. */
+  gender?: 'MALE' | 'FEMALE' | 'UNKNOWN';
 }
 
 export interface UpdateProfileDto {

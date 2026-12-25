@@ -152,3 +152,12 @@ describe('IAM-08 minimum age (D-07 switch)', () => {
     });
   });
 });
+
+describe('man or woman, only as said', () => {
+  const base = { fullName: 'Fictional Person', nameLanguage: 'en', birthDate: { calendar: 'AD', value: '1990-01-01' } };
+  it('is optional and takes only the three answers', () => {
+    expect(validatePersonalProfile(base)).not.toHaveProperty('gender');
+    for (const gender of ['MALE', 'FEMALE', 'UNKNOWN']) expect(validatePersonalProfile({ ...base, gender }).gender).toBe(gender);
+    for (const gender of ['OTHER', 'male', '', 1, null]) expect(() => validatePersonalProfile({ ...base, gender })).toThrow();
+  });
+});
