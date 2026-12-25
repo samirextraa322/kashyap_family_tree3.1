@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
+import '../services/bs_calendar.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/review_features.dart';
@@ -722,6 +724,16 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     }
   }
 
+  /// The code's last day, the BS date first as elsewhere in the app.
+  String _lastDay(BuildContext context, DateTime day) {
+    final bs = BsDay.fromAd(day);
+    final both = [
+      if (bs != null) context.bsDate(bs),
+      friendlyDate(day, nepali: context.usesNepali),
+    ].join(' · ');
+    return context.launchText(ne: '$both सम्म चल्छ', en: 'Works until $both');
+  }
+
   List<Widget> _familyCodes(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
@@ -735,9 +747,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(copy(
-                  ne: '${friendlyDate(code.expiresAt.toLocal(), nepali: true)} सम्म चल्छ',
-                  en: 'Works until ${friendlyDate(code.expiresAt.toLocal(), nepali: false)}')),
+              Text(_lastDay(context, code.expiresAt.toLocal())),
               Text(
                 code.useCount == 0
                     ? copy(ne: 'अहिलेसम्म प्रयोग भएको छैन', en: 'Not used yet')

@@ -363,7 +363,7 @@ void main() {
         ..codes = [
           {
             'id': 'code-9',
-            'expiresAt': '2099-01-07T06:00:00.000Z',
+            'expiresAt': '2027-01-07T06:00:00.000Z',
             'useCount': 2
           }
         ];
@@ -371,7 +371,9 @@ void main() {
       await tester.scrollUntilVisible(
           find.byKey(const Key('family-code-cancel-code-9')), 200,
           scrollable: find.byType(Scrollable).first);
-      expect(find.textContaining('Works until'), findsOneWidget);
+      // The last day as the rest of the app writes dates, BS first.
+      expect(find.text('Works until 23 Poush 2083 BS · 7 Jan 2027'),
+          findsOneWidget);
       expect(find.text('Used 2 times'), findsOneWidget);
       await press(tester, 'family-code-cancel-code-9');
       expect(server.to('/genealogy/family-codes/code-9/revoke'), isEmpty);
