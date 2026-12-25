@@ -179,7 +179,13 @@ class ElderChoice {
 /// Who the server says "Ask an elder" may go to.
 class ElderChoices {
   const ElderChoices(
-      {this.eldest = false, this.elders = const [], this.others = const []});
+      {this.eldest = false,
+      this.elders = const [],
+      this.others = const [],
+      this.answeredQuestionIds = const {}});
+
+  /// Questions the viewer asked and got an answer to, or told a story on.
+  final Set<String> answeredQuestionIds;
 
   /// Nobody living in the family circle is older than the viewer.
   final bool eldest;
@@ -198,6 +204,10 @@ Future<ElderChoices> fetchElderChoices(GenealogyApiService api) async {
     eldest: raw['eldest'] == true,
     elders: ElderChoice.list(raw['elders']),
     others: ElderChoice.list(raw['others']),
+    answeredQuestionIds: {
+      if (raw['answeredQuestionIds'] case final List ids)
+        ...ids.whereType<String>(),
+    },
   );
 }
 

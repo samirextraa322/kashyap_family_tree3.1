@@ -6,6 +6,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/member_account_screen.dart';
+import 'package:kashyap_mobile/screens/home/elder_question_source.dart';
 import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/my_family_screen.dart';
 import 'package:kashyap_mobile/screens/settings_screen.dart';
@@ -180,6 +182,100 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('An ordinary message right after the question is offered to keep, once; a greeting is not', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final chat = FakeChatConnection();
+    Object? decided;
+    final api = ChatTestApi(
+      chat,
+      MockClient((r) async {
+        if (r.url.path == '/elder-answers/m-2/decide') decided = jsonDecode(r.body);
+        return _json({'id': 'x', 'audience': 'IMMEDIATE_FAMILY'}, 201);
+      }),
+    )..caps = const Capabilities(chatVoiceMessages: true);
+    api.setAuthToken(_token('elder-id'));
+    addTearDown(api.dispose);
+    Map<String, Object?> said(String id, String by, int sequence, String text, [Map<String, Object?>? question]) => {
+          'id': id, 'senderUserId': by, 'sequence': sequence, 'content': text, 'isDeleted': false,
+          'readByUserIds': <String>[], 'deliveredToUserIds': <String>[],
+          if (question != null) 'question': question,
+        };
+    void arrive(List<Map<String, Object?>> messages) => chat.events.add({
+          'type': 'snapshot', 'conversationId': conversation, 'typingUserIds': <String>[], 'messages': messages,
+        });
+    await tester.pumpWidget(_app(MediaQuery(
+      data: const MediaQueryData(size: Size(320, 700), textScaler: TextScaler.linear(2)),
+      child: ChatConversationScreen(
+        api: api,
+        conversation: const {'id': conversation, 'type': 'DIRECT', 'partnerName': 'Sita', 'isParticipant': true},
+        userId: 'elder-id',
+        voiceAudio: FakeVoiceAudio(),
+      ),
+    )));
+    await tester.pump();
+    arrive([said('q-msg-1', 'sita-id', 1, 'Which game did you like best?', {
+      'id': 'q-1', 'textNepali': 'कुन खेल मन पर्थ्यो?', 'textEnglish': 'Which game did you like best?', 'answeredByMe': false,
+    })]);
+    await tester.pumpAndSettle();
+    arrive([said('m-1', 'elder-id', 2, 'Namaste')]);
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this for the family?'), findsNothing);
+    arrive([said('m-2', 'elder-id', 3, 'We played dandi biyo by the river')]);
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this for the family?'), findsOneWidget);
+    expect(find.textContaining('answer to “Which game did you like best?”'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('elder-keep-close')));
+    await tester.tap(find.byKey(const Key('elder-keep-close')));
+    await tester.pumpAndSettle();
+    expect(decided, {'audience': 'IMMEDIATE_FAMILY', 'questionId': 'q-1'});
+    await tester.ensureVisible(find.byKey(const Key('elder-kept-done')));
+    await tester.tap(find.byKey(const Key('elder-kept-done')));
+    await tester.pumpAndSettle();
+    // The card no longer asks with two big buttons.
+    await tester.scrollUntilVisible(find.text('You have answered this'), -100,
+        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
+    expect(find.text('You have answered this'), findsOneWidget);
+    expect(find.text('Answer by voice'), findsNothing);
+    arrive([said('m-3', 'elder-id', 4, 'And then we went home')]);
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this for the family?'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Home asks no question that is answered; the teller sees own stories in Profile; a written one is read', (tester) async {
+    var answered = <String>['q-1'];
+    final api = GenealogyApiService(
+      baseUrl: 'http://test',
+      client: MockClient((r) async => switch (r.url.path) {
+            '/cultural/content/questions/this-week' => _json({'question': {'id': 'q-1', 'textNepali': 'प्रश्न', 'textEnglish': 'Question'}}),
+            '/elder-answers/elders' => _json({'eldest': false, 'elders': [{'personId': 'e', 'nameEnglish': 'Aama'}], 'others': [], 'answeredQuestionIds': answered}),
+            '/profile/me' => _json({'id': 'elder-id', 'personId': 'p-1', 'person': {'primaryNameEnglish': 'Fictional Elder'}}),
+            '/elder-answers/person/p-1' => _json({'canManage': true, 'items': [
+                {'id': 'ea-1', 'questionId': 'q-1', 'questionNepali': 'प्रश्न', 'questionEnglish': 'Which game?', 'elderPersonId': 'p-1', 'kind': 'TEXT',
+                  'text': 'We played by the river', 'audience': 'RELATIVES', 'keptAt': '2026-12-20T03:00:00Z', 'isMine': true, 'canManage': true},
+              ]}),
+            _ => _json({}),
+          }),
+    )..setAuthToken(_token('elder-id'));
+    addTearDown(api.dispose);
+    expect(await ServerElderQuestionSource(api).fetchWeeklyQuestion(), isNull);
+    answered = [];
+    expect((await ServerElderQuestionSource(api).fetchWeeklyQuestion())?.id, 'q-1');
+
+    await tester.pumpWidget(_app(MemberAccountScreen(api: api)));
+    await tester.pumpAndSettle();
+    final back = find.byKey(const ValueKey('elder-story-withdraw-ea-1'));
+    await tester.scrollUntilVisible(back, 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(back);
+    await tester.pumpAndSettle();
+    expect(find.text('My stories'), findsOneWidget);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no longer be able to read it'), findsOneWidget);
+    expect(find.textContaining('listen'), findsNothing);
+  });
+
   testWidgets('Elder keep sheet shows three plain options and handles save failure cleanly', (tester) async {
     var attempts = 0;
     final sentAudiences = <String>[];
@@ -231,8 +327,13 @@ void main() {
     expect(find.byKey(const Key('elder-keep-error')), findsOneWidget);
     expect(result, isNull);
 
-    // Second tap succeeds -> closes with chosen audience.
+    // Second tap succeeds -> says it is kept, for whom and where, then closes.
     await tester.tap(find.byKey(const Key('elder-keep-relatives')));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(find.text('Kept for your whole family'), findsOneWidget);
+    expect(find.textContaining('in your Profile, under “My stories”'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('elder-kept-done')));
     await tester.pumpAndSettle();
     expect(result, 'RELATIVES');
     expect(sentAudiences, ['IMMEDIATE_FAMILY', 'RELATIVES']);

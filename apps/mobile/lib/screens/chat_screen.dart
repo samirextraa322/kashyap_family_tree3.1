@@ -1154,6 +1154,39 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
             attachment is Map && attachment['mimeType'] == voiceMimeType);
   }
 
+  /// The question an ordinary message answers: the last thing the other person
+  /// sent, not answered yet. A greeting of a word or two is not an answer.
+  Map<dynamic, dynamic>? _answeredInPassing(Map<dynamic, dynamic> m) {
+    final after = _storyAfter;
+    final sequence = m['sequence'];
+    final attachment = m['attachment'];
+    final voice =
+        attachment is Map && attachment['mimeType'] == voiceMimeType;
+    if (after == null ||
+        sequence is! num ||
+        sequence <= after ||
+        m['replyTo'] != null ||
+        m['eventCard'] != null ||
+        attachment != null && !voice) {
+      return null;
+    }
+    final words = '${m['content'] ?? ''}'.trim().split(RegExp(r'\s+'));
+    if (!voice && words.length < 3) return null;
+    for (final before in _messages.whereType<Map>().toList().reversed) {
+      if ((before['sequence'] as num) >= sequence ||
+          before['senderUserId'] == widget.userId) {
+        continue;
+      }
+      return _isElderQuestionCard(before) &&
+              (before['question'] as Map)['answeredByMe'] != true &&
+              (before['question'] as Map)['id'] is String &&
+              !_seenElderPrompts.contains('question:${before['id']}')
+          ? before
+          : null;
+    }
+    return null;
+  }
+
   void _maybeAskKeepAnswer(List<dynamic> rows) {
     if (_keepSheetOpen || !mounted || widget.conversation['type'] != 'DIRECT') return;
     if (!_hasFirstSnapshot) return;
@@ -1161,7 +1194,12 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       if (raw is! Map) continue;
       if (raw['senderUserId'] != widget.userId || raw['isDeleted'] == true) continue;
       final story = _isNewStory(raw);
-      final ctx = story ? const <String, Object?>{} : raw['questionContext'];
+      final passing = story || raw['questionContext'] is Map
+          ? null
+          : _answeredInPassing(raw);
+      final ctx = story || passing != null
+          ? const <String, Object?>{}
+          : raw['questionContext'];
       if (ctx is! Map || ctx['decided'] == true) continue;
       final id = raw['id'];
       if (id is! String || _seenElderPrompts.contains(id)) continue;
@@ -1169,19 +1207,34 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
       unawaited(markElderPromptSeen(id));
       _keepSheetOpen = true;
       if (story) _storyOffered = true;
+      if (passing != null) {
+        final asked = 'question:${passing['id']}';
+        _seenElderPrompts.add(asked);
+        unawaited(markElderPromptSeen(asked));
+      }
+      final question = passing?['question'] as Map?;
       final askerName = memberName(ctx, 'askerName', nepali: context.usesNepali) ??
           memberName(widget.conversation, 'partnerName', nepali: context.usesNepali);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
           if (!mounted) return;
-          await showElderKeepAnswerSheet(
+          final chosen = await showElderKeepAnswerSheet(
             context: context,
             api: widget.api,
             answerMessageId: id,
             askerName: askerName,
             boundAccountId: widget.userId,
-            storyQuestionId: story ? widget.storyQuestionId : null,
+            storyQuestionId:
+                story ? widget.storyQuestionId : question?['id'] as String?,
+            questionText: question == null
+                ? null
+                : context.launchText(
+                    ne: '${question['textNepali'] ?? ''}',
+                    en: '${question['textEnglish'] ?? question['textNepali'] ?? ''}'),
           );
+          if (mounted && chosen != null && question != null) {
+            setState(() => question['answeredByMe'] = true);
+          }
         } finally {
           _keepSheetOpen = false;
         }

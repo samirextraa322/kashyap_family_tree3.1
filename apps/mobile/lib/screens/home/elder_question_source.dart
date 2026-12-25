@@ -53,6 +53,8 @@ class ServerElderQuestionSource implements ElderQuestionSource {
     try {
       choices = await fetchElderChoices(api);
     } catch (_) {}
+    // Answered already: Home does not ask again.
+    if (choices?.answeredQuestionIds.contains(id) ?? false) return null;
     return ElderQuestion(
       id: id,
       choices: choices,

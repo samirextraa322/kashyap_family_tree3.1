@@ -271,6 +271,23 @@ describe('ELDER-VOICES (real PostgreSQL + HTTP)', () => {
     else process.env.STORAGE_PATH = oldStorage;
   });
 
+  it('an ordinary message kept as the answer closes the question for both, and Home stops asking it', async () => {
+    const answeredFor = async (who: TestActor): Promise<string[]> =>
+      (await request(app.getHttpServer()).get('/elder-answers/elders').set('Authorization', auth(who)).expect(200)).body.answeredQuestionIds;
+    const other = (await db.query<{ id: string }>(
+      "INSERT INTO cultural_weekly_questions(text_nepali,text_english,sort_order) VALUES('काल्पनिक प्रश्न','Fictional question',900) RETURNING id")).rows[0].id;
+    const asked = await chat.send(directConvId, sita, { content: 'Fictional question', clientMessageId: randomUUID(), questionId: other });
+    expect(await answeredFor(sita)).not.toContain(other);
+    const plain = await chat.send(directConvId, elder, { content: 'We played by the river', clientMessageId: randomUUID() });
+    await request(app.getHttpServer()).post(`/elder-answers/${plain.id}/decide`).set('Authorization', auth(elder))
+      .send({ audience: 'PRIVATE', questionId: other }).expect(201);
+    const seen = (await request(app.getHttpServer()).get(`/chat/conversations/${directConvId}/messages`).set('Authorization', auth(elder)).expect(200)).body;
+    expect(seen.find((m: { id: string }) => m.id === asked.id).question.answeredByMe).toBe(true);
+    expect(await answeredFor(sita)).toContain(other);
+    expect(await answeredFor(blockedChild)).not.toContain(other);
+    await db.query('DELETE FROM elder_question_answers WHERE answer_message_id=$1', [plain.id]);
+  });
+
   it('Rule 1 & 2: links question, shares nothing by default/silence, blocks asker from sharing, asks once', async () => {
     const { questionMsgId, answerMsgId } = await askAndReply(sita, elder, { voice: true });
 

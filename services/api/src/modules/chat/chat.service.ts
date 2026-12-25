@@ -600,7 +600,10 @@ export class ChatService {
   }
   if(questionMessageIds.length>0){
    const ansRows=(await this.db.query<{reply_to_message_id:string}>(
-    `SELECT DISTINCT reply_to_message_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND deleted_at IS NULL AND reply_to_message_id=ANY($3::uuid[])`,
+    `SELECT DISTINCT reply_to_message_id FROM chat_messages WHERE conversation_id=$1 AND sender_id=$2 AND deleted_at IS NULL AND reply_to_message_id=ANY($3::uuid[])
+     UNION SELECT rq.id FROM chat_messages rq JOIN elder_question_answers ea ON ea.question_id=rq.question_id AND ea.conversation_id=rq.conversation_id AND ea.elder_user_id=$2
+      JOIN chat_messages told ON told.id=ea.answer_message_id AND told.deleted_at IS NULL
+      WHERE rq.conversation_id=$1 AND rq.sender_id<>$2 AND rq.id=ANY($3::uuid[])`,
     [id,user.id,questionMessageIds])).rows;
    for(const r of ansRows)answeredByMeSet.add(r.reply_to_message_id);
   }

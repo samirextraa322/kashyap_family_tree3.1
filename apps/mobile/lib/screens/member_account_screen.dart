@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/elder_stories.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
@@ -89,6 +90,9 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     }
   }
 
+  /// Goes up with every load, so the stories are read again too.
+  int _stories = 0;
+
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
     if (_profile == null) {
@@ -102,6 +106,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       final profile = await widget.api.getMyProfile();
       if (_current) {
         setState(() {
+          _stories++;
           _profile = profile;
           _staleAt = null;
           _loadFailed = false;
@@ -449,6 +454,15 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
                             ] else
                               const SizedBox(height: 24),
                             _pages(context, personId),
+                            if (personId != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 24),
+                                child: PersonStoriesSection(
+                                    key: ValueKey('my-stories-$_stories'),
+                                    api: widget.api,
+                                    personId: personId,
+                                    own: true),
+                              ),
                             RowsCard(
                               title: copy(ne: 'मेरो विवरण', en: 'My details'),
                               children: [
