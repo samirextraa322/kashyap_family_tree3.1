@@ -1203,6 +1203,22 @@ class GenealogyApiService {
   }
 
   // Milestone 4: Calendar Events
+  /// What may be offered for a person: MESSAGE, BIRTH_DATE, INVITE or NONE.
+  /// Null when the server could not say.
+  Future<String?> messageReach(String personId) async {
+    try {
+      final result = await requestJson(
+          '/chat/reach/${Uri.encodeComponent(personId)}',
+          boundAccountId: chatAccountId);
+      final action = result is Map ? result['action'] : null;
+      return const {'MESSAGE', 'BIRTH_DATE', 'INVITE', 'NONE'}.contains(action)
+          ? action as String
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Events whose day is over, newest first.
   Future<List<dynamic>> getPastCalendarEvents() async {
     final result = await requestJson('/calendar/events?when=past',

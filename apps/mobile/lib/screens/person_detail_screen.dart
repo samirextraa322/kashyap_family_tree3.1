@@ -6,6 +6,7 @@ import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/my_birth_date.dart';
 import '../widgets/add_relative.dart';
 import '../widgets/call_person_button.dart';
 import '../widgets/elder_stories.dart';
@@ -50,6 +51,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   bool _expired = false;
   bool _isLoading = true;
   bool _messaging = false;
+
+  /// What the server offers for this person; UNKNOWN when it could not say,
+  /// null while asking.
+  String? _reach;
   String? _errorKey;
   DateTime? _staleAt;
 
@@ -90,6 +95,20 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     _me = widget.viewerPersonId;
     _fetchDetail();
     _loadMine();
+    _loadReach();
+  }
+
+  Future<void> _loadReach() async {
+    if (_api.authToken == null) return;
+    final reach = await _api.messageReach(widget.personId);
+    if (_current) setState(() => _reach = reach ?? 'UNKNOWN');
+  }
+
+  Future<void> _addBirthDate() async {
+    if (!_current) return;
+    await Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => MyBirthDateScreen(api: _api)));
+    if (_current) await _loadReach();
   }
 
   Future<void> _loadMine() async {
@@ -547,7 +566,16 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final isSelf = _isSelf(p);
     final isDeceased = p.livingStatus == LivingStatus.deceased;
     final signedIn = _api.authToken != null;
-    final canMessage = !isSelf && !isDeceased && signedIn;
+    final other = !isSelf && !isDeceased && signedIn;
+    // Without an answer the button stays, and a refusal explains itself.
+    final canMessage =
+        other && (_reach == 'MESSAGE' || _reach == 'UNKNOWN');
+    final canInvite = other &&
+        !p.isClaimed &&
+        (_reach == 'INVITE' || _reach == 'UNKNOWN');
+    final addBirthDate =
+        copy(ne: 'सन्देशका लागि जन्म मिति थप्नुहोस्',
+            en: 'Add your birth date to send messages');
     const gap = SizedBox(height: 8);
     final tree = copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'View tree');
     final related = copy(ne: 'हाम्रो नाता के हो?', en: 'How are we related?');
@@ -571,10 +599,18 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           label: Text(copy(ne: 'सन्देश', en: 'Message')),
         ),
         gap,
-        if (p.contactPhone != null && !p.isMinorProtected) ...[
-          CallPersonButton(phone: p.contactPhone),
-          gap,
-        ],
+      ],
+      if (other && _reach == 'BIRTH_DATE') ...[
+        FilledButton(
+          key: const Key('person-action-birth-date'),
+          onPressed: _addBirthDate,
+          child: Text(addBirthDate, textAlign: TextAlign.center),
+        ),
+        gap,
+      ],
+      if (other && p.contactPhone != null && !p.isMinorProtected) ...[
+        CallPersonButton(phone: p.contactPhone),
+        gap,
       ],
       if (isDeceased) ...[
         OutlinedButton.icon(
@@ -597,7 +633,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           child: Text(related, textAlign: TextAlign.center),
         ),
       ]),
-      if (!isDeceased && !p.isClaimed)
+      if (canInvite)
         InviteRelativeBox(
           api: _api,
           personId: p.id,

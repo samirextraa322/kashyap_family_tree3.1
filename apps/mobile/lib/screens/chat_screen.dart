@@ -11,6 +11,7 @@ import '../services/chat_outbox.dart';
 import '../services/elder_answers.dart';
 import '../services/voice_audio.dart';
 import '../services/voice_controller.dart';
+import '../widgets/my_birth_date.dart';
 import '../widgets/elder_stories.dart';
 import '../widgets/voice_message.dart';
 import '../models/person.dart';
@@ -79,6 +80,7 @@ Future<void> openDirectChatWithPerson({
       await showCannotMessageDialog(
         context: context,
         api: api,
+        personId: personId,
         isCurrent: isCurrent,
       );
     } else {
@@ -138,41 +140,66 @@ bool isMessageRefusal(Object error) =>
 Future<void> showCannotMessageDialog({
   required BuildContext context,
   required GenealogyApiService api,
+  required String personId,
   required bool Function() isCurrent,
 }) async {
   final copy = context.launchText;
-  final invite = await showDialog<bool>(
+  // The server says what would help; without an answer nothing is claimed.
+  final reach = await api.messageReach(personId);
+  if (!context.mounted || !isCurrent()) return;
+  final canInvite = reach == 'INVITE';
+  final needsDate = reach == 'BIRTH_DATE';
+  final next = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(
         copy(ne: 'सन्देश पठाउन मिल्दैन', en: 'Cannot message yet'),
       ),
       content: Text(
-        copy(
-          ne: 'यी व्यक्तिलाई अहिले सन्देश पठाउन मिल्दैन। उहाँलाई एपमा सामेल हुन निम्तो दिन सक्नुहुन्छ।',
-          en: 'This person cannot be messaged yet. You can invite them to join.',
-        ),
+        canInvite
+            ? copy(
+                ne: 'यी व्यक्तिलाई अहिले सन्देश पठाउन मिल्दैन। उहाँलाई एपमा सामेल हुन निम्तो दिन सक्नुहुन्छ।',
+                en: 'This person cannot be messaged yet. You can invite them to join.',
+              )
+            : needsDate
+                ? copy(
+                    ne: 'सन्देश पठाउन पहिले आफ्नो जन्म मिति थप्नुहोस्।',
+                    en: 'To send messages, add your own birth date first.',
+                  )
+                : copy(
+                    ne: 'यी व्यक्तिलाई अहिले यहाँबाट सन्देश पठाउन मिल्दैन।',
+                    en: 'This person cannot be messaged from here just now.',
+                  ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
           child: Text(copy(ne: 'बन्द गर्नुहोस्', en: 'Close')),
         ),
-        FilledButton(
-          key: const Key('cannot-message-invite'),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(
-            copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+        if (canInvite)
+          FilledButton(
+            key: const Key('cannot-message-invite'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
+              copy(ne: 'सामेल हुन निम्तो दिनुहोस्', en: 'Invite to join'),
+            ),
           ),
-        ),
+        if (needsDate)
+          FilledButton(
+            key: const Key('cannot-message-birth-date'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(copy(ne: 'जन्म मिति थप्नुहोस्', en: 'Add birth date')),
+          ),
       ],
     ),
   );
-  if (invite == true && context.mounted && isCurrent()) {
+  if (next == true && context.mounted && isCurrent()) {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => AccessInviteScreen(api: api),
+        builder: (_) => needsDate
+            ? MyBirthDateScreen(api: api)
+            : AccessInviteScreen(api: api),
       ),
     );
   }

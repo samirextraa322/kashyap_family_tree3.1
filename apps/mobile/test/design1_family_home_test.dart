@@ -94,6 +94,10 @@ class _Backend {
             : null,
       });
     }
+    // Somebody a message cannot reach has not joined here.
+    if (path == '/chat/reach/p-1') {
+      return jsonResponse({'action': 'INVITE'});
+    }
     if (path == '/claims/mine') {
       return jsonResponse({'items': claims, 'nextCursor': null});
     }
@@ -514,7 +518,7 @@ void main() {
     testWidgets('says when there are no dates', (tester) async {
       await tester.pumpWidget(screen(_Backend().api(), _now));
       await tester.pumpAndSettle();
-      expect(find.text('No family dates in the next 30 days'), findsOneWidget);
+      expect(find.text('No family dates coming up'), findsOneWidget);
     });
 
     testWidgets('offers retry when events fail and keeps birthdays',

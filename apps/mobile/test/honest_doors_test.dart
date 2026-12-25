@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/home_dashboard.dart';
+import 'package:kashyap_mobile/screens/person_detail_screen.dart';
 import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 
 import 'native_session_test.dart' show jsonResponse;
@@ -113,5 +114,44 @@ void main() {
       // A year is named, since these can be long ago.
       expect(find.textContaining('2025'), findsWidgets);
     });
+  });
+
+  group('message button', () {
+    Future<void> open(WidgetTester tester, String? action,
+        {bool claimed = true, String language = 'en'}) async {
+      _tall(tester);
+      final api = _api({
+        '/genealogy/people/p-2': () => {
+              'id': 'p-2',
+              'primaryNameNepali': 'सीता',
+              'primaryNameEnglish': 'Sita Test',
+              'gender': 'FEMALE',
+              'livingStatus': 'LIVING',
+              'isClaimed': claimed,
+            },
+        if (action != null) '/chat/reach/p-2': () => {'action': action},
+      });
+      await tester.pumpWidget(_app(
+          PersonDetailScreen(personId: 'p-2', apiService: api),
+          language: language));
+      await tester.pumpAndSettle();
+    }
+
+    final buttons = {
+      'MESSAGE': 'person-action-message',
+      'BIRTH_DATE': 'person-action-birth-date',
+      'INVITE': 'person-action-invite',
+      'NONE': null,
+    };
+    for (final entry in buttons.entries) {
+      testWidgets('${entry.key} shows exactly that button', (tester) async {
+        await open(tester, entry.key, claimed: entry.key != 'INVITE');
+        for (final key in buttons.values.whereType<String>()) {
+          expect(find.byKey(Key(key)),
+              key == entry.value ? findsOneWidget : findsNothing,
+              reason: key);
+        }
+      });
+    }
   });
 }
