@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/article_writing.dart';
 import '../services/calendar_time.dart';
 import '../services/elder_answers.dart';
 import '../services/friendly_error.dart';
@@ -25,14 +26,19 @@ import 'home/home_feed_cards.dart' show HomeCultureArticleSheet;
 import 'home/home_feed_models.dart' show CultureArticle;
 import 'our_roots_editor.dart';
 import 'read_only_tree_screen.dart';
+import 'write_article_screen.dart';
 
 /// "Our roots": the viewer's own line, what their family knows about itself,
 /// and short articles to learn from. Never hidden, also when all is empty.
 class OurRootsScreen extends StatefulWidget {
-  const OurRootsScreen({super.key, required this.api, this.voiceAudio});
+  const OurRootsScreen(
+      {super.key, required this.api, this.voiceAudio, this.learnFirst = false});
 
   final GenealogyApiService api;
   final VoiceAudio? voiceAudio;
+
+  /// Opened for an article, so the articles come before the family's own line.
+  final bool learnFirst;
 
   static Future<void> open(BuildContext context, GenealogyApiService api) =>
       Navigator.push(context,
@@ -74,6 +80,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
   List<CultureArticle>? _articles;
   bool _articlesFailed = false;
   Map<RootsTopic, List<ElderAnswer>> _elders = const {};
+  List<MyArticle> _mine = const [];
+  bool _hasDraft = false;
   final Set<RootsTopic> _allShown = {};
 
   /// The rest is one tap away, in the list of all articles.
@@ -103,6 +111,8 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
       _staleAt = null;
       _articles = null;
       _elders = const {};
+      _mine = const [];
+      _hasDraft = false;
     });
   }
 
@@ -133,6 +143,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         _error = null;
       });
       unawaited(cache.put(ourRootsPath, raw));
+      if (roots.canWriteArticles) await _loadMine();
     } catch (error) {
       final status = failureStatus(error);
       final refused = status == 401 || status == 403 || status == 404;
@@ -144,6 +155,32 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         _error = error;
       });
     }
+  }
+
+  /// What this writer sent that is not published yet.
+  Future<void> _loadMine() async {
+    final kept = await widget.api.articleDrafts.get(null);
+    if (_current) setState(() => _hasDraft = kept != null);
+    try {
+      final mine = await fetchMyArticles(widget.api);
+      if (_current) setState(() => _mine = mine);
+    } catch (_) {
+      // The page stands without them.
+    }
+  }
+
+  Future<void> _writeArticle({MyArticle? old}) async {
+    final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => WriteArticleScreen(api: widget.api, old: old)));
+    if (!mounted || !_current) return;
+    if (sent == true) {
+      _say(context.launchText(
+          ne: 'पठाइयो। अर्को एक जनाले जाँचेपछि सबैले पढ्न सक्छन्।',
+          en: 'Sent. Everyone can read it once another person has checked it.'));
+    }
+    await _loadMine();
   }
 
   Future<void> _loadArticles() async {
@@ -310,6 +347,10 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
               ),
             ),
             const SizedBox(height: 20),
+            if (widget.learnFirst) ...[
+              _learn(context),
+              const SizedBox(height: 40),
+            ],
             if (vansha != null)
               ..._myVansha(context, vansha)
             else if (roots != null)
@@ -334,7 +375,7 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
                 _topic(context, topic, roots.canWrite),
               const SizedBox(height: 28),
             ],
-            _learn(context),
+            if (!widget.learnFirst) _learn(context),
           ],
         ),
       ),
@@ -627,6 +668,65 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
   }
 
   Widget _learn(BuildContext context) {
+    final list = _learnList(context);
+    if (_roots?.canWriteArticles != true) return list;
+    final copy = context.launchText;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      list,
+      const SizedBox(height: 12),
+      for (final article in _mine) _myArticle(context, article),
+      OutlinedButton.icon(
+        key: const Key('roots-write-article'),
+        onPressed: _writeArticle,
+        icon: const AppIcon(AppGlyph.edit, size: 20),
+        label: Text(_hasDraft
+            ? copy(ne: 'लेख पूरा गर्नुहोस्', en: 'Finish your article')
+            : copy(ne: 'लेख लेख्नुहोस्', en: 'Write an article')),
+      ),
+    ]);
+  }
+
+  Widget _myArticle(BuildContext context, MyArticle article) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final english = article.words.titleEnglish;
+    final title = context.usesNepali || english.isEmpty
+        ? article.words.titleNepali
+        : english;
+    return SoftCard(
+      key: ValueKey('roots-my-article-${article.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SoftPill(article.sentBack
+              ? copy(ne: 'केही मिलाउनुपर्छ', en: 'Needs a change')
+              : copy(ne: 'जाँच हुँदै छ', en: 'Being checked')),
+          const SizedBox(height: 8),
+          Text(title, style: theme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+              article.note != null
+                  ? copy(
+                      ne: 'जाँच्नेले भन्नुभयो: ${article.note}',
+                      en: 'The checker says: ${article.note}')
+                  : copy(
+                      ne: 'अहिले तपाईं र जाँच्नेले मात्र देख्छन्।',
+                      en: 'Only you and the checkers see this now.'),
+              style: theme.bodyMedium),
+          if (article.sentBack)
+            TextButton(
+                key: ValueKey('roots-change-article-${article.id}'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => _writeArticle(old: article),
+                child: Text(copy(
+                    ne: 'मिलाएर फेरि पठाउनुहोस्', en: 'Change it and send again'))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _learnList(BuildContext context) {
     final copy = context.launchText;
     final nepali = context.usesNepali;
     final articles = _articles;

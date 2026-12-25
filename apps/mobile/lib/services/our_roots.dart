@@ -149,11 +149,17 @@ class RootsTopicTexts {
 
 class OurRoots {
   const OurRoots(
-      {this.vansha, this.canWrite = false, this.topics = const []});
+      {this.vansha,
+      this.canWrite = false,
+      this.canWriteArticles = false,
+      this.topics = const []});
 
   /// Null for someone who is not in the family tree yet.
   final Vansha? vansha;
   final bool canWrite;
+
+  /// Said by the server; the app never works it out from a role.
+  final bool canWriteArticles;
   final List<RootsTopicTexts> topics;
 
   static OurRoots parse(Object? raw) {
@@ -165,6 +171,7 @@ class OurRoots {
     return OurRoots(
       vansha: Vansha.tryParse(raw['vansha']),
       canWrite: raw['canWrite'] == true,
+      canWriteArticles: raw['canWriteArticles'] == true,
       topics: list(raw['topics'], (entry) {
         final topic = entry is Map ? RootsTopic.of(entry['topic']) : null;
         return topic == null

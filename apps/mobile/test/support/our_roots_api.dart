@@ -18,6 +18,31 @@ class OurRootsApi extends GalleryApi {
   /// What the app sent, in order.
   final List<(String, Map<String, dynamic>?)> sent = [];
 
+  /// The server says this person may write articles.
+  bool writesArticles = false;
+  List<Map<String, dynamic>> myArticles = [];
+
+  /// Thrown by the next article or photo that is sent.
+  Object? articleFailure;
+
+  Map<String, dynamic> myArticle(String id, {String? note, String? picture}) => {
+        'id': id,
+        'version': 3,
+        'state': note == null ? 'WAITING' : 'SENT_BACK',
+        'note': note,
+        'title_nepali': 'पुरानो घरको कथा',
+        'title_english': 'The story of an old house',
+        'content_nepali': 'नमुना लेख।',
+        'content_english': null,
+        'category': 'STORY',
+        'keywords': ['नमुना'],
+        'provenance': 'नमुना स्रोत',
+        'told_by': 'Test Storyteller',
+        'picture_asset_id': picture,
+        'picture_description': picture == null ? null : 'नमुना फोटो',
+        'picture_credit': picture == null ? null : 'Test Photographer',
+      };
+
   /// The next write is refused with this status.
   int? refuse;
 
@@ -146,15 +171,17 @@ class OurRootsApi extends GalleryApi {
         throw const ApiRequestException(500, 'made-up failure');
       }
       return scene == RootsScene.unlinked
-          ? const {
+          ? {
               'linked': false,
               'canWrite': false,
+              'canWriteArticles': writesArticles,
               'vansha': null,
               'topics': <Object>[]
             }
           : {
               'linked': true,
               'canWrite': true,
+              'canWriteArticles': writesArticles,
               'vansha': _vansha,
               'topics': _topics
             };
@@ -190,6 +217,15 @@ class OurRootsApi extends GalleryApi {
             },
         ]
       };
+    }
+    if (path == '/cultural/content/mine') return {'items': myArticles};
+    if (path == '/cultural/content/pictures' ||
+        path.startsWith('/cultural/content/documents')) {
+      sent.add((path, data));
+      final failure = articleFailure;
+      articleFailure = null;
+      if (failure != null) throw failure;
+      return {'id': 'new', 'assetId': 'asset-1'};
     }
     if (path == '/cultural/content/published') {
       return [
