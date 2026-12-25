@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/sign_in_draft.dart';
 import '../localization/account_deletion_labels.dart';
 import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
@@ -34,7 +35,8 @@ class SignInScreen extends StatefulWidget {
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
-class _SignInScreenState extends State<SignInScreen> {
+class _SignInScreenState extends State<SignInScreen>
+    with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
   final _destination = TextEditingController();
   final _password = TextEditingController();
@@ -56,6 +58,10 @@ class _SignInScreenState extends State<SignInScreen> {
   int _cooldown = 0;
   Timer? _timer;
 
+  /// When the code now being asked for was sent, and wrong codes typed since.
+  DateTime? _sentAt;
+  int _wrongCodes = 0;
+
   bool get _usePasswordMode => widget.passwordSignIn && !widget.linkEmail;
 
   @override
@@ -63,11 +69,67 @@ class _SignInScreenState extends State<SignInScreen> {
     super.initState();
     _email = widget.linkEmail || _emailPilot || widget.passwordSignIn;
     _step = _usePasswordMode ? _SignInStep.password : _SignInStep.codeRequest;
+    WidgetsBinding.instance.addObserver(this);
+    _restore();
   }
 
-  void _startCooldown() {
+  /// Closing the app to read the email comes back to the same step.
+  Future<void> _restore() async {
+    if (widget.linkEmail) return;
+    String? text;
+    try {
+      text = await widget.apiService.signInDraft.read();
+    } catch (_) {
+      return;
+    }
+    final draft = SignInDraft.parse(text);
+    if (!mounted || draft == null || _destination.text.isNotEmpty || _busy) {
+      return;
+    }
+    final age = draft.sentAt == null
+        ? null
+        : DateTime.now().difference(draft.sentAt!);
+    setState(() {
+      _destination.text = draft.destination;
+      _email = draft.email;
+      if (draft.sessionId == null || age == null || age >= SignInDraft.codeLife) {
+        return;
+      }
+      _forgotFlow = draft.forgot;
+      _otpSessionId = draft.sessionId;
+      _sentAt = draft.sentAt;
+      _step = _SignInStep.codeVerify;
+      if (age.inSeconds < 60) _startCooldown(60 - age.inSeconds);
+    });
+  }
+
+  void _remember() {
+    if (widget.linkEmail) return;
+    final destination = _destination.text.trim();
+    final store = widget.apiService.signInDraft;
+    unawaited((destination.isEmpty
+            ? store.clear()
+            : store.write(SignInDraft(
+                    destination: destination,
+                    email: _email,
+                    forgot: _forgotFlow,
+                    sessionId: _otpSessionId,
+                    sentAt: _sentAt)
+                .encode()))
+        .catchError((Object _) {}));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive &&
+        _step != _SignInStep.choosePassword) {
+      _remember();
+    }
+  }
+
+  void _startCooldown([int seconds = 60]) {
     _timer?.cancel();
-    _cooldown = 60;
+    _cooldown = seconds;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -91,6 +153,7 @@ class _SignInScreenState extends State<SignInScreen> {
       _cooldown = 0;
       _step = _SignInStep.codeRequest;
     });
+    _remember();
   }
 
   void _openCodeFlow({required bool forgot}) {
@@ -118,12 +181,14 @@ class _SignInScreenState extends State<SignInScreen> {
       _obscurePassword = true;
       _step = _SignInStep.password;
     });
+    _remember();
   }
 
   void _finishSignIn() {
     _password.clear();
     _newPassword.clear();
     _code.clear();
+    unawaited(widget.apiService.signInDraft.clear().catchError((Object _) {}));
     if (mounted) {
       widget.onSignedIn();
     }
@@ -176,8 +241,11 @@ class _SignInScreenState extends State<SignInScreen> {
             _otpSessionId = sessionId;
             _code.clear();
             _step = _SignInStep.codeVerify;
+            _sentAt = DateTime.now();
+            _wrongCodes = 0;
             _startCooldown();
           });
+          _remember();
         }
       } else {
         if (widget.linkEmail) {
@@ -225,6 +293,12 @@ class _SignInScreenState extends State<SignInScreen> {
     } catch (error) {
       if (mounted) {
         final status = failureStatus(error);
+        final code =
+            error is ApiRequestException ? error.errorCode : null;
+        final verifying = !resend &&
+            _step == _SignInStep.codeVerify &&
+            _otpSessionId != null;
+        if (verifying && (status == 400 || status == 401)) _wrongCodes++;
         setState(() {
           final copy = context.launchText;
           _error = switch (status) {
@@ -244,15 +318,31 @@ class _SignInScreenState extends State<SignInScreen> {
             400 when _step == _SignInStep.choosePassword => copy(
                 ne: 'कम्तीमा ८ अक्षरको अरू पासवर्ड छान्नुहोस्।',
                 en: 'Choose a different password with at least 8 characters.'),
-            429 => copy(
+            _ when status == 429 || code == 'OTP_RESEND_COOLDOWN' => copy(
                 ne: 'फेरि प्रयास गर्न केही समय पर्खनुहोस्।',
                 en: 'Wait a moment before trying again.'),
+            _ when code == 'RATE_LIMIT_EXCEEDED' => copy(
+                ne: 'धेरै पटक प्रयास भयो। एक घण्टा पर्खेर फेरि प्रयास गर्नुहोस्।',
+                en: 'Too many tries. Wait an hour, then try again.'),
+            _ when verifying &&
+                    (code == 'OTP_MAX_ATTEMPTS_EXCEEDED' || _wrongCodes >= 5) =>
+              copy(
+                ne: 'पाँच पटक गलत कोड परेकाले यो कोड बन्द भयो। "कोड फेरि पठाउनुहोस्" थिच्नुहोस्।',
+                en: 'Five wrong tries, so this code is closed. Press “Resend code” for a new one.'),
+            _ when verifying &&
+                    (code == 'OTP_EXPIRED' ||
+                        (_sentAt != null &&
+                            DateTime.now().difference(_sentAt!) >=
+                                SignInDraft.codeLife)) =>
+              copy(
+                ne: 'यो कोड पुरानो भयो। "कोड फेरि पठाउनुहोस्" थिचेर नयाँ कोड लिनुहोस्।',
+                en: 'This code is too old. Press “Resend code” for a new one.'),
+            _ when verifying => copy(
+                ne: 'कोड मिलेन। सबैभन्दा नयाँ इमेल हेरेर छ अङ्क फेरि लेख्नुहोस्।',
+                en: 'That code is not right. Open the newest email and type the six numbers again.'),
             _ when resend => copy(
                 ne: 'नयाँ कोड पठाउन सकिएन। केही समयपछि फेरि प्रयास गर्नुहोस्।',
                 en: 'Couldn’t send a new code. Wait a moment and try again.'),
-            _ when _otpSessionId != null => copy(
-                ne: 'कोड पुष्टि भएन। कोड जाँच्नुहोस् वा नयाँ कोड अनुरोध गर्नुहोस्।',
-                en: 'Couldn’t verify that code. Check the code or request a new one.'),
             _ when _step == _SignInStep.password => copy(
                 ne: 'इमेल वा पासवर्ड मिलेन। पहिलो पटक हो वा पासवर्ड छैन? "पासवर्ड बिर्सनुभयो?" थिच्नुहोस्।',
                 en: 'Email or password is not right. First time here, or no password yet? Tap "Forgot password?"'),
@@ -278,6 +368,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _slowTimer?.cancel();
     _destination.dispose();
@@ -775,8 +866,8 @@ class _SignInScreenState extends State<SignInScreen> {
           const SizedBox(height: 12),
           Text(
             copy(
-              ne: 'कोड भेटिएन भने स्प्याम फोल्डर पनि हेर्नुहोस्।',
-              en: 'If the code hasn’t arrived, check your spam folder.',
+              ne: 'कोड आएन? स्प्याम फोल्डर हेर्नुहोस् र माथिको ठेगाना जाँच्नुहोस्। समय सकिएपछि "कोड फेरि पठाउनुहोस्" थिच्नुहोस्। एक घण्टापछि पनि नआए आफन्त वा परिवारका व्यवस्थापकलाई भन्नुहोस्।',
+              en: 'No code? Look in Spam and check the address above. Press “Resend code” when the time ends. Still nothing after an hour? Ask a relative or the family admin for help.',
             ),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,

@@ -274,6 +274,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
         _father.text = draft['father']?.toString() ?? '';
         _mother.text = draft['mother']?.toString() ?? '';
         _calendar = draft['calendar'] == 'BS' ? 'BS' : 'AD';
+        // The same step again, once the name before it is there.
+        if (draft['step'] == 1 && _name.text.trim().isNotEmpty) _step = 1;
       });
     }
     _keepDraft = true;
@@ -296,6 +298,7 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       'father': _father.text,
       'mother': _mother.text,
       'calendar': _calendar,
+      'step': _step,
     });
   }
 
@@ -420,12 +423,14 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       _step++;
       _error = null;
     });
+    _storeDraft();
   }
 
   void _back() {
     if (!_current || _busy || _step == 0) return;
     FocusScope.of(context).unfocus();
     setState(() => _step--);
+    _storeDraft();
   }
 
   Future<void> _save() async {

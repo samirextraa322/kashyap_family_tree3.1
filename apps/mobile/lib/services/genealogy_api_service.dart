@@ -15,6 +15,7 @@ import 'event_rsvp_outbox.dart';
 import 'last_seen.dart';
 import 'photo_disk_cache.dart';
 import 'join_invitation.dart';
+import 'sign_in_draft.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message, {this.errorCode});
@@ -72,6 +73,8 @@ class GenealogyApiService {
   );
   /// The invitation link this phone was opened with.
   final JoinInvitation joinInvitation;
+  /// Where signing in was left.
+  final SignInDraftStore signInDraft;
   Future<bool>? _refreshing;
   int _sessionGeneration = 0;
   final ValueNotifier<int> _sessionChanges = ValueNotifier<int>(0);
@@ -97,7 +100,10 @@ class GenealogyApiService {
     PhotoDiskStore? photoDiskStore,
     EventRsvpOutboxStore? eventRsvpOutboxStore,
     JoinInvitationStore? joinInvitationStore,
-  }) : joinInvitation = JoinInvitation(joinInvitationStore ??
+    SignInDraftStore? signInDraftStore,
+  }) : signInDraft = signInDraftStore ??
+           (client == null ? SecureSignInDraftStore() : MemorySignInDraftStore()),
+       joinInvitation = JoinInvitation(joinInvitationStore ??
            (client == null ? SecureJoinInvitationStore() : MemoryJoinInvitationStore())),
        _lastSeenStore = lastSeenStore ??
            (client == null ? SecureLastSeenStore() : MemoryLastSeenStore()),
@@ -579,6 +585,19 @@ class GenealogyApiService {
     return headers;
   }
 
+  /// Keeps the server's code, so the sign-in page can say what happened.
+  ApiRequestException _refused(http.Response response, String what) {
+    String? code;
+    try {
+      final body = json.decode(response.body);
+      code = body is Map ? body['errorCode'] as String? : null;
+    } catch (_) {
+      // A proxy may answer with a page instead.
+    }
+    return ApiRequestException(response.statusCode, '$what (${response.statusCode})',
+        errorCode: code);
+  }
+
   Future<Map<String, dynamic>> requestOtp(String phoneNumber) async {
     final uri = Uri.parse('$baseUrl/auth/otp/request');
     final body = json.encode({'phoneNumber': phoneNumber});
@@ -586,7 +605,7 @@ class GenealogyApiService {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return json.decode(response.body);
     } else {
-      throw Exception('OTP request failed (${response.statusCode})');
+      throw _refused(response, 'OTP request failed');
     }
   }
 
@@ -594,7 +613,7 @@ class GenealogyApiService {
     final response = await _send('POST', Uri.parse('$baseUrl/auth/email/${link ? 'link/request' : 'request'}'),
       body: json.encode({'email': email}), authenticated: link);
     if (response.statusCode != 200) {
-      throw Exception('Email code request failed (${response.statusCode})');
+      throw _refused(response, 'Email code request failed');
     }
     return json.decode(response.body) as Map<String, dynamic>;
   }
@@ -619,7 +638,7 @@ class GenealogyApiService {
       await _acceptSession(data as Map<String, dynamic>, replacement: true);
       return _authToken!;
     } else {
-      throw Exception('OTP verification failed (${response.statusCode})');
+      throw _refused(response, 'OTP verification failed');
     }
   }
 
