@@ -298,7 +298,7 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
     await msgOrg(hari).expect(404);
   });
 
-  it('AC-EVT-10-3: creates one event group from current Going/Maybe accounts, ignores later RSVPs, and enforces group rules + E0-5 signals', async () => {
+  it('AC-EVT-10-3: creates one event group from current Going/Maybe accounts, follows later RSVPs, and enforces group rules + E0-5 signals', async () => {
     const startsAt = new Date(Date.now() + 86400000 * 6).toISOString();
     const created = await calendar.createEvent(anil.id, {
       title: 'Fictional Bratabandha Coordination',
@@ -386,14 +386,18 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
     expect(JSON.stringify(audits)).not.toContain('+977');
     expect(JSON.stringify(audits)).not.toContain('Fictional Kamala');
 
-    // Later RSVP changes must NOT alter membership automatically (even on repeat POST)
+    // Later replies move people in and out (HONEST-DOORS); asking again for the group changes nothing.
+    const members = async () =>
+      (await chat.info(groupId, anil as never)).members.map((m: { userId: string }) => m.userId).sort();
     await calendar.rsvpEvent(created.id, ram.id, { response: 'GOING' });
     await calendar.rsvpEvent(created.id, hari.id, { response: 'DECLINED' });
     const repeat = await createGroupReq(anil).expect(201);
     expect(repeat.body.id).toBe(groupId);
-    expect(
-      (await chat.info(groupId, anil as never)).members.map((m: { userId: string }) => m.userId).sort(),
-    ).toEqual([anil.id, gita.id, hari.id].sort());
+    expect(await members()).toEqual([anil.id, gita.id, ram.id].sort());
+    // Back to where the steps below start from: Hari in, Ram out.
+    await calendar.rsvpEvent(created.id, hari.id, { response: 'GOING' });
+    await calendar.rsvpEvent(created.id, ram.id, { response: 'DECLINED' });
+    expect(await members()).toEqual([anil.id, gita.id, hari.id].sort());
 
     // Non-member cannot self-join private event group
     await request(app.getHttpServer()).post(`/chat/conversations/${groupId}/join`).set(auth(ram)).expect(404);
@@ -418,7 +422,7 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
       await request(app.getHttpServer())
         .delete(`/chat/conversations/${groupId}/members/${hari.id}`)
         .set(auth(anil))
-        .send({ version: 1 })
+        .send({ version: 5 })
         .expect(200);
       expect(publishSpy).toHaveBeenCalledWith(groupId, 'membership');
       expect(await hariClosed).toBe(4403);
@@ -443,7 +447,7 @@ describe('Event organizer direct chat & event group creation (EVT-10, AC-EVT-10-
       await request(app.getHttpServer())
         .post(`/chat/conversations/${groupId}/members`)
         .set(auth(anil))
-        .send({ version: 3, personId: ram.personId })
+        .send({ version: 7, personId: ram.personId })
         .expect(201);
       expect(publishSpy).toHaveBeenCalledWith(groupId, 'membership');
       publishSpy.mockRestore();

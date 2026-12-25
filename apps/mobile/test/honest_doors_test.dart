@@ -16,6 +16,11 @@ import 'package:kashyap_mobile/services/genealogy_api_service.dart';
 import 'native_session_test.dart' show jsonResponse;
 import 'support/gallery_api.dart' show galleryToken;
 import 'support/pictures.dart';
+import 'dart:convert';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
+import 'chat_outbox_test.dart' show conversation;
+import 'chat_screen_test.dart' show ChatTestApi, FakeChatConnection;
+import 'support/fake_voice_audio.dart';
 
 final _now = DateTime.utc(2026, 12, 24, 6);
 DateTime _clock() => _now;
@@ -410,5 +415,64 @@ void main() {
             scrollTo: find.byKey(const ValueKey('elder-someone-else')));
       });
     }
+  });
+
+  testWidgets('after "Tell a story" only new own words are offered to be kept',
+      (tester) async {
+    _tall(tester);
+    Map<String, Object?> mine(int sequence, String words) => {
+          'id': 'm-$sequence',
+          'senderUserId': 'me',
+          'sequence': sequence,
+          'content': words,
+          'isDeleted': false,
+          'readByUserIds': <String>[],
+          'deliveredToUserIds': <String>[],
+        };
+    final chat = FakeChatConnection();
+    Object? decided;
+    final api = ChatTestApi(chat, MockClient((request) async {
+      if (request.url.path.endsWith('/elder-answers/m-2/decide')) {
+        decided = jsonDecode(request.body);
+        return jsonResponse({'id': 'kept'}, 201);
+      }
+      return jsonResponse({});
+    }))
+      ..setAuthToken(galleryToken('me'));
+    addTearDown(api.dispose);
+    await tester.pumpWidget(_app(ChatConversationScreen(
+      api: api,
+      conversation: const {
+        'id': conversation,
+        'type': 'DIRECT',
+        'partnerName': 'Child One',
+        'isParticipant': true
+      },
+      userId: 'me',
+      storyQuestionId: 'q-1',
+      storyQuestion: 'What was school like?',
+      voiceAudio: FakeVoiceAudio(),
+    )));
+    await tester.pump();
+    void arrive(List<Object> messages) => chat.events.add({
+          'type': 'snapshot',
+          'conversationId': conversation,
+          'typingUserIds': <String>[],
+          'messages': messages,
+        });
+    arrive([mine(1, 'Said before')]);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('composer-story-question')), findsOneWidget);
+    expect(find.text('Keep this for the family?'), findsNothing);
+    arrive([mine(1, 'Said before'), mine(2, 'We walked to school')]);
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this for the family?'), findsOneWidget);
+    // Nothing is kept until they choose.
+    expect(decided, isNull);
+    await tester.tap(find.byKey(const Key('elder-keep-relatives')));
+    await tester.pumpAndSettle();
+    expect(decided, {'audience': 'RELATIVES', 'questionId': 'q-1'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
   });
 }

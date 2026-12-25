@@ -7,14 +7,14 @@ import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { privilegedSessionExpired } from '../auth/privileged-session.policy';
 import { sealPushToken } from './push-token.crypto';
 
-export function pushTokenInput(body: unknown): { token: string; platform: 'ANDROID' | 'IOS'; language: 'ne' | 'en' | null } {
+export function pushTokenInput(body: unknown): { token: string; platform: 'ANDROID' | 'IOS'; language?: 'ne' | 'en' } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Invalid push registration.');
   const input = body as Record<string, unknown>;
   if (Object.keys(input).some(key => !['token','platform','language'].includes(key)) ||
     (input.language !== undefined && !['ne','en'].includes(input.language as string)) ||
     typeof input.token !== 'string' || !/^[A-Za-z0-9_:.-]{16,500}$/.test(input.token) ||
     !['ANDROID','IOS'].includes(input.platform as string)) throw new BadRequestException('Invalid push registration.');
-  return { token: input.token, platform: input.platform as 'ANDROID' | 'IOS', language: (input.language as 'ne' | 'en' | undefined) ?? null };
+  return { token: input.token, platform: input.platform as 'ANDROID' | 'IOS', ...(input.language ? { language: input.language as 'ne' | 'en' } : {}) };
 }
 
 @Injectable()
@@ -93,7 +93,7 @@ export class PushTokensService {
         ON CONFLICT(user_id,session_family_id) DO UPDATE SET platform=EXCLUDED.platform,token_hash=EXCLUDED.token_hash,
           token_envelope=EXCLUDED.token_envelope,generation=EXCLUDED.generation,
           language=COALESCE(EXCLUDED.language,push_token_registrations.language),
-          updated_at=CURRENT_TIMESTAMP,expires_at=EXCLUDED.expires_at RETURNING *`, [id,user.id,family,platform,hash,envelope,generation,language])).rows[0];
+          updated_at=CURRENT_TIMESTAMP,expires_at=EXCLUDED.expires_at RETURNING *`, [id,user.id,family,platform,hash,envelope,generation,language??null])).rows[0];
       await this.audit.recordAuditIntent({action:current?'PUSH_TOKEN_ROTATED':'PUSH_TOKEN_REGISTERED',entityType:'push_token_registrations',
         entityId:id,actorId:user.id,actorRole:'USER',newValue:{platform,outcome:'ACTIVE'}},client);
       return this.metadata(row);

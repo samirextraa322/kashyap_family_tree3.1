@@ -792,7 +792,11 @@ void main() {
         await tester.pumpAndSettle();
         final audiencePeople = find.byKey(const ValueKey('audience-PEOPLE'));
         await tester.ensureVisible(audiencePeople);
-        await tester.tap(audiencePeople);
+        // With large words the choice is taller than the room above the
+        // bottom panel; a finger touches its first line, not its middle.
+        await tester.tap(find
+            .descendant(of: audiencePeople, matching: find.byType(Text))
+            .first);
         await tester.pumpAndSettle();
         final finder = find.byKey(const Key('person-finder'));
         // With large words the box is below what a lazy list has built.

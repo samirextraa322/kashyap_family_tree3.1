@@ -798,21 +798,18 @@ export class CalendarService {
     const key='COALESCE(e.starts_at::text,e.date_bs,e.created_at::text)';
     const params=[actor.id,options?.yearBs??null,options?.monthBs??null,options?.branchId??null,options?.audienceScope??null,...bsInstantRange(options?.yearBs,options?.monthBs),
       new Date(`${today}T00:00:00+05:45`).toISOString(),todayBs?`${todayBs.year}-${String(todayBs.month).padStart(2,'0')}-${String(todayBs.day).padStart(2,'0')}`:null];
-    let rows:any[];
-    if(past){
-      // Newest first. A BS-only day is placed by its real day, which SQL cannot work out.
-      const found=(await this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)).rows;
-      const day=(e:any)=>{
-        if(e.starts_at)return nepalDay(new Date(e.starts_at));
-        const [y,m,d]=String(e.date_bs).split('-').map(Number);
-        const ad=bsToAd(y,m,d);
-        return ad?nepalDay(ad):'';
-      };
-      rows=found.sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100);
-    }else{
-      // Old events must never push a coming one out of the hundred.
-      rows=(await this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params)).rows;
-    }
+    // Newest first. A BS-only day is placed by its real day, which SQL cannot work out.
+    const day=(e:{starts_at?:string|Date|null;date_bs?:string|null})=>{
+      if(e.starts_at)return nepalDay(new Date(e.starts_at));
+      const [y,m,d]=String(e.date_bs).split('-').map(Number);
+      const ad=bsToAd(y,m,d);
+      return ad?nepalDay(ad):'';
+    };
+    // Old events must never push a coming one out of the hundred.
+    const rows=past
+      ?(await this.db.query(`${matching} AND e.lifecycle_state<>'CANCELLED' AND ${over} ORDER BY e.browse_sequence DESC LIMIT 500`,params)).rows
+        .sort((a,b)=>day(b).localeCompare(day(a))).slice(0,100)
+      :(await this.db.query(`SELECT e.* FROM (${matching} ORDER BY ${over},${key},e.id LIMIT 100) e ORDER BY ${key},e.id`,params)).rows;
     const proxyContext=await loadProxyTargetsForEvents({executor:this.db,events:rows,userId:actor.id,privacy:this.privacy,circles:this.circles});
     return this.withInviters(await Promise.all(rows.map(async e=>withDeviceLocal(await this.detail(e,actor.id,undefined,proxyContext),viewerTz))),actor);
   }
