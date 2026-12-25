@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/relation_to_me.dart' show parentWord;
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/person_avatar.dart';
@@ -74,9 +75,12 @@ class KinshipPathModel {
   }
 }
 
-/// Neutral relation step label only. Never returns a kinship term.
-String kinshipStepLabel(String step, {required bool nepali}) => switch (step) {
-      'parent' => nepali ? 'आमाबुबा' : 'parent',
+/// One step. Father or mother only when that person's gender is recorded;
+/// otherwise a neutral word, never another kinship term.
+String kinshipStepLabel(String step, {required bool nepali, Gender? gender}) =>
+    switch (step) {
+      'parent' => parentWord(gender, nepali: nepali)?.toLowerCase() ??
+          (nepali ? 'आमाबुबा' : 'parent'),
       'child' => nepali ? 'सन्तान' : 'child',
       'spouse' => nepali ? 'जीवनसाथी' : 'spouse',
       _ => nepali ? 'सम्बन्ध उपलब्ध छैन' : 'connection unavailable',
@@ -210,11 +214,13 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
     return copy(ne: 'एक नातेदार', en: 'A relative');
   }
 
-  /// "Hari's parent": who this person is to the one just above. A neutral step,
-  /// never a kinship term.
+  /// "Hari's parent": who this person is to the one just above. Father or
+  /// mother as recorded, otherwise neutral.
   String _link(BuildContext context, int index) {
     final step =
-        kinshipStepLabel(_path!.steps[index - 1], nepali: context.usesNepali);
+        kinshipStepLabel(_path!.steps[index - 1],
+            nepali: context.usesNepali,
+            gender: _people[_path!.nodes[index].personId]?.gender);
     if (index == 1) {
       return context.launchText(ne: 'तपाईंको $step', en: 'Your $step');
     }

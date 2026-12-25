@@ -44,6 +44,19 @@ RelationToMe? relationToMe(PersonDetail person, String? myPersonId,
   return null;
 }
 
+/// Father or mother (or grandfather, grandmother) as recorded; null when the
+/// gender is not known, so the neutral word stays.
+String? parentWord(Gender? gender, {required bool nepali, bool grand = false}) =>
+    switch (gender) {
+      Gender.male => grand
+          ? (nepali ? 'हजुरबुबा' : 'Grandfather')
+          : (nepali ? 'बुबा' : 'Father'),
+      Gender.female => grand
+          ? (nepali ? 'हजुरआमा' : 'Grandmother')
+          : (nepali ? 'आमा' : 'Mother'),
+      _ => null,
+    };
+
 /// What to call one parent in Nepali: father or mother only as recorded.
 String parentWordNepali(Gender? gender) => switch (gender) {
       Gender.male => 'बुबा',

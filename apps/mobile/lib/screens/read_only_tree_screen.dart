@@ -10,6 +10,7 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
 import '../models/tree_node.dart';
+import '../services/relation_to_me.dart' show parentWord;
 import '../services/genealogy_api_service.dart';
 import '../services/tree_depth.dart';
 import '../services/waiting_additions.dart';
@@ -1451,14 +1452,17 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   String _you(BuildContext context) =>
       context.launchText(ne: 'तपाईं', en: 'You');
 
-  /// Only what the server's structure says; neutral words, nothing guessed.
-  String? _relation(BuildContext context, int? level) {
+  /// Only what the server's structure and the recorded gender say; neutral
+  /// words where the gender is not known, nothing guessed.
+  String? _relation(BuildContext context, int? level, [Gender? gender]) {
     final copy = context.launchText;
     return switch (level) {
       null => null,
       0 => null,
-      1 => copy(ne: 'आमाबुबा', en: 'Parent'),
-      2 => copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
+      1 => parentWord(gender, nepali: context.usesNepali) ??
+          copy(ne: 'आमाबुबा', en: 'Parent'),
+      2 => parentWord(gender, nepali: context.usesNepali, grand: true) ??
+          copy(ne: 'हजुरबुबा/हजुरआमा', en: 'Grandparent'),
       -1 => copy(ne: 'सन्तान', en: 'Child'),
       -2 => copy(ne: 'नाति/नातिनी', en: 'Grandchild'),
       > 2 => copy(ne: 'अघिल्लो पुस्ता', en: 'Older generation'),
@@ -1482,7 +1486,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ? _you(context)
         : spouse
             ? context.launchText(ne: 'जीवनसाथी', en: 'Spouse')
-            : _relation(context, level);
+            : _relation(context, level, node.gender);
     final generation =
         relation == null && (focus || node.nameOnly)
             ? _generationText(context, node)
@@ -1620,6 +1624,20 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     return context.launchText(ne: 'अज्ञात', en: 'Unknown');
   }
 
+  String _parentHeading(
+      BuildContext context, Gender gender, String name, bool me) {
+    final copy = context.launchText;
+    final word = parentWord(gender, nepali: context.usesNepali);
+    if (word == null) {
+      return me
+          ? copy(ne: 'तपाईंका आमाबुबा', en: 'Your parent')
+          : copy(ne: '$name का आमाबुबा', en: 'Parent of $name');
+    }
+    return me
+        ? copy(ne: 'तपाईंको $word', en: 'Your ${word.toLowerCase()}')
+        : copy(ne: '$name को $word', en: '$word of $name');
+  }
+
   /// [relation] says whose parent, spouse or child [node] is; the person in
   /// the middle has none.
   List<Widget> _listNodes(
@@ -1648,9 +1666,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           (ancestor) => _listNodes(
             context,
             ancestor,
-            me
-                ? copy(ne: 'तपाईंका आमाबुबा', en: 'Your parent')
-                : copy(ne: '$name का आमाबुबा', en: 'Parent of $name'),
+            _parentHeading(context, ancestor.gender, name, me),
           ),
         ),
       ...node.spouses.expand(
