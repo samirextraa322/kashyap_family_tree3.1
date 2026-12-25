@@ -378,6 +378,23 @@ describe('Milestone 2 Acceptance Hardening & Security Regressions', () => {
       expect(await why('0'.repeat(64))).toBeUndefined();
     });
 
+    it('ends only the hour-old sign-in when the app renews after its own request was refused', async () => {
+      const admin = await loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
+      await userRepo.assignRole(admin.userId, Role.COMMUNITY_MODERATOR);
+      await dbService.query("UPDATE user_sessions SET authenticated_at=CURRENT_TIMESTAMP-INTERVAL '61 minutes' WHERE user_id=$1", [admin.userId]);
+      // The same admin, signed in just now somewhere else.
+      const other = (await dbService.query(
+        `INSERT INTO user_sessions (user_id, refresh_token_hash, device_platform, expires_at, authenticated_at)
+         VALUES ($1, $2, 'android', CURRENT_TIMESTAMP + INTERVAL '1 day', CURRENT_TIMESTAMP) RETURNING id`,
+        [admin.userId, crypto.randomBytes(32).toString('hex')])).rows[0];
+      // What the app does: a request is refused, so it renews, and is refused again.
+      expect((await me(admin.accessToken)).status).toBe(401);
+      const renewal = await refresh(admin.refreshToken);
+      expect(renewal.status).toBe(401);
+      expect((await renewal.json() as any).reason).toBe('ADMIN_LIMIT');
+      expect((await dbService.query('SELECT revoked_at FROM user_sessions WHERE id=$1', [other.id])).rows[0].revoked_at).toBeNull();
+    });
+
     it('repeats a renewal whose reply was lost, but still treats any other reuse as theft', async () => {
       const user = await loginUser(`+9779851${Math.floor(100000 + Math.random() * 900000)}`);
       const renew = (refreshToken: string, nextRefreshToken?: unknown) => fetch(`${baseUrl}/auth/native/refresh`, {
