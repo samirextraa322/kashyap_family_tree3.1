@@ -23,6 +23,7 @@ import 'link_requests_screen.dart';
 import 'member_disputes_screen.dart';
 import 'memorial/memorial_page.dart';
 import 'memorial/shraddha_section.dart';
+import 'our_roots_screen.dart';
 import 'read_only_tree_screen.dart';
 import '../services/relation_to_me.dart';
 import '../widgets/look/app_icon.dart';
@@ -367,7 +368,15 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       if (_hasText(p.moolGhar))
         _infoRow(copy(ne: 'मूलघर', en: 'Mool Ghar'), p.moolGhar!.trim()),
       if (_hasText(p.gotra))
-        _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim()),
+        InkWell(
+          key: const Key('person-gotra'),
+          onTap: () => OurRootsScreen.open(context, widget.apiService),
+          child: Row(children: [
+            Expanded(
+                child: _infoRow(copy(ne: 'गोत्र', en: 'Gotra'), p.gotra!.trim())),
+            AppIcon(AppGlyph.next, size: 20, color: context.colors.muted),
+          ]),
+        ),
       if (_hasText(p.currentAddress))
         _infoRow(
           copy(ne: 'हालको ठेगाना', en: 'Current address'),
@@ -536,14 +545,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     ].join(' · ');
     return Column(
       children: [
-        ArchFrame(
+        RoundFrame(
           child: PersonAvatar(
             api: _api,
             personId: p.id,
             photoVersion: p.photoVersion,
             name: displayName,
             size: 132,
-            arch: true,
             deceased: deceased,
           ),
         ),

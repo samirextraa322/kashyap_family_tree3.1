@@ -45,6 +45,7 @@ import 'link_request_create_screen.dart';
 import 'link_requests_screen.dart';
 import 'memorial/shraddha_card.dart';
 import 'memorial/shraddha_data.dart';
+import 'our_roots_screen.dart';
 import 'person_detail_screen.dart';
 import 'my_photo_screen.dart';
 import '../widgets/look/look_parts.dart';
@@ -966,7 +967,11 @@ class _HomeDashboardState extends State<HomeDashboard>
             _myFamily(context, people, linked: authenticated && linked),
           HomeSection.search => widget.searchField,
           HomeSection.notices => null,
-          HomeSection.culture => authenticated ? null : _culture(context),
+          HomeSection.culture => !authenticated
+              ? _culture(context)
+              : linked
+                  ? OurRootsCard(api: widget.api)
+                  : null,
         };
         // What waits for an answer, then a remembrance, then the birthdays and
         // events.
@@ -1293,11 +1298,16 @@ class _HomeDashboardState extends State<HomeDashboard>
             onOpen: () => later.isBirthday
                 ? openBirthdayPerson(context, widget.api, later)
                 : _openEvent(later))
-      else if (!dates.eventsFailed && !waiting)
+      else if (!dates.eventsFailed)
         Text(
-            copy(
-                ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
-                en: 'No family dates in the next 30 days.'),
+            // An invitation above already shows a date, so this is about the rest.
+            waiting
+                ? copy(
+                    ne: 'अर्को ३० दिनमा अरू कुनै पारिवारिक मिति छैन।',
+                    en: 'No other family dates in the next 30 days.')
+                : copy(
+                    ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
+                    en: 'No family dates in the next 30 days.'),
             style: Theme.of(context).textTheme.bodySmall),
     ]);
   }
@@ -1332,14 +1342,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (item.yourTime(context) case final mine?) mine,
         if (venue != null) venue,
       ],
-      arch: item.isBirthday
+      photo: item.isBirthday
           ? PersonAvatar(
               api: widget.api,
               personId: item.id,
               photoVersion: item.photoVersion,
               name: title,
-              size: 112,
-              arch: true)
+              size: 112)
           : null,
       ask: asks
           ? EventReplyBox(

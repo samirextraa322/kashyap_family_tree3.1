@@ -13,7 +13,7 @@ import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'native_session_test.dart' show jsonResponse;
 
 /// What the side menu held is under Profile and Settings; there is no menu.
-GenealogyApiService _api({bool signedIn = true, List<Object> stories = const []}) {
+GenealogyApiService _api({bool signedIn = true}) {
   final api = GenealogyApiService(
       client: MockClient((request) async => switch (request.url.path) {
             '/profile/me' => jsonResponse({
@@ -24,7 +24,6 @@ GenealogyApiService _api({bool signedIn = true, List<Object> stories = const []}
                   'generation': 4,
                 },
               }),
-            '/cultural/content/published' => jsonResponse(stories),
             _ => jsonResponse({}, 404),
           }));
   if (signedIn) {
@@ -70,7 +69,7 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    // Culture has no stories; the language and logging out are in Settings.
+    // Culture is inside Our roots; the language and logging out are in Settings.
     // A bare generation number says nothing under one's own name.
     for (final label in [
       'Culture',
@@ -83,14 +82,12 @@ void main() {
     }
   });
 
-  testWidgets('Culture shows on Profile once it has stories', (tester) async {
+  testWidgets('Our roots is on Profile, also when nothing is written yet',
+      (tester) async {
     _size(tester, const Size(800, 2000));
-    await tester.pumpWidget(_app(MemberAccountScreen(
-        api: _api(stories: [
-      {'id': 's1'}
-    ]))));
+    await tester.pumpWidget(_app(MemberAccountScreen(api: _api())));
     await tester.pumpAndSettle();
-    expect(find.text('Culture'), findsOneWidget);
+    expect(find.text('Our roots'), findsOneWidget);
   });
 
   testWidgets('an empty occupation opens its own field to type in',

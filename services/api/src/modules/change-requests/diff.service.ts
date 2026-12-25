@@ -12,6 +12,7 @@ const FIELD_METADATA: Record<string, { labelNe: string; labelEn: string }> = {
   birthYearBs: { labelNe: 'जन्म वर्ष (वि.सं.)', labelEn: 'Birth Year (BS)' },
   deathDateBs: { labelNe: 'मृत्यु मिति (वि.सं.)', labelEn: 'Death Date (BS)' },
   deathYearBs: { labelNe: 'मृत्यु वर्ष (वि.सं.)', labelEn: 'Death Year (BS)' },
+  gotra: { labelNe: 'गोत्र', labelEn: 'Gotra' },
   occupation: { labelNe: 'पेशा', labelEn: 'Occupation' },
   education: { labelNe: 'शिक्षा', labelEn: 'Education' },
   currentAddress: { labelNe: 'हालको ठेगाना', labelEn: 'Current Address' },

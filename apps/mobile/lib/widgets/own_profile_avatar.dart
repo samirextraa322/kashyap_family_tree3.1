@@ -16,7 +16,6 @@ class OwnProfileAvatar extends StatefulWidget {
       required this.assetId,
       required this.name,
       this.colorKey,
-      this.arch = false,
       this.size = 52});
 
   final GenealogyApiService api;
@@ -26,7 +25,6 @@ class OwnProfileAvatar extends StatefulWidget {
 
   /// The member's person in the tree, so the colour is the same everywhere.
   final String? colorKey;
-  final bool arch;
 
   @override
   State<OwnProfileAvatar> createState() => _OwnProfileAvatarState();
@@ -111,7 +109,6 @@ class _OwnProfileAvatarState extends State<OwnProfileAvatar> {
     return HeritageAvatar(
         name: widget.name,
         size: widget.size,
-        arch: widget.arch,
         colorKey: widget.colorKey,
         photo: bytes == null ? null : MemoryImage(bytes));
   }

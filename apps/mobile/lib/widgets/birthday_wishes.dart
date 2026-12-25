@@ -264,16 +264,14 @@ class _WishesSheetState extends State<_WishesSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Center(
-            child: ArchFrame(
-              width: 112,
-              height: 140,
+            child: RoundFrame(
+              size: 112,
               child: PersonAvatar(
                   api: widget.api,
                   personId: item.id,
                   photoVersion: item.photoVersion,
                   name: name,
-                  size: 112,
-                  arch: true),
+                  size: 112),
             ),
           ),
           const SizedBox(height: 16),

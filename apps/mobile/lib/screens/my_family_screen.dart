@@ -8,6 +8,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/stale_notice.dart';
 import 'access_invite_screen.dart';
 import 'link_requests_screen.dart';
+import 'our_roots_screen.dart';
 import 'read_only_tree_screen.dart';
 
 /// Everything about the member's own family in one place: the tree,
@@ -133,6 +134,11 @@ class _MyFamilyScreenState extends State<MyFamilyScreen> {
               ],
             ),
           ),
+        link(
+          Icon(Icons.temple_hindu_outlined, color: context.colors.text),
+          copy(ne: 'हाम्रो वंश', en: 'Our roots'),
+          () => OurRootsScreen(api: api),
+        ),
         if (personId != null)
           link(
             AppIcon(AppGlyph.tree, color: context.colors.text),
