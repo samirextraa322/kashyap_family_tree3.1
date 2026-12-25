@@ -766,9 +766,11 @@ export class FamilyAddService {
     return this.links.canSeePerson(client, userId, personId);
   }
 
+  /** Each language's best name, as the tree and search choose it: a primary one first, else the oldest. */
   async names(client: Query, personId: string): Promise<{ ne?: string; en?: string }> {
     const rows = (await client.query(
-      'SELECT language, full_name FROM person_names WHERE person_id = $1 AND is_primary = TRUE', [personId],
+      `SELECT DISTINCT ON (language) language, full_name FROM person_names
+        WHERE person_id = $1 ORDER BY language, is_primary DESC, created_at, id`, [personId],
     )).rows;
     return Object.fromEntries(rows.map((row) => [row.language, row.full_name]));
   }
