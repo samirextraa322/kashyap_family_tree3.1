@@ -138,10 +138,11 @@ class LastSeenCache {
   }
 
   Future<Saved?> get(String key) => _locked((account, generation) async {
-        final row = _entries![key];
+        final k = normalizeLastSeenKey(key);
+        final row = _entries![k];
         if (row == null) return null;
         if (!_fresh(row['at'] as int)) {
-          _entries!.remove(key);
+          _entries!.remove(k);
           await _save(account, generation);
           return null;
         }
@@ -151,12 +152,13 @@ class LastSeenCache {
 
   Future<void> put(String key, Object? value) =>
       _locked<void>((account, generation) async {
+        final k = normalizeLastSeenKey(key);
         final text = jsonEncode(value);
         // One answer too big to keep also drops its older copy.
         if (utf8.encode(text).length > maxBytes ~/ 2) {
-          _entries!.remove(key);
+          _entries!.remove(k);
         } else {
-          _entries![key] = {
+          _entries![k] = {
             'at': now().millisecondsSinceEpoch,
             'value': jsonDecode(text)
           };
@@ -165,7 +167,8 @@ class LastSeenCache {
       });
 
   Future<void> remove(String key) => _locked<void>((account, generation) async {
-        if (_entries!.remove(key) != null) await _save(account, generation);
+        final k = normalizeLastSeenKey(key);
+        if (_entries!.remove(k) != null) await _save(account, generation);
       });
 
   /// A person or event the server no longer shows this viewer: every copy that
@@ -218,9 +221,10 @@ class LastSeenCache {
   }
 }
 
-/// Sign-in data and contact details never go into the copy.
+/// Sign-in data, contact details, signed URLs and raw file payloads never go
+/// into the saved copy.
 final _neverKept = RegExp(
-    r'phone|email|mobile|token|otp|password|secret|session|contact',
+    r'phone|email|mobile|token|otp|password|secret|session|contact|signedurl|dataBase64|uploadUrl|audioUrl|audio',
     caseSensitive: false);
 
 Object? _scrub(Object? value) {
@@ -244,6 +248,9 @@ Map<String, Object?> _only(Object? value, List<String> keys) => {
 final _person = RegExp(r'^/genealogy/people/([^/?]+)$');
 final _tree = RegExp(r'^/genealogy/people/([^/?]+)/tree(\?|$)');
 final _event = RegExp(r'^/calendar/events/([^/?]+)$');
+final _chatMessages = RegExp(r'^/chat/conversations/([^/?]+)/messages$');
+const _chatListPath = '/chat/conversations';
+const _maxCachedMessages = 30;
 const _homeFeedPaths = {
   '/community/posts?limit=10',
   '/genealogy/link-requests',
@@ -252,8 +259,27 @@ const _homeFeedPaths = {
   '/cultural/content/published',
 };
 
+/// Canonicalizes equivalent tree query parameter names so Home and the tree
+/// screen share the same saved copy.
+String normalizeLastSeenKey(String path) {
+  final match = _tree.firstMatch(path);
+  if (match == null) return path;
+  final uri = Uri.tryParse(path);
+  if (uri == null) return path;
+  final a = uri.queryParameters['ancestorGenerations'] ??
+      uri.queryParameters['ancestors'];
+  final d = uri.queryParameters['descendantGenerations'] ??
+      uri.queryParameters['descendants'];
+  if (a == null && d == null) return path;
+  final params = <String, String>{
+    if (a != null) 'ancestorGenerations': a,
+    if (d != null) 'descendantGenerations': d,
+  };
+  return Uri(path: uri.path, queryParameters: params).toString();
+}
+
 /// Which answers are worth keeping, and what of each. Null means keep nothing;
-/// messages, photos, codes and everything unlisted fall here.
+/// admin data, photos, codes and voice audio bytes fall here.
 Object? lastSeenCopy(String path, Object? body) {
   if (path == '/profile/me') {
     if (body is! Map) return null;
@@ -271,6 +297,17 @@ Object? lastSeenCopy(String path, Object? body) {
     return body is Map && body['required'] == false
         ? {'required': false}
         : null;
+  }
+  if (path == _chatListPath) {
+    if (body is! List) return null;
+    return _scrub(body);
+  }
+  if (_chatMessages.hasMatch(path)) {
+    if (body is! List) return null;
+    final tail = body.length > _maxCachedMessages
+        ? body.sublist(body.length - _maxCachedMessages)
+        : body;
+    return _scrub(tail);
   }
   if (path == '/calendar/events' ||
       path == '/life/birthdays/upcoming?days=30' ||
@@ -290,16 +327,19 @@ bool keepsLastSeen(String path) =>
       '/auth/mfa/status',
       '/calendar/events',
       '/life/birthdays/upcoming?days=30',
+      _chatListPath,
     }.contains(path) ||
     _homeFeedPaths.contains(path) ||
     _person.hasMatch(path) ||
     _tree.hasMatch(path) ||
-    _event.hasMatch(path);
+    _event.hasMatch(path) ||
+    _chatMessages.hasMatch(path);
 
-/// The person or event a refused path is about.
+/// The person, event or conversation a refused path is about.
 String? lastSeenSubject(String path) =>
     (_person.firstMatch(path) ??
             _tree.firstMatch(path) ??
             _event.firstMatch(path) ??
-            RegExp(r'^/calendar/events/([^/?]+)/rsvp$').firstMatch(path))
+            RegExp(r'^/calendar/events/([^/?]+)/rsvp$').firstMatch(path) ??
+            RegExp(r'^/chat/conversations/([^/?]+)(/|$)').firstMatch(path))
         ?.group(1);
