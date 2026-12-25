@@ -1,0 +1,654 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../localization/launch_copy.dart';
+import '../services/calendar_time.dart';
+import '../services/elder_answers.dart';
+import '../services/friendly_error.dart';
+import '../services/friendly_time.dart';
+import '../services/genealogy_api_service.dart';
+import '../services/our_roots.dart';
+import '../services/voice_audio.dart';
+import '../services/voice_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/elder_stories.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/arch_frame.dart';
+import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
+import '../widgets/pull_to_refresh.dart';
+import '../widgets/stale_notice.dart';
+import 'cultural_content_screen.dart';
+import 'home/home_feed_cards.dart' show HomeCultureArticleSheet;
+import 'home/home_feed_models.dart' show CultureArticle;
+import 'our_roots_editor.dart';
+import 'read_only_tree_screen.dart';
+
+/// "Our roots": the viewer's own line, what their family knows about itself,
+/// and short articles to learn from. Never hidden, also when all is empty.
+class OurRootsScreen extends StatefulWidget {
+  const OurRootsScreen({super.key, required this.api, this.voiceAudio});
+
+  final GenealogyApiService api;
+  final VoiceAudio? voiceAudio;
+
+  static Future<void> open(BuildContext context, GenealogyApiService api) =>
+      Navigator.push(context,
+          MaterialPageRoute<void>(builder: (_) => OurRootsScreen(api: api)));
+
+  @override
+  State<OurRootsScreen> createState() => _OurRootsScreenState();
+}
+
+/// The quiet way in from Home.
+class OurRootsCard extends StatelessWidget {
+  const OurRootsCard({super.key, required this.api});
+
+  final GenealogyApiService api;
+
+  @override
+  Widget build(BuildContext context) => SoftCard(
+        key: const Key('home-our-roots'),
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: LinkRow(
+          icon: Icons.temple_hindu_outlined,
+          title: context.launchText(ne: 'हाम्रो वंश', en: 'Our roots'),
+          subtitle: context.launchText(
+              ne: 'गोत्र, पुर्ख्यौली थलो र घरका चलन',
+              en: 'Our gotra, our village and our customs'),
+          onTap: () => OurRootsScreen.open(context, api),
+        ),
+      );
+}
+
+class _OurRootsScreenState extends State<OurRootsScreen> {
+  late final int _session = widget.api.pushSessionGeneration;
+  late final VoiceController _voice =
+      VoiceController(widget.voiceAudio ?? NativeVoiceAudio());
+  OurRoots? _roots;
+  DateTime? _staleAt;
+  Object? _error;
+  List<CultureArticle>? _articles;
+  bool _articlesFailed = false;
+  Map<RootsTopic, List<ElderAnswer>> _elders = const {};
+  final Set<RootsTopic> _allShown = {};
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.sessionChanges.addListener(_onSession);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    widget.api.sessionChanges.removeListener(_onSession);
+    _voice.dispose();
+    super.dispose();
+  }
+
+  void _onSession() {
+    if (!mounted || _current) return;
+    unawaited(_voice.stopPlayback());
+    setState(() {
+      _roots = null;
+      _staleAt = null;
+      _articles = null;
+      _elders = const {};
+    });
+  }
+
+  Future<void> _load() =>
+      Future.wait([_loadRoots(), _loadArticles(), _loadElders()]);
+
+  Future<void> _loadRoots() async {
+    final cache = widget.api.lastSeen;
+    if (_roots == null) {
+      final saved = await cache.get(ourRootsPath);
+      if (!_current) return;
+      if (saved != null && _roots == null) {
+        try {
+          final roots = OurRoots.parse(saved.value);
+          setState(() => _roots = roots);
+        } catch (_) {
+          // An old copy that no longer reads: wait for the server.
+        }
+      }
+    }
+    try {
+      final raw = await widget.api.requestJson(ourRootsPath);
+      final roots = OurRoots.parse(raw);
+      if (!_current) return;
+      setState(() {
+        _roots = roots;
+        _staleAt = null;
+        _error = null;
+      });
+      unawaited(cache.put(ourRootsPath, raw));
+    } catch (error) {
+      final status = failureStatus(error);
+      final refused = status == 401 || status == 403 || status == 404;
+      final saved = refused ? null : await cache.get(ourRootsPath);
+      if (!_current) return;
+      setState(() {
+        if (refused) _roots = null;
+        _staleAt = _roots == null ? null : saved?.at;
+        _error = error;
+      });
+    }
+  }
+
+  Future<void> _loadArticles() async {
+    try {
+      final articles =
+          learnArticles(await widget.api.requestJson(publishedArticlesPath));
+      if (_current) {
+        setState(() {
+          _articles = articles;
+          _articlesFailed = false;
+        });
+      }
+    } catch (_) {
+      if (_current) setState(() => _articlesFailed = true);
+    }
+  }
+
+  Future<void> _loadElders() async {
+    try {
+      final elders = await fetchElderTopics(widget.api);
+      if (_current) setState(() => _elders = elders);
+    } catch (_) {
+      // Someone not in the tree has none; otherwise the texts still stand.
+    }
+  }
+
+  void _say(String words) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(words)));
+
+  Future<void> _write(RootsTopic topic, {RootsText? old}) async {
+    final vansha = _roots?.vansha;
+    if (vansha == null) return;
+    final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => RootsTextEditor(
+                api: widget.api, topic: topic, vansha: vansha, old: old)));
+    if (!mounted || sent != true || !_current) return;
+    _say(context.launchText(
+        ne: 'पठाइयो। जाँच भएपछि परिवारले पढ्न सक्छ।',
+        en: 'Sent. Your family can read it once it is checked.'));
+    await _loadRoots();
+  }
+
+  Future<void> _takeBack(RootsText text) async {
+    final copy = context.launchText;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(copy(ne: 'फिर्ता लिने?', en: 'Take this back?')),
+        content: Text(copy(
+            ne: 'यो कुरा यस पानाबाट हट्छ। परिवारका अरूले पनि देख्दैनन्।',
+            en: 'It goes away from this page, for everyone in the family.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Keep it'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
+        ],
+      ),
+    );
+    if (yes != true || !_current) return;
+    try {
+      await withdrawRootsText(widget.api, text.id);
+    } catch (error) {
+      if (mounted && _current) {
+        _say(friendlyError(error, nepali: context.usesNepali));
+      }
+    }
+    if (_current) await _loadRoots();
+  }
+
+  Future<void> _askGotra(Vansha vansha) async {
+    final sent = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => GotraRequestSheet(api: widget.api, vansha: vansha));
+    if (!mounted || sent != true || !_current) return;
+    _say(context.launchText(
+        ne: 'पठाइयो। अर्को एक जनाले हेर्नुहुन्छ।',
+        en: 'Sent. Another person will check it.'));
+    await _loadRoots();
+  }
+
+  void _openTree(Vansha vansha) => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => ReadOnlyTreeScreen(
+              rootPersonId: vansha.personId,
+              apiService: widget.api,
+              myPersonId: vansha.personId)));
+
+  void _openStories() => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => CulturalContentScreen(apiService: widget.api)));
+
+  void _read(CultureArticle article) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => HomeCultureArticleSheet(
+          article: article, onSeeAllCulture: _openStories));
+
+  String _number(int value) =>
+      localDigits('$value', nepali: context.usesNepali);
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final roots = _roots;
+    final vansha = roots?.vansha;
+    return Scaffold(
+      appBar: AppBar(
+        leading: Navigator.maybeOf(context)?.canPop() == true
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                icon: const AppIcon(AppGlyph.back, size: 24),
+              )
+            : null,
+        title: Text(copy(ne: 'हाम्रो वंश', en: 'Our roots')),
+      ),
+      body: PullToRefresh(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding:
+              pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
+          children: [
+            if (_staleAt != null) ...[
+              StaleNotice(
+                  retryKey: 'our-roots',
+                  savedAt: _staleAt!,
+                  onRetry: _loadRoots),
+              const SizedBox(height: 12),
+            ],
+            const Center(
+              child: ExcludeSemantics(
+                child: ArchFrame(
+                  width: 148,
+                  height: 172,
+                  child: Image(
+                      image: AssetImage('assets/heritage/temple.jpg'),
+                      width: 148,
+                      height: 172,
+                      fit: BoxFit.cover),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (vansha != null)
+              ..._myVansha(context, vansha)
+            else if (roots != null)
+              _words(copy(
+                  ne: 'वंशवृक्षमा जोडिएपछि तपाईंको गोत्र, शाखा र परिवारले लेखेका कुरा यहाँ देखिन्छन्।',
+                  en: 'Once you are in the family tree, your gotra, your branch and what your family wrote appear here.'))
+            else if (_error != null) ...[
+              _words(friendlyError(_error!, nepali: context.usesNepali)),
+              Center(
+                child: TextButton(
+                    onPressed: _load,
+                    child:
+                        Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+              ),
+            ] else
+              const LoadingRows(count: 2),
+            const SizedBox(height: 40),
+            if (vansha != null) ...[
+              _heading(
+                  copy(ne: 'हाम्रो परिवारलाई थाहा भएको', en: 'What our family knows')),
+              for (final topic in roots!.topics)
+                _topic(context, topic, roots.canWrite),
+              const SizedBox(height: 28),
+            ],
+            _learn(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _words(String words) => Text(words,
+      textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge);
+
+  Widget _heading(String words) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Semantics(
+            header: true,
+            child: Text(words, style: Theme.of(context).textTheme.titleLarge)),
+      );
+
+  List<Widget> _myVansha(BuildContext context, Vansha vansha) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final nepali = context.usesNepali;
+    final muted = theme.bodyMedium?.copyWith(color: context.colors.muted);
+    final gotra = vansha.gotra;
+    final branch = vansha.branch(nepali: nepali);
+    final first = vansha.forefather(nepali: nepali);
+    final back = vansha.generationsBack;
+    final recorded = vansha.recordedGeneration;
+    return [
+      MergeSemantics(
+        child: Column(children: [
+          Text(copy(ne: 'मेरो गोत्र', en: 'My gotra'),
+              textAlign: TextAlign.center, style: muted),
+          Text(gotra ?? copy(ne: 'अहिलेसम्म थाहा छैन', en: 'Not known yet'),
+              key: const Key('roots-gotra'),
+              textAlign: TextAlign.center,
+              style: theme.headlineMedium?.copyWith(
+                  color: gotra == null ? null : context.colors.accent)),
+          if (branch != null)
+            Text(copy(ne: 'शाखा: $branch', en: 'Branch: $branch'),
+                textAlign: TextAlign.center, style: theme.bodyLarge),
+        ]),
+      ),
+      if (vansha.gotraAsked)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+              copy(
+                  ne: 'तपाईंले लेखेको गोत्र जाँच हुँदै छ।',
+                  en: 'The gotra you wrote is being checked.'),
+              textAlign: TextAlign.center,
+              style: muted),
+        )
+      else if (!vansha.gotraConfirmed) ...[
+        if (gotra != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+                copy(
+                    ne: 'वंशावलीमा यही लेखिएको छ, तर कसैले पक्का गरेको छैन।',
+                    en: 'This is in the record, but nobody has confirmed it.'),
+                textAlign: TextAlign.center,
+                style: muted),
+          ),
+        Center(
+          child: TextButton(
+            key: const Key('roots-ask-gotra'),
+            onPressed: () => _askGotra(vansha),
+            child: Text(gotra == null
+                ? copy(ne: 'मलाई मेरो गोत्र थाहा छ', en: 'I know my gotra')
+                : copy(ne: 'मेरो गोत्र बताउनुहोस्', en: 'Tell us your gotra'),
+                textAlign: TextAlign.center),
+          ),
+        ),
+      ],
+      const SizedBox(height: 20),
+      if (first != null && back != null)
+        Text(
+            copy(
+                ne: 'सबैभन्दा पुराना थाहा भएका पुर्खा $first। उहाँलाई पहिलो पुस्ता मान्दा तपाईं ${_number(back + 1)}औँ पुस्ताको हुनुहुन्छ।',
+                en: 'Our oldest known forefather is $first. Counting $first as the first, you are generation ${back + 1}.'),
+            key: const Key('roots-generation'),
+            textAlign: TextAlign.center,
+            style: theme.bodyLarge)
+      else if (recorded != null)
+        Text(
+            copy(
+                ne: 'वंशावलीमा तपाईंलाई ${_number(recorded)}औँ पुस्ता लेखिएको छ।',
+                en: 'The family record says you are generation $recorded.'),
+            key: const Key('roots-generation'),
+            textAlign: TextAlign.center,
+            style: theme.bodyLarge),
+      const SizedBox(height: 8),
+      Text(
+          vansha.people < 2
+              ? copy(
+                  ne: 'वंशवृक्षमा तपाईंले देख्ने मानिस अहिले तपाईं मात्र हुनुहुन्छ।',
+                  en: 'You are the only person you can see in the tree so far.')
+              : copy(
+                  ne: 'वंशवृक्षमा तपाईंले ${_number(vansha.generations)} पुस्ताका ${_number(vansha.people)} जना देख्न सक्नुहुन्छ।',
+                  en: 'In the tree you can see ${vansha.people} people from ${vansha.generations} ${vansha.generations == 1 ? 'generation' : 'generations'}.'),
+          textAlign: TextAlign.center,
+          style: muted),
+      const SizedBox(height: 16),
+      Center(
+        child: OutlinedButton.icon(
+          key: const Key('roots-tree'),
+          onPressed: () => _openTree(vansha),
+          icon: const AppIcon(AppGlyph.tree, size: 20),
+          label: Text(copy(ne: 'वंशवृक्ष हेर्नुहोस्', en: 'See the family tree')),
+        ),
+      ),
+    ];
+  }
+
+  Widget _topic(BuildContext context, RootsTopicTexts entry, bool canWrite) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final topic = entry.topic;
+    final elders = _elders[topic] ?? const <ElderAnswer>[];
+    final all = _allShown.contains(topic);
+    final texts = all ? entry.texts : entry.texts.take(2).toList();
+    final hidden = entry.texts.length - texts.length;
+    final empty = entry.texts.isEmpty && elders.isEmpty;
+    return Column(
+      key: ValueKey('roots-topic-${topic.code}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SoftCard(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                    header: true,
+                    child: Text(rootsTopicTitle(context, topic),
+                        style: theme.titleMedium)),
+                if (entry.texts.isEmpty && entry.waiting.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                        elders.isEmpty
+                            ? copy(
+                                ne: 'यसबारे अहिलेसम्म कसैले लेखेको छैन।',
+                                en: 'Nobody has written this yet.')
+                            : copy(
+                                ne: 'घरका पाकाले सुनाएको कुरा तल छ।',
+                                en: 'What an elder told us is below.'),
+                        style: theme.bodyMedium
+                            ?.copyWith(color: context.colors.muted)),
+                  ),
+                for (final text in texts) _text(context, topic, text, entry),
+                if (hidden > 0)
+                  TextButton(
+                      onPressed: () => setState(() => _allShown.add(topic)),
+                      child: Text(copy(
+                          ne: 'अरू ${_number(hidden)} वटा पढ्नुहोस्',
+                          en: 'Read $hidden more'))),
+                for (final waiting in entry.waiting)
+                  _waiting(context, topic, waiting),
+                if (canWrite && entry.waiting.isEmpty)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: ValueKey('roots-write-${topic.code}'),
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => _write(topic),
+                      icon: const AppIcon(AppGlyph.edit, size: 18),
+                      label: Text(empty
+                          ? copy(ne: 'मलाई थाहा छ', en: 'I know this')
+                          : copy(ne: 'अरू पनि थाहा छ', en: 'I know more')),
+                    ),
+                  )
+                else
+                  const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        ),
+        for (final answer in elders)
+          ElderStoryCard(
+            answer: answer,
+            voice: _voice,
+            voiceSupported:
+                NativeVoiceAudio.supported || widget.voiceAudio != null,
+            showAuthor: true,
+            onPlay: () => _play(answer),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _play(ElderAnswer answer) {
+    final owner = widget.api.chatAccountId;
+    if (owner == null) return Future.value();
+    return _voice.toggle(
+        answer.id,
+        () async =>
+            (await downloadStoryAudioWithFreshUrl(widget.api, answer.id, owner))
+                .bodyBytes);
+  }
+
+  Widget _text(BuildContext context, RootsTopic topic, RootsText text,
+      RootsTopicTexts entry) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final nepali = context.usesNepali;
+    final writer = text.writer(nepali: nepali);
+    final at = DateTime.tryParse(text.writtenAt ?? '');
+    final when =
+        at == null ? null : friendlyDate(nepalWallClock(at), nepali: nepali);
+    final told = text.toldBy != null
+        ? copy(ne: 'सुनाउनुभएको: ${text.toldBy}', en: 'Told by ${text.toldBy}')
+        : text.mine
+            ? copy(ne: 'तपाईंले लेखेको', en: 'Written by you')
+            : writer != null
+                ? copy(ne: 'लेख्नुभएको: $writer', en: 'Written by $writer')
+                : copy(
+                    ne: 'परिवारका एक सदस्यले लेखेको',
+                    en: 'Written by a family member');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SelectableText(text.text, style: theme.bodyLarge),
+        const SizedBox(height: 6),
+        Text(
+            [
+              told,
+              if (when != null) when,
+              if (text.forGotra)
+                copy(ne: 'हाम्रो गोत्रका लागि', en: 'For our gotra'),
+            ].join(' · '),
+            style: theme.bodySmall),
+        if (text.mine)
+          Wrap(spacing: 16, children: [
+            if (!entry.checking)
+              TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => _write(topic, old: text),
+                  child: Text(copy(ne: 'सच्याउनुहोस्', en: 'Correct it'))),
+            TextButton(
+                key: ValueKey('roots-take-back-${text.id}'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => _takeBack(text),
+                child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
+          ]),
+      ]),
+    );
+  }
+
+  Widget _waiting(BuildContext context, RootsTopic topic, WaitingText entry) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SoftPill(entry.sentBack
+            ? copy(ne: 'फेरि लेख्नुपर्छ', en: 'Needs a change')
+            : copy(ne: 'जाँच हुँदै छ', en: 'Being checked')),
+        const SizedBox(height: 8),
+        if (entry.note != null) ...[
+          Text(
+              copy(ne: 'जाँच्नेले भन्नुभयो: ${entry.note}',
+                  en: 'The checker says: ${entry.note}'),
+              style: theme.bodyMedium),
+          const SizedBox(height: 8),
+        ],
+        Text(entry.text.text, style: theme.bodyLarge),
+        const SizedBox(height: 4),
+        Text(
+            copy(
+                ne: 'अहिले तपाईं र जाँच्नेले मात्र देख्छन्।',
+                en: 'Only you and the checkers see this now.'),
+            style: theme.bodySmall),
+        Wrap(spacing: 16, children: [
+          if (entry.sentBack)
+            TextButton(
+                key: ValueKey('roots-again-${entry.text.id}'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => _write(topic, old: entry.text),
+                child: Text(copy(ne: 'फेरि लेख्नुहोस्', en: 'Write it again'))),
+          TextButton(
+              key: ValueKey('roots-take-back-${entry.text.id}'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => _takeBack(entry.text),
+              child: Text(copy(ne: 'फिर्ता लिनुहोस्', en: 'Take back'))),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _learn(BuildContext context) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final articles = _articles;
+    final title = copy(ne: 'सिकौँ', en: 'Learn');
+    if (articles != null && articles.isNotEmpty) {
+      return RowsCard(title: title, children: [
+        for (final article in articles)
+          LinkRow(
+            key: ValueKey('roots-learn-${article.id}'),
+            title: article.title(nepali: nepali),
+            subtitle: copy(
+                ne: '${_number(article.readMinutes(nepali: true))} मिनेटको पढाइ',
+                en: '${article.readMinutes(nepali: false)} min read'),
+            onTap: () => _read(article),
+          ),
+        LinkRow(
+            title: copy(ne: 'सबै कथा र लेख', en: 'All stories and articles'),
+            onTap: _openStories),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _heading(title),
+      if (articles != null)
+        Text(
+            copy(
+                ne: 'गोत्र, वंश र चाडपर्वका छोटा लेख तयार हुँदै छन्। जाँच भएपछि यहाँ आउँछन्।',
+                en: 'Short articles about gotra, vansha and festivals are being prepared. They come here after they are checked.'),
+            style: Theme.of(context).textTheme.bodyLarge)
+      else if (_articlesFailed)
+        Text(
+            copy(
+                ne: 'लेखहरू अहिले आएनन्। पाना तल तानेर फेरि हेर्नुहोस्।',
+                en: 'The articles did not load. Pull down to try again.'),
+            style: Theme.of(context).textTheme.bodyLarge)
+      else
+        const LoadingRows(count: 1),
+    ]);
+  }
+}

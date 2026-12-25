@@ -31,6 +31,7 @@ export interface AccountDataExport {
   messages: Row[];
   communityPosts: Row[];
   communityComments: Row[];
+  familyTexts: Row[];
   mediaUploads: Row[];
   notificationPreferences: Row | null;
   truncated: string[];
@@ -119,6 +120,11 @@ export class ProfileExportService {
          FROM community_comments WHERE author_user_id = $1 AND deleted_at IS NULL
         ORDER BY created_at LIMIT $2`, [userId, cap + 1])).rows;
 
+    const familyTexts = (await this.db.query(
+      `SELECT d.family_topic AS topic, r.state, r.content_nepali AS text, r.told_by AS "toldBy", r.created_at AS "createdAt"
+         FROM cultural_revisions r JOIN cultural_documents d ON d.id = r.document_id AND d.family_topic IS NOT NULL
+        WHERE r.author_id = $1 ORDER BY r.created_at LIMIT $2`, [userId, cap + 1])).rows;
+
     const mediaUploads = (await this.db.query(
       `SELECT id, file_name AS "fileName", mime_type AS "mimeType", byte_size AS "byteSize",
               created_at AS "createdAt"
@@ -141,6 +147,7 @@ export class ProfileExportService {
       messages: capped('messages', messages),
       communityPosts: capped('communityPosts', communityPosts),
       communityComments: capped('communityComments', communityComments),
+      familyTexts: capped('familyTexts', familyTexts),
       mediaUploads: capped('mediaUploads', mediaUploads),
       notificationPreferences,
       truncated,
@@ -159,7 +166,7 @@ export class ProfileExportService {
         counts: {
           claims: result.claims.length, rsvps: result.rsvps.length, messages: result.messages.length,
           communityPosts: result.communityPosts.length, communityComments: result.communityComments.length,
-          mediaUploads: result.mediaUploads.length,
+          familyTexts: result.familyTexts.length, mediaUploads: result.mediaUploads.length,
         },
         truncated,
       },

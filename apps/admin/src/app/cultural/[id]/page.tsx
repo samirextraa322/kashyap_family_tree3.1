@@ -11,7 +11,7 @@ import { PersonPicker } from '../../../components/PersonPicker';
 import {
   Alert, Button, Card, CardContent, ErrorState, Field, FilePicker, Input, PageContainer, PageHeader, Select, Skeleton, Textarea,
 } from '../../../components/ui';
-import { CATEGORY_LABELS, categoryLabel, NEEDS_RELIED_ON, WRITER_ROLES } from '../stories';
+import { CATEGORY_LABELS, categoryLabel, FAMILY_TOPICS, familyAudience, NEEDS_RELIED_ON, WRITER_ROLES } from '../stories';
 import { PhonePreview, type PreviewStory } from '../preview';
 
 interface Revision {
@@ -32,6 +32,7 @@ interface Revision {
 }
 interface Detail {
   id: string;
+  family: { topic: string; branch: string | null; gotra: string | null } | null;
   version: number;
   publishedRevision: number | null;
   revision: Revision;
@@ -293,12 +294,13 @@ export default function StoryEditorPage() {
       setMessage(action === 'APPROVE' ? 'Published. Family members can read it now.' : action === 'RETURN' ? 'Sent back to the writer.' : 'Taken down. It is no longer in the app.');
     });
 
+  const family = detail?.family ?? null;
   const approve = async () => {
     if (!detail) return;
     if (NEEDS_RELIED_ON.includes(detail.revision.category) && !reliedOn.trim()) {
       return setError('For a festival or ceremony, write what you relied on to check it');
     }
-    const yes = await ask({ title: 'Approve and publish?', message: 'Family members will be able to read this story.', confirmLabel: 'Publish now' });
+    const yes = await ask({ title: 'Approve and publish?', message: family ? `${familyAudience(family.gotra, family.branch)}. Only these people will read it.` : 'Family members will be able to read this story.', confirmLabel: 'Publish now' });
     if (yes !== null) move('APPROVE', reliedOn.trim() ? { reliedOn } : {});
   };
   const sendBack = async () => {
@@ -357,7 +359,7 @@ export default function StoryEditorPage() {
   const waiting = state === 'REVIEW' || state === 'APPROVED';
   const status = !detail ? 'Not saved yet'
     : waiting ? 'Waiting for check'
-    : state === 'PUBLISHED' ? 'Published'
+    : state === 'PUBLISHED' || state === 'FAMILY_PUBLISHED' ? 'Published'
     : state === 'DRAFT' ? (detail.publishedRevision ? 'Draft. An earlier version stays published until this one is checked.' : 'Draft')
     : 'Taken down';
 
@@ -377,7 +379,7 @@ export default function StoryEditorPage() {
     <PageContainer>
       <PageHeader
         eyebrow="Culture stories"
-        title={id ? 'Story' : 'New story'}
+        title={family ? FAMILY_TOPICS[family.topic] ?? 'Family text' : id ? 'Story' : 'New story'}
         description={status}
         actions={<Link href="/cultural" className="inline-flex min-h-[44px] items-center text-sm font-medium underline sm:min-h-[34px]">Back to all stories</Link>}
       />
@@ -396,6 +398,19 @@ export default function StoryEditorPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <form aria-label="Story" className="min-w-0 space-y-4" onSubmit={(e) => e.preventDefault()}>
           {!id && !writer && <Alert variant="info">Only an admin or a culture historian can write stories.</Alert>}
+          {family ? (
+            <Card>
+              <CardContent className="space-y-3">
+                <p className="text-sm font-medium text-slate-900">{familyAudience(family.gotra, family.branch)}</p>
+                <p className="whitespace-pre-wrap break-words text-base text-slate-900">{form.contentNepali}</p>
+                <p className="text-sm text-slate-600">{form.toldBy ? `Told by: ${form.toldBy}` : 'The writer did not say who told this.'}</p>
+                <p className="text-sm text-slate-600">
+                  A family member wrote this in the app. Only they can change the words. Send it back with a note if something should change.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+          <>
           {text('titleNepali', 'Title in Nepali', 255, { required: true, nepali: true })}
           {text('titleEnglish', 'Title in English', 255, { hint: 'Optional' })}
           {text('contentNepali', 'Story in Nepali', 50000, { required: true, rows: 8, nepali: true })}
@@ -436,6 +451,8 @@ export default function StoryEditorPage() {
               </>
             )}
           </fieldset>
+          </>
+          )}
 
           {error && <Alert variant="error">{error}</Alert>}
           {message && <Alert variant="success">{message}</Alert>}
@@ -450,7 +467,15 @@ export default function StoryEditorPage() {
           {detail && waiting && (
             <Card>
               <CardContent className="space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900">Check this story</h2>
+                <h2 className="text-sm font-semibold text-slate-900">{family ? 'Check this text' : 'Check this story'}</h2>
+                {family && (
+                  <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    <li>It is about this family’s own heritage, and somebody told it or knows it.</li>
+                    <li>It has no rule about who may marry whom, and nothing about ritual impurity.</li>
+                    <li>It does not put one caste or family above another.</li>
+                    <li>It has no phone number, address or private matter of a living person.</li>
+                  </ul>
+                )}
                 {detail.chosenChecker && <p className="text-sm text-slate-700">Chosen to check: {detail.chosenChecker}</p>}
                 {detail.can.approve && (
                   <Field
@@ -491,7 +516,7 @@ export default function StoryEditorPage() {
           )}
         </form>
 
-        <PhonePreview story={form} pictureUrl={pictureUrl} />
+        {!family && <PhonePreview story={form} pictureUrl={pictureUrl} />}
       </div>
     </PageContainer>
   );

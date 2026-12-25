@@ -6,8 +6,10 @@ import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { isAdmin, isMemberRole, isWriter, requireWriter, Standing, standings } from './cultural-people';
+import { belongsTo, familyPlace } from './family-texts';
+import { PREPARED_ARTICLES, PREPARED_QUESTIONS } from './prepared-articles';
 
-export const CATEGORIES = ['FESTIVAL', 'CEREMONY', 'VILLAGE_HISTORY', 'PROVERB', 'CHILDREN_WORDS', 'RECIPE', 'STORY'];
+export const CATEGORIES = ['FESTIVAL', 'CEREMONY', 'VILLAGE_HISTORY', 'PROVERB', 'CHILDREN_WORDS', 'RECIPE', 'STORY', 'HERITAGE'];
 /** The checker must write down what they relied on for these. */
 const NEEDS_RELIED_ON = ['FESTIVAL', 'CEREMONY'];
 /** Waiting for a checker. APPROVED is left over from the three-person flow and still needs one. */
@@ -30,7 +32,12 @@ export interface DocumentRow {
   designated_approver_id: string | null;
   published_revision: number | null;
   version: number;
+  /** Set for a text a family wrote about itself: it belongs to one branch or one gotra, never to everybody. */
+  family_topic: string | null;
+  family_branch_id: string | null;
+  family_gotra: string | null;
 }
+const FAMILY_ONLY_WRITER = 'Only the family member who wrote this can change it. Send it back with a note instead.';
 export interface RevisionRow {
   revision: number;
   state: string;
@@ -88,7 +95,7 @@ export class CulturalContentService {
     return b.version as number;
   }
 
-  private async event(c: PoolClient, d: DocumentRow, revision: number, actor: string, action: string, reason: string) {
+  async event(c: PoolClient, d: DocumentRow, revision: number, actor: string, action: string, reason: string) {
     await c.query(
       `INSERT INTO cultural_revision_events(document_id,revision,action,actor_id,reason,document_version,designated_approver_id)
        VALUES($1,$2,$3,$4,$5,$6,$7)`,
@@ -120,12 +127,12 @@ export class CulturalContentService {
     if (!picture.rowCount) throw new BadRequestException('That picture is not available. Choose it again.');
   }
 
-  private async insert(c: PoolClient, id: string, revision: number, author: string, values: unknown[]) {
+  async insert(c: PoolClient, id: string, revision: number, author: string, values: unknown[], state: 'DRAFT' | 'REVIEW' = 'DRAFT') {
     await c.query(
       `INSERT INTO cultural_revisions(document_id,revision,state,author_id,title_nepali,title_english,content_nepali,
         content_english,category,keywords,provenance,told_by,picture_asset_id,picture_description,picture_credit)
-       VALUES($1,$2,'DRAFT',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [id, revision, author, ...values],
+       VALUES($1,$2,$15,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id, revision, author, ...values, state],
     );
   }
 
@@ -147,6 +154,41 @@ export class CulturalContentService {
     });
   }
 
+  /**
+   * Puts the prepared articles in as drafts by the admin who asks, for a person to read and another to check.
+   * Running it again adds only what is missing. The prepared questions stay switched off.
+   */
+  async addPrepared(u: AuthenticatedUser) {
+    if (!isAdmin(u.roles)) throw new ForbiddenException('Only an admin can add the prepared articles');
+    return this.db.transaction(async (c) => {
+      await requireWriter(c, u.id);
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('cultural_weekly_questions'))");
+      let articles = 0;
+      for (const { slug, sources, ...article } of PREPARED_ARTICLES) {
+        const d = (await c.query<DocumentRow>('INSERT INTO cultural_documents(slug) VALUES($1) ON CONFLICT(slug) DO NOTHING RETURNING *', [slug])).rows[0];
+        if (!d) continue;
+        const provenance = sources.map((s) => `${s.name}: ${s.url}`).join('\n');
+        await this.insert(c, d.id, 1, u.id, this.content({ ...article, provenance }).values);
+        await this.event(c, d, 1, u.id, 'CREATED', 'Prepared article added as a draft');
+        articles++;
+      }
+      let questions = 0;
+      for (const q of PREPARED_QUESTIONS) {
+        const added = await c.query<{ id: string }>(
+          `INSERT INTO cultural_weekly_questions(text_nepali,text_english,topic,is_active,sort_order,updated_by)
+           SELECT $1::text,$2::text,$3::text,FALSE,(SELECT coalesce(max(sort_order),0)+1 FROM cultural_weekly_questions),$4::uuid
+            WHERE NOT EXISTS(SELECT 1 FROM cultural_weekly_questions WHERE topic=$3::text) RETURNING id`,
+          [q.textNepali, q.textEnglish, q.topic, u.id]);
+        if (!added.rowCount) continue;
+        questions++;
+        await this.audit.recordAuditIntent({
+          action: 'CULTURAL_QUESTION_ADDED', entityType: 'CULTURAL_QUESTION', entityId: added.rows[0].id, actorId: u.id, newValue: { ...q, isActive: false },
+        }, c);
+      }
+      return { articles, questions };
+    });
+  }
+
   /** A change is a new revision. The older draft is kept and marked replaced. */
   async revise(id: string, u: AuthenticatedUser, b: Body) {
     if (!isWriter(u.roles)) throw new ForbiddenException('Only an admin or a culture historian can write stories');
@@ -157,10 +199,11 @@ export class CulturalContentService {
     return this.db.transaction(async (c) => {
       const d = await this.document(c, id, u, version);
       await requireWriter(c, u.id);
+      if (d.family_topic) throw new ForbiddenException(FAMILY_ONLY_WRITER);
       const pending = await this.pending(c, id);
       if (pending && pending.state !== 'DRAFT') throw new ConflictException('This story is waiting for a check. Send it back before changing it.');
       if (pending) await c.query("UPDATE cultural_revisions SET state='ARCHIVED' WHERE document_id=$1 AND revision=$2", [id, pending.revision]);
-      const next = Number((await c.query<{ next: number }>('SELECT coalesce(max(revision),0)+1 AS next FROM cultural_revisions WHERE document_id=$1', [id])).rows[0].next);
+      const next = await this.nextRevision(c, id);
       if (picture) await this.attachPicture(c, id, picture, u.id);
       await this.insert(c, d.id, next, u.id, values);
       d.version++;
@@ -171,8 +214,12 @@ export class CulturalContentService {
     });
   }
 
-  private async pending(c: PoolClient, id: string): Promise<RevisionRow | undefined> {
+  async pending(c: PoolClient, id: string): Promise<RevisionRow | undefined> {
     return (await c.query<RevisionRow>("SELECT * FROM cultural_revisions WHERE document_id=$1 AND state IN ('DRAFT','REVIEW','APPROVED')", [id])).rows[0];
+  }
+
+  async nextRevision(c: PoolClient, id: string): Promise<number> {
+    return Number((await c.query<{ next: number }>('SELECT coalesce(max(revision),0)+1 AS next FROM cultural_revisions WHERE document_id=$1', [id])).rows[0].next);
   }
 
   /** Everyone who wrote a revision since the text last published: none of them may check it. */
@@ -196,6 +243,10 @@ export class CulturalContentService {
       return 'Only an admin, a culture historian or the person chosen for this story can check it';
     }
     if (!me.ready) return 'Your account must be active, with a verified phone or email';
+    if (d.family_topic) {
+      if (!isWriter(me.roles) && !belongsTo(await familyPlace(c, u.id), d)) return 'Only somebody of the same branch or gotra can be chosen for this';
+      return writer.ready && isMemberRole(writer.roles) ? null : 'The person who wrote this is no longer an active member. Send it back.';
+    }
     if (!writer.ready || !isWriter(writer.roles)) {
       return 'The writer can no longer publish stories. Send it back and save it again as the new writer';
     }
@@ -218,6 +269,9 @@ export class CulturalContentService {
       const pending = await this.pending(c, id);
       if (!pending) throw new ConflictException('There is nothing waiting to be checked');
       if ((await this.writers(c, id)).includes(account.id)) throw new ForbiddenException('The writer cannot check their own story');
+      if (d.family_topic && !isWriter(standing.roles) && !belongsTo(await familyPlace(c, account.id), d)) {
+        throw new BadRequestException('Choose somebody of the same branch or gotra for this text');
+      }
       d.designated_approver_id = account.id;
       d.version++;
       await c.query('UPDATE cultural_documents SET designated_approver_id=$2,version=$3 WHERE id=$1', [id, account.id, d.version]);
@@ -250,6 +304,7 @@ export class CulturalContentService {
       if (action === 'SUBMIT') {
         requireState('DRAFT');
         await requireWriter(c, u.id);
+        if (d.family_topic) throw new ForbiddenException(FAMILY_ONLY_WRITER);
         if (!CATEGORIES.includes(r.category)) throw new BadRequestException('Choose a category and save before sending');
         await c.query("UPDATE cultural_revisions SET state='REVIEW',reviewer_id=NULL,reviewed_at=NULL,approved_by=NULL,approved_at=NULL WHERE document_id=$1 AND revision=$2", at);
       } else if (action === 'RETURN') {
@@ -266,16 +321,16 @@ export class CulturalContentService {
         if (NEEDS_RELIED_ON.includes(r.category.toUpperCase()) && !reliedOn) {
           throw new BadRequestException('For a festival or ceremony, write what you relied on to check it');
         }
-        if (previous) await c.query("UPDATE cultural_revisions SET state='SUPERSEDED' WHERE document_id=$1 AND revision=$2 AND state='PUBLISHED'", [id, previous]);
+        if (previous) await c.query("UPDATE cultural_revisions SET state='SUPERSEDED' WHERE document_id=$1 AND revision=$2 AND state IN ('PUBLISHED','FAMILY_PUBLISHED')", [id, previous]);
         // An old revision may carry a reviewer from the three-person flow; its event record keeps who that was.
         await c.query(
-          `UPDATE cultural_revisions SET state='PUBLISHED',reviewer_id=NULL,reviewed_at=NULL,approved_by=$3,approved_at=NOW(),
+          `UPDATE cultural_revisions SET state=$5,reviewer_id=NULL,reviewed_at=NULL,approved_by=$3,approved_at=NOW(),
             published_by=$3,published_at=NOW(),relied_on=$4 WHERE document_id=$1 AND revision=$2`,
-          [...at, u.id, reliedOn],
+          [...at, u.id, reliedOn, d.family_topic ? 'FAMILY_PUBLISHED' : 'PUBLISHED'],
         );
         await c.query('UPDATE cultural_documents SET published_revision=$2 WHERE id=$1', at);
       } else {
-        requireState('PUBLISHED');
+        requireState('PUBLISHED', 'FAMILY_PUBLISHED');
         await requireWriter(c, u.id);
         await c.query("UPDATE cultural_revisions SET state='ARCHIVED' WHERE document_id=$1 AND revision=$2", at);
         await c.query('UPDATE cultural_documents SET published_revision=NULL WHERE id=$1', [id]);
@@ -297,11 +352,13 @@ export class CulturalContentService {
     if (!Object.prototype.hasOwnProperty.call(TABS, tab) || !/^\d{1,4}$/.test(page)) throw new BadRequestException('Unknown list');
     const rows = (await this.db.query(
       `SELECT d.id, d.version, d.published_revision, r.revision, r.state, r.title_nepali, r.title_english, r.category,
-          r.created_at, p.title_nepali AS published_title_nepali, p.published_at
+          r.created_at, p.title_nepali AS published_title_nepali, p.published_at,
+          d.family_topic, d.family_gotra, fb.name_english AS family_branch
        FROM cultural_documents d
        JOIN cultural_revisions r ON r.document_id=d.id
          AND r.revision=(SELECT max(x.revision) FROM cultural_revisions x WHERE x.document_id=d.id)
        LEFT JOIN cultural_revisions p ON p.document_id=d.id AND p.revision=d.published_revision
+       LEFT JOIN branches fb ON fb.id=d.family_branch_id
        WHERE ($1 OR d.designated_approver_id=$2) AND ${TABS[tab]}
        ORDER BY r.created_at DESC, d.id LIMIT $3 OFFSET $4`,
       [isWriter(u.roles), u.id, PAGE + 1, Number(page) * PAGE],
@@ -325,16 +382,19 @@ export class CulturalContentService {
         `SELECT n.full_name AS name FROM user_accounts u JOIN person_names n ON n.person_id=u.person_id
          WHERE u.id=$1 ORDER BY (n.language='ne') DESC, n.is_primary DESC, n.id LIMIT 1`,
         [d.designated_approver_id])).rows[0] : undefined;
+      const branch = d.family_branch_id
+        ? (await c.query<{ name: string }>('SELECT name_english AS name FROM branches WHERE id=$1', [d.family_branch_id])).rows[0]?.name ?? null : null;
       return {
         id: d.id,
+        family: d.family_topic ? { topic: d.family_topic, branch, gotra: d.family_gotra } : null,
         version: d.version,
         publishedRevision: d.published_revision,
         revision: latest,
         sentBackNote: latest.state === 'DRAFT' && lastMove?.action === 'RETURN' ? lastMove.reason : null,
         chosenChecker: d.designated_approver_id ? chosen?.name ?? 'A chosen member' : null,
         can: {
-          edit: writer && !waiting,
-          send: writer && latest.state === 'DRAFT' && CATEGORIES.includes(latest.category),
+          edit: writer && !waiting && !d.family_topic,
+          send: writer && !d.family_topic && latest.state === 'DRAFT' && CATEGORIES.includes(latest.category),
           approve: waiting && !refusal,
           sendBack: waiting && !!me?.ready && (isWriter(me.roles) || (d.designated_approver_id === u.id && isMemberRole(me.roles))),
           takeDown: writer && !!d.published_revision,

@@ -36,6 +36,7 @@ export class CulturalContentController {
     return this.service.list(u, tab, page);
   }
   @Post('documents') create(@CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.create(u, b); }
+  @Post('documents/prepared') addPrepared(@CurrentUser() u: AuthenticatedUser) { return this.service.addPrepared(u); }
   @Get('documents/:id') @Header('Cache-Control', PRIVATE) detail(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser) { return this.service.detail(id, u); }
   @Post('documents/:id/revisions') revise(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.revise(id, u, b); }
   @Post('documents/:id/approver') designate(@Param('id') id: string, @CurrentUser() u: AuthenticatedUser, @Body() b: Fields) { return this.service.designate(id, u, b); }

@@ -209,30 +209,6 @@ class GenealogyApiService {
 
   // This subject scopes encrypted local intent, not server authorization. Every
   // send still authenticates and checks current permissions in the API.
-  int? _cultureSession;
-  bool _culture = false;
-
-  /// The last answer of [hasCultureStories] for this sign-in.
-  bool get cultureStoriesSeen =>
-      _cultureSession == _sessionGeneration && _culture;
-
-  /// Culture is offered only once it has stories. A yes is kept for the
-  /// sign-in; a no, or no answer, is asked again next time.
-  Future<bool> hasCultureStories() async {
-    if (_authToken == null) return false;
-    if (cultureStoriesSeen) return true;
-    final session = _sessionGeneration;
-    try {
-      final stories = await requestJson('/cultural/content/published');
-      if (session != _sessionGeneration) return false;
-      _culture = stories is List && stories.isNotEmpty;
-      _cultureSession = session;
-      return _culture;
-    } catch (_) {
-      return false;
-    }
-  }
-
   String? get chatAccountId {
     try {
       final parts=_authToken?.split('.');

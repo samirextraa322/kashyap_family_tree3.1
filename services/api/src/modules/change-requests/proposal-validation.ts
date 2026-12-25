@@ -25,6 +25,7 @@ export const PERSON_TEXT_LIMITS: Readonly<Record<string, number>> = {
   education: 150,
   biography: 5000,
   currentAddress: 255,
+  gotra: 100,
 };
 
 function fail(message: string): never {
@@ -50,6 +51,8 @@ export function validateProposal(type: unknown, targetPersonId: unknown, propose
     if (typeof value !== 'string') fail(`${key} must be text`);
     if (value.length > limit) fail(`${key} is too long (at most ${limit} characters)`);
   }
+  // Gotra is only ever set to what somebody says it is. Taking one away is an admin's correction, not a proposal.
+  if (changes.gotra !== undefined && (typeof changes.gotra !== 'string' || !changes.gotra.trim())) fail('Write the gotra');
   for (const key of [...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId']) {
     if (changes[key] !== undefined && changes[key] !== null && !isUuid(changes[key])) fail(`${key} must be a person ID`);
   }

@@ -16,7 +16,7 @@ import { assertReportQuota } from '../../common/abuse/report-quota';
 import { getMediaHmacSecret } from '../../common/utils/media-hmac.config';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { member, type AuthenticatedUser } from '../auth';
-import { FamilyCirclesService, PrivacyEngineService, type ViewerContext } from '../genealogy';
+import { FamilyCirclesService, gotraConfirmedSql, PrivacyEngineService, type ViewerContext } from '../genealogy';
 import { isMinor, selfReportedAdBirthDate, todayInNepal } from '../profile';
 import { CHAT_AUDIO_MAX_BYTES, CHAT_AUDIO_MIME_TYPE } from './chat-attachment-rules';
 import { ChatService } from './chat.service';
@@ -768,6 +768,38 @@ export class ElderAnswersService {
       );
       const found = rows.find((row) => this.canViewerSeeAnswer(row, user.id, viewer, blocked));
       return { answer: found ? this.toDto(found, user.id) : null };
+    });
+  }
+
+  /**
+   * Kept answers to the questions about the family itself, for "Our roots". On top of who may hear an answer,
+   * the elder must be of the viewer's own branch or confirmed gotra: another family's kuldevta is not ours.
+   */
+  async forTopics(user: AuthenticatedUser): Promise<{ items: (ElderAnswerDto & { topic: string })[] }> {
+    return this.db.transaction(async (client) => {
+      const viewer = await this.viewerContext(user, client);
+      const candidatePersonIds = [...(viewer.circles?.seen.keys() ?? [])];
+      if (!viewer.personId || !candidatePersonIds.length) return { items: [] };
+      const rows = (await client.query<AnswerCandidateRow & { topic: string }>(
+        `${this.candidateSelect.replace('SELECT', 'SELECT q.topic,')}
+           JOIN persons me ON me.id = $2
+           WHERE ea.elder_person_id = ANY($1::uuid[])
+             AND q.topic IS NOT NULL
+             AND ea.audience <> 'PRIVATE'
+             AND ea.withdrawn_at IS NULL
+             AND ea.hidden_at IS NULL
+             AND m.deleted_at IS NULL
+             AND p.is_archived = FALSE
+             AND (p.branch_id = me.branch_id OR (lower(btrim(p.gotra)) = lower(btrim(me.gotra))
+               AND ${gotraConfirmedSql('p')} AND ${gotraConfirmedSql('me')}))
+           ORDER BY ea.kept_at DESC, ea.id DESC LIMIT 50`,
+        [candidatePersonIds, viewer.personId],
+      )).rows;
+      const blocked = await this.loadBlockedUsers(user.id, [...new Set(rows.map((r) => r.elder_user_id))], client);
+      return {
+        items: rows.filter((row) => this.canViewerSeeAnswer(row, user.id, viewer, blocked))
+          .map((row) => ({ ...this.toDto(row, user.id), topic: row.topic })),
+      };
     });
   }
 
