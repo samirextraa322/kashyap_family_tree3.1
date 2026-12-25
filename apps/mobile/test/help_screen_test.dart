@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/screens/blocked_people_screen.dart';
+import 'package:kashyap_mobile/screens/chat_screen.dart';
 import 'package:kashyap_mobile/screens/community_screen.dart';
 import 'package:kashyap_mobile/screens/family_events_screen.dart';
 import 'package:kashyap_mobile/screens/help_screen.dart';
@@ -137,6 +138,7 @@ Type _typeFor(HelpDestination destination) => switch (destination) {
       HelpDestination.calendar => NepaliCalendarScreen,
       HelpDestination.settings => SettingsScreen,
       HelpDestination.notifications => NotificationSettingsScreen,
+      HelpDestination.messages => ChatScreen,
     };
 
 Iterable<HelpItem> get _allItems => helpGroups.expand((group) => group.items);
@@ -145,10 +147,10 @@ void main() {
   final devanagari = RegExp(r'[\u0900-\u097F]');
   final latin = RegExp(r'[A-Za-z]');
 
-  test('has 12 to 16 questions, each with at most 4 steps, and no fake contact',
+  test('has 12 to 20 questions, each with at most 4 steps, and no fake contact',
       () {
     final items = _allItems.toList();
-    expect(items.length, inInclusiveRange(12, 16));
+    expect(items.length, inInclusiveRange(12, 20));
     for (final item in items) {
       expect(item.stepsEn.length, inInclusiveRange(1, 4), reason: item.id);
       expect(item.stepsNe.length, inInclusiveRange(1, 4), reason: item.id);
@@ -171,6 +173,7 @@ void main() {
         for (final text in [
           item.questionEn,
           ...item.stepsEn,
+          ...?item.stepsEnWithoutPush,
           ...item.keywordsEn,
           if (item.buttonEn != null) item.buttonEn!,
         ]) {
@@ -180,6 +183,7 @@ void main() {
         for (final text in [
           item.questionNe,
           ...item.stepsNe,
+          ...?item.stepsNeWithoutPush,
           ...item.keywordsNe,
           if (item.buttonNe != null) item.buttonNe!,
         ]) {
@@ -204,6 +208,8 @@ void main() {
       for (final text in [
         ...item.stepsEn,
         ...item.stepsNe,
+        ...?item.stepsEnWithoutPush,
+        ...?item.stepsNeWithoutPush,
         if (item.buttonEn != null) item.buttonEn!,
         if (item.buttonNe != null) item.buttonNe!,
       ]) {
@@ -298,7 +304,7 @@ void main() {
           );
           expect(openSemantics.properties.expanded, isTrue, reason: item.id);
           expect(find.byKey(aKey), findsOneWidget, reason: item.id);
-          for (final step in item.steps(nepali)) {
+          for (final step in item.steps(nepali, push: false)) {
             expect(find.text(step), findsOneWidget, reason: item.id);
           }
 
@@ -341,6 +347,45 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(_typeFor(item.destination!)), findsOneWidget,
           reason: item.id);
+    }
+  });
+
+  for (final (code, phoneSwitch) in [
+    ('en', 'Notifications on this phone'),
+    ('ne', 'यो फोनमा सूचना'),
+  ]) {
+    testWidgets('the phone alerts answer names only switches on the page ($code)',
+        (tester) async {
+      _size(tester, const Size(400, 1200));
+      final answer = find.byKey(const ValueKey('help-answer-phone-alerts'));
+      for (final push in [false, true]) {
+        await tester.pumpWidget(_app(
+          HelpScreen(api: _api(), onEnablePush: push ? () async => true : null),
+          appKey: ValueKey('push-$push'),
+          locale: Locale(code),
+        ));
+        await tester.pumpAndSettle();
+        final question = find.byKey(const ValueKey('help-question-phone-alerts'));
+        await _reveal(tester, question);
+        await tester.tap(question);
+        await tester.pumpAndSettle();
+        expect(
+            find.descendant(
+                of: answer, matching: find.textContaining('“$phoneSwitch”')),
+            push ? findsOneWidget : findsNothing);
+      }
+    });
+  }
+
+  test('there is an answer for messages, photos, voice and family', () {
+    final questions = _allItems.map((i) => i.questionEn);
+    for (final question in [
+      'How do I send a message?',
+      'How do I send a photo?',
+      'How do I send my voice?',
+      'How do I message someone in the family?',
+    ]) {
+      expect(questions, contains(question));
     }
   });
 

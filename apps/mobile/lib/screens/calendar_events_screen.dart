@@ -1498,9 +1498,13 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
     final epoch = ++_epoch;
     setState(() {
       _busy = true;
-      _failed = _loaded = false;
-      _items = [];
-      _next = null;
+      _failed = false;
+      // "Show more" adds to what is shown; anything else starts again.
+      if (before == null) {
+        _loaded = false;
+        _items = [];
+        _next = null;
+      }
       _cursor = before;
     });
     final query = Uri(queryParameters: {
@@ -1513,7 +1517,10 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
           as Map<String, dynamic>;
       if (epoch != _epoch || !checkCalendarSession()) return;
       setState(() {
-        _items = (result['items'] as List).cast<Map<String, dynamic>>();
+        _items = _byDate([
+          ..._items,
+          ...(result['items'] as List).cast<Map<String, dynamic>>(),
+        ]);
         _next = result['nextBefore'] as String?;
         _loaded = true;
       });
@@ -1542,8 +1549,8 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
           : ListView(padding: const EdgeInsets.all(16), children: [
               Text(
                 context.launchText(
-                  ne: 'यी फिल्टरहरू वि.सं. मिति भएका कार्यक्रममा लागू हुन्छन्। सबै पात्रोका कार्यक्रम हेर्न सबै वर्ष र महिना छान्नुहोस्।',
-                  en: 'These filters apply to events recorded in BS. Choose all years and months to see events from both calendars.',
+                  ne: 'वर्ष र महिना छान्नुहोस्, अनि तलको बटन थिच्नुहोस्।',
+                  en: 'Choose a year and a month, then tap the button below.',
                 ),
                 style: theme.textTheme.bodySmall,
               ),
@@ -1609,8 +1616,13 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
               TextButton(
                 onPressed: _busy ? null : () => _load(),
                 child: Text(context.launchText(
-                    ne: 'फिल्टर लागू गर्नुहोस्', en: 'Apply calendar filters')),
+                    ne: 'कार्यक्रम देखाउनुहोस्', en: 'Show events')),
               ),
+              if (_loaded && _items.isEmpty)
+                Text(context.launchText(
+                    ne: 'त्यो वर्ष र महिनामा कुनै कार्यक्रम छैन।',
+                    en: 'No events in that year and month.')),
+              for (final event in _items) _eventTile(event),
               if (_busy)
                 Center(
                     child: CircularProgressIndicator(
@@ -1624,49 +1636,74 @@ class _CalendarBrowseScreenState extends State<CalendarBrowseScreen>
                 TextButton(
                     onPressed: () => _load(_cursor),
                     child: Text(context.launchText(
-                        ne: 'फेरि प्रयास गर्नुहोस्',
-                        en: 'Retry calendar page'))),
-              ] else if (_loaded && _items.isEmpty)
-                Text(context.launchText(
-                    ne: 'यी फिल्टरसँग मिल्ने कार्यक्रम छैनन्।',
-                    en: 'No events match these filters.'))
-              else
-                for (final event in _items)
-                  Card(
-                      child: ListTile(
-                    title: Text(event['title'] as String),
-                    subtitle: Text(_eventDate(event)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      if (!checkCalendarSession()) return;
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => CalendarEventDetailScreen(
-                              api: widget.api,
-                              eventId: event['id'] as String)));
-                    },
-                  )),
-              if (_loaded) ...[
+                        ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+              ] else if (_next != null)
                 TextButton(
-                    onPressed: _busy ? null : () => _load(),
+                    onPressed: () => _load(_next),
                     child: Text(context.launchText(
-                        ne: 'पछिल्ला कार्यक्रम',
-                        en: 'Latest calendar events'))),
-                TextButton(
-                    onPressed:
-                        _busy || _next == null ? null : () => _load(_next),
-                    child: Text(context.launchText(
-                        ne: 'पुराना कार्यक्रम', en: 'Older calendar events'))),
-              ],
+                        ne: 'थप देखाउनुहोस्', en: 'Show more'))),
             ]),
     );
+  }
+
+  Widget _eventTile(Map<String, dynamic> event) {
+    final cancelled = event['lifecycleState'] == 'CANCELLED';
+    return Card(
+        child: ListTile(
+      title: Text(event['title'] as String),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (cancelled)
+          Text(calendarLabels(nepali: context.usesNepali)['cancelled']!,
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w700)),
+        Text(_eventDate(event)),
+      ]),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {
+        if (!checkCalendarSession()) return;
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => CalendarEventDetailScreen(
+                api: widget.api, eventId: event['id'] as String)));
+      },
+    ));
+  }
+
+  /// Calendar order, the earliest day first. A day known only by its Tithi has
+  /// no place in it and goes last.
+  static List<Map<String, dynamic>> _byDate(List<Map<String, dynamic>> items) {
+    DateTime? day(Map<String, dynamic> event) {
+      final solar = event['solarDate'];
+      final bs = solar is String ? BsDay.parse(solar)?.ad : null;
+      if (bs != null) return DateTime.utc(bs.year, bs.month, bs.day);
+      final start = event['startsAt'];
+      final instant = start is String ? DateTime.tryParse(start) : null;
+      return instant == null ? null : nepalWallClock(instant);
+    }
+
+    return items
+      ..sort((a, b) {
+        final x = day(a), y = day(b);
+        if (x == null || y == null) {
+          return x == null ? (y == null ? 0 : 1) : -1;
+        }
+        return x.compareTo(y);
+      });
   }
 
   String _eventDate(Map<String, dynamic> event) {
     final solar = event['solarDate'] as String?;
     final start = event['startsAt'] as String?;
     final bs = solar == null ? null : BsDay.parse(solar);
-    if (bs != null) return context.bsDate(bs);
-    if (start != null) return formatNepalInstant(start, nepali: context.usesNepali);
+    // Both calendars, in words.
+    if (start != null) return calendarEventDateLine(context, event);
+    if (bs != null) {
+      final ad = bs.ad;
+      return [
+        context.bsDate(bs),
+        if (ad != null) friendlyWeekdayDate(ad, nepali: context.usesNepali, includeYear: true),
+      ].join(' · ');
+    }
     final year = event['tithiYearBs'] as int?;
     final month = event['tithiMonthBs'] as int?;
     final number = event['tithiNumber'] as int?;

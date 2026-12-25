@@ -5,6 +5,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/event_rsvp_outbox.dart';
 import '../../services/family_dates.dart';
 import '../../services/friendly_time.dart';
+import '../../widgets/article_sources.dart';
 import '../../widgets/article_photo.dart';
 import '../../widgets/family_date_tile.dart';
 import '../../services/genealogy_api_service.dart';
@@ -141,12 +142,8 @@ class _NeedsReplyRow extends StatelessWidget {
       final fallbackName =
           copy(ne: 'परिवारको सदस्य', en: 'Family member');
       title = item.title.trim().isNotEmpty ? item.title.trim() : fallbackName;
-      // The colour this person has everywhere else.
       leading = HeritageAvatar(
           name: title,
-          colorKey: req?.viewerSide == 'parent'
-              ? req?.childPersonId
-              : req?.parentPersonId,
           size: 48);
       subtitle = req?.kind == 'spouse'
           ? copy(
@@ -1185,7 +1182,7 @@ class HomeCultureCard extends StatelessWidget {
   }
 }
 
-/// Reader modal sheet for a single culture article, always showing its source.
+/// Reader modal sheet for a single culture article, with its sources one tap away.
 class HomeCultureArticleSheet extends StatelessWidget {
   const HomeCultureArticleSheet({
     super.key,
@@ -1233,11 +1230,7 @@ class HomeCultureArticleSheet extends StatelessWidget {
               style: theme.textTheme.bodyLarge,
             ),
             const SizedBox(height: 14),
-            if (article.provenance.isNotEmpty)
-              Text(
-                '${copy(ne: 'स्रोत', en: 'Source')}: ${article.provenance}',
-                style: theme.textTheme.bodySmall,
-              ),
+            ArticleSources(provenance: article.provenance),
             if (onSeeAllCulture case final seeAll?) ...[
               const SizedBox(height: 12),
               OutlinedButton(

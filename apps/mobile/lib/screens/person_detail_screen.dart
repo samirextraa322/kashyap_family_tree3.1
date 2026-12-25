@@ -762,6 +762,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     String? photoVersion,
   }) {
     final shown = name != null && name.isNotEmpty ? name : unknown;
+    // The reader's own row says so, whatever they are to this person.
+    final relation = id == _me
+        ? context.launchText(ne: 'तपाईं', en: 'You')
+        : subtitle;
     return ListTile(
         contentPadding: const EdgeInsets.symmetric(vertical: 4),
         horizontalTitleGap: 16,
@@ -773,7 +777,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             size: 56,
             deceased: deceased),
         title: Text(shown, style: Theme.of(context).textTheme.titleMedium),
-        subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+        subtitle: Text(relation, style: Theme.of(context).textTheme.bodySmall),
         trailing: AppIcon(AppGlyph.next, color: context.colors.muted),
         onTap: () {
           Navigator.push(

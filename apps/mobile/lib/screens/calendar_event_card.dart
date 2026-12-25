@@ -20,7 +20,13 @@ String calendarAudienceText(BuildContext context, Object? scope) {
     'INVITED_ONLY' =>
       copy(ne: 'निम्तो पाएकाहरू मात्र', en: 'Invited people only'),
     'PUBLIC' => copy(ne: 'सार्वजनिक', en: 'Anyone'),
-    _ => copy(ne: 'सीमित समूह', en: 'A limited group'),
+    // The organizer's parents, spouse and children see these uninvited too.
+    'FAMILY' || 'IMMEDIATE_FAMILY' => copy(
+        ne: 'नजिकको परिवार र निम्तो पाएकाहरू मात्र',
+        en: 'Close family and invited people only'),
+    'BRANCH' =>
+      copy(ne: 'शाखाका सबैले देख्छन्', en: 'Everyone in the branch'),
+    _ => copy(ne: 'सबैले देख्दैनन्', en: 'Not everyone can see this'),
   };
 }
 

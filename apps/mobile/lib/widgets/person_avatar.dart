@@ -109,7 +109,6 @@ class _PersonAvatarState extends State<PersonAvatar> {
         child: HeritageAvatar(
             key: ValueKey(bytes != null),
             name: widget.name,
-            colorKey: widget.personId,
             size: widget.size,
             deceased: widget.deceased,
             photo: bytes == null

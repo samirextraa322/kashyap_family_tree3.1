@@ -591,7 +591,6 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
           me: OwnProfileAvatar(
               api: widget.api,
               assetId: _myPhoto,
-              colorKey: _personId,
               name: _myName,
               size: 80),
           other: PersonAvatar(

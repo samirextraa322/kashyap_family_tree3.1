@@ -348,6 +348,20 @@ class MainActivity : FlutterActivity() {
                         result.error("SHARE_FAILED", "Could not open share sheet", null)
                     }
                 }
+                // An article's source, handed to the phone's own browser.
+                "openWeb" -> {
+                    val url = Uri.parse(call.argument<String>("url")?.trim().orEmpty())
+                    if (url.scheme != "https" && url.scheme != "http") {
+                        result.error("INVALID", "Not a web address", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.error("NO_APP", "No app available to open it", null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

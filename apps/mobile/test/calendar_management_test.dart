@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kashyap_mobile/localization/calendar_labels.dart';
@@ -95,9 +96,10 @@ void main() {
       return jsonResponse({'items':[{'title':older?'Earlier fictional event':'Latest fictional event','eventType':'GENERAL_EVENT','audienceScope':'COMMUNITY','lifecycleState':'ACTIVE','solarDate':'2083-05-15'}],'nextBefore':older?null:'9007199254740993'});
     }))..setAuthToken('mock-access');addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CalendarBrowseScreen(api:service)));await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Older calendar events'));await tester.tap(find.text('Older calendar events'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Show more'));await tester.tap(find.text('Show more'));await tester.pumpAndSettle();
     expect(queries.last['before'],'9007199254740993');expect(find.text('Earlier fictional event'),findsOneWidget);
-    expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Older calendar events')).onPressed,isNull);
+    expect(find.text('Latest fictional event'),findsOneWidget);
+    expect(find.text('Show more'),findsNothing);
     final year = find.byKey(const ValueKey('calendar-filter-year'));
     await tester.ensureVisible(year);
     expect(find.byType(TextField), findsNothing,
@@ -109,7 +111,7 @@ void main() {
     expect(queries.length, 2);
     selector.onChanged!(2083);
     await tester.pump();
-    await tester.ensureVisible(find.text('Apply calendar filters'));await tester.tap(find.text('Apply calendar filters'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Show events'));await tester.tap(find.text('Show events'));await tester.pumpAndSettle();
     expect(queries.last,{'yearBs':'2083'});expect(find.text('Latest fictional event'),findsOneWidget);
   });
 
@@ -125,10 +127,39 @@ void main() {
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(home:CalendarBrowseScreen(api:service)));
     await tester.pumpAndSettle();
-    expect(find.text('2027-01-01 00:10 · Nepal UTC+05:45'), findsOneWidget);
-    expect(find.text('15 Bhadra 2083 BS'), findsOneWidget);
+    // Both calendars in words, no zone code.
+    expect(find.textContaining('1 Jan 2027 · 12:10 AM'), findsOneWidget);
+    expect(find.textContaining('UTC'), findsNothing);
+    expect(find.textContaining('15 Bhadra 2083 BS · '), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), 200, scrollable:find.byWidgetPredicate((w)=>w is Scrollable && w.axisDirection==AxisDirection.down));
     expect(find.text('Bhadra 2083 BS · Shukla Paksha 3 · Tithi conversion unavailable'), findsOneWidget);
     expect(find.textContaining('2026-12-31T18:25'), findsNothing);
   });
+
+  for (final (locale, cancelledWord) in [('en', 'Cancelled'), ('ne', 'रद्द भएको')]) {
+    testWidgets('browse is in date order and marks cancelled events ($locale)', (tester) async {
+      final service = GenealogyApiService(client: MockClient((_) async => jsonResponse({
+        'items': [
+          {'title':'Third', 'startsAt':'2027-03-01T10:00:00Z'},
+          {'title':'Tithi only', 'tithiYearBs':2083, 'tithiMonthBs':5, 'tithiNumber':3},
+          {'title':'First', 'solarDate':'2083-05-15'},
+          {'title':'Second', 'startsAt':'2026-12-31T10:00:00Z', 'lifecycleState':'CANCELLED'},
+        ].map((e) => {'eventType':'GENERAL_EVENT', 'audienceScope':'COMMUNITY', 'lifecycleState':'ACTIVE', ...e}).toList(),
+        'nextBefore':null,
+      })))..setAuthToken('mock-access');
+      addTearDown(service.dispose);
+      await tester.binding.setSurfaceSize(const Size(400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(MaterialApp(
+          locale: Locale(locale),
+          supportedLocales: const [Locale('en'), Locale('ne')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: CalendarBrowseScreen(api: service)));
+      await tester.pumpAndSettle();
+      final tops = [for (final title in ['First', 'Second', 'Third', 'Tithi only']) tester.getTopLeft(find.text(title)).dy];
+      expect(tops, [...tops]..sort());
+      expect(find.text(cancelledWord), findsOneWidget);
+      expect(find.descendant(of: find.widgetWithText(ListTile, 'Second'), matching: find.text(cancelledWord)), findsOneWidget);
+    });
+  }
 }

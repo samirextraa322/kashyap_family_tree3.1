@@ -163,7 +163,8 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
       final idsToFetch = <String>{};
       for (var i = 0; i < parsed.nodes.length; i++) {
         final node = parsed.nodes[i];
-        if (i == 0 || node.hidden || node.personId == null) continue;
+        // The reader's own record too: their photo stands beside "You".
+        if (node.hidden || node.personId == null) continue;
         idsToFetch.add(node.personId!);
       }
       if (!mounted || !_current) return;
@@ -308,6 +309,9 @@ class _KinshipPathSheetState extends State<KinshipPathSheet> {
                   api: widget.api,
                   person: _people[_path!.nodes[i].personId],
                   label: _nodeLabel(context, _path!.nodes[i], i),
+                  // Letters and colour come from the name, also for "You".
+                  name: _people[_path!.nodes[i].personId]
+                      ?.displayName(context.usesNepali),
                   link: i == 0 ? null : _link(context, i),
                   hidden: i != 0 && _path!.nodes[i].hidden,
                   isEndpoint: i == 0 || i == _path!.nodes.length - 1,
@@ -328,12 +332,14 @@ class _ChainNodeCard extends StatelessWidget {
     required this.hidden,
     required this.isEndpoint,
     this.person,
+    this.name,
     this.link,
   });
 
   final GenealogyApiService api;
   final PersonDetail? person;
   final String label;
+  final String? name;
   final String? link;
   final bool hidden;
   final bool isEndpoint;
@@ -362,7 +368,7 @@ class _ChainNodeCard extends StatelessWidget {
                 api: api,
                 personId: shown.id,
                 photoVersion: shown.photoVersion,
-                name: label,
+                name: name ?? label,
                 size: 44,
                 deceased: shown.livingStatus == LivingStatus.deceased,
               )

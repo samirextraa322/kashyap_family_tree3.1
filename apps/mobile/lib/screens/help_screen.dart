@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import 'blocked_people_screen.dart';
+import 'chat_screen.dart';
 import 'community_screen.dart';
 import 'family_events_screen.dart';
 import 'member_disputes_screen.dart';
@@ -35,6 +36,7 @@ enum HelpDestination {
   calendar,
   settings,
   notifications,
+  messages,
 }
 
 /// One plain-language help question and its short answer.
@@ -47,6 +49,8 @@ class HelpItem {
     required this.stepsNe,
     this.keywordsEn = const [],
     this.keywordsNe = const [],
+    this.stepsEnWithoutPush,
+    this.stepsNeWithoutPush,
     this.signedOut = false,
     this.destination,
     this.buttonEn,
@@ -61,6 +65,10 @@ class HelpItem {
   final List<String> stepsNe;
   final List<String> keywordsEn;
   final List<String> keywordsNe;
+
+  /// Said instead by a build that cannot send alerts to the phone, so no
+  /// answer names a switch that is not on the page.
+  final List<String>? stepsEnWithoutPush, stepsNeWithoutPush;
   final bool signedOut;
   final HelpDestination? destination;
   final String? buttonEn;
@@ -69,18 +77,21 @@ class HelpItem {
 
   String question(bool nepali) => nepali ? questionNe : questionEn;
 
-  List<String> steps(bool nepali) => nepali ? stepsNe : stepsEn;
+  List<String> steps(bool nepali, {bool push = true}) =>
+      (push ? null : (nepali ? stepsNeWithoutPush : stepsEnWithoutPush)) ??
+      (nepali ? stepsNe : stepsEn);
 
   String? buttonLabel(bool nepali) => nepali ? buttonNe : buttonEn;
 
-  bool matches(String query, {required bool nepali, required String groupTitle}) {
+  bool matches(String query,
+      {required bool nepali, required String groupTitle, bool push = true}) {
     final trimmed = query.trim().toLowerCase();
     if (trimmed.isEmpty) return true;
     final words = trimmed.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     final haystack = [
       groupTitle,
       question(nepali),
-      ...steps(nepali),
+      ...steps(nepali, push: push),
       if (buttonLabel(nepali) case final label?) label,
       ...(nepali ? keywordsNe : keywordsEn),
     ].join(' ').toLowerCase();
@@ -107,7 +118,7 @@ class HelpGroup {
   String title(bool nepali) => nepali ? titleNe : titleEn;
 }
 
-/// All 16 help questions in everyday language, checked against the live screens.
+/// All 20 help questions in everyday language, checked against the live screens.
 const List<HelpGroup> helpGroups = [
   HelpGroup(
     id: 'joining',
@@ -201,6 +212,106 @@ const List<HelpGroup> helpGroups = [
         destination: HelpDestination.waiting,
         buttonEn: 'Open “What I asked”',
         buttonNe: '“मेरो अनुरोध” खोल्नुहोस्',
+      ),
+    ],
+  ),
+  HelpGroup(
+    id: 'messages',
+    glyph: AppGlyph.chat,
+    titleEn: 'Messages',
+    titleNe: 'सन्देश',
+    items: [
+      HelpItem(
+        id: 'send-message',
+        questionEn: 'How do I send a message?',
+        questionNe: 'सन्देश कसरी पठाउने?',
+        stepsEn: [
+          'At the top of “Home”, tap the “Messages” button.',
+          'Tap the person or group you want to write to.',
+          'Tap “Write a message” and type your words.',
+          'Tap the round send button beside the box.',
+        ],
+        stepsNe: [
+          '“होम” को माथि रहेको “सन्देश” बटन थिच्नुहोस्।',
+          'जसलाई लेख्ने हो, त्यो व्यक्ति वा समूह थिच्नुहोस्।',
+          '“सन्देश लेख्नुहोस्” थिचेर आफ्नो कुरा लेख्नुहोस्।',
+          'बाकसको छेउमा रहेको गोलो पठाउने बटन थिच्नुहोस्।',
+        ],
+        keywordsEn: ['message', 'chat', 'write', 'talk', 'send'],
+        keywordsNe: ['सन्देश', 'कुराकानी', 'लेख्ने', 'पठाउने', 'च्याट'],
+        destination: HelpDestination.messages,
+        buttonEn: 'Open “Messages”',
+        buttonNe: '“सन्देश” खोल्नुहोस्',
+        requiresChatAccount: true,
+      ),
+      HelpItem(
+        id: 'send-photo',
+        questionEn: 'How do I send a photo?',
+        questionNe: 'फोटो कसरी पठाउने?',
+        stepsEn: [
+          'Open “Messages” and tap the person or group.',
+          'Tap the paper clip beside the writing box.',
+          'Choose a photo on your phone, up to 5 MB.',
+          'Tap the round send button.',
+        ],
+        stepsNe: [
+          '“सन्देश” खोलेर व्यक्ति वा समूह थिच्नुहोस्।',
+          'लेख्ने बाकसको छेउको क्लिप चिन्ह थिच्नुहोस्।',
+          'आफ्नो फोनबाट ५ एम.बी. सम्मको फोटो रोज्नुहोस्।',
+          'गोलो पठाउने बटन थिच्नुहोस्।',
+        ],
+        keywordsEn: ['photo', 'picture', 'image', 'camera', 'attach', 'file'],
+        keywordsNe: ['फोटो', 'तस्बिर', 'क्लिप', 'फाइल', 'पठाउने'],
+        destination: HelpDestination.messages,
+        buttonEn: 'Open “Messages”',
+        buttonNe: '“सन्देश” खोल्नुहोस्',
+        requiresChatAccount: true,
+      ),
+      HelpItem(
+        id: 'send-voice',
+        questionEn: 'How do I send my voice?',
+        questionNe: 'आफ्नो आवाज कसरी पठाउने?',
+        stepsEn: [
+          'Open “Messages” and tap the person or group.',
+          'While the writing box is empty, tap the red microphone beside it.',
+          'The first time, tap “Continue” and allow the microphone.',
+          'Speak, then tap “Send”. Tap “Delete” to throw it away.',
+        ],
+        stepsNe: [
+          '“सन्देश” खोलेर व्यक्ति वा समूह थिच्नुहोस्।',
+          'लेख्ने बाकस खाली हुँदा छेउको रातो माइक थिच्नुहोस्।',
+          'पहिलो पटक “अगाडि बढ्नुहोस्” थिचेर माइक चलाउन दिनुहोस्।',
+          'बोलिसकेपछि “पठाउनुहोस्” थिच्नुहोस्। नपठाउने भए “हटाउनुहोस्” थिच्नुहोस्।',
+        ],
+        keywordsEn: ['voice', 'audio', 'speak', 'record', 'microphone', 'mic'],
+        keywordsNe: ['आवाज', 'बोल्ने', 'रेकर्ड', 'माइक', 'पठाउने'],
+        destination: HelpDestination.messages,
+        buttonEn: 'Open “Messages”',
+        buttonNe: '“सन्देश” खोल्नुहोस्',
+        requiresChatAccount: true,
+      ),
+      HelpItem(
+        id: 'message-family',
+        questionEn: 'How do I message someone in the family?',
+        questionNe: 'परिवारका कसैलाई सन्देश कसरी पठाउने?',
+        stepsEn: [
+          'At the top of “Home”, tap the “Messages” button.',
+          'Tap the pencil button, “New message”.',
+          'Tap a name under “My family”, or use “Find a relative by name”.',
+          'Write your message and send it.',
+        ],
+        stepsNe: [
+          '“होम” को माथि रहेको “सन्देश” बटन थिच्नुहोस्।',
+          'कलम चिन्ह भएको “नयाँ सन्देश” बटन थिच्नुहोस्।',
+          '“मेरो परिवार” मा नाम थिच्नुहोस्, वा “आफन्तको नाम खोज्नुहोस्” प्रयोग गर्नुहोस्।',
+          'सन्देश लेखेर पठाउनुहोस्।',
+        ],
+        keywordsEn: ['new', 'relative', 'family', 'someone', 'first', 'start'],
+        keywordsNe: ['नयाँ', 'आफन्त', 'परिवार', 'कसैलाई', 'सुरु'],
+        destination: HelpDestination.messages,
+        buttonEn: 'Open “Messages”',
+        buttonNe: '“सन्देश” खोल्नुहोस्',
+        requiresChatAccount: true,
       ),
     ],
   ),
@@ -471,6 +582,16 @@ const List<HelpGroup> helpGroups = [
           'त्यसमुनि कुन कुराको खबर चाहिन्छ छान्नुहोस्।',
           'सूचना ढिलो आए त्यहीँ “सूचना ढिलो आउँछ?” थिच्नुहोस्।',
         ],
+        stepsEnWithoutPush: [
+          'Open “Settings” and tap “Notifications”.',
+          'Under “What to notify me about”, turn each kind on or off.',
+          'There is no switch here for the whole phone. To silence the app, use your phone’s own settings.',
+        ],
+        stepsNeWithoutPush: [
+          '“सेटिङ” खोलेर “सूचनाहरू” थिच्नुहोस्।',
+          '“केको सूचना पाउने?” भित्र हरेक कुरा खोल्नुहोस् वा बन्द गर्नुहोस्।',
+          'पूरै फोनका लागि यहाँ बटन छैन। एप चुप राख्न फोनकै सेटिङ प्रयोग गर्नुहोस्।',
+        ],
         keywordsEn: ['alerts', 'notifications', 'late', 'sound', 'battery'],
         keywordsNe: ['सूचना', 'खबर', 'ढिलो', 'घण्टी', 'बन्द'],
         destination: HelpDestination.notifications,
@@ -536,6 +657,9 @@ class _HelpScreenState extends State<HelpScreen> {
 
   bool get _signedIn => widget.api.authToken != null;
 
+  /// The Notifications page shows its phone switch only when this is so.
+  bool get _push => widget.onEnablePush != null;
+
   Widget? _pageFor(HelpDestination destination) => switch (destination) {
         HelpDestination.askToBeAdded => AskToBeAddedScreen(api: widget.api),
         HelpDestination.waiting => WaitingScreen(api: widget.api),
@@ -561,6 +685,9 @@ class _HelpScreenState extends State<HelpScreen> {
             onDisablePush: widget.onDisablePush,
             onSignOut: widget.onSignOut,
           ),
+        HelpDestination.messages => widget.api.chatAccountId == null
+            ? null
+            : ChatScreen(apiService: widget.api),
         HelpDestination.notifications => NotificationSettingsScreen(
             apiService: widget.api,
             onEnablePush: widget.onEnablePush,
@@ -603,8 +730,8 @@ class _HelpScreenState extends State<HelpScreen> {
       final groupTitle = group.title(nepali);
       final items = group.items
           .where((item) => _signedIn || item.signedOut)
-          .where((item) =>
-              item.matches(query, nepali: nepali, groupTitle: groupTitle))
+          .where((item) => item.matches(query,
+              nepali: nepali, groupTitle: groupTitle, push: _push))
           .toList(growable: false);
       if (items.isNotEmpty) {
         visibleGroups.add((group, items));
@@ -747,7 +874,7 @@ class _HelpScreenState extends State<HelpScreen> {
     final colors = context.colors;
     final theme = Theme.of(context);
     final isOpen = _openIds.contains(item.id);
-    final steps = item.steps(nepali);
+    final steps = item.steps(nepali, push: _push);
     final buttonLabel = item.buttonLabel(nepali);
     final showButton = _showsButton(item) && buttonLabel != null;
     final duration = MediaQuery.disableAnimationsOf(context)
