@@ -22,6 +22,7 @@ String changeTypeLabel(BuildContext context, Object? type) {
       copy(ne: 'जीवनसाथी थप', en: 'Add a spouse'),
     'REMOVE_SPOUSE_LINK' =>
       copy(ne: 'जीवनसाथी सम्बन्ध हटाउने', en: 'Remove a spouse link'),
+    'ADD_ME' => copy(ne: 'थपिदिन अनुरोध', en: 'Ask to be added'),
     'MERGE_PERSON' =>
       copy(ne: 'दोहोरिएका विवरण जोड्ने', en: 'Join duplicate records'),
     'BRANCH_TRANSFER' => copy(ne: 'शाखा परिवर्तन', en: 'Change of branch'),

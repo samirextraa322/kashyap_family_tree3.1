@@ -94,7 +94,33 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
     if (widget.query.trim().isNotEmpty) {
       _query.text = widget.query.trim();
       WidgetsBinding.instance.addPostFrameCallback((_) => _search());
+    } else {
+      _restoreDraft();
     }
+  }
+
+  static const _draftKey = '/draft/link-request';
+
+  /// What was typed and chosen stays when the app is closed before sending.
+  Future<void> _restoreDraft() async {
+    final saved = await widget.api.lastSeen.get(_draftKey);
+    final draft = saved?.value;
+    if (!_current || draft is! Map || _query.text.isNotEmpty) return;
+    setState(() {
+      _query.text = '${draft['query'] ?? ''}';
+      if (draft['relation'] is String &&
+          (widget.ownPersonId == null) != (draft['relation'] == 'CHILD_OF_ME')) {
+        _relation = draft['relation'] as String;
+      }
+      if (draft['role'] == 'ADOPTIVE') _role = 'ADOPTIVE';
+    });
+    if (_query.text.trim().isNotEmpty) await _search();
+  }
+
+  void _storeDraft() {
+    if (!_current) return;
+    widget.api.lastSeen.put(_draftKey,
+        {'query': _query.text, 'relation': _relation, 'role': _role});
   }
 
   @override
@@ -134,6 +160,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
 
   /// Searches by itself once typing pauses, from two letters on.
   void _typed(String value) {
+    _storeDraft();
     _debounce?.cancel();
     // An answer for the earlier text is no longer wanted.
     _searchSerial++;
@@ -246,6 +273,7 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
           status = 'unconfirmed';
         }
       }
+      await widget.api.lastSeen.remove(_draftKey);
       if (mounted && _current) Navigator.pop(context, status);
     } catch (error) {
       if (mounted && _current) {
@@ -279,7 +307,12 @@ class _LinkRequestCreateScreenState extends State<LinkRequestCreateScreen> {
             // A chip keeps one line; long words shrink a little instead of being cut.
             label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
             selected: picked,
-            onSelected: _busy ? null : (_) => setState(pick));
+            onSelected: _busy
+                ? null
+                : (_) {
+                    setState(pick);
+                    _storeDraft();
+                  });
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(ne: 'नातेदार थप्नुहोस्', en: 'Add a relative'))),

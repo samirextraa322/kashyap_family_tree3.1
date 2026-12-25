@@ -72,7 +72,9 @@ export enum ChangeRequestType {
   BRANCH_TRANSFER = 'BRANCH_TRANSFER',
   ADD_CHILD = 'ADD_CHILD',
   ADD_PARENT = 'ADD_PARENT',
-  ADD_SPOUSE = 'ADD_SPOUSE'
+  ADD_SPOUSE = 'ADD_SPOUSE',
+  /** A newcomer who could not find themself asks to be added (made only by /newcomers/ask). */
+  ADD_ME = 'ADD_ME'
 }
 
 export enum ChangeRequestStatus {

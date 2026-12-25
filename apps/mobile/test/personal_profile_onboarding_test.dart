@@ -391,7 +391,7 @@ void main() {
     await tester.tap(find.text('Retry search'));
     await tester.pumpAndSettle();
     expect(find.textContaining('No matching records'), findsOneWidget);
-    expect(find.textContaining('This helps avoid duplicates.'), findsOneWidget);
+    expect(find.byKey(const Key('family-search-ask')), findsOneWidget);
     expect(searches, 3);
     await tester.pumpWidget(const SizedBox.shrink());
   });
