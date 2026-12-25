@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/last_seen.dart' show lastSeenCopy;
 import '../services/chat_connection.dart';
 import '../services/chat_outbox.dart';
 import '../services/elder_answers.dart';

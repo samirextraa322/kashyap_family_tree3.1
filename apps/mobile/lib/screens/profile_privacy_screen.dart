@@ -359,7 +359,7 @@ class _ProfilePrivacyScreenState extends State<ProfilePrivacyScreen> {
       );
       saved = true;
     } catch (error) {
-      errorText = friendlyError(error, nepali: context.usesNepali);
+      if (mounted) errorText = friendlyError(error, nepali: context.usesNepali);
     }
     if (!_current) return false;
     setState(() {
