@@ -421,7 +421,18 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                   });
                 }
               }
-              return Scaffold(
+              return _askBeforeLosing(
+                  dialogContext,
+                  busy: busy,
+                  // Once sent, the request is kept for trying again.
+                  typed: () =>
+                      !submitted &&
+                      (title.text.trim() != widget._title.trim() ||
+                          description.text.trim().isNotEmpty ||
+                          location.text.trim().isNotEmpty ||
+                          selected != null ||
+                          audience != null),
+                  child: Scaffold(
                   key: const ValueKey('calendar-create-form'),
                   appBar: AppBar(
                     automaticallyImplyLeading: false,
@@ -439,7 +450,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                                           checkCalendarSession() &&
                                           !busy &&
                                           _activeDialog?.isCurrent == true) {
-                                        Navigator.pop(dialogContext);
+                                        Navigator.maybePop(dialogContext);
                                       }
                                     },
                               icon: const Icon(Icons.close),
@@ -1009,7 +1020,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                       ],
                     ),
                   ),
-                );
+                ));
             }),
       );
       _activeDialog = route;
@@ -1059,11 +1070,17 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       });
     }
     _clearDialogDraft = () {title.clear(); description.clear(); location.clear(); start.clear();};
+    final was = [title.text, description.text, location.text, start.text];
     try {
       final route = DialogRoute<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, update) {
         final copy = context.launchText;
         final labels = calendarLabels(nepali: context.usesNepali);
-        return AlertDialog(
+        return _askBeforeLosing(
+          dialogContext,
+          busy: busy,
+          typed: () => !needsReload && (title.text != was[0] || description.text != was[1] ||
+              location.text != was[2] || start.text != was[3]),
+          child: AlertDialog(
         scrollable: true,
         title: Text(cancel
             ? copy(ne: 'यो कार्यक्रम रद्द गर्ने?', en: 'Cancel this event?')
@@ -1214,7 +1231,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           }, child: Text(error != null && !needsReload
               ? copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')
               : cancel ? copy(ne: 'कार्यक्रम रद्द गर्नुहोस्', en: 'Cancel the event') : labels['save']!)),
-          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.pop(dialogContext);},
+          TextButton(onPressed: busy ? null : () {if(dialogContext.mounted && checkCalendarSession() && !busy && _activeDialog?.isCurrent == true) Navigator.maybePop(dialogContext);},
               child: Text(cancel ? copy(ne: 'रद्द नगर्ने', en: 'Keep it') : labels['close']!)),
           if(needsReload) TextButton(onPressed: busy ? null : () async {
             if(!dialogContext.mounted || !checkCalendarSession() || busy || _activeDialog?.isCurrent != true) return;
@@ -1222,7 +1239,7 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
             await _loadEvents();
           }, child: Text(labels['closeReload']!)),
         ]))],
-      );
+      ));
       }));
       _activeDialog=route;
       await Navigator.of(context).push(route);
@@ -1232,6 +1249,48 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
       title.dispose(); description.dispose(); location.dispose(); start.dispose();
     }
   }
+
+  /// Back and Close ask first when something typed would be lost.
+  Widget _askBeforeLosing(BuildContext dialogContext,
+          {required bool busy,
+          required bool Function() typed,
+          required Widget child}) =>
+      PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) async {
+            if (didPop || busy) return;
+            if (typed()) {
+              final copy = dialogContext.launchText;
+              final leave = await showDialog<bool>(
+                  context: dialogContext,
+                  builder: (ask) => AlertDialog(
+                        scrollable: true,
+                        title: Text(copy(
+                            ne: 'नसुरक्षित गरी बन्द गर्ने?',
+                            en: 'Close without saving?')),
+                        content: Text(copy(
+                            ne: 'तपाईंले लेखेको हराउनेछ।',
+                            en: 'What you typed will be lost.')),
+                        actions: [
+                          TextButton(
+                              key: const ValueKey('calendar-leave'),
+                              onPressed: () => Navigator.pop(ask, true),
+                              child: Text(
+                                  copy(ne: 'बन्द गर्नुहोस्', en: 'Close'))),
+                          FilledButton(
+                              key: const ValueKey('calendar-stay'),
+                              onPressed: () => Navigator.pop(ask, false),
+                              child: Text(
+                                  copy(ne: 'लेखिरहनुहोस्', en: 'Keep writing'))),
+                        ],
+                      ));
+              if (leave != true) return;
+            }
+            if (dialogContext.mounted && checkCalendarSession()) {
+              Navigator.pop(dialogContext);
+            }
+          },
+          child: child);
 
   /// How many a cancellation reaches.
   int _toldOf(Map event) {

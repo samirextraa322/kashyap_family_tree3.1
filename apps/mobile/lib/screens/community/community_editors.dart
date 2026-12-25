@@ -10,6 +10,7 @@ import '../../localization/launch_copy.dart';
 import '../../services/genealogy_api_service.dart';
 import '../../services/post_audience.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/draft_keeper.dart';
 import 'community_audience.dart';
 import 'community_filters.dart';
 import 'community_format.dart';
@@ -74,6 +75,90 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
   String? _photoError;
   bool _more = false;
 
+  /// A new post being written is kept until it is sent or thrown away.
+  DraftKeeper? _draft;
+
+  /// The words in the box were written earlier.
+  bool _broughtBack = false;
+
+  Map<String, dynamic>? _words() =>
+      _content.text.trim().isEmpty && _title.text.trim().isEmpty
+          ? null
+          : {
+              'title': _title.text,
+              'content': _content.text,
+              'category': _category,
+            };
+
+  Future<void> _restore() async {
+    final kept = await _draft!.read();
+    if (!mounted || kept == null || _words() != null) return;
+    final category = kept['category'];
+    setState(() {
+      _title.text = '${kept['title'] ?? ''}';
+      _content.text = '${kept['content'] ?? ''}';
+      // A kind chosen for this page wins; announcements have their own door.
+      if (widget.category == null &&
+          category is String &&
+          category != 'ANNOUNCEMENT') {
+        _category = category;
+      }
+      _broughtBack = true;
+    });
+  }
+
+  void _discard() {
+    setState(() {
+      _title.clear();
+      _content.clear();
+      _photo = null;
+      _category = widget.category ?? 'DISCUSSION';
+      _broughtBack = false;
+    });
+    _draft!.drop();
+  }
+
+  /// What leaving now would lose: a chosen photo, or changes to a post.
+  bool get _wouldLose {
+    final post = widget.post;
+    if (post == null) return _photo != null;
+    return _content.text != post['content'] ||
+        _title.text !=
+            (communityShowsTitle(post) ? post['title'] as String : '') ||
+        _category != post['category'];
+  }
+
+  Future<void> _askToLeave() async {
+    final copy = context.launchText;
+    final editing = widget.post != null;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(editing
+            ? copy(ne: 'नसुरक्षित गरी फर्कने?', en: 'Leave without saving?')
+            : copy(ne: 'तस्बिर छोडेर फर्कने?', en: 'Leave the photo?')),
+        content: Text(editing
+            ? copy(ne: 'तपाईंका परिवर्तन हराउनेछन्।', en: 'Your changes will be lost.')
+            : copy(
+                ne: 'लेखेका शब्द राखिन्छन्। तस्बिर फेरि छान्नुपर्छ।',
+                en: 'Your words are kept. You will need to choose the photo again.')),
+        actions: [
+          TextButton(
+            key: const ValueKey('new-post-leave'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy(ne: 'फर्कनुहोस्', en: 'Leave')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy(ne: 'यहीँ बस्नुहोस्', en: 'Stay')),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.pop(context);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -85,6 +170,10 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     } else {
       _category = widget.category ?? _category;
       PostAudienceChoice.of(widget.api).load().ignore();
+      _draft = DraftKeeper(widget.api, 'post', _words);
+      _restore();
+      _title.addListener(_draft!.changed);
+      _content.addListener(_draft!.changed);
       if (widget.pickPhoto) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _pickPhoto();
@@ -101,6 +190,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
 
   @override
   void dispose() {
+    _draft?.dispose();
     _title.dispose();
     _content.dispose();
     _reason.dispose();
@@ -129,6 +219,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     final content = _content.text.trim();
     final title = _title.text.trim();
     final audience = PostAudienceChoice.of(widget.api);
+    _draft?.drop();
     Navigator.pop(context, <String, dynamic>{
       'title': title.isEmpty ? communityTitleFrom(content) : title,
       'content': content,
@@ -204,7 +295,14 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
     final copy = context.launchText;
     final needsPreReviewNote = isReviewedCommunityCategory(_category);
     final editing = widget.post != null;
-    return Scaffold(
+    // Words are kept by themselves; only what cannot be kept is asked about.
+    return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _wouldLose ? _askToLeave() : Navigator.pop(context);
+        },
+        child: Scaffold(
       appBar: AppBar(
         title: Text(
           editing
@@ -272,6 +370,8 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             TextFormField(
               key: const ValueKey('new-post-content'),
               controller: _content,
+              // Ready to type, unless the photos are being opened.
+              autofocus: !editing && !widget.pickPhoto,
               maxLength: 10000,
               buildCounter: (
                 _, {
@@ -289,6 +389,21 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
                   ? copy(ne: 'केही शब्द लेख्नुहोस्', en: 'Write a few words')
                   : null,
             ),
+            if (_broughtBack)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(copy(
+                      ne: 'पहिले लेखेका शब्द फेरि ल्याइयो।',
+                      en: 'Your unsent words are back.')),
+                  TextButton(
+                    key: const ValueKey('new-post-discard'),
+                    onPressed: _discard,
+                    child: Text(copy(ne: 'मेटाउनुहोस्', en: 'Discard')),
+                  ),
+                ],
+              ),
             const SizedBox(height: 12),
             if (!editing) _photoArea(context),
             if (_reviewed) ...[
@@ -429,7 +544,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

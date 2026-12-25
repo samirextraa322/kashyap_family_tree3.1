@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../widgets/draft_keeper.dart';
 import '../../services/friendly_error.dart';
 import '../../localization/launch_copy.dart';
 import '../../localization/member_name.dart';
@@ -63,14 +64,29 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
   bool _loading = false;
   bool _busy = false;
 
+  /// A comment being written is kept until it is sent or rubbed out.
+  late final DraftKeeper _draft = DraftKeeper(
+      widget.api,
+      'comment:${widget.post['id']}',
+      () => _text.text.trim().isEmpty ? null : {'content': _text.text});
+
+  Future<void> _restore() async {
+    final kept = await _draft.read();
+    if (!mounted || kept == null || _text.text.isNotEmpty) return;
+    setState(() => _text.text = '${kept['content'] ?? ''}');
+  }
+
   @override
   void initState() {
     super.initState();
+    _restore();
+    _text.addListener(_draft.changed);
     _load();
   }
 
   @override
   void dispose() {
+    _draft.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -136,6 +152,8 @@ class _CommunityCommentsScreenState extends State<CommunityCommentsScreen> {
           if (parentId != null) 'parentCommentId': parentId,
         },
       );
+      // Sent, even if the page has been left meanwhile.
+      _draft.drop();
       if (!mounted) return;
       _text.clear();
       _pendingCommentId = null;
