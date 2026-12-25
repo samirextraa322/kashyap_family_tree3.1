@@ -25,6 +25,7 @@ class EventShareCard extends StatelessWidget {
     this.link,
   });
 
+  static const double ribbonHeight = 10;
   static const double cardWidth = 360;
   static const double cardHeight = 450;
   static const double exportPixelRatio = 3;
@@ -67,7 +68,7 @@ class EventShareCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const DhakaRibbon(height: 10),
+                const DhakaRibbon(height: ribbonHeight),
                 const SizedBox(height: 14),
                 Center(child: _buildPhotoArch()),
                 const SizedBox(height: 10),

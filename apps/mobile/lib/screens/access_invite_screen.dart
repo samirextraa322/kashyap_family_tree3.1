@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/review_features.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/look_parts.dart';
@@ -184,6 +185,26 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     widget.api.sessionChanges.addListener(_changed);
     _loadEmailInvites();
     _loadCodes();
+    _shareAtOnce();
+  }
+
+  /// With nothing on this page but the Share button, the phone's own share
+  /// opens by itself. Never when sharing would make a family code: a code
+  /// opens the family's names, so it is made only when the member asks.
+  Future<void> _shareAtOnce() async {
+    try {
+      final server = await widget.api.capabilities();
+      // An unanswered question is not a "no".
+      if (identical(server, Capabilities.none) ||
+          server.familyCodes ||
+          server.accessInvitesEnforced) {
+        return;
+      }
+      if ((await widget.api.getMyProfile())['personId'] is! String) return;
+    } catch (_) {
+      return;
+    }
+    if (_current && !_sharing) await _shareInvitation(asked: false);
   }
 
   Future<void> _loadEmailInvites() async {
@@ -313,7 +334,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     return '';
   }
 
-  Future<void> _shareInvitation() async {
+  Future<void> _shareInvitation({bool asked = true}) async {
     if (!_current || _sharing) return;
     final usesNepali = context.usesNepali;
     final chooserTitle = context.launchText(
@@ -371,14 +392,14 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
         {'text': text, 'chooserTitle': chooserTitle},
       );
     } on PlatformException catch (error) {
-      if (_current) {
+      if (_current && asked) {
         setState(
           () => _shareError =
               error.code == 'NO_APP' ? noAppMessage : failedMessage,
         );
       }
     } catch (_) {
-      if (_current) {
+      if (_current && asked) {
         setState(() => _shareError = failedMessage);
       }
     } finally {
@@ -424,7 +445,7 @@ class _AccessInviteScreenState extends State<AccessInviteScreen> {
     final code = _made?.code;
     final share = FilledButton.icon(
       key: const Key('access-invite-share'),
-      onPressed: _sharing ? null : _shareInvitation,
+      onPressed: _sharing ? null : () => _shareInvitation(),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
       icon: const Icon(Icons.share_outlined),
       label: Text(
