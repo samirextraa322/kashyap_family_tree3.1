@@ -32,6 +32,12 @@ import 'tree_picture_sheet.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/page_header.dart';
 
+/// Lets the frame around the tree tab send the phone's Back to the tree.
+class TreeBack {
+  /// Goes to the tree shown before; null when there is none.
+  VoidCallback? goBack;
+}
+
 class ReadOnlyTreeScreen extends StatefulWidget {
   final String rootPersonId;
   final GenealogyApiService apiService;
@@ -47,12 +53,16 @@ class ReadOnlyTreeScreen extends StatefulWidget {
 
   const ReadOnlyTreeScreen({
     this.asTab = false,
+    this.back,
     super.key,
     required this.rootPersonId,
     required this.apiService,
     this.myPersonId,
     this.actions = const [],
   });
+
+  /// Given where the frame holds Back for the tab.
+  final TreeBack? back;
 
   @override
   State<ReadOnlyTreeScreen> createState() => _ReadOnlyTreeScreenState();
@@ -84,6 +94,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   )..addListener(_step);
   _Move? _opening;
   bool _openPending = false;
+
+  /// The member has moved or resized the tree. Until then it is placed afresh
+  /// when more of it arrives.
+  bool _moved = false;
+  VoidCallback? _backGiven;
 
   /// Generations drawn around the person in focus. Fewer than were asked for
   /// when they do not fit at a readable size; a choice of the member's own is
@@ -179,6 +194,8 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         _history.add(previous);
         if (_history.length > 100) _history.removeAt(0);
       }
+      // One's own tree is where Back ends.
+      if (target == widget.myPersonId) _history.clear();
       _errorKey = null;
       // The same tree again stays on screen; other people or generations are drawn anew.
       if (target != previous || _treeRoot == null || _drawn != _depth) {
@@ -206,6 +223,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       _isLoading = false;
       _transform.value = Matrix4.identity();
       _openPending = true;
+      _moved = false;
       _drawn = _depth;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
@@ -223,7 +241,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       if (_treeRoot == null) {
         _show(root);
       } else {
+        final before = _middle();
         setState(() => _treeRoot = root);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
         unawaited(_readBothParents());
       }
       setState(() => _staleAt = null);
@@ -245,8 +265,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
 
   int _waitingRequest = 0;
 
-  /// Best effort. The person in the middle stays where they are on the screen,
-  /// unless the member has just added somebody and wants to see them.
+  /// Best effort. A tree the member has not moved is placed afresh; a moved one
+  /// keeps the person in the middle where they are, unless the member has just
+  /// added somebody and wants to see them.
   Future<void> _loadWaiting({bool refit = false}) async {
     if (widget.apiService.authToken == null) return;
     final request = ++_waitingRequest;
@@ -270,9 +291,19 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
       if (refit || _openPending) {
         _fit();
       } else {
-        _keepPlace(before);
+        _settle(before);
       }
     });
+  }
+
+  /// After the drawing changed by itself.
+  void _settle(Offset? before) {
+    if (!mounted) return;
+    if (_moved) {
+      _keepPlace(before);
+    } else {
+      _fit();
+    }
   }
 
   /// After people were added to the drawing, the person in the middle is where
@@ -336,7 +367,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     if (found.isEmpty) return;
     final before = _middle();
     setState(() => _childrenOf.addAll(found));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _keepPlace(before));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _settle(before));
   }
 
   Future<void> _openWaiting(WaitingAddition item) async {
@@ -374,6 +405,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   @override
   void dispose() {
     _request++;
+    if (widget.back?.goBack == _backGiven) widget.back?.goBack = null;
     _sessionWatch?.cancel();
     _motion.dispose();
     _transform.dispose();
@@ -592,14 +624,22 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ? null
         : IconButton(
             tooltip: copy(ne: 'अघिल्लो व्यक्तिमा फर्कनुहोस्', en: 'Go back'),
-            onPressed: _isLoading || _expired
-                ? null
-                : () => _loadTree(focus: _history.last, back: true),
+            onPressed: _isLoading || _expired ? null : _goBack,
             icon: const Icon(Icons.undo),
           );
+    final canGoBack = _history.isNotEmpty && !_expired;
+    _backGiven = canGoBack ? _goBack : null;
+    widget.back?.goBack = _backGiven;
+    // The phone's Back walks the trees looked at before it leaves the page.
+    Widget holdBack(Widget page) => PopScope(
+        canPop: !canGoBack,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && canGoBack && widget.back == null) _goBack();
+        },
+        child: page);
     final title = copy(ne: 'वंशवृक्ष', en: 'Family Tree');
     if (widget.asTab) {
-      return Scaffold(
+      return holdBack(Scaffold(
         body: Column(children: [
           PageHeader(
               leading: back,
@@ -611,9 +651,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                   removeTop: true,
                   child: _body(context, errorMessage))),
         ]),
-      );
+      ));
     }
-    return Scaffold(
+    return holdBack(Scaffold(
       appBar: AppBar(
         title: Text(title),
         actions: [
@@ -623,7 +663,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         ],
       ),
       body: _body(context, errorMessage),
-    );
+    ));
+  }
+
+  void _goBack() {
+    if (_history.isNotEmpty) _loadTree(focus: _history.last, back: true);
   }
 
   Widget _body(BuildContext context, String? errorMessage) {
@@ -746,11 +790,14 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 heroTag: null,
                 backgroundColor: context.colors.sheet,
                 foregroundColor: context.colors.text,
-                tooltip: widget.myPersonId == null
+                tooltip: widget.myPersonId == null || _away
                     ? copy(ne: 'बीचमा ल्याउनुहोस्', en: 'Back to the middle')
                     : copy(ne: 'मलाई देखाउनुहोस्', en: 'Find me'),
-                onPressed: () =>
-                    _away ? _loadTree(focus: widget.myPersonId) : _fit(),
+                // The person shown; "Back to me" above leads home.
+                onPressed: () {
+                  _moved = false;
+                  _fit();
+                },
                 child: const AppIcon(AppGlyph.target),
               ),
           ],
@@ -970,7 +1017,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
               boundaryMargin: const EdgeInsets.all(240),
               minScale: _lowestScale,
               maxScale: _highestScale,
-              onInteractionStart: (_) => _motion.stop(),
+              onInteractionStart: (_) {
+                _moved = true;
+                _motion.stop();
+              },
               // Out of sight until it has its size and place.
               child: Opacity(
                 opacity: _openPending ? 0 : 1,
@@ -1069,17 +1119,27 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
         .clamp(_readableScale, 1.0)
         .toDouble();
-    double place(double view, double full, double from, double to) =>
-        full * scale <= view
-            ? (view - full * scale) / 2
-            : (view / 2 - (from + to) / 2 * scale)
-                .clamp(view - full * scale, 0)
-                .toDouble();
+    // The person in focus as near the middle as can be while [shown] stays on
+    // the screen, and everybody does when all of them fit.
+    double place(
+        double view, double full, double from, double to, double focus) {
+      final want = view / 2 - focus * scale;
+      final spare = view - full * scale;
+      if (spare >= 0) return want.clamp(0, spare).toDouble();
+      final low = view - to * scale, high = -from * scale;
+      return (low <= high
+              ? want.clamp(low, high)
+              : view / 2 - (from + to) / 2 * scale)
+          .clamp(spare, 0)
+          .toDouble();
+    }
+
     final target = _matrix(
       Offset(
-        place(viewport.size.width, graph.size.width, shown.left, shown.right),
-        place(
-            viewport.size.height, graph.size.height, shown.top, shown.bottom),
+        place(viewport.size.width, graph.size.width, shown.left, shown.right,
+            me.center.dx),
+        place(viewport.size.height, graph.size.height, shown.top, shown.bottom,
+            me.center.dy),
       ),
       scale,
     );
@@ -1126,6 +1186,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// Closer to the place that was tapped, or back to where it opened.
   void _toggleZoom() {
     if (_transform.value.getMaxScaleOnAxis() > _fittedScale * 1.25) {
+      _moved = false;
       _fit();
     } else {
       _zoomBy(1.7, at: _tapped);
@@ -1136,6 +1197,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.hasSize) return;
+    _moved = true;
     _motion.stop();
     final from = _transform.value.clone();
     final now = from.getMaxScaleOnAxis();

@@ -462,11 +462,14 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Back returns to Home, and leaves the app only from there.
+    // Back returns to Home, and leaves the app only from there. On the tree it
+    // first walks back through the people looked at.
     return PopScope(
       canPop: _tab == AppTab.home || !_shows(AppTab.home),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _selectTab(AppTab.home);
+        if (didPop) return;
+        final back = _tab == AppTab.tree ? _treeBack.goBack : null;
+        back == null ? _selectTab(AppTab.home) : back();
       },
       child: Scaffold(
       // The page runs behind the floating bar. Its height reaches every page
@@ -517,7 +520,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       apiService: widget.apiService,
       myPersonId: _currentMyPersonId,
       asTab: true,
+      back: _treeBack,
       actions: [_messagesButton()]);
+
+  final _treeBack = TreeBack();
 
   /// Someone found through a relative's family code: their page is closed until
   /// the trees are joined, but a link can be asked for.
