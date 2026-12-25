@@ -44,6 +44,7 @@ GenealogyApiService fakeApi(
     List<Map<String, dynamic>> incoming = const [],
     List<Map<String, dynamic>> outgoing = const [],
     Object? list,
+    Map<String, dynamic>? me,
     Future<http.Response> Function(http.Request)? onPost}) {
   final api = GenealogyApiService(client: MockClient((request) async {
     if (request.method != 'GET') return onPost!(request);
@@ -52,6 +53,7 @@ GenealogyApiService fakeApi(
           {'personId': personId, 'person': null, 'isPhoneVerified': false}),
       '/genealogy/link-requests' =>
         jsonResponse(list ?? {'incoming': incoming, 'outgoing': outgoing}),
+      '/genealogy/people/me' when me != null => jsonResponse(me),
       '/genealogy/people/parent-1' =>
         jsonResponse(person('parent-1', 'Hari Test')),
       '/genealogy/people/child-1' =>
@@ -232,6 +234,41 @@ void main() {
       (tester) async {
     await show(tester, fakeApi(incoming: [linkRequest('r1', side: 'parent')]));
     expect(find.text('Sita Test is your child (biological)'), findsOneWidget);
+  });
+
+  testWidgets('F6: a relative already confirmed does not stand as waiting too',
+      (tester) async {
+    final api = fakeApi(outgoing: [
+      linkRequest('r1', side: 'parent', status: 'needs_review'),
+      linkRequest('r2', side: 'parent', childPersonId: 'child-2', status: 'needs_review'),
+    ], me: {
+      ...person('me', 'Maya Test'),
+      'parents': [
+        {'id': 'rel-1', 'personId': 'child-1', 'parentType': 'BIOLOGICAL'}
+      ],
+    });
+    await show(tester, api);
+    expect(find.text('Sent by you'), findsOneWidget);
+    expect(find.text('Waiting for a family admin'), findsOneWidget);
+    expect(find.textContaining('is already connected with you'), findsOneWidget);
+    // The leftover can still be taken back.
+    expect(find.byKey(const Key('link-withdraw-r1')), findsOneWidget);
+    expect(find.textContaining('verifier'), findsNothing);
+  });
+
+  testWidgets('F6: the same for a present husband or wife', (tester) async {
+    await show(
+        tester,
+        fakeApi(outgoing: [
+          linkRequest('r1', side: 'parent', status: 'needs_review')
+        ], me: {
+          ...person('me', 'Maya Test'),
+          'spouses': [
+            {'id': 'm-1', 'spousePersonId': 'child-1', 'status': 'CURRENT'}
+          ],
+        }));
+    expect(find.textContaining('is already connected with you'), findsOneWidget);
+    expect(find.text('Sent by you'), findsNothing);
   });
 
   testWidgets('a request from an unnamed person cannot be confirmed',
