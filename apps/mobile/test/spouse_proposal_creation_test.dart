@@ -96,6 +96,7 @@ void main() {
       (tester) async {
     var writes = 0;
     final api = GenealogyApiService(client: MockClient((r) async {
+      if (r.method != 'POST') return jsonResponse([], 200);
       writes++;
       return jsonResponse({'id': 'request'}, 201);
     }))
@@ -175,6 +176,7 @@ void main() {
       (tester) async {
     var writes = 0;
     final api = GenealogyApiService(client: MockClient((r) async {
+      if (r.method != 'POST') return jsonResponse([], 200);
       writes++;
       return jsonResponse({'id': 'request'}, 201);
     }))
@@ -202,6 +204,7 @@ void main() {
     var writes = 0;
     final response = Completer<void>();
     final api = GenealogyApiService(client: MockClient((r) async {
+      if (r.method != 'POST') return jsonResponse([], 200);
       writes++;
       await response.future;
       return jsonResponse({'id': 'request'}, 201);

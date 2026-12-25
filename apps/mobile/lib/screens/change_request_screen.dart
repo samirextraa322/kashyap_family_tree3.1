@@ -913,7 +913,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         Semantics(
           liveRegion: true,
           child: Text(
-              copy(ne: '$nameलाई थपियो', en: '$name is added'),
+              copy(ne: '$name पठाइयो', en: '$name is sent'),
               textAlign: TextAlign.center,
               style: theme.headlineSmall),
         ),

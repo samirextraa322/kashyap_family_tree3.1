@@ -1383,7 +1383,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         );
         if (item != null && mounted) await _openWaiting(item);
       },
-      icon: const Icon(Icons.hourglass_empty, size: 20),
+      icon: const Icon(Icons.hourglass_empty_rounded, size: 20),
       label: Text(copy(ne: '$count जना पर्खँदै', en: '$count waiting')),
     );
   }
