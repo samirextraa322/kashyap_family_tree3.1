@@ -1245,7 +1245,7 @@ class _SignInScreenState extends State<SignInScreen>
                               style: OutlinedButton.styleFrom(
                                   minimumSize: const Size.fromHeight(56)),
                               onPressed: _busy ? null : _openQrScan,
-                              icon: const Icon(Icons.qr_code_scanner),
+                              icon: const Icon(Icons.qr_code_scanner_outlined),
                               label: Text(
                                   copy(
                                       ne: 'परिवारको कोड स्क्यान गर्नुहोस्',

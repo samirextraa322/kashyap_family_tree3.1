@@ -239,7 +239,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
     switch (_step) {
       case _Step.intro:
         return _message(
-            Icons.qr_code_scanner,
+            Icons.qr_code_scanner_outlined,
             copy(ne: 'आफन्तको छेउमा बस्नुहोस्', en: 'Sit beside your relative'),
             copy(
                 ne: 'उहाँलाई आफ्नो फोनमा तपाईंको नाम खोलेर “QR कोड देखाउनुहोस्” थिच्न भन्नुहोस्। क्यामेरा कोड पढ्न मात्र चल्छ; कुनै फोटो राखिँदैन।',
@@ -297,7 +297,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [scan]);
       case _Step.wrongCode:
         return _message(
-            Icons.qr_code_2,
+            Icons.qr_code_2_outlined,
             copy(ne: 'यो परिवारको कोड होइन', en: 'This is not a family code'),
             copy(
                 ne: 'आफन्तको फोनमा यो एपले देखाएको कोड स्क्यान गर्नुहोस्।',
@@ -321,7 +321,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             [ok]);
       case _Step.notAllowed:
         return _message(
-            Icons.block,
+            Icons.block_outlined,
             copy(
                 ne: 'यो खाता कोडबाट जोडिन मिल्दैन',
                 en: 'This account cannot join by a code'),
