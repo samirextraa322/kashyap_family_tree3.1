@@ -73,9 +73,31 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     };
   }
 
-  String _whenText(BuildContext context, Map<String, dynamic> row) {
+  String? _actorName(BuildContext context, Map<String, dynamic> row) {
+    if (row['actorKind'] == 'SYSTEM') return null;
     final nepali = context.usesNepali;
-    final raw = row['createdAt'] as String;
+    String? clean(Object? value) =>
+        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    final preferred =
+        clean(row[nepali ? 'actorNameNepali' : 'actorNameEnglish']);
+    if (preferred != null) return preferred;
+    return clean(row[nepali ? 'actorNameEnglish' : 'actorNameNepali']);
+  }
+
+  String? _whoText(BuildContext context, Map<String, dynamic> row) {
+    if (row['actorKind'] == 'SYSTEM') {
+      return context.launchText(ne: 'प्रणाली', en: 'System');
+    }
+    final name = _actorName(context, row);
+    if (name == null) return null;
+    return context.launchText(ne: '$name द्वारा', en: 'by $name');
+  }
+
+  String? _subtitleText(BuildContext context, Map<String, dynamic> row) {
+    final nepali = context.usesNepali;
+    final who = _whoText(context, row);
+    final raw = row['createdAt'];
+    if (raw is! String) return who;
     final parsed = DateTime.tryParse(raw);
     final day = parsed == null
         ? null
@@ -87,10 +109,24 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
     final parts = [
       if (bs != null) context.bsDate(bs),
       when,
-      if (row['actorKind'] == 'SYSTEM')
-        context.launchText(ne: 'प्रणाली', en: 'System'),
+      if (who != null) who,
     ];
     return parts.join(' · ');
+  }
+
+  Widget _historyTile(BuildContext context, Map<String, dynamic> row) {
+    final nepali = context.usesNepali;
+    final copy = context.launchText;
+    final subtitle = _subtitleText(context, row);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+      leading: AppIcon(AppGlyph.clock, color: context.colors.accent),
+      title: Text(
+          '${copy(ne: 'क्रम', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
+      subtitle: subtitle != null
+          ? Text(subtitle, style: Theme.of(context).textTheme.bodySmall)
+          : null,
+    );
   }
 
   @override
@@ -136,22 +172,7 @@ class _CalendarEventHistoryScreenState extends State<CalendarEventHistoryScreen>
                   ),
                 ),
               for (final row in rows ?? <Map<String, dynamic>>[])
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                  leading: AppIcon(AppGlyph.clock,
-                      color: context.colors.accent),
-                  title: Text(
-                      '${copy(ne: 'क्रम', en: 'Update')} ${localDigits('${row['version']}', nepali: nepali)} · ${_action(context, row['action'])}'),
-                  subtitle: row['createdAt'] is String
-                      ? Text(
-                          _whenText(context, row),
-                          style: Theme.of(context).textTheme.bodySmall)
-                      : (row['actorKind'] == 'SYSTEM'
-                          ? Text(
-                              copy(ne: 'प्रणाली', en: 'System'),
-                              style: Theme.of(context).textTheme.bodySmall)
-                          : null),
-                ),
+                _historyTile(context, row),
             ]),
     );
   }

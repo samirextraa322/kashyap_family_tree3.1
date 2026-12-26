@@ -13,7 +13,8 @@ import { DatabaseService } from '../../database/database.service';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { AnalyticsAudiencePreset, AnalyticsEventName, AnalyticsRecipientBucket, AnalyticsRsvpFirstOrChange, AnalyticsRsvpVia, CreateCalendarEventDto, ResolveCalendarCreationDto, CalendarCreationResolutionDto, CalendarEventDetailDto, CalendarEventRosterDto, CalendarEventRsvpDto, EventAudienceScope, ErrorCode, LivingStatus, PrivacyVisibility, Role, EventType } from '@kashyap/contracts';
 import { AnalyticsService, recipientBucket } from '../analytics';
-import { FamilyCirclesService, PersonPhotoService, PrivacyEngineService } from '../genealogy';
+import { FamilyCirclesService, PersonPhotoService, PrivacyEngineService, type ViewerContext } from '../genealogy';
+import { accountMinorSql } from '../../common/privacy/known-minor';
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
@@ -563,14 +564,102 @@ export class CalendarService {
     return this.db.transaction(async client=>{
       const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1',[uuid(id)])).rows[0];
       if(!e||!await this.canViewEvent(e,actor,client)||!await this.manageable(e,actor.id,client))throw new NotFoundException('Event history unavailable');
-      await this.actor(actor.id,client);
+      const account=await this.actor(actor.id,client);
       const rows=(await client.query(`SELECT r.version,r.action,r.actor_id AS "actorId",r.actor_kind AS "actorKind",r.reason,r.snapshot,r.created_at AS "createdAt",
         CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('previewId',p.id,'basis',p.basis,'previewContext',p.preview_context,'sendContext',p.send_context,'eventVersion',p.event_version) END AS "audienceEvidence"
         FROM calendar_event_revisions r LEFT JOIN calendar_audience_previews p ON p.id::text=r.snapshot->>'audience_preview_id'
         WHERE r.event_id=$1 ORDER BY r.version DESC,r.created_at DESC,r.id DESC LIMIT 100`,[id])).rows;
       for(const row of rows)if(row.audienceEvidence)await this.audiences.historyAccess(actor.id,row.audienceEvidence.basis,client,e.host_user_id===actor.id);
       if(rows.some(r=>r.audienceEvidence))await this.audiences.recordHistoryRead(actor.id,e,client);
-      return rows;
+      return this.withHistoryActorNames(rows,actor,account.person_id??null,(account.roles??[]) as Role[],client);
+    });
+  }
+  /** Adds display names for history actors who are still active, in the viewer's family, and visible under privacy rules. */
+  private async withHistoryActorNames<T extends { actorId: string | null; actorKind: string | null }>(
+    rows: T[],
+    actor: AuthenticatedUser,
+    viewerPersonId: string | null,
+    viewerRoles: Role[],
+    client: PoolClient,
+  ): Promise<Array<T & { actorNameNepali?: string; actorNameEnglish?: string }>> {
+    const actorIds = [...new Set(
+      rows
+        .filter(r => r.actorKind !== 'SYSTEM' && typeof r.actorId === 'string' && r.actorId.length > 0)
+        .map(r => r.actorId as string),
+    )];
+    if (!actorIds.length) return rows;
+    interface HistoryActorPersonRow {
+      account_id: string;
+      id: string;
+      branch_id: string | null;
+      profile_visibility: PrivacyVisibility;
+      is_minor_protected: boolean;
+      is_archived: boolean;
+      claimed_user_id: string | null;
+      living_status: LivingStatus;
+      birth_date_ad: string | Date | null;
+      birth_date_bs: string | null;
+      birth_year_bs: number | null;
+      account_minor: boolean;
+    }
+    const actorRows = (await client.query<HistoryActorPersonRow>(
+      `SELECT u.id AS account_id, p.id, p.branch_id, p.profile_visibility,
+              p.is_minor_protected, p.is_archived, p.claimed_user_id,
+              p.living_status, p.birth_date_ad, p.birth_date_bs, p.birth_year_bs,
+              (p.living_status IS DISTINCT FROM 'DECEASED' AND ${accountMinorSql('a')}) AS account_minor
+         FROM user_accounts u
+         JOIN persons p ON p.id = u.person_id
+         LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
+        WHERE u.id = ANY($1::uuid[])
+          AND u.deleted_at IS NULL
+          AND ${inFamilySql('$2::uuid', 'p.family_id')}`,
+      [actorIds, actor.id],
+    )).rows;
+    if (!actorRows.length) return rows;
+    const roleAssignments = (actor.roleAssignments ?? []).filter(r => viewerRoles.includes(r.role));
+    const branchIds = actor.roleAssignments
+      ? roleAssignments.map(r => r.branchId).filter((b): b is string => Boolean(b))
+      : (actor.branchIds ?? []);
+    const baseViewer: ViewerContext = {
+      userId: actor.id,
+      personId: viewerPersonId ?? undefined,
+      roles: viewerRoles,
+      roleAssignments,
+      branchId: branchIds[0] || undefined,
+      branchIds,
+      isVerifiedMember: viewerRoles.includes(Role.VERIFIED_MEMBER)
+        || viewerRoles.includes(Role.SUPER_ADMIN)
+        || viewerRoles.includes(Role.BRANCH_ADMIN),
+    };
+    const viewer = this.circles ? await this.circles.withCircles(baseViewer, client) : baseViewer;
+    const allowedPersonByAccount = new Map<string, string>();
+    for (const p of actorRows) {
+      const visible = this.privacy.isRecordVisible({
+        id: p.id,
+        branch_id: p.branch_id ?? undefined,
+        profile_visibility: p.profile_visibility,
+        is_minor_protected: Boolean(p.is_minor_protected || p.account_minor),
+        is_archived: p.is_archived,
+        claimed_user_id: p.claimed_user_id ?? undefined,
+        living_status: p.living_status,
+        birth_date_ad: p.birth_date_ad,
+        birth_date_bs: p.birth_date_bs,
+        birth_year_bs: p.birth_year_bs,
+      }, viewer);
+      if (visible) allowedPersonByAccount.set(p.account_id, p.id);
+    }
+    if (!allowedPersonByAccount.size) return rows;
+    const names = await namesByPerson(client, [...allowedPersonByAccount.values()]);
+    return rows.map(row => {
+      if (row.actorKind === 'SYSTEM' || !row.actorId) return row;
+      const personId = allowedPersonByAccount.get(row.actorId);
+      const both = personId ? names.get(personId) : undefined;
+      if (!both?.nameNepali && !both?.nameEnglish) return row;
+      return {
+        ...row,
+        ...(both.nameNepali ? { actorNameNepali: both.nameNepali } : {}),
+        ...(both.nameEnglish ? { actorNameEnglish: both.nameEnglish } : {}),
+      };
     });
   }
   async getEventRoster(id:string,actor:AuthenticatedUser):Promise<CalendarEventRosterDto>{

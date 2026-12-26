@@ -1,5 +1,7 @@
 import { laterThrough } from '../../database/repositories/later-joins';
 import { tellMainAdmins } from '../../database/repositories/safety-notices';
+import { inFamilySql } from '../../database/repositories/families';
+import { accountMinorSql } from '../../common/privacy/known-minor';
 import { highestRole } from '../auth';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { MediaStorageService } from '../../media/media-storage.service';
@@ -31,6 +33,8 @@ import {
   ClaimStatus,
   DisputeStatus,
   ErrorCode,
+  LivingStatus,
+  PrivacyVisibility,
   Role,
   AnalyticsEventName,
 } from '@kashyap/contracts';
@@ -45,11 +49,12 @@ import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import * as crypto from 'crypto';
 import { joinAccountToPerson, undoApprovedJoin } from './person-join';
-import { LinkService } from '../genealogy';
+import { FamilyCirclesService, LinkService, PrivacyEngineService, viewerOf } from '../genealogy';
 
 export interface OwnClaimSummary {
   id: string; targetPersonId: string; status: ClaimStatus;
   version: number; createdAt: string | Date; updatedAt: string | Date;
+  targetPersonNameNepali?: string; targetPersonNameEnglish?: string;
 }
 export interface OwnClaimPage { items: OwnClaimSummary[]; nextCursor: string | null; }
 
@@ -66,6 +71,8 @@ export class ClaimsService {
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly analytics?: AnalyticsService,
     private readonly links?: LinkService,
+    @Optional() private readonly privacy: PrivacyEngineService = new PrivacyEngineService(),
+    @Optional() private readonly circles?: FamilyCirclesService,
   ) {}
 
   private generatePresignedUrl(mediaAssetId: string, claimantUserId?: string): string {
@@ -1275,10 +1282,16 @@ export class ClaimsService {
       after ? [actor.id, after.createdAt, after.id] : [actor.id],
     );
     const records = page ? result.rows.slice(0, 100) : result.rows;
-    const items = records.map(row => ({
-      id: row.id, targetPersonId: row.target_person_id, status: row.status,
-      version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
-    }));
+    const names = await this.visibleTargetNames(actor, records.map(row => row.target_person_id as string));
+    const items: OwnClaimSummary[] = records.map(row => {
+      const name = names.get(row.target_person_id);
+      return {
+        id: row.id, targetPersonId: row.target_person_id, status: row.status,
+        version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
+        ...(name?.ne ? { targetPersonNameNepali: name.ne } : {}),
+        ...(name?.en ? { targetPersonNameEnglish: name.en } : {}),
+      };
+    });
     if (!page) return items;
     const last = records[records.length - 1];
     // SQL text retains PostgreSQL microseconds, unlike pg's JavaScript Date.
@@ -1286,6 +1299,69 @@ export class ClaimsService {
       owner: actor.id, createdAt: last.cursor_created_at, id: last.id,
     })).toString('base64url') : null;
     return { items, nextCursor };
+  }
+
+  /** Batch-loads Nepali/English target names this member may see under family walls and privacy rules. */
+  private async visibleTargetNames(
+    actor: AuthenticatedUser,
+    targetPersonIds: readonly string[],
+  ): Promise<Map<string, { ne?: string; en?: string }>> {
+    const out = new Map<string, { ne?: string; en?: string }>();
+    const ids = [...new Set(targetPersonIds.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+    if (!ids.length || !this.circles) return out;
+    interface TargetPersonRow {
+      id: string;
+      branch_id: string | null;
+      profile_visibility: PrivacyVisibility;
+      is_minor_protected: boolean;
+      is_archived: boolean;
+      claimed_user_id: string | null;
+      living_status: LivingStatus;
+      birth_date_ad: string | Date | null;
+      birth_date_bs: string | null;
+      birth_year_bs: number | null;
+      account_minor: boolean;
+    }
+    const personRows = (await this.db.query<TargetPersonRow>(
+      `SELECT p.id, p.branch_id, p.profile_visibility, p.is_minor_protected, p.is_archived,
+              p.claimed_user_id, p.living_status, p.birth_date_ad, p.birth_date_bs, p.birth_year_bs,
+              (p.living_status IS DISTINCT FROM 'DECEASED' AND ${accountMinorSql('a')}) AS account_minor
+         FROM persons p
+         LEFT JOIN user_accounts a ON a.id = p.claimed_user_id
+        WHERE p.id = ANY($1::uuid[])
+          AND ${inFamilySql('$2::uuid', 'p.family_id')}`,
+      [ids, actor.id],
+    )).rows;
+    if (!personRows.length) return out;
+    const viewer = await this.circles.withCircles(viewerOf(actor));
+    const allowedIds = personRows
+      .filter(p => this.privacy.isRecordVisible({
+        id: p.id,
+        branch_id: p.branch_id ?? undefined,
+        profile_visibility: p.profile_visibility,
+        is_minor_protected: Boolean(p.is_minor_protected || p.account_minor),
+        is_archived: p.is_archived,
+        claimed_user_id: p.claimed_user_id ?? undefined,
+        living_status: p.living_status,
+        birth_date_ad: p.birth_date_ad,
+        birth_date_bs: p.birth_date_bs,
+        birth_year_bs: p.birth_year_bs,
+      }, viewer))
+      .map(p => p.id);
+    if (!allowedIds.length) return out;
+    const nameRows = (await this.db.query<{ person_id: string; language: string; full_name: string }>(
+      `SELECT person_id, language, full_name FROM person_names
+        WHERE person_id = ANY($1::uuid[]) AND NULLIF(BTRIM(full_name), '') IS NOT NULL
+        ORDER BY is_primary DESC, id`,
+      [allowedIds],
+    )).rows;
+    for (const row of nameRows) {
+      const entry = out.get(row.person_id) ?? {};
+      const key = row.language === 'ne' ? 'ne' : row.language === 'en' ? 'en' : null;
+      if (key && !entry[key]) entry[key] = row.full_name.trim();
+      out.set(row.person_id, entry);
+    }
+    return out;
   }
 
   async listClaims(

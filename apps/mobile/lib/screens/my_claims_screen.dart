@@ -24,7 +24,25 @@ class MyClaimsScreen extends StatefulWidget {
 class _ClaimSummary {
   final String id, status;
   final String? createdAt;
-  const _ClaimSummary(this.id, this.status, {this.createdAt});
+  final String? targetPersonNameNepali;
+  final String? targetPersonNameEnglish;
+  const _ClaimSummary(
+    this.id,
+    this.status, {
+    this.createdAt,
+    this.targetPersonNameNepali,
+    this.targetPersonNameEnglish,
+  });
+
+  String? displayName({required bool nepali}) {
+    final preferred =
+        (nepali ? targetPersonNameNepali : targetPersonNameEnglish)?.trim();
+    if (preferred != null && preferred.isNotEmpty) return preferred;
+    final fallback =
+        (nepali ? targetPersonNameEnglish : targetPersonNameNepali)?.trim();
+    if (fallback != null && fallback.isNotEmpty) return fallback;
+    return null;
+  }
 }
 
 class _MyClaimsScreenState extends State<MyClaimsScreen> {
@@ -133,10 +151,22 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                 DateTime.tryParse(rawCreatedAt) != null
             ? rawCreatedAt
             : null;
+        final rawNameNe = claim['targetPersonNameNepali'];
+        final targetPersonNameNepali =
+            rawNameNe is String && rawNameNe.trim().isNotEmpty
+                ? rawNameNe.trim()
+                : null;
+        final rawNameEn = claim['targetPersonNameEnglish'];
+        final targetPersonNameEnglish =
+            rawNameEn is String && rawNameEn.trim().isNotEmpty
+                ? rawNameEn.trim()
+                : null;
         summaries.add(_ClaimSummary(
           claim['id'] as String,
           claim['status'] as String,
           createdAt: createdAt,
+          targetPersonNameNepali: targetPersonNameNepali,
+          targetPersonNameEnglish: targetPersonNameEnglish,
         ));
       }
       // Retain only the fields needed for discovery, never evidence or phones.
@@ -281,6 +311,59 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
         }
       }
     }
+  }
+
+  Widget _claimRow(
+    BuildContext context,
+    _ClaimSummary claim, {
+    required bool usesNepali,
+    required Map<String, String> labels,
+    required Map<String, String> statuses,
+  }) {
+    final name = claim.displayName(nepali: usesNepali);
+    final meta = claim.createdAt != null
+        ? friendlyDateTime(claim.createdAt, nepali: usesNepali)
+        : '${labels['reference']} ${claim.id.split('-').first}';
+    return SoftCard(
+      child: ListTile(
+        key: ValueKey('my-claim-${claim.id}'),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: MediaQuery.textScalerOf(context).scale(16) > 21
+            ? null
+            : Icon(claimStatusIcon(claim.status),
+                color: context.colors.accent),
+        title: name != null
+            ? Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              )
+            : Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SoftPill(statuses[claim.status]!,
+                    background: context.colors.raised)),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: name != null
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SoftPill(statuses[claim.status]!,
+                        background: context.colors.raised),
+                    const SizedBox(height: 6),
+                    Text(meta),
+                  ],
+                )
+              : Text(meta),
+        ),
+        trailing: MediaQuery.textScalerOf(context).scale(16) > 21
+            ? null
+            : const AppIcon(AppGlyph.next),
+        onTap: _opening || _recovering ? null : () => _open(claim),
+      ),
+    );
   }
 
   @override
@@ -448,34 +531,12 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                     ),
                   ),
                 for (final claim in _claims)
-                  SoftCard(
-                    child: ListTile(
-                      key: ValueKey('my-claim-${claim.id}'),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      leading: MediaQuery.textScalerOf(context).scale(16) > 21
-                          ? null
-                          : Icon(claimStatusIcon(claim.status),
-                              color: context.colors.accent),
-                      title: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: SoftPill(statuses[claim.status]!,
-                              background: context.colors.raised)),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          claim.createdAt != null
-                              ? friendlyDateTime(claim.createdAt,
-                                  nepali: usesNepali)
-                              : '${labels['reference']} ${claim.id.split('-').first}',
-                        ),
-                      ),
-                      trailing: MediaQuery.textScalerOf(context).scale(16) > 21
-                          ? null
-                          : const AppIcon(AppGlyph.next),
-                      onTap:
-                          _opening || _recovering ? null : () => _open(claim),
-                    ),
+                  _claimRow(
+                    context,
+                    claim,
+                    usesNepali: usesNepali,
+                    labels: labels,
+                    statuses: statuses,
                   ),
               ]),
             ),
