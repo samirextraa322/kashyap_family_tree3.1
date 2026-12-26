@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../services/genealogy_api_service.dart';
 import 'birthday_wishes.dart';
 import 'look/look_parts.dart';
+import 'look/page_action_button.dart';
 import 'person_avatar.dart';
 
 /// The tile beside an event: the Nepali day, or the Western one where the
@@ -72,17 +73,19 @@ class FamilyDateTile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(item.displayTitle(context), style: theme.textTheme.titleMedium),
-        Text(
+        _clear(Text(
             item.isBirthday
                 ? '${copy(ne: 'जन्मदिन', en: 'Birthday')} · $date'
                 : date,
-            style: theme.textTheme.bodySmall),
+            style: theme.textTheme.bodySmall)),
         if (item.yourTime(context) case final mine?)
-          Text(mine, style: theme.textTheme.bodySmall),
+          _clear(Text(mine, style: theme.textTheme.bodySmall)),
         if (venue != null) Text(venue, style: theme.textTheme.bodySmall),
       ],
     );
-    final trailing = _trailing(context);
+    final action = _trailing(context);
+    final trailing = action == null ? null : _clear(action);
+    final lead = _clear(_lead(context));
     final stackAction =
         item.isBirthday && MediaQuery.textScalerOf(context).scale(16) > 21;
     return Material(
@@ -99,7 +102,7 @@ class FamilyDateTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        _lead(context),
+                        lead,
                         const SizedBox(width: 14),
                         Expanded(child: words),
                       ]),
@@ -108,7 +111,7 @@ class FamilyDateTile extends StatelessWidget {
                     ],
                   )
                 : Row(children: [
-                    _lead(context),
+                    lead,
                     const SizedBox(width: 14),
                     Expanded(
                       // The pill or button moves under the words when it cannot fit.
@@ -129,6 +132,10 @@ class FamilyDateTile extends StatelessWidget {
       ),
     );
   }
+
+  /// A date or an answer button: the page's own button never rests on it.
+  static Widget _clear(Widget child) =>
+      MetaData(metaData: keepClearOfPageButton, child: child);
 
   /// A face for a birthday, the date for an event; both as wide.
   Widget _lead(BuildContext context) {

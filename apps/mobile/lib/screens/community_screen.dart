@@ -21,6 +21,7 @@ import 'community/community_comments_screen.dart';
 import 'community/community_editors.dart';
 import 'community/community_filters.dart';
 import 'community/community_write.dart';
+import '../widgets/look/page_action_button.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart' show addCalendarEvent;
 import 'community/community_format.dart';
@@ -84,7 +85,7 @@ class _CommunityScreenState extends State<CommunityScreen>
   bool _showedAll = false;
   bool _canAnnounce = false;
   final _list = GlobalKey();
-  final _write = GlobalKey<CommunityWriteButtonState>();
+  final _write = GlobalKey<PageActionButtonState>();
 
   /// A page of the news holds at most this many posts.
   static const _pageSize = 50;
@@ -1312,8 +1313,11 @@ class _CommunityScreenState extends State<CommunityScreen>
         child: Scaffold(
           floatingActionButton:
               admitted && _canCompose && !_loading && !typing
-                  ? CommunityWriteButton(
+                  ? PageActionButton(
                       key: _write,
+                      glyph: AppGlyph.edit,
+                      buttonKey: const ValueKey('community-write'),
+                      heroTag: 'community-write',
                       scroll: _scroll,
                       page: _list,
                       label: compose,

@@ -86,6 +86,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   int _noticeSession = -1;
   int _noticeRequest = 0;
   String? _treeId;
+
+  /// The relative the Tree tab was opened on from Home, and a count that draws
+  /// the tab afresh when it is tapped again after that.
+  String? _treeStart;
+  int _treeVisit = 0;
   bool _familyLinkConfirmed = false;
   String? _myPersonId;
   int _myPersonSession = -1;
@@ -404,6 +409,10 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
       }
       _tab = tab;
       if (tab == AppTab.tree) {
+        if (_treeStart != null) {
+          _treeStart = null;
+          _treeVisit++;
+        }
         _treeId =
             _canFindFamily ? null : (_currentMyPersonId ?? _selectedPerson?.id);
       }
@@ -558,6 +567,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   /// The tree view owns its app bar, so room for the Messages icon is reserved
   /// at its top right and the icon is laid over that space.
   Widget _treeWithMessages(String rootPersonId) => ReadOnlyTreeScreen(
+      key: ValueKey('tree-tab-$_treeVisit'),
+      startAt: _treeStart,
       rootPersonId: rootPersonId,
       apiService: widget.apiService,
       myPersonId: _currentMyPersonId,
@@ -602,26 +613,33 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 viewerPersonId: _currentMyPersonId)));
   }
 
+  /// The member's own tree, or a relative's. From Home it is the Tree tab, so
+  /// the bar stays; elsewhere, and with that tab hidden, a page of its own.
   void _openTree(String? personId) {
     final id = personId ?? _selectedPerson?.id;
     if (id == null) {
-      if (!_shows(AppTab.tree)) {
-        _openHiddenTab(AppTab.tree);
-        return;
-      }
+      _selectTab(AppTab.tree);
+      return;
+    }
+    final mine = _currentMyPersonId;
+    // Someone with no place in the tree has the joining page on that tab.
+    if (_tab == AppTab.home &&
+        _shows(AppTab.tree) &&
+        (mine != null || !_canFindFamily)) {
       setState(() {
         _tab = AppTab.tree;
-        _treeId = null;
+        _treeId = mine ?? id;
+        _treeStart = mine == null || id == mine ? null : id;
       });
-    } else {
-      Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) => ReadOnlyTreeScreen(
-                  rootPersonId: id,
-                  apiService: widget.apiService,
-                  myPersonId: _currentMyPersonId)));
+      return;
     }
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => ReadOnlyTreeScreen(
+                rootPersonId: id,
+                apiService: widget.apiService,
+                myPersonId: mine)));
   }
 
   void _openCalendar() {
@@ -640,6 +658,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
     setState(() {
       _tab = AppTab.tree;
       _treeId = null;
+      _treeStart = null;
     });
     _lookForMyName();
     _loadNeedsCode();
@@ -812,6 +831,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           setState(() {
                             _selectedPerson = person;
                             _treeId = person.id;
+                            _treeStart = null;
                           });
                         } else {
                           person.nameOnly

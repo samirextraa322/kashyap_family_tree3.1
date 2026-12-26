@@ -8,6 +8,7 @@ import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
 import '../theme/app_theme.dart';
+import '../widgets/look/page_action_button.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/page_header.dart';
@@ -26,8 +27,19 @@ class NepaliCalendarScreen extends StatefulWidget {
     this.messagesAction,
     this.header,
     this.now,
+    this.scroll,
+    this.changed,
+    this.endRoom = 0,
   });
   final GenealogyApiService api;
+
+  /// Of the page, for a button that lies over it, with the room it needs after
+  /// the last line.
+  final ScrollController? scroll;
+  final double endRoom;
+
+  /// Says that events were added from outside, so the month is read again.
+  final Listenable? changed;
   final bool showBackButton;
   final Widget? messagesAction;
 
@@ -70,10 +82,14 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     _onReturn = AppLifecycleListener(onResume: () {
       if (mounted) _load(refreshMonth: true, quiet: !_loading && !_failed);
     });
+    widget.changed?.addListener(_readAgain);
   }
+
+  void _readAgain() => _load(refreshMonth: true);
 
   @override
   void dispose() {
+    widget.changed?.removeListener(_readAgain);
     _onReturn.dispose();
     super.dispose();
   }
@@ -295,8 +311,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               ],
             ),
       body: StatusShade(child: Builder(builder: (below) => ListView(
-        padding: pageInsets(
-            below, EdgeInsets.fromLTRB(0, inTab ? 0 : 8, 0, 24)),
+        controller: widget.scroll,
+        padding: pageInsets(below,
+            EdgeInsets.fromLTRB(0, inTab ? 0 : 8, 0, 24 + widget.endRoom)),
         children: [
           if (inTab)
             PageHeader(
@@ -322,15 +339,15 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           if (inTab) widget.header!,
 
           if (_staleAt != null)
-            StaleNotice(
+            _clear(StaleNotice(
                 savedAt: _staleAt!,
-                onRetry: () => _load(refreshMonth: true)),
+                onRetry: () => _load(refreshMonth: true))),
           _month(context, today),
           const SizedBox(height: 24),
           _agenda(context),
           if (calendarSessionCurrent) ...[
             const SizedBox(height: 8),
-            RowsCard(children: [
+            _clear(RowsCard(children: [
               LinkRow(
                 key: const ValueKey('calendar-change-events'),
                 glyph: AppGlyph.edit,
@@ -351,7 +368,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 onTap: () => _open(CalendarBrowseScreen(api: widget.api),
                     refresh: false),
               ),
-            ]),
+            ])),
           ],
         ].map((child) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -368,9 +385,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           children: [
             Text(context.launchText(ne: 'यस दिनमा', en: 'On this day'),
                 style: theme.textTheme.titleLarge),
-            Text(
+            _clear(Text(
                 '${context.bsDate(_day)} · ${friendlyWeekdayDate(_day.ad!, nepali: context.usesNepali)}',
-                style: theme.textTheme.bodySmall),
+                style: theme.textTheme.bodySmall)),
             const SizedBox(height: 12),
             if (!calendarSessionCurrent)
               Text(context.launchText(
@@ -383,18 +400,18 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
               Text(context.launchText(
                   ne: 'कार्यक्रम लोड गर्न सकिएन।',
                   en: 'Could not load family events.')),
-              TextButton(
+              _clear(TextButton(
                 onPressed: _load,
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
-              ),
+              )),
             ] else if (_events.isEmpty)
               Text(context.launchText(
                   ne: 'यस दिन कुनै पारिवारिक कार्यक्रम छैन।',
                   en: 'No family events for this day.'))
             else
               for (final event in _events)
-                ListTile(
+                _clear(ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: event.cancelled
                       ? Icon(Icons.event_busy, color: context.colors.muted)
@@ -416,7 +433,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   trailing: const AppIcon(AppGlyph.next),
                   onTap: () => _open(CalendarEventDetailScreen(
                       api: widget.api, eventId: event.id)),
-                ),
+                )),
           ],
         );
   }
@@ -430,7 +447,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final next = BsDay.fromAd(last.add(const Duration(days: 1)));
     final offset = first.weekday % 7;
     return Column(children: [
-      Row(children: [
+      _clear(Row(children: [
         IconButton(
           tooltip:
               context.launchText(ne: 'अघिल्लो महिना', en: 'Previous month'),
@@ -462,13 +479,13 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           onPressed: next == null ? null : () => _select(next),
           icon: const AppIcon(AppGlyph.next),
         ),
-      ]),
-      Text(
+      ])),
+      _clear(Text(
           '${friendlyDate(first, nepali: context.usesNepali)} – ${friendlyDate(last, nepali: context.usesNepali)}',
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall),
+          style: theme.textTheme.bodySmall)),
       const SizedBox(height: 12),
-      CalendarWeekdays(context.bsWeekdays),
+      _clear(CalendarWeekdays(context.bsWeekdays)),
       for (var row = 0; row < offset + count; row += 7)
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
@@ -497,7 +514,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final day = BsDay(_day.year, _day.month, number);
     final isToday = day.iso == today?.iso;
     final hasEvents = _eventDays.contains(day.iso);
-    return CalendarDay(
+    return _clear(CalendarDay(
       key: ValueKey('bs-calendar-day-${day.iso}'),
       number: context.bsNumber(number),
       // Always in English digits, so the two dates are never mixed up.
@@ -514,6 +531,9 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           context.launchText(ne: 'कार्यक्रम छन्', en: 'Has family events'),
       ].join(', '),
       onTap: () => _select(day),
-    );
+    ));
   }
+
+  static Widget _clear(Widget child) =>
+      MetaData(metaData: keepClearOfPageButton, child: child);
 }

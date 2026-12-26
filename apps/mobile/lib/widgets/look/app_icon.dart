@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The app's own icons: slim rounded lines with a light tint inside.
-enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield }
+enum AppGlyph { home, event, tree, people, user, chat, bell, pin, clock, share, heart, bowl, gather, search, target, plus, check, back, more, diyo, close, next, lock, settings, edit, addPerson, phone, mail, photo, send, family, follow, post, requests, camera, shield, eventAdd }
 
 /// Draws an [AppGlyph]. Colour and size follow the [IconTheme] like [Icon].
 /// Decorative: put the words beside it, or a tooltip on the button around it.
@@ -194,6 +194,19 @@ final Map<AppGlyph, (Path?, Path?)> _paths = {
       ..moveTo(8.5, 14)
       ..lineTo(10.9, 16.3)
       ..lineTo(15.5, 11.7),
+  ),
+  // The calendar of [AppGlyph.event] with a plus on its page.
+  AppGlyph.eventAdd: (
+    Path()..addRRect(_box(4, 5.5, 20, 20)),
+    Path()
+      ..moveTo(8.3, 3.5)
+      ..lineTo(8.3, 7.5)
+      ..moveTo(15.7, 3.5)
+      ..lineTo(15.7, 7.5)
+      ..moveTo(12, 10.3)
+      ..lineTo(12, 16.7)
+      ..moveTo(8.8, 13.5)
+      ..lineTo(15.2, 13.5),
   ),
   AppGlyph.tree: (
     Path()

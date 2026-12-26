@@ -17,6 +17,7 @@ import 'person_detail_screen.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/look/page_header.dart';
+import '../widgets/look/page_action_button.dart';
 
 /// The Events tab: a dated list first, with the month calendar one tap away.
 class FamilyEventsScreen extends StatefulWidget {
@@ -50,6 +51,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   DateTime? _staleAt;
   int _request = 0;
   bool _calendar = false;
+  final _listScroll = ScrollController(), _monthScroll = ScrollController();
+  final _page = GlobalKey();
+  final _addButton = GlobalKey<PageActionButtonState>();
+
+  /// Told when an event was added, for the month view.
+  final _added = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -64,6 +71,9 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   void dispose() {
     widget.api.sessionChanges.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
+    _listScroll.dispose();
+    _monthScroll.dispose();
+    _added.dispose();
     super.dispose();
   }
 
@@ -125,6 +135,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   Future<void> _add() async {
     final id = await addCalendarEvent(context, widget.api);
     if (!mounted) return;
+    _added.value++;
     if (id == null) return _load();
     await _open(CalendarEventDetailScreen(api: widget.api, eventId: id));
   }
@@ -219,28 +230,36 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     );
   }
 
+  /// A date, an answer button or a link: the add button never rests on it.
+  static Widget _clear(Widget child) =>
+      MetaData(metaData: keepClearOfPageButton, child: child);
+
   @override
   Widget build(BuildContext context) {
-    if (_calendar) {
-      return NepaliCalendarScreen(
-        key: ValueKey('events-calendar-$_session'),
-        api: widget.api,
-        showBackButton: widget.showBackButton,
-        messagesAction: widget.messagesAction,
-        header: _switch(context),
-      );
-    }
     final copy = context.launchText;
     final signedIn = widget.api.authToken != null;
     final dates = _dates?.asOf(widget.now?.call());
     // Any signed-in member may create an event; hide it until events load.
     final canCreate = signedIn && dates != null && !dates.eventsFailed;
-    return Scaffold(
-      body: RefreshIndicator(
+    final endRoom = canCreate ? pageButtonRoom : 0.0;
+    final view = _calendar
+        ? NepaliCalendarScreen(
+            key: ValueKey('events-calendar-$_session'),
+            api: widget.api,
+            showBackButton: widget.showBackButton,
+            messagesAction: widget.messagesAction,
+            header: _clear(_switch(context)),
+            scroll: _monthScroll,
+            endRoom: endRoom,
+            changed: _added,
+          )
+        : RefreshIndicator(
         onRefresh: _load,
         child: StatusShade(child: Builder(builder: (below) => ListView(
+          controller: _listScroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: pageInsets(below, const EdgeInsets.only(bottom: 24)),
+          padding:
+              pageInsets(below, EdgeInsets.only(bottom: 24 + endRoom)),
           children: [
             PageHeader(
                 leading: widget.showBackButton ? const HeaderBack() : null,
@@ -250,23 +269,9 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                 child: PageTitle(copy(ne: 'कार्यक्रम', en: 'Events'),
                     subtitle: todayLine(context, widget.now?.call()))),
             ...[
-            _switch(context),
-            // In the page itself, so it never lies on a date.
-            if (canCreate)
-              Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: OutlinedButton.icon(
-                      key: const ValueKey('events-add'),
-                      style: OutlinedButton.styleFrom(
-                          foregroundColor: context.colors.accent),
-                      onPressed: _add,
-                      icon: AppIcon(AppGlyph.plus,
-                          size: 22, color: context.colors.accent),
-                      label: Text(
-                          copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event'),
-                          textAlign: TextAlign.center))),
+            _clear(_switch(context)),
             if (signedIn && _staleAt != null)
-              StaleNotice(savedAt: _staleAt!, onRetry: _load),
+              _clear(StaleNotice(savedAt: _staleAt!, onRetry: _load)),
             if (!signedIn)
               HeritageEmpty(
                 icon: Icons.lock_outline,
@@ -289,6 +294,33 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                 child: child)),
           ],
         ))),
+      );
+    return Scaffold(
+      floatingActionButton: canCreate
+          ? PageActionButton(
+              key: _addButton,
+              glyph: AppGlyph.eventAdd,
+              buttonKey: const ValueKey('events-add'),
+              heroTag: 'events-add',
+              stepsAside: true,
+              scroll: _calendar ? _monthScroll : _listScroll,
+              page: _page,
+              label: copy(ne: 'कार्यक्रम थप्नुहोस्', en: 'Add event'),
+              onPressed: _add)
+          : null,
+      // Rows arriving move the dates too.
+      body: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          _addButton.currentState?.settle();
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            _addButton.currentState?.scrolled(notification);
+            return false;
+          },
+          child: KeyedSubtree(key: _page, child: view),
+        ),
       ),
     );
   }
@@ -304,7 +336,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
     FamilyDateBucket? previous;
     final children = <Widget>[];
     if (dates.eventsFailed) {
-      children.add(HeritageEmpty(
+      children.add(_clear(HeritageEmpty(
         icon: Icons.event_busy,
         message: copy(
             ne: 'कार्यक्रम अहिले उपलब्ध छैन।',
@@ -315,7 +347,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               _load();
             },
             child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry'))),
-      ));
+      )));
     } else if (dates.isEmpty) {
       // Events have no far edge, so this means nothing at all is coming.
       children.add(HeritageEmpty(
@@ -359,7 +391,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       ))));
     }
     // A row like the ones above it, with an arrow: it opens a page.
-    children.add(SoftCard(
+    children.add(_clear(SoftCard(
         key: const ValueKey('events-past'),
         margin: const EdgeInsets.only(top: 16),
         clipBehavior: Clip.antiAlias,
@@ -384,7 +416,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
               ),
             ),
           ),
-        )));
+        ))));
     return children;
   }
 }
