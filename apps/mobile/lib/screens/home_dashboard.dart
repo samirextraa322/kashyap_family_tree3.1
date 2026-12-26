@@ -195,6 +195,8 @@ class _HomeDashboardState extends State<HomeDashboard>
       _feed.loadInvitations();
       _feed.loadNewlyJoined();
       unawaited(widget.api.eventRsvpOutbox.resume());
+      // Messages still waiting go out from any screen, not only from a chat.
+      widget.api.chatOutbox.start();
     }
   }
 

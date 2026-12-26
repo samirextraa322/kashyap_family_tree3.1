@@ -64,6 +64,15 @@ void main() {
     final server = await _open(tester);
     await tester.tap(find.byKey(const ValueKey('roster-remind')));
     await tester.pumpAndSettle();
+    // It asks first, and No sends nothing.
+    expect(find.text('Remind 1 person?'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(server.requests.where((r) => r.startsWith('POST /calendar/events/e-1/remind')), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('roster-remind')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('roster-remind-yes')));
+    await tester.pumpAndSettle();
     expect(server.requests.where((r) => r.startsWith('POST /calendar/events/e-1/remind')),
         hasLength(1));
     expect(find.text('Reminder sent to 2 people.'), findsOneWidget);
@@ -77,6 +86,8 @@ void main() {
       final server = await _open(tester);
       server.remind = () => jsonResponse({'errorCode': code, 'message': 'raw'}, 409);
       await tester.tap(find.byKey(const ValueKey('roster-remind')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('roster-remind-yes')));
       await tester.pumpAndSettle();
       expect(find.textContaining(words), findsOneWidget);
     });

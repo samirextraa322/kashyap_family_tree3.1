@@ -131,17 +131,20 @@ void main() {
       await tester.tap(find.byKey(const Key('voice-send')));
       await tester.pumpAndSettle();
       expect(page.api.where((r) => r.method == 'PUT'), isEmpty);
+      // It keeps trying after the chat is left, so the app is closed here.
+      page.service.chatOutbox.stop();
       await _close(tester);
     }
   });
 
   testWidgets('A failed upload stays queued as a voice message', (tester) async {
-    await _open(tester, reply: (_) => http.Response('{}', 503));
+    final page = await _open(tester, reply: (_) => http.Response('{}', 503));
     await _tapRecord(tester);
     await tester.tap(find.byKey(const Key('voice-send')));
     await tester.pumpAndSettle();
     expect(find.text('Voice message · 0:04'), findsOneWidget);
     expect(find.textContaining('Not sent yet. Trying again.'), findsOneWidget);
+    page.service.chatOutbox.stop();
     await _close(tester);
   });
 

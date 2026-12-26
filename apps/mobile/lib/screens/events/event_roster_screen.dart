@@ -337,7 +337,12 @@ class _EventRosterScreenState extends State<EventRosterScreen>
             roster.of(RosterGroup.awaiting).any((person) => person.hasApp)) ...[
           const SizedBox(height: 8),
           RosterRemindButton(
-              api: widget.api, eventId: widget.event['id'] as String),
+              api: widget.api,
+              eventId: widget.event['id'] as String,
+              waiting: roster
+                  .of(RosterGroup.awaiting)
+                  .where((person) => person.hasApp)
+                  .length),
         ],
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 4, children: [

@@ -24,10 +24,16 @@ String rosterChatLine(BuildContext context, Map<String, dynamic> event,
 /// once a day and never at night in Nepal, and says which of the two it was.
 class RosterRemindButton extends StatefulWidget {
   const RosterRemindButton(
-      {super.key, required this.api, required this.eventId});
+      {super.key,
+      required this.api,
+      required this.eventId,
+      required this.waiting});
 
   final GenealogyApiService api;
   final String eventId;
+
+  /// How many with the app have not replied.
+  final int waiting;
 
   @override
   State<RosterRemindButton> createState() => _RosterRemindButtonState();
@@ -80,12 +86,41 @@ class _RosterRemindButtonState extends State<RosterRemindButton> {
     });
   }
 
+  /// One stray tap must not call on everybody.
+  Future<void> _ask() async {
+    final copy = context.launchText;
+    final count = localDigits('${widget.waiting}', nepali: context.usesNepali);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(copy(
+            ne: '$count जनालाई सम्झाउने?',
+            en: widget.waiting == 1
+                ? 'Remind 1 person?'
+                : 'Remind $count people?')),
+        content: Text(copy(
+            ne: 'जवाफ नदिनुभएका सबैलाई एउटा सूचना जानेछ। यो दिनमा एक पटक मात्र पठाउन सकिन्छ।',
+            en: 'Everyone who has not replied gets a notice. You can send it once a day.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(copy(ne: 'पर्दैन', en: 'Not now'))),
+          FilledButton(
+              key: const ValueKey('roster-remind-yes'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send'))),
+        ],
+      ),
+    );
+    if (yes == true && mounted && !_busy) await _send();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       OutlinedButton.icon(
         key: const ValueKey('roster-remind'),
-        onPressed: _busy || _done ? null : _send,
+        onPressed: _busy || _done ? null : _ask,
         icon: const Icon(Icons.notifications_active_outlined),
         label: Text(context.launchText(
             ne: 'जवाफ नदिनेलाई सम्झाउनुहोस्',
