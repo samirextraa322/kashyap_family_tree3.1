@@ -111,7 +111,7 @@ test('a 503 on refresh keeps the admin on the page, shows a notice, and recovers
   expect(unauthSearches).toBe(0);
 
   down = false;
-  await expect(page.getByText('Ram Kashyap').first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('link', { name: /Ram Kashyap/ })).toBeVisible({ timeout: 15000 });
   await expect(notice).toHaveCount(0);
   await expect(page).toHaveURL(/\/people$/);
   expect(refreshes).toBeGreaterThanOrEqual(3);
@@ -170,7 +170,7 @@ test('a reconnecting tab recovers immediately when another tab broadcasts a refr
     channel.close();
   }, user);
 
-  await expect(page.getByText('Sita Kashyap').first()).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('link', { name: /Sita Kashyap/ })).toBeVisible({ timeout: 5000 });
   await expect(notice).toHaveCount(0);
   await expect(page).toHaveURL(/\/people$/);
 });

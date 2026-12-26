@@ -230,6 +230,8 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
     expect((await after.me(parent)).trialUntil).toBeNull();
     const other = await person('Rita'); await parentOf(f.hari, other);
     await expect(service.show(parent, { personId: other })).resolves.toHaveProperty('link');
+    // A guardian's own age must be on record.
+    await db.query("UPDATE persons SET birth_date_ad='1985-01-01' WHERE id=$1", [f.hari]);
     await expect(app.get(GuardianService).addGuardian(child, parent as any)).resolves.toMatchObject({ guardianAccountId: parent.id });
 
     // Or simply after seven days.
