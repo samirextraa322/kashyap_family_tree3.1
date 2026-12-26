@@ -23,6 +23,9 @@ class Capabilities {
   /// A relative can show a QR code that lets the person beside them in.
   final bool qrJoin;
 
+  /// Anybody not yet in a family can start one, and a family has its page.
+  final bool familiesStart;
+
   /// Signing in needs an invite, so a member can allow a relative by email.
   /// A server that does not say so has open sign-in.
   final bool accessInvitesEnforced;
@@ -39,6 +42,7 @@ class Capabilities {
     this.familyCodes = false,
     this.relativeInvites = false,
     this.qrJoin = false,
+    this.familiesStart = false,
     this.accessInvitesEnforced = false,
     this.publicHelpEmail,
     this.shraddhaReminders = false,
@@ -57,6 +61,7 @@ class Capabilities {
       familyCodes: body['familyCodes'] == true,
       relativeInvites: body['relativeInvites'] == true,
       qrJoin: body['qrJoin'] == true,
+      familiesStart: body['familiesStart'] == true,
       accessInvitesEnforced: body['accessInvitesEnforced'] == true,
       publicHelpEmail: help,
       shraddhaReminders: body['shraddhaReminders'] == true,

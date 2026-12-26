@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../localization/launch_copy.dart';
+import '../../services/families.dart';
 import '../../services/friendly_time.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/look/app_icon.dart';
 import '../../widgets/look/look_parts.dart';
+import '../../widgets/look/quiet_loading.dart';
 import 'new_family_draft.dart';
 
 /// Photo-picking callback supplied by the caller so this screen never talks to
@@ -23,7 +25,19 @@ class FamilyPhotoPlaceScreen extends StatefulWidget {
     required this.onSkip,
     required this.onBack,
     this.onChanged,
+    this.askPhoto = true,
+    this.busy = false,
+    this.problem,
   });
+
+  /// False in the real app: the server has no safe upload for it yet.
+  final bool askPhoto;
+
+  /// The answers are being sent: nothing more can be pressed.
+  final bool busy;
+
+  /// What went wrong when they were sent.
+  final String? problem;
 
   final Uint8List? initialPhoto;
   final String initialPlace;
@@ -64,6 +78,9 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
     final trimmed = _placeController.text.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
+
+  bool get _tooLong =>
+      (_currentPlace?.runes.length ?? 0) > familyPlaceLimit;
 
   void _notifyChange() {
     widget.onChanged?.call(_photoBytes, _currentPlace);
@@ -179,8 +196,8 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
               _StepTopBar(
                 backKey: const Key('photo-place-back'),
                 skipKey: const Key('photo-place-skip-top'),
-                onBack: widget.onBack,
-                onSkip: widget.onSkip,
+                onBack: widget.busy ? () {} : widget.onBack,
+                onSkip: widget.busy ? () {} : widget.onSkip,
               ),
               const SizedBox(height: 12),
               _StepProgressBar(
@@ -201,23 +218,29 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                 header: true,
                 child: Text(
                   copy(
-                    ne: 'फोटो र घरगाउँको नाम',
-                    en: 'A photo and home place',
+                    ne: widget.askPhoto ? 'फोटो र घरगाउँको नाम' : 'घरगाउँको नाम',
+                    en: widget.askPhoto ? 'A photo and home place' : 'Your home place',
                   ),
                   style: theme.textTheme.headlineMedium,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                copy(
-                  ne: 'आफन्तलाई परिवार चिन्न सजिलो हुन्छ। दुवै अहिले छोड्न पनि सकिन्छ।',
-                  en: 'Help relatives recognize your family. You can skip either one for now.',
-                ),
+                widget.askPhoto
+                    ? copy(
+                        ne: 'आफन्तलाई परिवार चिन्न सजिलो हुन्छ। दुवै अहिले छोड्न पनि सकिन्छ।',
+                        en: 'Help relatives recognize your family. You can skip either one for now.',
+                      )
+                    : copy(
+                        ne: 'आफन्तलाई परिवार चिन्न सजिलो हुन्छ। अहिले छोड्न पनि सकिन्छ।',
+                        en: 'Help relatives recognize your family. You can skip this for now.',
+                      ),
                 style: theme.textTheme.bodyLarge?.copyWith(
                   color: colors.muted,
                 ),
               ),
               const SizedBox(height: 24),
+              if (widget.askPhoto) ...[
               SoftCard(
                 margin: EdgeInsets.zero,
                 child: Padding(
@@ -306,6 +329,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              ],
               SoftCard(
                 margin: EdgeInsets.zero,
                 child: Padding(
@@ -366,12 +390,34 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                 ),
               ),
               const SizedBox(height: 28),
+              if (_tooLong || widget.problem != null) ...[
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _tooLong
+                        ? copy(
+                            ne: 'ठाउँको नाम अलि छोटो लेख्नुहोस्।',
+                            en: 'Write the place shorter.',
+                          )
+                        : widget.problem!,
+                    key: const Key('photo-place-problem'),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (widget.busy) const BusyLine(),
               FilledButton(
                 key: const Key('photo-place-continue'),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),
                 ),
-                onPressed: () => widget.onContinue(_photoBytes, _currentPlace),
+                onPressed: widget.busy || _tooLong
+                    ? null
+                    : () => widget.onContinue(_photoBytes, _currentPlace),
                 child: Text(
                   copy(ne: 'अगाडि बढ्नुहोस्', en: 'Continue'),
                   textAlign: TextAlign.center,
@@ -384,7 +430,7 @@ class _FamilyPhotoPlaceScreenState extends State<FamilyPhotoPlaceScreen> {
                   foregroundColor: colors.muted,
                   minimumSize: const Size.fromHeight(48),
                 ),
-                onPressed: widget.onSkip,
+                onPressed: widget.busy ? null : widget.onSkip,
                 child: Text(
                   copy(ne: 'अहिले छोड्नुहोस्', en: 'Skip for now'),
                   textAlign: TextAlign.center,

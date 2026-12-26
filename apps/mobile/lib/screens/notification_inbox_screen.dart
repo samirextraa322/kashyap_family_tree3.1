@@ -1,3 +1,4 @@
+import 'family_group_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../services/calendar_time.dart';
@@ -84,6 +85,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       else if(target=='/broadcasts'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficialNoticesScreen(
         apiService:widget.apiService, initialNoticeId:notice['broadcastId'] is String?notice['broadcastId'] as String:null)));}
       else if(target=='/change-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MyChangeRequestsScreen(api:widget.apiService)));}
+      else if(target=='/family'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>FamilyGroupScreen(api:widget.apiService)));}
       else if(target=='/link-requests'){await Navigator.push(context,MaterialPageRoute(builder:(_)=>LinkRequestsScreen(api:widget.apiService)));}
       else if(target=='/claims'){
         // Notifications intentionally omit private person IDs. Let the member

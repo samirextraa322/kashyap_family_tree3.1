@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../widgets/my_birth_date.dart';
 import '../widgets/date_typing.dart';
+import '../widgets/heritage.dart';
 import 'package:flutter/services.dart';
 
 import 'community/community_photo.dart' show communityUploadId;
@@ -564,7 +565,10 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             (nepali.isNotEmpty || english.isNotEmpty);
         _addedName = context.usesNepali || english.isEmpty ? nepali : english;
         _sentId = sent['id'] is String ? sent['id'] as String : null;
-        _sentRoute = sent['confirmation'] as String?;
+        // A founder who is alone: it is in the tree already.
+        _sentRoute = sent['status'] == 'APPROVED'
+            ? 'ADDED'
+            : sent['confirmation'] as String?;
         _sentSimilar = sent['similarPersonExists'] == true;
         _sentNeedsBirthDate =
             sent['confirmationReason'] == 'REQUESTER_BIRTH_DATE_MISSING';
@@ -948,20 +952,26 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             label: Text(label),
           ),
         );
+    final atOnce = _sentRoute == 'ADDED';
     return ListView(
       padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 32, 24, 24)),
       children: [
-        Center(child: WaitingFace(name: name, size: 88)),
+        Center(
+            child: atOnce
+                ? HeritageAvatar(name: name, size: 88)
+                : WaitingFace(name: name, size: 88)),
         const SizedBox(height: 16),
         Semantics(
           liveRegion: true,
           child: Text(
-              copy(ne: '$name पठाइयो', en: '$name is sent'),
+              atOnce
+                  ? copy(ne: '$name थपियो', en: '$name is added')
+                  : copy(ne: '$name पठाइयो', en: '$name is sent'),
               textAlign: TextAlign.center,
               style: theme.headlineSmall),
         ),
         const SizedBox(height: 8),
-        if (added != null || _sentRoute != null)
+        if (!atOnce && (added != null || _sentRoute != null))
           Text(
             added != null
                 ? waitingLine(context, added, _waiting)
@@ -978,7 +988,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           ),
         const SizedBox(height: 8),
         Text(
-          _sentNeedsBirthDate
+          atOnce
+              ? copy(
+                  ne: 'वंशवृक्षमा देखिन थालिसक्यो।',
+                  en: 'They show in your tree now.')
+              : _sentNeedsBirthDate
               ? copy(
                   ne: 'आफ्नो जन्म मिति थप्नुहोस्, अनि तपाईंका नातेदारले नै यो पुष्टि गर्न सक्छन्।',
                   en: 'Add your birth date, and your relatives can confirm it themselves.')
@@ -1015,16 +1029,19 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       ne: '$_ontoNameका आमाबुबा मध्ये अर्को',
                       en: 'The other parent of $_ontoName'),
               () => _addNext('ADD_PARENT', toAdded: false)),
+        if (!atOnce)
         next(
             'next-parent',
             Icons.north,
             copy(ne: '$nameका आमाबुबा', en: 'Parent of $name'),
             () => _addNext('ADD_PARENT', toAdded: true)),
+        if (!atOnce)
         next(
             'next-spouse',
             Icons.favorite_border,
             copy(ne: '$nameको जीवनसाथी', en: 'Spouse of $name'),
             () => _addNext('ADD_SPOUSE', toAdded: true)),
+        if (!atOnce)
         next(
             'next-child',
             Icons.south,
@@ -1046,6 +1063,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
           onPressed: () => Navigator.maybePop(context),
           child: Text(copy(ne: 'सकियो', en: 'Done')),
         ),
+        if (!atOnce)
         TextButton(
           onPressed: _openRequests,
           child: Text(
@@ -1072,12 +1090,19 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         const SizedBox(height: 16),
         Semantics(
           liveRegion: true,
-          child: Text(copy(ne: 'पठाइयो', en: 'Sent'),
+          child: Text(
+              _sentRoute == 'ADDED'
+                  ? copy(ne: 'थपियो', en: 'Added')
+                  : copy(ne: 'पठाइयो', en: 'Sent'),
               textAlign: TextAlign.center, style: theme.headlineSmall),
         ),
         const SizedBox(height: 8),
         Text(
-          _sentNeedsBirthDate
+          _sentRoute == 'ADDED'
+              ? copy(
+                  ne: 'वंशवृक्षमा देखिन थालिसक्यो।',
+                  en: 'It shows in your tree now.')
+              : _sentNeedsBirthDate
               ? copy(
                   ne: 'आफ्नो जन्म मिति थप्नुहोस्, अनि तपाईंका नातेदारले नै यो पुष्टि गर्न सक्छन्।',
                   en: 'Add your birth date, and your relatives can confirm it themselves.')

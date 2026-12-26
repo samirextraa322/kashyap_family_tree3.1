@@ -17,7 +17,11 @@ class FamilyNameScreen extends StatefulWidget {
     required this.onSkip,
     required this.onBack,
     this.onChanged,
+    this.problem,
   });
+
+  /// Why the name was not taken, when it was sent.
+  final String? problem;
 
   final String initialName;
   final ValueChanged<String?> onContinue;
@@ -53,7 +57,7 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
   }
 
   bool get _tooLong =>
-      _controller.text.trim().characters.length >
+      _controller.text.trim().runes.length >
       NewFamilyDraft.maxFamilyNameLength;
 
   void _submit() {
@@ -159,6 +163,19 @@ class _FamilyNameScreenState extends State<FamilyNameScreen> {
                           ),
                         ),
                       ),
+                      if (widget.problem != null && !_tooLong) ...[
+                        const SizedBox(height: 10),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            widget.problem!,
+                            key: const Key('family-name-refused'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
                       if (_tooLong) ...[
                         const SizedBox(height: 10),
                         Semantics(

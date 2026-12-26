@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../localization/birth_date_words.dart';
 import '../localization/launch_copy.dart';
 import '../models/person.dart';
+import '../services/families.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/waiting_additions.dart';
@@ -74,6 +75,10 @@ class _Sent {
   final String slot, title, name, status;
   final String? confirmation;
   final bool living, needsBirthDate;
+
+  /// In the tree already: nobody had to say yes.
+  bool get added => confirmation == _added;
+  static const _added = 'ADDED';
 }
 
 enum _Step { form, check, done }
@@ -81,9 +86,12 @@ enum _Step { form, check, done }
 /// Father, mother, spouse, children and grandparents on one page, sent once.
 /// The server checks each of them exactly like a single addition.
 class AddCloseFamilyScreen extends StatefulWidget {
-  const AddCloseFamilyScreen({super.key, required this.api});
+  const AddCloseFamilyScreen({super.key, required this.api, this.focus});
 
   final GenealogyApiService api;
+
+  /// The place to bring into view: `f`, `m`, `s`, or `c` for a child.
+  final String? focus;
 
   @override
   State<AddCloseFamilyScreen> createState() => _AddCloseFamilyScreenState();
@@ -95,6 +103,9 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
   bool _loading = true, _failed = false, _outside = false, _sending = false;
   bool _expired = false;
   String? _personId, _message;
+
+  /// Nobody else is in the member's own family yet, so what is sent is added.
+  bool _atOnce = false;
 
   /// Parents of the member, and of each of those parents. A list per place:
   /// `''` for the member's own parents, then by the parent's slot.
@@ -181,9 +192,17 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
       if (draft != null && _entries.isEmpty) _restore(draft);
       await _loadFamily();
       if (!_current) return;
+      _atOnce =
+          (await loadActiveFamily(widget.api))?.additionsCountAtOnce ?? false;
+      if (!_current) return;
       // A place that is taken now keeps nothing that was typed for it.
       _entries.removeWhere((slot, entry) => !_hasRow(slot));
+      final focus = widget.focus;
+      if (focus == 'c' && _childSlots.isEmpty) _entry('c1');
       setState(() => _loading = false);
+      if (focus != null) {
+        _showRow(focus == 'c' ? _childSlots.first : focus);
+      }
     } catch (_) {
       if (_current) {
         setState(() {
@@ -607,6 +626,7 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
       }
       _held.clear();
       _settled.clear();
+      var anyAdded = false;
       for (final row in answer['people'] as List) {
         if (row is! Map) continue;
         final slot = slots[row['key']];
@@ -622,15 +642,18 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
           continue;
         }
         _results.removeWhere((r) => r.slot == slot);
+        final added = row['added'] == true;
+        anyAdded |= added;
         _results.add(_Sent(
             slot,
             who.title,
             who.name,
             who.living,
             status,
-            row['confirmation'] as String?,
+            added ? _Sent._added : row['confirmation'] as String?,
             row['confirmationReason'] == 'REQUESTER_BIRTH_DATE_MISSING'));
-        if (row['requestId'] is String &&
+        if (!added &&
+            row['requestId'] is String &&
             (slot == 'f' || slot == 'm' || slot == 's')) {
           _sentParents[slot] = {
             'requestId': row['requestId'],
@@ -657,6 +680,17 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
       }
       if (!_current) return;
       setState(() => _step = _Step.done);
+      // A grandparent waited for a parent who is in the tree already now: it
+      // goes straight on. Each time somebody is added, so this ends.
+      if (anyAdded &&
+          _held.isNotEmpty &&
+          _held.entries.every((h) =>
+              h.value.isEmpty &&
+              _blocks().any((b) =>
+                  b.slot == _parentSlot(h.key) && b.known?.personId != null))) {
+        _sending = false;
+        await _send();
+      }
     } catch (error) {
       if (!_current) return;
       final rowKey = error is ApiRequestException ? error.rowKey : null;
@@ -994,9 +1028,13 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
           style: theme.titleLarge),
       const SizedBox(height: 8),
       Text(
-          copy(
-              ne: 'नातेदार वा परिवारको व्यवस्थापकले “हो” भनेपछि मात्र वंशवृक्षमा देखिन्छन्।',
-              en: 'They show in the tree only after a relative or a family admin says yes.'),
+          _atOnce
+              ? copy(
+                  ne: 'तपाईंले पठाउनेबित्तिकै वंशवृक्षमा थपिनेछन्।',
+                  en: 'They are added to your tree as soon as you send.')
+              : copy(
+                  ne: 'नातेदार वा परिवारको व्यवस्थापकले “हो” भनेपछि मात्र वंशवृक्षमा देखिन्छन्।',
+                  en: 'They show in the tree only after a relative or a family admin says yes.'),
           style: theme.bodyLarge),
       const SizedBox(height: 16),
       for (final slot in _filled())
@@ -1049,7 +1087,9 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
           key: const Key('family-send'),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: _sending ? null : _send,
-          child: Text(copy(ne: 'पठाउनुहोस्', en: 'Send'))),
+          child: Text(_atOnce
+              ? copy(ne: 'थप्नुहोस्', en: 'Add them')
+              : copy(ne: 'पठाउनुहोस्', en: 'Send'))),
       TextButton(
           key: const Key('family-change'),
           onPressed: _sending
@@ -1064,6 +1104,9 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
 
   String _waitingWords(_Sent person) {
     final copy = context.launchText;
+    if (person.added) {
+      return copy(ne: 'वंशवृक्षमा थपियो', en: 'Added to the tree');
+    }
     if (person.status == 'ALREADY_WAITING') {
       return copy(
           ne: 'पहिले नै पठाइएको थियो। “मेरा अनुरोधहरू” मा हेर्नुहोस्।',
@@ -1194,11 +1237,14 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
     final undecided = _held.entries
         .any((h) => h.value.isNotEmpty && !_settled.contains(h.key));
     final rest = _held.keys.any(_entries.containsKey);
+    final allAdded = _results.isNotEmpty && _results.every((r) => r.added);
     return [
       Semantics(
         liveRegion: true,
         child: Text(
-            _results.isEmpty
+            allAdded && !rest
+                ? copy(ne: 'थपियो', en: 'Added')
+                : _results.isEmpty
                 ? copy(ne: 'अझै केही पठाइएको छैन', en: 'Nothing is sent yet')
                 : rest
                     ? copy(ne: 'केही पठाइयो', en: 'Some are sent')
@@ -1288,13 +1334,14 @@ class _AddCloseFamilyScreenState extends State<AddCloseFamilyScreen> {
                   minimumSize: const Size.fromHeight(52)),
               onPressed: () => Navigator.maybePop(context),
               child: Text(copy(ne: 'सकियो', en: 'Done'))),
-      TextButton(
-          onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                  builder: (_) => MyChangeRequestsScreen(api: widget.api))),
-          child:
-              Text(copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests'))),
+      if (!allAdded)
+        TextButton(
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => MyChangeRequestsScreen(api: widget.api))),
+            child: Text(
+                copy(ne: 'मेरा अनुरोधहरू हेर्नुहोस्', en: 'See my requests'))),
     ];
   }
 

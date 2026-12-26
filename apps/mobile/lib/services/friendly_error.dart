@@ -20,6 +20,12 @@ String friendlyError(Object error, {required bool nepali}) {
         'Your date says you are under 18, so you cannot change it yourself. If it is wrong, ask your branch admin to correct it.');
   }
   if (error is ApiRequestException &&
+      error.errorCode == 'ADDITION_DOES_NOT_FIT') {
+    return say(
+        'यो विवरण वंशवृक्षमा पहिले नै भएको कुरासँग मिलेन। एक पटक फेरि हेर्नुहोस्।',
+        'This does not match what is already in the tree. Please look at it once more.');
+  }
+  if (error is ApiRequestException &&
       error.errorCode == 'ADDITION_ALREADY_WAITING') {
     return say('यो व्यक्ति थप्न तपाईंले पहिले नै अनुरोध गर्नुभएको छ। पुष्टि हुन बाँकी छ।',
         'You already asked to add this person. It is waiting to be confirmed.');
