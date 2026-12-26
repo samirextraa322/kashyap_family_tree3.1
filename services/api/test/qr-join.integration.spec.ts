@@ -677,6 +677,7 @@ describe('QR-JOIN: a relative shows a code, both phones show one number, and the
     // Even if proposed before being on trial, commit refuses while either side is on trial.
     await daysAgo(code.id, 8);
     const proposed = await links.propose(parent, { targetPersonId: outsider, relation: 'CHILD_OF_ME' });
+    expect(await links.accept(parent, proposed.id)).toMatchObject({ status: 'half_accepted' });
     await daysAgo(code.id, -8);
     const afterAccept = await links.accept(outsiderAcc, proposed.id);
     expect(afterAccept).toMatchObject({ status: 'needs_review', reviewReason: 'QR_TRIAL' });

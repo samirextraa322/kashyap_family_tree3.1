@@ -4,7 +4,9 @@ test('Super Admin stages source data, revalidates after reload and erases payloa
  await login(page);const response=await page.request.get(`${API}/genealogy/branches`,{headers:await headers(page)});expect(response.ok()).toBeTruthy();const branches=await response.json();const branchId=(Array.isArray(branches)?branches:branches.items)[0].id;
  const datasetKey=`FICTIONAL_BROWSER_${Date.now()}`,displayTitle=datasetKey.replace(/_/g,' ').toLowerCase().replace(/^./,c=>c.toUpperCase()),name='काल्पनिक आयात परीक्षण';
  const source={schemaVersion:1,datasetKey,branchId,sourceDescription:'Fictional browser-only source fixture',persons:[{sourceId:'PER-BROWSER-1',nameNepali:name,gender:'UNKNOWN',livingStatus:'LIVING',generation:1,sourceRef:'SRC-BROWSER-1',consent:'PENDING',verification:'VERIFIED',visibility:'PRIVATE'}],parentLinks:[]};
- await page.goto('/imports');await page.getByRole('button',{name:'Upload spreadsheet',exact:true}).click();
+ await page.goto('/imports');
+ // An empty list offers the same button a second time; the one at the top is always there.
+ await page.getByRole('button',{name:'Upload spreadsheet',exact:true}).first().click();
  const uploadDialog=page.getByRole('dialog',{name:'Upload a family spreadsheet',exact:true});
  await uploadDialog.getByRole('tab',{name:'Advanced JSON',exact:true}).click();
  await uploadDialog.getByLabel('Source JSON').fill(JSON.stringify(source));

@@ -153,7 +153,7 @@ test('Community publication, likes, comments and reports persist through authent
   const secondReq=await page.request.post(`${API}/auth/otp/request`,{data:{phoneNumber:secondPhone}});expect(secondReq.ok()).toBeTruthy();
   const secondChallenge=await secondReq.json();
   const secondOtpRes=await page.request.get(`${API}/auth/test-otp`,{params:{phoneNumber:`+977${secondPhone}`}});expect(secondOtpRes.ok()).toBeTruthy();
-  const secondVerify=await page.request.post(`${API}/auth/native/verify`,{data:{otpSessionId:secondChallenge.otpSessionId,code:(await secondOtpRes.json()).otp}});expect(secondVerify.ok()).toBeTruthy();
+  const secondVerify=await page.request.post(`${API}/auth/native/verify`,{headers:{Origin:'',Cookie:''},data:{otpSessionId:secondChallenge.otpSessionId,code:(await secondOtpRes.json()).otp}});expect(secondVerify.ok()).toBeTruthy();
   const secondAccount=await secondVerify.json();
   const secondRole=await page.request.post(`${API}/auth/roles/assign`,{headers:await headers(reviewer),data:{userId:secondAccount.user.id,role:'VERIFIED_MEMBER',branchId:branch.id}});expect(secondRole.ok()).toBeTruthy();
   const secondFlag=await page.request.post(`${API}/community/posts/${post.id}/flag`,{headers:{Authorization:`Bearer ${secondAccount.accessToken}`},data:{reason:'Second independent fictional report to hide the post.'}});expect(secondFlag.ok()).toBeTruthy();
