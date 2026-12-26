@@ -1,9 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { assertNotOnTrial } from '../../database/repositories/qr-trial';
 import { MinorPolicyService, minorNotAllowed } from '../profile';
 
 /**
- * The Person of an active, verified, linked, adult member; anyone else is refused. Family codes and
+ * The Person of an active, verified, linked, adult member; anyone else is refused, and so is
+ * a member still in the first days after joining by a QR code. Family codes and
  * invitations to relatives share this. Both rows stay locked for the transaction.
  */
 export async function linkedAdultPersonId(tx: PoolClient, minorPolicy: MinorPolicyService, accountId: string): Promise<string> {
@@ -25,5 +27,6 @@ export async function linkedAdultPersonId(tx: PoolClient, minorPolicy: MinorPoli
     : undefined;
   if (!person) throw new ForbiddenException('A linked member account is required');
   if (person.is_minor_protected || (await minorPolicy.isKnownMinor(accountId, tx))) throw minorNotAllowed();
+  await assertNotOnTrial(tx, accountId);
   return person.id;
 }

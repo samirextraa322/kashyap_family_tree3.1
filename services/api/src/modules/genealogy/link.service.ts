@@ -1,3 +1,4 @@
+import { assertNotOnTrial } from '../../database/repositories/qr-trial';
 import {
   BadRequestException,
   ConflictException,
@@ -1297,6 +1298,7 @@ export class LinkService {
       const callerAccount = await this.loadAccount(tx, actor.id);
       const callerPerson = callerAccount?.person_id ? await this.loadPerson(tx, callerAccount.person_id) : null;
       await this.assertAccountEligibleForSide(tx, callerAccount, callerPerson, 'caller');
+      await assertNotOnTrial(tx, actor.id);
 
       if (row.status !== 'proposed' && row.status !== 'half_accepted') {
         throw new ConflictException({
