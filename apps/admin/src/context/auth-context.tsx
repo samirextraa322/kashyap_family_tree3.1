@@ -115,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const api = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
     apiFetch(`${api}/auth/mfa/status`, { headers: { Authorization: `Bearer ${accessToken}` }, credentials: 'include', cache: 'no-store', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(status => { if (!controller.signal.aborted && status?.required && !status.verified && window.location.pathname !== '/mfa') window.location.href = `/mfa?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; })
+      .then(status => { if (!controller.signal.aborted && status?.required && !status.verified && !['/mfa', '/login'].includes(window.location.pathname)) window.location.href = `/mfa?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; })
       .catch(() => {});
     return () => controller.abort();
   }, [accessToken]);
