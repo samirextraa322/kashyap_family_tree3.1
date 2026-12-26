@@ -73,13 +73,13 @@ void main() {
             child: ListView(
               controller: scroll,
               padding: const EdgeInsets.only(bottom: pageButtonRoom),
-              children: [
-                const SizedBox(height: 540),
-                const MetaData(
+              children: const [
+                SizedBox(height: 540),
+                MetaData(
                   metaData: keepClearOfPageButton,
                   child: SizedBox(height: 80, width: double.infinity),
                 ),
-                const SizedBox(height: 600),
+                SizedBox(height: 600),
               ],
             ),
           ),
