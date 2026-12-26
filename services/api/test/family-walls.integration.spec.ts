@@ -218,7 +218,7 @@ describe('Two families that are not connected', () => {
       await t.db.query("UPDATE user_accounts SET unlinked_profile=jsonb_set(unlinked_profile::jsonb,'{personalProfile,fullName}',to_jsonb($2::text)) WHERE id=$1", [newcomer.userId, full]);
       const { id } = await t.must(newcomer, 'post', '/newcomers/ask', { fatherName: 'Bemowner' });
       return await t.call(who, 'post', `/newcomers/${id}/add`, { relativePersonId: B.owner.personId, relation: 'CHILD' }) as unknown as Answer;
-    }, 'ZalFather Zalkul', 'Jivquot Brenzal');
+    }, 'ZalGrandfather Zalkul', 'Jivquot Brenzal');
     await ask('admin', admin, 'approve a new person named like one of A', async (who, full) => {
       const { id } = await t.must(B.member, 'post', '/change-requests', { type: 'NEW_PERSON', reason, proposedChanges: { primaryNameEnglish: full, primaryNameNepali: full, branchId: B.branch, gender: 'MALE' } });
       return await t.call(who, 'post', `/change-requests/${id}/review`, { status: 'APPROVED', reviewNotes: reason }) as unknown as Answer;

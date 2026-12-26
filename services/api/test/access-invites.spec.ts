@@ -63,6 +63,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
 
     const memberTx = {
       query: jest.fn(async (sql: string) => {
+        if (sql.includes('of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
         if (sql.includes('FROM user_accounts')) {
           return { rows: [{ person_id: member.personId, is_active: true, is_suspended: false, deleted_at: null }] };
         }
@@ -86,6 +87,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
     const createdId = '44444444-4444-4444-8444-444444444444';
     const adminTx = {
       query: jest.fn(async (sql: string) => {
+        if (sql.includes('of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
         if (sql.includes('FROM user_accounts')) {
           return { rows: [{ person_id: null, is_active: true, is_suspended: false, deleted_at: null }] };
         }
@@ -331,6 +333,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
     const minorPolicy = { assertNotMinor: jest.fn().mockRejectedValueOnce(minorNotAllowed()).mockResolvedValueOnce(undefined) };
     const tx = {
       query: jest.fn(async (sql: string) => {
+        if (sql.includes('of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
         if (sql.includes('FROM user_accounts')) {
           return { rows: [{ person_id: member.personId, is_active: true, is_suspended: false, deleted_at: null }] };
         }

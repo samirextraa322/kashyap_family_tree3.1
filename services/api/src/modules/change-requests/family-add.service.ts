@@ -840,18 +840,18 @@ export class FamilyAddService implements OnModuleInit, OnModuleDestroy {
     const names = ([['ne', changes.primaryNameNepali], ['en', changes.primaryNameEnglish]] as const)
       .filter(([, fullName]) => !!fullName)
       .map(([language, fullName], index) => ({ language, fullName: String(fullName), isPrimary: index === 0 }));
-    const branch = (await client.query('SELECT branch_id FROM persons WHERE id = $1', [p.targetPersonId])).rows[0]?.branch_id;
+    const target = (await client.query('SELECT branch_id, family_id FROM persons WHERE id = $1', [p.targetPersonId])).rows[0];
     const found = await this.duplicates.evaluateProposedPerson(
       {
         names,
         gender: changes.gender || Gender.UNKNOWN,
-        branchId: branch,
+        branchId: target?.branch_id,
         birthYearBs: bsYear(changes.birthDateBs, changes.birthYearBs) ?? undefined,
         birthDateAd: changes.birthDateAd,
       } as unknown as Parameters<DuplicateService['evaluateProposedPerson']>[0],
       undefined,
       client,
-      { scope: 'system', crossBranch: true },
+      { scope: 'system', crossBranch: true, familyId: target?.family_id },
     );
     return found
       .filter((candidate) => candidate.score >= 0.7)

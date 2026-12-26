@@ -23,13 +23,13 @@ describe('Claim review scope and dispute input boundaries',()=>{
   expect(claims.listAll).not.toHaveBeenCalled();
  });
  it('defaults to a valid assigned branch and preserves Super Admin filtering',async()=>{
-  await service.listClaims(actor());expect(claims.listAll).toHaveBeenCalledWith({branchId:'branch-a'});
+  await service.listClaims(actor());expect(claims.listAll).toHaveBeenCalledWith({branchId:'branch-a',forAccount:'reviewer'});
   await service.listClaims({id:'super',roles:[Role.SUPER_ADMIN]} as any,{branchId:'branch-b'});
-  expect(claims.listAll).toHaveBeenLastCalledWith({branchId:'branch-b'});
+  expect(claims.listAll).toHaveBeenLastCalledWith({branchId:'branch-b',forAccount:'super'});
  });
  it('stale assignments do not widen member list or detail authority',async()=>{
   const revoked={...actor(),roles:[Role.REGISTERED_USER]};
-  await service.listClaims(revoked);expect(claims.listAll).toHaveBeenCalledWith({claimantUserId:'reviewer'});
+  await service.listClaims(revoked);expect(claims.listAll).toHaveBeenCalledWith({claimantUserId:'reviewer',forAccount:'reviewer'});
   await expect(service.getClaimById('claim',revoked)).rejects.toMatchObject({status:403});
  });
  it('null assignment cannot authorize a branchless private claim or review',async()=>{

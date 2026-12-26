@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { Role, UpcomingBirthdaysDto } from '@kashyap/contracts';
@@ -227,6 +228,7 @@ export class BirthdayService implements OnModuleInit, OnModuleDestroy {
       viewer.person_id ? this.circles.forPerson(viewer.person_id, true) : NO_CIRCLES,
       this.db.query<PersonRow>(`SELECT ${PERSON_COLUMNS} FROM persons p
       WHERE ${ELIGIBLE_PERSON_SQL} AND to_char(p.birth_date_ad,'MM-DD')=ANY($1::text[]) AND p.id IS DISTINCT FROM $2::uuid
+        AND ${inFamilySql('$3::uuid','p.family_id')}
         AND NOT EXISTS(SELECT 1 FROM chat_blocks bb JOIN user_accounts ba ON ba.person_id=p.id
           WHERE (bb.blocker_id=$3 AND bb.blocked_id=ba.id) OR (bb.blocker_id=ba.id AND bb.blocked_id=$3))
       ORDER BY p.id LIMIT 5000`, [[...monthDays], viewer.person_id, user.id]),

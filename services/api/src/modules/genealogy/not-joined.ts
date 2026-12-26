@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role, type NotJoinedDto } from '@kashyap/contracts';
 import { livingMinorSql } from '../../common/privacy/known-minor';
 import { DatabaseService } from '../../database/database.service';
+import { inFamilySql } from '../../database/repositories/families';
 import { AuthenticatedUser, CurrentUser, JwtAuthGuard, Roles, RolesGuard } from '../auth';
 
 const LIST_LIMIT = 200;
@@ -63,8 +64,9 @@ export class NotJoinedService {
         WHERE p.is_archived = FALSE AND p.living_status = 'LIVING' AND p.claimed_user_id IS NULL
           AND NOT ${livingMinorSql('p')}
           AND ($1::boolean OR p.branch_id = ANY($2::uuid[]))
+          AND ${inFamilySql('$3::uuid', 'p.family_id')}
         ORDER BY b.name_english NULLS LAST, p.generation NULLS LAST, name, p.id LIMIT ${LIST_LIMIT}`,
-      [all, branches]);
+      [all, branches, user.id]);
     return {
       total: rows[0]?.total ?? 0,
       items: rows.map((r) => ({

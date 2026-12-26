@@ -36,7 +36,10 @@ describe('ChangeRequestsService (Genealogy Change Governance & Workflow)', () =>
     await changeRequestsService.listRequests(actor as any, {branchId: '11111111-1111-4111-8111-111111111111', status: ChangeRequestStatus.PENDING});
     const [sql, params] = mockDb.query.mock.calls[0];
     expect(sql).toMatch(/AND p\.branch_id = \$\d+/);
-    expect(params).toEqual(reviewer ? ['reviewer', '11111111-1111-4111-8111-111111111111', 'PENDING'] : ['owner', '11111111-1111-4111-8111-111111111111', 'PENDING']);
+    const who = reviewer ? 'reviewer' : 'owner';
+    // The last one is whose families the list stays in.
+    expect(params.slice(0, 3)).toEqual([who, '11111111-1111-4111-8111-111111111111', 'PENDING']);
+    expect(params.at(-1)).toBe(who);
     if (!reviewer) expect(sql).toMatch(/AND r\.requester_user_id = \$\d+/);
   });
 

@@ -11,6 +11,7 @@ function harness(config: AppConfig) {
   const row = { id: 'post', status: 'PENDING', version: 1, author_user_id: 'member', category: 'DISCUSSION' };
   const audit = { recordAuditIntent: jest.fn() };
   const client = { query: jest.fn(async (sql: string, params: unknown[]) => {
+    if (sql.includes('of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
     if (sql.startsWith('INSERT INTO community_posts')) return { rows: [{ ...row, category: params[4] }] };
     if (sql.startsWith('UPDATE community_posts')) return { rows: [{ ...row, status: params[1], version: 2 }] };
     return { rows: [] };

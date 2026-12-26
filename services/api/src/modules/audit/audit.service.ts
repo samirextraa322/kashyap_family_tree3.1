@@ -1,4 +1,4 @@
-import { hiddenIds } from '../auth/family-wall';
+import { hiddenIds } from '../auth';
 import { inFamilySql, requestFamilySql, sharesFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AttentionDto, AttentionKey, Role } from '@kashyap/contracts';

@@ -66,6 +66,14 @@ export function requestFamilySql(request: string): string {
 export const sharesFamilySql = (viewer: string, account: string): string =>
   `EXISTS (SELECT 1 FROM (${accountFamiliesSql(account)}) theirs WHERE ${inFamilySql(viewer, 'theirs.family_id')})`;
 
+/**
+ * SQL that finds a row when these accounts (a uuid[] parameter) have no family all of them belong to. A group of
+ * them would show people of one family to people of another.
+ */
+export const noSharedFamilySql = (accounts: string): string =>
+  `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM families shared WHERE NOT EXISTS (
+     SELECT 1 FROM unnest(${accounts}) AS who(id) WHERE shared.id NOT IN (${accountFamiliesSql('who.id')})))`;
+
 /** SQL: is the account one of the first family's? */
 export const firstFamilyAccountSql = (account: string): string =>
   `'${FIRST_FAMILY_ID}'::uuid IN (${accountFamiliesSql(account)})`;

@@ -1,4 +1,4 @@
-import { sharesFamilySql } from '../../database/repositories/families';
+import { sharesFamilySql, noSharedFamilySql } from '../../database/repositories/families';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { ChatMediaService } from './chat-media.service';
 import { Injectable, Optional, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
@@ -887,6 +887,9 @@ export class ChatService {
   if(!Number.isInteger(version)||version!==row.version)throw new ConflictException('Group changed; reload before managing it');
   return {...row,actor_group_role:role};
  }
+ private async assertOneFamily(accounts:string[],client:PoolClient){
+  if((await client.query(noSharedFamilySql('$1::uuid[]'),[accounts]))?.rows?.length)throw new ForbiddenException('One or more selected members are unavailable');
+ }
  async createGroup(user:AuthenticatedUser,body:any){
   if(body.personId||body.branchId)throw new BadRequestException('Private groups use selected member profiles');
   const title=textField(body.title,'Title',150);
@@ -907,6 +910,7 @@ export class ChatService {
     if((await client.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)throw new ForbiddenException('Group invitation is blocked');
     members.push(target.account_id);
    }
+   await this.assertOneFamily([user.id,...members],client);
    const row=(await client.query(`INSERT INTO chat_conversations(conversation_type,is_group,created_by,title,description)
     VALUES('GROUP',TRUE,$1,$2,$3) RETURNING *`,[user.id,title,description])).rows[0];
    await client.query("INSERT INTO chat_participants(conversation_id,user_id,group_role) VALUES($1,$2,'OWNER')",[row.id,user.id]);
@@ -976,6 +980,8 @@ export class ChatService {
    if((await client.query('SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[user.id,target.account_id])).rows.length)throw new ForbiddenException('Group invitation is blocked');
    const previous=(await client.query('SELECT * FROM chat_participants WHERE conversation_id=$1 AND user_id=$2',[id,target.account_id])).rows[0];
    if(previous&&!previous.left_at)throw new ConflictException('Member is already in the group');
+   const current=(await client.query('SELECT user_id FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL',[id])).rows;
+   await this.assertOneFamily([...current.map((m:{user_id:string})=>m.user_id),target.account_id],client);
    if(row.conversation_type==='GROUP'&&(await client.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL',[id])).rows[0].count>=50)throw new ConflictException('Private groups support up to 50 members');
    const boundary=row.conversation_type==='GROUP'?(await client.query('SELECT COALESCE(MAX(sequence),0) AS sequence FROM chat_messages WHERE conversation_id=$1',[id])).rows[0].sequence:0;
    await client.query(`INSERT INTO chat_participants(conversation_id,user_id,history_from_sequence) VALUES($1,$2,$3)

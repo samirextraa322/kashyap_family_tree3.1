@@ -12,6 +12,8 @@ function harness(asset?: any, related = false) {
   let record: any = {id: 'request', requester_user_id: 'owner', target_person_id: PERSON, request_type: ChangeRequestType.EDIT_PERSON,
     status: 'CORRECTION_REQUESTED', version: 1, base_version: 1, proposed_changes: {currentAddress: 'Proposed fictional address'}, current_snapshot: snapshot};
   const query = jest.fn(async (sql: string, params?: any[]) => {
+    // The list asks for the reader's families inside its own query.
+    if (sql.includes('FROM genealogy_change_requests r')) return {rows: [{...record, person_branch_id: 'branch'}]};
     if (sql.includes('FROM media_assets')) return {rows: asset ? [asset] : []};
     if (sql.includes('FROM user_accounts')) return {rows: [{person_id: related ? 'relative' : null}]};
     if (sql.includes('FROM parent_links')) return {rows: related ? [{found: 1}] : []};

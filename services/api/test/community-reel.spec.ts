@@ -84,6 +84,7 @@ describe('Reel transcoding, worker durability, and access control (E0-3b)', () =
       const queries: Array<{ sql: string; params: unknown[] }> = [];
       const query = jest.fn().mockImplementation(async (sql: string, params: unknown[] = []) => {
         queries.push({ sql, params });
+        if (sql.includes('of_branch')) return { rows: [{ families: ['00000000-0000-4000-8000-000000000001'], own: null, of_branch: null }] };
         if (sql.includes('FROM community_posts p LEFT JOIN community_post_media')) return { rows: [] };
         if (sql.includes('FROM user_accounts')) return { rows: [{ '?column?': 1 }] };
         if (sql.includes('INSERT INTO community_posts')) return { rows: [{ id, version: 1, title: 'Cap', content: 'Cap', category: 'DISCUSSION' }] };
