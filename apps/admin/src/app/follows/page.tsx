@@ -156,7 +156,7 @@ export default function FollowsPage() {
                 key={f.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
               >
-                <span>
+                <span className="min-w-0 break-words">
                   {formatEnumLabel(f.targetType)} ·{' '}
                   {f.relationshipGroup
                     ? formatEnumLabel(f.relationshipGroup)
@@ -197,7 +197,7 @@ export default function FollowsPage() {
               });
             }}
           >
-            <div className="min-w-[200px] flex-1">
+            <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-[200px]">
               <Field label="Search people" htmlFor="follow-search-people">
                 <Input
                   id="follow-search-people"
@@ -215,9 +215,9 @@ export default function FollowsPage() {
           {people.map((p) => (
             <div
               key={p.id}
-              className="flex items-center justify-between border-t border-slate-100 pt-2 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-sm"
             >
-              <span lang="ne">{p.primaryNameNepali || p.primaryNameEnglish}</span>
+              <span lang="ne" className="min-w-0 break-words">{p.primaryNameNepali || p.primaryNameEnglish}</span>
               <Button
                 size="sm"
                 variant="outline"

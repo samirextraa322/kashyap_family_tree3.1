@@ -495,16 +495,16 @@ export default function PeoplePage() {
                   type="button"
                   onClick={filter.onRemove}
                   aria-label={`Remove filter ${filter.label}`}
-                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-maroon-50 px-2.5 py-1 text-xs font-medium text-maroon-800 ring-1 ring-inset ring-maroon-200 hover:bg-maroon-100"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-maroon-50 px-3 py-1 text-xs font-medium text-maroon-800 ring-1 ring-inset ring-maroon-200 hover:bg-maroon-100 sm:min-h-[32px] sm:px-2.5"
                 >
-                  <span>{filter.label}</span>
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span className="break-words">{filter.label}</span>
+                  <X className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </button>
               ))}
               <button
                 type="button"
                 onClick={clearFilters}
-                className="ml-1 text-xs font-semibold text-slate-600 underline hover:text-slate-900"
+                className="ml-1 inline-flex min-h-[44px] items-center text-xs font-semibold text-slate-600 underline hover:text-slate-900 sm:min-h-0"
               >
                 Clear filters
               </button>
@@ -559,12 +559,12 @@ export default function PeoplePage() {
                       <Link
                         href={`/people/${person.id}`}
                         lang="ne"
-                        className="block text-base font-semibold text-maroon-800 hover:underline"
+                        className="block break-words text-base font-semibold text-maroon-800 hover:underline"
                       >
                         {person.primaryNameNepali}
                       </Link>
                       {person.primaryNameEnglish && (
-                        <p className="text-xs text-slate-600">{person.primaryNameEnglish}</p>
+                        <p className="break-words text-xs text-slate-600">{person.primaryNameEnglish}</p>
                       )}
                     </div>
                     <Badge
@@ -723,9 +723,9 @@ export default function PeoplePage() {
               {duplicateWarnings.map((m, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 break-words">
                     <span lang="ne" className="font-bold text-slate-800">
                       {m.person?.primaryNameNepali}
                     </span>{' '}
@@ -743,7 +743,7 @@ export default function PeoplePage() {
                 </div>
               ))}
             </div>
-            <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-xs font-semibold text-amber-950">
+            <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-xs font-semibold text-amber-950 sm:min-h-0">
               <input
                 type="checkbox"
                 checked={addForm.allowDuplicateOverride}

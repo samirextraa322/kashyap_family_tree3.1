@@ -601,7 +601,7 @@ export default function ChangeRequestsAdminPage() {
                 </CardContent>
 
                 {/* Decision footer */}
-                <div className="space-y-4 border-t border-slate-200 bg-slate-50 p-5 sm:sticky sm:bottom-0">
+                <div className="space-y-4 border-t border-slate-200 bg-slate-50 p-4 sm:p-5 lg:sticky lg:bottom-0">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="change-request-notes"

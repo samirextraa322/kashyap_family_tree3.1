@@ -178,7 +178,7 @@ export default function PoliciesPage() {
                   </p>
                 ) : (
                   <div className="space-y-3 border-t border-slate-100 pt-3">
-                    <label className="flex items-start gap-2 text-sm text-slate-700">
+                    <label className="flex min-h-[44px] items-start gap-2 py-1 text-sm text-slate-700 sm:min-h-0 sm:py-0">
                       <input
                         type="checkbox"
                         disabled={busy}

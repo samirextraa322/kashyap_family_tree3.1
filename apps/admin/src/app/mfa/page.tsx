@@ -151,7 +151,7 @@ export default function VerificationPage() {
               {codes.map((value) => (
                 <li
                   key={value}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center font-mono text-xs text-slate-900"
+                  className="break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center font-mono text-xs text-slate-900"
                 >
                   <code>{value}</code>
                 </li>

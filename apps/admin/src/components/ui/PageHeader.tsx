@@ -33,7 +33,7 @@ export function PageHeader({
         )}
         <h1
           id={titleId}
-          className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl"
+          className="break-words text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl"
         >
           {title}
         </h1>
@@ -42,7 +42,7 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>
       )}
     </div>
   );

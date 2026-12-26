@@ -467,7 +467,7 @@ export default function DuplicatesPage() {
                 setPage(1);
                 setNotice(null);
               }}
-              className="min-h-[44px] w-44 sm:min-h-[36px]"
+              className="min-h-[44px] w-full sm:w-44 sm:min-h-[36px]"
             >
               <option value={DuplicateCandidateStatus.DETECTED}>Waiting to check</option>
               <option value={DuplicateCandidateStatus.MERGED}>Combined</option>
@@ -758,7 +758,7 @@ export default function DuplicatesPage() {
                                   </p>
                                   <Link
                                     href={`/people/${person.id}`}
-                                    className="text-xs font-normal text-maroon-800 underline"
+                                    className="inline-flex min-h-[44px] items-center text-xs font-normal text-maroon-800 underline sm:min-h-0"
                                   >
                                     Open full record
                                   </Link>
@@ -771,13 +771,13 @@ export default function DuplicatesPage() {
                         <div className="flex flex-wrap gap-3 text-sm">
                           <Link
                             href={`/people/${comparison.personA.id}`}
-                            className="break-words text-maroon-800 underline"
+                            className="inline-flex min-h-[44px] items-center break-words text-maroon-800 underline sm:min-h-0"
                           >
                             Open {personDisplayName(comparison.personA, 'Person A')}
                           </Link>
                           <Link
                             href={`/people/${comparison.personB.id}`}
-                            className="break-words text-maroon-800 underline"
+                            className="inline-flex min-h-[44px] items-center break-words text-maroon-800 underline sm:min-h-0"
                           >
                             Open {personDisplayName(comparison.personB, 'Person B')}
                           </Link>
@@ -793,7 +793,7 @@ export default function DuplicatesPage() {
                 {comparison && (
                   <form
                     onSubmit={handleExecuteMerge}
-                    className="space-y-4 border-t border-slate-200 bg-slate-50 p-5 sm:sticky sm:bottom-0"
+                    className="space-y-4 border-t border-slate-200 bg-slate-50 p-4 sm:p-5 lg:sticky lg:bottom-0"
                   >
                     {isPendingPair ? (
                       <>

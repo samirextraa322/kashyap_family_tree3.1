@@ -522,7 +522,7 @@ export default function ChatPage() {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="truncate font-medium text-slate-900">{c.title}</span>
+                        <span className="min-w-0 break-words font-medium text-slate-900">{c.title}</span>
                         {c.unreadCount > 0 && (
                           <Badge variant="maroon">{c.unreadCount}</Badge>
                         )}
@@ -570,7 +570,7 @@ export default function ChatPage() {
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      className="w-full justify-start"
+                      className="h-auto w-full justify-start text-left"
                       onClick={() =>
                         void action(async () => {
                           const c = await call('/conversations', 'POST', {
@@ -583,10 +583,10 @@ export default function ChatPage() {
                         })
                       }
                     >
-                      <span lang="ne" className="truncate">
+                      <span lang="ne" className="min-w-0 break-words">
                         {p.primaryNameNepali || p.primaryNameEnglish}
                       </span>{' '}
-                      · Message
+                      <span className="shrink-0">· Message</span>
                     </Button>
                   ))}
                 </div>
@@ -598,9 +598,9 @@ export default function ChatPage() {
           <Card className="flex flex-col overflow-hidden lg:h-[calc(100vh-260px)] lg:min-h-[520px]">
             {selected ? (
               <>
-                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-slate-900">{selected.title}</h2>
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 className="min-w-0 break-words text-base font-semibold text-slate-900">{selected.title}</h2>
                     <Badge variant={live ? 'success' : 'neutral'}>
                       <span role="status">{live ? 'Live' : 'Connecting...'}</span>
                     </Badge>
@@ -643,7 +643,7 @@ export default function ChatPage() {
                   </div>
                 </header>
 
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
                   {messages.length >= 100 && (
                     <div className="mb-3 text-center">
                       <Button
@@ -707,7 +707,7 @@ export default function ChatPage() {
                               </span>
                               <button
                                 type="button"
-                                className="font-medium text-red-700 hover:underline"
+                                className="inline-flex min-h-[44px] items-center font-medium text-red-700 hover:underline sm:min-h-0"
                                 onClick={() =>
                                   void action(async () => {
                                     await call(
@@ -726,7 +726,7 @@ export default function ChatPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              className="mt-2 text-xs font-medium text-slate-600 hover:text-red-700 hover:underline"
+                              className="mt-2 inline-flex min-h-[44px] items-center text-xs font-medium text-slate-600 hover:text-red-700 hover:underline sm:min-h-0"
                               onClick={() => {
                                 setReporting(m.id);
                                 setReason('');
@@ -749,7 +749,7 @@ export default function ChatPage() {
                 </div>
 
                 {/* Anchored composer at bottom */}
-                <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+                <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
                   <FilePicker
                     id="chat-attachment"
                     accept="image/png,image/jpeg,image/webp,application/pdf"

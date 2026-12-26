@@ -134,7 +134,7 @@ export default function ContentReportsPage() {
                 <CardContent className="space-y-3 py-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="break-words text-sm font-semibold text-slate-900">
                         {item.targetType === 'EVENT_PHOTO' ? 'Event photo' : 'Event'}: {item.eventTitle}
                       </p>
                       <p className="text-xs text-slate-600">
@@ -145,7 +145,7 @@ export default function ContentReportsPage() {
                       {item.status === 'OPEN' ? 'Open' : item.status === 'ACTIONED' ? 'Handled' : 'Dismissed'}
                     </Badge>
                   </div>
-                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
+                  <p className="break-words rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
                     {item.reason}
                   </p>
                   {item.reviewedAt && (

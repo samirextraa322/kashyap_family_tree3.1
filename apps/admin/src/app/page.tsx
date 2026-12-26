@@ -215,7 +215,7 @@ export default function Dashboard() {
                 <p className="text-sm font-medium text-slate-600">Total people in directory</p>
                 <p className="text-2xl font-bold text-slate-900">{persons}</p>
               </div>
-              <Link href="/people" className="text-sm font-medium text-maroon-800 underline">
+              <Link href="/people" className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-800 underline sm:min-h-0">
                 Open directory
               </Link>
             </CardContent>

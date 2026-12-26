@@ -121,7 +121,7 @@ export default function MissingDetailsPage() {
             aria-label="Filter by branch"
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
-            className="w-56"
+            className="w-full sm:w-56"
           >
             <option value="">All your branches</option>
             {data.branches.map((b) => (

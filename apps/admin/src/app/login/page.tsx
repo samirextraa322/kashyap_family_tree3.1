@@ -188,7 +188,7 @@ export default function LoginPage() {
                     setPhoneNumber('');
                     setError(null);
                   }}
-                  className="text-xs font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-900"
+                  className="inline-flex min-h-[44px] items-center text-xs font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-900 sm:min-h-0"
                 >
                   {emailMethod ? 'Continue with mobile' : 'Continue with email'}
                 </button>
@@ -256,7 +256,7 @@ export default function LoginPage() {
                       setOtpSessionId('');
                       setError(null);
                     }}
-                    className="text-xs font-medium text-maroon-700 hover:underline"
+                    className="inline-flex min-h-[44px] items-center text-xs font-medium text-maroon-700 hover:underline sm:min-h-0"
                   >
                     Change
                   </button>
@@ -278,8 +278,8 @@ export default function LoginPage() {
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   className="block w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-center font-mono text-2xl font-bold tracking-[0.25em] text-slate-900 placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 disabled:bg-slate-50"
                 />
-                <p id="otp-help" className="mt-2 text-center text-xs text-slate-600">
-                  Enter the 6-digit code sent to <span className="font-mono">{phoneNumber}</span>.
+                <p id="otp-help" className="mt-2 break-words text-center text-xs text-slate-600">
+                  Enter the 6-digit code sent to <span className="break-all font-mono">{phoneNumber}</span>.
                 </p>
               </div>
 
@@ -298,7 +298,7 @@ export default function LoginPage() {
                   type="button"
                   onClick={handleResendOtp}
                   disabled={cooldown > 0 || isSubmitting}
-                  className="text-xs font-medium text-slate-600 hover:text-maroon-700 disabled:cursor-not-allowed disabled:text-slate-400"
+                  className="inline-flex min-h-[44px] items-center text-xs font-medium text-slate-600 hover:text-maroon-700 disabled:cursor-not-allowed disabled:text-slate-400 sm:min-h-0"
                 >
                   {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend OTP'}
                 </button>
@@ -319,8 +319,8 @@ export default function LoginPage() {
                 >
                   Access denied
                 </h2>
-                <p className="text-sm text-slate-600">
-                  Account <span className="font-mono font-semibold text-slate-900">{pendingUserPhone}</span>{' '}
+                <p className="break-words text-sm text-slate-600">
+                  Account <span className="break-all font-mono font-semibold text-slate-900">{pendingUserPhone}</span>{' '}
                   cannot use this portal. It is for admins, branch checkers and culture editors.
                 </p>
                 <p className="text-xs text-slate-500">

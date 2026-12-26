@@ -186,7 +186,7 @@ export default function RemovalRequestsPage() {
                   </div>
                   {request.personId && (
                     <p>
-                      <Link className="underline" href={`/people/${request.personId}`}>
+                      <Link className="inline-flex min-h-[44px] items-center underline sm:min-h-0" href={`/people/${request.personId}`}>
                         Open the family record that was chosen
                       </Link>
                     </p>

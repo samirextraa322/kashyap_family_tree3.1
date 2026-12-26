@@ -68,7 +68,7 @@ export function PersonPicker({ id, label, token, value, onChange }: {
             <li key={person.id}>
               <button
                 type="button"
-                className="block min-h-[44px] w-full px-3 py-2 text-left text-sm hover:bg-slate-50"
+                className="block min-h-[44px] w-full break-words px-3 py-2 text-left text-sm hover:bg-slate-50"
                 onClick={() => {
                   onChange(person);
                   setText('');

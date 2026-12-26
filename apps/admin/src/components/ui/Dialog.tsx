@@ -205,18 +205,18 @@ export function Dialog({
         className={cn(
           'relative z-10 flex w-full flex-col bg-white shadow-2xl focus:outline-none',
           isDrawer
-            ? cn('h-full border-l border-slate-200', drawerSizeClasses[size])
-            : cn('max-h-[90vh] rounded-2xl border border-slate-200', dialogSizeClasses[size]),
+            ? cn('h-full max-w-full border-l border-slate-200', drawerSizeClasses[size])
+            : cn('max-h-[90vh] max-h-[90dvh] rounded-2xl border border-slate-200', dialogSizeClasses[size]),
           className,
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:gap-4 sm:px-6">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-semibold text-slate-900">
+            <h2 id={titleId} className="break-words text-lg font-semibold text-slate-900">
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="mt-1 text-sm text-slate-600">
+              <p id={descriptionId} className="mt-1 break-words text-sm text-slate-600">
                 {description}
               </p>
             )}
@@ -269,12 +269,12 @@ export function Dialog({
           </div>
         )}
 
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6', bodyClassName)}>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5', bodyClassName)}>
           {children}
         </div>
 
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 sm:px-6">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
             {footer}
           </div>
         )}

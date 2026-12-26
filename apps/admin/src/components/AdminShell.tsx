@@ -235,7 +235,7 @@ function SidebarContent({
                   onClick={() => onToggleGroup(group.id)}
                   aria-expanded={!isCollapsed}
                   aria-controls={`nav-group-${group.id}`}
-                  className="mb-1 flex min-h-[36px] w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-maroon-200/90 transition-colors hover:bg-maroon-800/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
+                  className="mb-1 flex min-h-[44px] w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-maroon-200/90 transition-colors hover:bg-maroon-800/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300 lg:min-h-[36px]"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate">{group.label}</span>

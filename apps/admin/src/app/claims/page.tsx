@@ -352,12 +352,12 @@ export default function ClaimsAdminPage() {
                         : 'hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p lang="ne" className="truncate text-sm font-semibold text-slate-900">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p lang="ne" className="break-words text-sm font-semibold text-slate-900">
                           {claim.targetPerson.primaryNameNepali}
                         </p>
-                        <p className="truncate text-xs text-slate-600">
+                        <p className="break-words text-xs text-slate-600">
                           {claim.targetPerson.primaryNameEnglish || 'No English name'}
                         </p>
                       </div>
@@ -365,8 +365,8 @@ export default function ClaimsAdminPage() {
                         {statusLabel(claim.status)}
                       </Badge>
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
-                      <span className="truncate">Asked by {askedBy(claim)}</span>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                      <span className="min-w-0 break-words">Asked by {askedBy(claim)}</span>
                       <span className="shrink-0">{formatDateOnly(claim.createdAt)}</span>
                     </div>
                   </button>
@@ -382,7 +382,7 @@ export default function ClaimsAdminPage() {
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 id="claim-review-title" className="text-lg font-bold text-slate-900">
+                    <h2 id="claim-review-title" className="break-words text-lg font-bold text-slate-900">
                       <span lang="ne">{activeClaim.targetPerson.primaryNameNepali}</span>
                     </h2>
                     <Badge variant={badgeVariant(activeClaim.status)}>
@@ -500,7 +500,7 @@ export default function ClaimsAdminPage() {
                           key={ev.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
                         >
-                          <div>
+                          <div className="min-w-0 break-words">
                             <span className="font-semibold text-slate-800">{ev.documentType}</span>
                             {ev.description && (
                               <span className="ml-2 text-slate-500">— {ev.description}</span>
@@ -528,7 +528,7 @@ export default function ClaimsAdminPage() {
               </CardContent>
 
               {/* Anchored decision footer */}
-              <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-slate-50 p-5">
+              <div className="space-y-3 border-t border-slate-200 bg-slate-50 p-4 sm:p-5 lg:sticky lg:bottom-0">
                 {activeClaim.reviewBlock ? (
                   <Alert variant="info">{BLOCKED[activeClaim.reviewBlock]}</Alert>
                 ) : (<>

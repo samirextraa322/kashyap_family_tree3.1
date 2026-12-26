@@ -128,12 +128,12 @@ export function HowItIsGoing({ fullPage = false }: { fullPage?: boolean }) {
             Groups smaller than 5 are shown as &ldquo;fewer than 5&rdquo;. No names are included.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
           {data && <span>Updated {formatDateTimeNepal(data.generatedAt)}</span>}
           {!fullPage && (
             <Link
               href="/how-it-is-going"
-              className="font-medium text-maroon-800 underline underline-offset-2"
+              className="inline-flex min-h-[44px] items-center font-medium text-maroon-800 underline underline-offset-2 sm:min-h-0"
             >
               Open full view
             </Link>

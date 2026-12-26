@@ -43,7 +43,7 @@ export function Field({
 }
 
 const inputBase =
-  'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 ' +
+  'block w-full min-h-[44px] sm:min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 ' +
   'focus:border-maroon-600 focus:outline-none focus:ring-2 focus:ring-maroon-600/20 ' +
   'disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed';
 

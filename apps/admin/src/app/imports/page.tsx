@@ -1027,8 +1027,8 @@ export default function ImportsPage() {
               }`}
             >
               <div className="min-w-0">
-                <p className="truncate font-semibold text-slate-900">{formatImportTitle(b.datasetKey)}</p>
-                <p className="truncate text-xs text-slate-500">
+                <p className="break-words font-semibold text-slate-900">{formatImportTitle(b.datasetKey)}</p>
+                <p className="break-words text-xs text-slate-500">
                   {branchName(b.branchId)} · {formatDateTimeNepal(b.createdAt)}
                 </p>
               </div>
@@ -1487,7 +1487,7 @@ export default function ImportsPage() {
               {/* Remove staged copy (Super Admin only, kept secondary) */}
               {isSuperAdmin && (
                 <details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <summary className="cursor-pointer font-medium text-slate-700">
+                  <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-slate-700 sm:min-h-0">
                     Remove staged copy and reviewer notes
                   </summary>
                   <div className="mt-3 space-y-3">
@@ -1506,7 +1506,7 @@ export default function ImportsPage() {
                         onChange={(e) => setEraseReason(e.target.value)}
                       />
                     </Field>
-                    <label className="flex items-start gap-2 text-slate-700">
+                    <label className="flex min-h-[44px] items-start gap-2 py-1 text-slate-700 sm:min-h-0 sm:py-0">
                       <input
                         type="checkbox"
                         checked={eraseConfirmed}
@@ -1681,7 +1681,7 @@ export default function ImportsPage() {
                   </Field>
 
                   {needsConsent && (
-                    <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                    <label className="flex min-h-[44px] items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
                       <input
                         type="checkbox"
                         checked={livingConsentConfirmed}
@@ -1697,7 +1697,7 @@ export default function ImportsPage() {
 
                   {csvErrors.length === 0 && activeRows.length > 0 && (
                     <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <summary className="cursor-pointer text-xs font-semibold text-slate-900">
+                      <summary className="flex min-h-[44px] cursor-pointer items-center text-xs font-semibold text-slate-900 sm:min-h-0">
                         Preview family groups ({parsedSheet.families.length})
                       </summary>
                       <div className="mt-3 max-h-72 overflow-auto">

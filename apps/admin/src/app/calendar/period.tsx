@@ -159,7 +159,7 @@ export function CalendarPeriod({ token }: { token: string }) {
                   setDate(e.target.value);
                 }}
                 placeholder="YYYY-MM-DD"
-                className="w-40"
+                className="w-full sm:w-40"
               />
             </Field>
             <Button size="sm" variant="primary" type="submit" disabled={busy}>
@@ -205,7 +205,7 @@ export function CalendarPeriod({ token }: { token: string }) {
                       key={d.date}
                       type="button"
                       aria-label={`Open calendar day ${d.date}, ${d.count} events`}
-                      className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-center text-sm hover:border-maroon-400"
+                      className="min-h-[48px] rounded-lg border border-slate-200 bg-slate-50 p-2 text-center text-sm hover:border-maroon-400 sm:p-2.5"
                       onClick={() => void load('DAY', d.date)}
                     >
                       <span className="font-semibold text-slate-900">{Number(d.date.slice(-2))}</span>
@@ -232,7 +232,7 @@ export function CalendarPeriod({ token }: { token: string }) {
                     .filter((e) => (e.displayDate ?? 'UNDATED') === group)
                     .map((e) => (
                       <div key={e.id} className="rounded-lg border border-slate-200 p-3 text-sm">
-                        <h4 className="font-semibold text-slate-900">{e.title}</h4>
+                        <h4 className="break-words font-semibold text-slate-900">{e.title}</h4>
                         <p className="text-xs text-slate-700">
                           {e.startsAt
                             ? `AD instant: ${e.startsAt}`
@@ -245,7 +245,7 @@ export function CalendarPeriod({ token }: { token: string }) {
                         <p className="text-xs text-slate-500">
                           {formatEnumLabel(e.eventType)} · {formatEnumLabel(e.lifecycleState)}
                         </p>
-                        {e.description && <p className="mt-1 text-xs text-slate-600">{e.description}</p>}
+                        {e.description && <p className="mt-1 break-words text-xs text-slate-600">{e.description}</p>}
                       </div>
                     ))}
                 </div>

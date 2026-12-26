@@ -112,7 +112,7 @@ export default function NotJoinedPage() {
                   </div>
                   <Link
                     href={`/people/${person.id}?tab=invitation`}
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-maroon-400 hover:bg-maroon-50/40 hover:text-maroon-900"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-maroon-400 hover:bg-maroon-50/40 hover:text-maroon-900 sm:min-h-[36px]"
                   >
                     {invited ? 'Send again' : 'Invite'}
                   </Link>

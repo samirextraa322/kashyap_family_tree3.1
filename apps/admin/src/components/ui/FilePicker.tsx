@@ -97,7 +97,7 @@ export function FilePicker({
           )}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-slate-900">
+          <p className="break-words text-sm font-medium text-slate-900 sm:truncate">
             {displayedName || 'No file selected'}
           </p>
           <p className="text-xs text-slate-500">

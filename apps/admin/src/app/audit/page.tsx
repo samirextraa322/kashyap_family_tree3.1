@@ -235,82 +235,154 @@ export default function AuditPage() {
           description="Try clearing the action, record ID, or date filters to see recorded events."
         />
       ) : (
-        <TableWrapper>
-          <Table>
-            <caption className="sr-only">Persisted audit records</caption>
-            <TableHead>
-              <TableRow>
-                <TableHeaderCell>Time</TableHeaderCell>
-                <TableHeaderCell>Action</TableHeaderCell>
-                <TableHeaderCell>Actor</TableHeaderCell>
-                <TableHeaderCell>Record</TableHeaderCell>
-                <TableHeaderCell className="text-right">Details</TableHeaderCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {items.map((row) => {
-                const expanded = expandedId === row.id;
-                return (
-                  <TableRow key={row.id}>
-                    <TableCell className="whitespace-nowrap text-xs text-slate-700">
-                      {formatDateTimeNepal(row.createdAt)}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
-                    </TableCell>
-                    <TableCell className="text-xs text-slate-700">
-                      <p className="font-medium text-slate-900">
-                        {row.actorName || (row.actorId ? 'Administrator' : 'System')}
+        <>
+          {/* Mobile cards under 768px */}
+          <div className="space-y-3 md:hidden" aria-label="Persisted audit records">
+            {items.map((row) => {
+              const expanded = expandedId === row.id;
+              return (
+                <Card key={row.id}>
+                  <CardContent className="space-y-3 p-4 text-sm">
+                    <div className="space-y-1">
+                      <p className="break-words font-semibold text-slate-900">
+                        {formatPlainLabel(row.action)}
                       </p>
-                      <p className="text-slate-500">
-                        {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
-                      </p>
-                    </TableCell>
-                    <TableCell className="max-w-[20rem] break-all text-xs">
-                      <p className="font-medium text-slate-800">
-                        {formatEnumLabel(row.entityType)}
-                      </p>
-                      <IdWithCopy id={row.entityId} label="ID" />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        onClick={() => setExpandedId(expanded ? null : row.id)}
-                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <span>{expanded ? 'Hide' : 'Raw detail'}</span>
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
-                            expanded ? 'rotate-180' : ''
-                          }`}
-                          aria-hidden="true"
-                        />
-                      </button>
-                      {expanded && (
-                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px] space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-slate-600">Event:</span>
-                            <IdWithCopy id={row.id} label="Event ID" />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-slate-600">Verification code:</span>
-                            <IdWithCopy id={row.currentRecordHash} label="Code" />
-                          </div>
-                          {row.metadata && (
-                            <pre className="mt-2 max-h-40 overflow-auto text-slate-700">
-                              {JSON.stringify(row.metadata, null, 2)}
-                            </pre>
-                          )}
+                      <p className="text-xs text-slate-600">{formatDateTimeNepal(row.createdAt)}</p>
+                    </div>
+                    <dl className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5 text-xs">
+                      <div>
+                        <dt className="text-slate-500">Actor</dt>
+                        <dd className="mt-0.5 break-words font-medium text-slate-900">
+                          {row.actorName || (row.actorId ? 'Administrator' : 'System')} ·{' '}
+                          <span className="font-normal text-slate-600">
+                            {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                          </span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Record</dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-slate-800">
+                            {formatEnumLabel(row.entityType)}
+                          </span>
+                          <IdWithCopy id={row.entityId} label="ID" />
+                        </dd>
+                      </div>
+                    </dl>
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => setExpandedId(expanded ? null : row.id)}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <span>{expanded ? 'Hide' : 'Raw detail'}</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
+                          expanded ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {expanded && (
+                      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-600">Event:</span>
+                          <IdWithCopy id={row.id} label="Event ID" />
                         </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableWrapper>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-600">Verification code:</span>
+                          <IdWithCopy id={row.currentRecordHash} label="Code" />
+                        </div>
+                        {row.metadata && (
+                          <pre className="mt-2 max-h-48 max-w-full overflow-auto break-words text-[11px] text-slate-700">
+                            {JSON.stringify(row.metadata, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          <TableWrapper className="hidden md:block">
+            <Table>
+              <caption className="sr-only">Persisted audit records</caption>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Time</TableHeaderCell>
+                  <TableHeaderCell>Action</TableHeaderCell>
+                  <TableHeaderCell>Actor</TableHeaderCell>
+                  <TableHeaderCell>Record</TableHeaderCell>
+                  <TableHeaderCell className="text-right">Details</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {items.map((row) => {
+                  const expanded = expandedId === row.id;
+                  return (
+                    <TableRow key={row.id}>
+                      <TableCell className="whitespace-nowrap text-xs text-slate-700">
+                        {formatDateTimeNepal(row.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        <p className="font-medium text-slate-900">{formatPlainLabel(row.action)}</p>
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-700">
+                        <p className="font-medium text-slate-900">
+                          {row.actorName || (row.actorId ? 'Administrator' : 'System')}
+                        </p>
+                        <p className="text-slate-500">
+                          {row.actorRole ? formatEnumLabel(row.actorRole) : 'System'}
+                        </p>
+                      </TableCell>
+                      <TableCell className="max-w-[20rem] break-all text-xs">
+                        <p className="font-medium text-slate-800">
+                          {formatEnumLabel(row.entityType)}
+                        </p>
+                        <IdWithCopy id={row.entityId} label="ID" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => setExpandedId(expanded ? null : row.id)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <span>{expanded ? 'Hide' : 'Raw detail'}</span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${
+                              expanded ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        {expanded && (
+                          <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-[11px] space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-slate-600">Event:</span>
+                              <IdWithCopy id={row.id} label="Event ID" />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-slate-600">Verification code:</span>
+                              <IdWithCopy id={row.currentRecordHash} label="Code" />
+                            </div>
+                            {row.metadata && (
+                              <pre className="mt-2 max-h-40 overflow-auto text-slate-700">
+                                {JSON.stringify(row.metadata, null, 2)}
+                              </pre>
+                            )}
+                          </div>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableWrapper>
+        </>
       )}
 
       {next && (
