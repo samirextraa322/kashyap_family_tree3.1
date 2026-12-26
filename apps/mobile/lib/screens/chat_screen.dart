@@ -1750,7 +1750,20 @@ class _ChatConversationState extends State<ChatConversationScreen> with WidgetsB
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-                if (myRsvp != null) ...[
+                if (card['createdByUserId'] != null &&
+                    card['createdByUserId'] == widget.userId &&
+                    !const {'GOING', 'MAYBE', 'DECLINED'}.contains(myRsvp)) ...[
+                  const SizedBox(height: 8),
+                  SoftPill(
+                    context.launchText(
+                        ne: 'तपाईंको कार्यक्रम', en: 'Your event'),
+                    background: context.colors.field,
+                    foreground: context.colors.muted,
+                  ),
+                ] else if (myRsvp != null &&
+                    !(card['createdByUserId'] != null &&
+                        card['createdByUserId'] == widget.userId &&
+                        myRsvp == 'INVITED')) ...[
                   const SizedBox(height: 8),
                   SoftPill(
                     _eventCardRsvpLabel(context, myRsvp),

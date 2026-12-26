@@ -1351,26 +1351,87 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (_current) await _loadDates();
   }
 
+  /// The loading shape and "nothing is coming" are the same small height, so
+  /// "My family" stays still between them. After the first time, the dates kept
+  /// on the phone stand here at once.
+  static const _upcomingQuietHeight = 64.0;
+
   Widget _nextInFamily(BuildContext context,
       {required bool linked,
       required FamilyDateItem? later,
       required bool waiting}) {
     final copy = context.launchText;
     final dates = _upcoming;
-    if (dates == null) return const LoadingCard();
     final now = widget.now?.call() ?? DateTime.now();
-    final near = dates.items
+    final near = dates?.items
         .where((item) => item.daysAway <= 1 && !item.hasPassed(now))
         .firstOrNull;
+    final Widget? slot;
+    if (dates == null) {
+      slot = const LoadingCard(
+          key: ValueKey('home-upcoming-loading'), height: _upcomingQuietHeight);
+    } else if (near != null) {
+      slot = _nextCard(context, near, linked: linked);
+    } else if (later != null) {
+      slot = SoftCard(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+              onTap: () => later.isBirthday
+                  ? openBirthdayPerson(context, widget.api, later)
+                  : _openEvent(later),
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: FamilyDateTile(
+                      key: const ValueKey('home-later'),
+                      api: widget.api,
+                      item: later,
+                      isCurrent: () => _current,
+                      showRelativeDay: true,
+                      onOpen: () => later.isBirthday
+                          ? openBirthdayPerson(context, widget.api, later)
+                          : _openEvent(later)))));
+    } else if (!dates.eventsFailed) {
+      slot = SoftCard(
+          key: const ValueKey('home-upcoming-empty'),
+          margin: EdgeInsets.zero,
+          child: ConstrainedBox(
+              constraints:
+                  const BoxConstraints(minHeight: _upcomingQuietHeight),
+              child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(children: [
+                    Icon(Icons.event_outlined,
+                        size: 24, color: context.colors.muted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(
+                            // An invitation above already shows a date, so this is about the rest.
+                            waiting
+                                ? copy(
+                                    ne: 'अर्को ३० दिनमा अरू कुनै पारिवारिक मिति छैन।',
+                                    en: 'No other family dates in the next 30 days.')
+                                : copy(
+                                    ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
+                                    en: 'No family dates in the next 30 days.'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: context.colors.muted))),
+                  ]))));
+    } else {
+      slot = null;
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       HomeSectionTitle(copy(ne: 'आउने कार्यक्रम', en: 'Upcoming'),
           action: TextButton(
               key: const ValueKey('home-all-events'),
               onPressed: widget.onEvents ?? widget.onCalendar,
               child: Text(copy(ne: 'सबै हेर्नुहोस्', en: 'See all')))),
-      if (dates.eventsFailed)
+      if (dates != null && dates.eventsFailed)
         HeritageEmpty(
-            icon: Icons.event_busy,
+            icon: Icons.event_busy_outlined,
             message: copy(
                 ne: 'पात्रो अहिले उपलब्ध छैन।',
                 en: 'Calendar is temporarily unavailable.'),
@@ -1380,38 +1441,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                   _loadDates();
                 },
                 child: Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')))),
-      if (near != null)
-        _nextCard(context, near, linked: linked)
-      else if (later != null)
-        SoftCard(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-                onTap: () => later.isBirthday
-                    ? openBirthdayPerson(context, widget.api, later)
-                    : _openEvent(later),
-                child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: FamilyDateTile(
-                        key: const ValueKey('home-later'),
-                        api: widget.api,
-                        item: later,
-                        isCurrent: () => _current,
-                        showRelativeDay: true,
-                        onOpen: () => later.isBirthday
-                            ? openBirthdayPerson(context, widget.api, later)
-                            : _openEvent(later)))))
-      else if (!dates.eventsFailed)
-        Text(
-            // An invitation above already shows a date, so this is about the rest.
-            waiting
-                ? copy(
-                    ne: 'अर्को ३० दिनमा अरू कुनै पारिवारिक मिति छैन।',
-                    en: 'No other family dates in the next 30 days.')
-                : copy(
-                    ne: 'अर्को ३० दिनमा कुनै पारिवारिक मिति छैन।',
-                    en: 'No family dates in the next 30 days.'),
-            style: Theme.of(context).textTheme.bodySmall),
+      if (slot != null) slot,
     ]);
   }
 

@@ -75,6 +75,54 @@ String reminderDraft(BuildContext context, String name) => context.launchText(
     ne: 'नमस्ते! मैले हाम्रो वंशवृक्षमा $name थपेको छु। एपमा “पारिवारिक सम्बन्ध” खोलेर सही भए पुष्टि गरिदिनुहोस् है।',
     en: 'Namaste! I added $name to our family tree. Please open “Family connections” in the app and confirm if it is right.');
 
+/// Remembers which additions were reminded in the current session of [api],
+/// weakly tied to [api] so it never leaks across sessions or tests.
+final _remindedByApi = Expando<Map<int, Set<String>>>();
+
+Set<String> _remindedSet(GenealogyApiService api) {
+  final bySession = _remindedByApi[api] ??= {};
+  return bySession.putIfAbsent(api.pushSessionGeneration, () => <String>{});
+}
+
+bool wasReminded(GenealogyApiService api, String requestId, String personId) =>
+    _remindedSet(api).contains('$requestId:$personId');
+
+void markReminded(GenealogyApiService api, String requestId, String personId) =>
+    _remindedSet(api).add('$requestId:$personId');
+
+/// Turns a server refusal from a reminder into plain words. Returns null for
+/// unexpected errors so the caller can show its general message.
+String? reminderBlockedMessage(BuildContext context, Object error) {
+  final code = error is ApiRequestException ? error.errorCode : null;
+  final copy = context.launchText;
+  return switch (code) {
+    'REMIND_TOO_SOON' => copy(
+        ne: 'तपाईंले आज पहिले नै सम्झाइसक्नुभएको छ। भोलि फेरि सम्झाउन सकिन्छ।',
+        en: 'You already reminded them today. You can remind them again tomorrow.'),
+    'REMIND_LIMIT' => copy(
+        ne: 'यो अनुरोधमा तीन पटक सम्झाइसकिएको छ।',
+        en: 'This request has already been reminded three times.'),
+    'REMINDER_ALREADY_SENT' => copy(
+        ne: 'आज सम्झना पठाइसकिएको छ। भोलि फेरि पठाउन सकिन्छ।',
+        en: 'A reminder was already sent today. You can send another tomorrow.'),
+    'REMINDER_QUIET_HOURS' => copy(
+        ne: 'राति सम्झना पठाइँदैन। नेपाल समय बिहान ७ बजेपछि पठाउन सकिन्छ।',
+        en: 'Reminders are not sent at night. You can send it after 7:00 AM Nepal time.'),
+    'NOTHING_TO_REMIND' => copy(
+        ne: 'यो अनुरोध अब पर्खाइमा छैन।',
+        en: 'This request is no longer waiting.'),
+    _ => null,
+  };
+}
+
+/// True when the server says another reminder cannot go right now.
+bool isReminderAlreadySent(Object error) {
+  final code = error is ApiRequestException ? error.errorCode : null;
+  return code == 'REMIND_TOO_SOON' ||
+      code == 'REMIND_LIMIT' ||
+      code == 'REMINDER_ALREADY_SENT';
+}
+
 String notSent(BuildContext context) => context.launchText(
     ne: 'पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
     en: 'Could not send it. Try again.');
@@ -121,6 +169,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
   late final int _session = widget.api.pushSessionGeneration;
   bool _busy = false;
   String? _failed;
+  String? _told;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -165,29 +214,47 @@ class _WaitingSheetState extends State<_WaitingSheet> {
     ].join(' ');
   }
 
-  Future<void> _remind(CanConfirm person, {required bool ask}) async {
+  Future<void> _remind(CanConfirm person) async {
+    final item = _asked;
+    if (wasReminded(widget.api, item.id, person.personId)) return;
+    final who = person.name(context.usesNepali) ??
+        context.launchText(ne: 'नातेदार', en: 'your relative');
+    final copy = context.launchText;
+    setState(() {
+      _busy = true;
+      _failed = null;
+      _told = null;
+    });
+    try {
+      await widget.api.askRelatives(item.id);
+      if (!_current) return;
+      markReminded(widget.api, item.id, person.personId);
+      setState(() {
+        _busy = false;
+        _told = copy(ne: '$whoलाई सम्झना पठाइयो।', en: 'Reminder sent to $who.');
+      });
+    } catch (error) {
+      if (!mounted || !_current) return;
+      final blocked = reminderBlockedMessage(context, error);
+      final alreadySent = isReminderAlreadySent(error);
+      if (alreadySent) markReminded(widget.api, item.id, person.personId);
+      setState(() {
+        _busy = false;
+        if (alreadySent && blocked != null) {
+          _told = blocked;
+          _failed = null;
+        } else {
+          _failed = blocked ?? notSent(context);
+        }
+      });
+    }
+  }
+
+  Future<void> _message(CanConfirm person) async {
     final item = _asked;
     final name = item.name(context);
     final draft = reminderDraft(context, name);
     final page = widget.page, api = widget.api, session = _session;
-    if (ask) {
-      setState(() {
-        _busy = true;
-        _failed = null;
-      });
-      try {
-        await api.askRelatives(item.id);
-      } catch (_) {
-        if (_current) {
-          setState(() {
-            _busy = false;
-            _failed = notSent(context);
-          });
-        }
-        return;
-      }
-      if (!_current) return;
-    }
     if (!mounted) return;
     Navigator.pop(context);
     if (!page.mounted) return;
@@ -282,6 +349,17 @@ class _WaitingSheetState extends State<_WaitingSheet> {
             const SizedBox(height: 12),
             Text(_explain(context),
                 key: const Key('waiting-explain'), style: theme.bodyLarge),
+            if (_told case final told?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(told,
+                      key: const Key('waiting-reminded-note'),
+                      style: theme.bodyMedium
+                          ?.copyWith(color: context.colors.accent)),
+                ),
+              ),
             if (_failed case final failed?)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -293,15 +371,30 @@ class _WaitingSheetState extends State<_WaitingSheet> {
                 ),
               ),
             const Divider(height: 24),
-            for (final (person, ask) in remindable(asked))
-              if (person.name(context.usesNepali) case final who?)
+            for (final (person, _) in remindable(asked))
+              if (person.name(context.usesNepali) case final who?) ...[
+                Builder(builder: (context) {
+                  final reminded =
+                      wasReminded(widget.api, asked.id, person.personId);
+                  return ListTile(
+                    key: ValueKey('waiting-remind-${person.personId}'),
+                    leading: Icon(reminded
+                        ? Icons.check_circle_outline
+                        : Icons.notifications_none_outlined),
+                    title: Text(reminded
+                        ? copy(ne: 'सम्झाइयो', en: 'Reminded')
+                        : copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+                    onTap: _busy || reminded ? null : () => _remind(person),
+                  );
+                }),
                 ListTile(
-                  key: ValueKey('waiting-remind-${person.personId}'),
+                  key: ValueKey('waiting-message-${person.personId}'),
                   leading: const Icon(Icons.chat_bubble_outline),
-                  title: Text(
-                      copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
-                  onTap: _busy ? null : () => _remind(person, ask: ask),
+                  title: Text(copy(
+                      ne: '$whoलाई सन्देश लेख्नुहोस्', en: 'Message $who')),
+                  onTap: _busy ? null : () => _message(person),
                 ),
+              ],
             ListTile(
               key: const Key('waiting-add-relative'),
               leading: const Icon(Icons.person_add_alt),

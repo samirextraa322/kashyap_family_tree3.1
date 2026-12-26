@@ -234,11 +234,11 @@ void main() {
     expect(key('tree-waiting-grandpa'), findsNothing);
   });
 
-  testWidgets('Remind opens a chat with that relative', (tester) async {
+  testWidgets('Message opens a chat with that relative', (tester) async {
     final s = server(tester)..mine = [waiting('dad', 'राम', 'Ram Test', on: 'me')];
     await show(tester, tree(s));
     await tapInTree(tester, 'tree-waiting-dad');
-    await tester.tap(key('waiting-remind-p-hari'));
+    await tester.tap(key('waiting-message-p-hari'));
     await tester.pumpAndSettle();
     final (path, body) = s.posts.first;
     expect(path, startsWith('/chat'));
@@ -257,7 +257,7 @@ void main() {
       ..mine = [waiting('dad', 'राम', 'Ram Test', on: 'me')];
     await show(tester, tree(s));
     await tapInTree(tester, 'tree-waiting-dad');
-    await tester.tap(key('waiting-remind-p-hari'));
+    await tester.tap(key('waiting-message-p-hari'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('waiting-explain')), findsNothing);
     expect(find.text('Could not open the chat. Please try again.'), findsOneWidget);
@@ -393,11 +393,15 @@ void main() {
     await show(tester, LinkRequestsScreen(api: s.api));
     expect(find.text('Sita Test wants to add 3 people'), findsOneWidget);
     expect(find.textContaining('Parent of Hari Test'), findsOneWidget);
-    expect(find.text('All 3 are right'), findsOneWidget);
+    expect(find.text('Choose people first'), findsOneWidget);
+    expect(
+        tester.widget<FilledButton>(find.byKey(const Key('add-many-a'))).onPressed,
+        isNull);
     // Somebody else's single one keeps its own card.
     expect(find.byKey(const Key('add-confirm-d')), findsOneWidget);
 
-    await tapVisible(tester, find.byKey(const Key('add-tick-c')));
+    await tapVisible(tester, find.byKey(const Key('add-tick-a')));
+    await tapVisible(tester, find.byKey(const Key('add-tick-b')));
     await tapVisible(tester, find.text('2 right'));
     expect(find.textContaining('Maya Test · '), findsNothing);
     await tapVisible(tester, find.byKey(const Key('add-many-yes')));
@@ -481,6 +485,8 @@ void main() {
       await tester.pumpWidget(const SizedBox());
 
       await small(tester, LinkRequestsScreen(api: s.api), 'confirm-many');
+      await tapVisible(tester, find.byKey(const Key('add-tick-a')));
+      await tapVisible(tester, find.byKey(const Key('add-tick-b')));
       await tester.ensureVisible(find.byKey(const Key('add-many-a')));
       await tester.pumpAndSettle();
       await picture(tester, 'confirm-many-end-${look.name}');

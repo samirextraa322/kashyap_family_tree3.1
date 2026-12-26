@@ -170,6 +170,14 @@ class FamilyDateTile extends StatelessWidget {
           buttonKey: ValueKey('send-wishes-${item.id}'));
     }
     if (!showReply || item.isPrivate) return null;
+    if (item.isOwnEvent(api.chatAccountId) &&
+        !const {'GOING', 'MAYBE', 'DECLINED'}.contains(item.myRsvp)) {
+      return SoftPill(
+        copy(ne: 'तपाईंको कार्यक्रम', en: 'Your event'),
+        background: context.colors.field,
+        foreground: context.colors.muted,
+      );
+    }
     final reply = rsvpStatusLabel(context, item.myRsvp);
     final (text, background, foreground) = switch (item.myRsvp) {
       'GOING' => (reply, context.colors.softPeach, context.colors.accent),
