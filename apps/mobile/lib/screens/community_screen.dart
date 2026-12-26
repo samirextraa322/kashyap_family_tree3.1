@@ -279,6 +279,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     _loadingMore = false;
     _moreFailed = false;
     _more++;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _write.currentState?.show());
   }
 
   void _selectFilter(CommunityFilter filter) {

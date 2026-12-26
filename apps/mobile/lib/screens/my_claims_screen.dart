@@ -7,6 +7,7 @@ import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
 import '../localization/my_claim_labels.dart';
+import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import 'claim_status_screen.dart';
 import 'member_disputes_screen.dart';
@@ -22,7 +23,8 @@ class MyClaimsScreen extends StatefulWidget {
 
 class _ClaimSummary {
   final String id, status;
-  const _ClaimSummary(this.id, this.status);
+  final String? createdAt;
+  const _ClaimSummary(this.id, this.status, {this.createdAt});
 }
 
 class _MyClaimsScreenState extends State<MyClaimsScreen> {
@@ -126,8 +128,16 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
             !claimStatusLabels().containsKey(claim['status'])) {
           throw const FormatException('Unavailable claim');
         }
-        summaries.add(
-            _ClaimSummary(claim['id'] as String, claim['status'] as String));
+        final rawCreatedAt = claim['createdAt'];
+        final createdAt = rawCreatedAt is String &&
+                DateTime.tryParse(rawCreatedAt) != null
+            ? rawCreatedAt
+            : null;
+        summaries.add(_ClaimSummary(
+          claim['id'] as String,
+          claim['status'] as String,
+          createdAt: createdAt,
+        ));
       }
       // Retain only the fields needed for discovery, never evidence or phones.
       setState(() {
@@ -454,7 +464,11 @@ class _MyClaimsScreenState extends State<MyClaimsScreen> {
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                            '${labels['reference']} ${claim.id.split('-').first}'),
+                          claim.createdAt != null
+                              ? friendlyDateTime(claim.createdAt,
+                                  nepali: usesNepali)
+                              : '${labels['reference']} ${claim.id.split('-').first}',
+                        ),
                       ),
                       trailing: MediaQuery.textScalerOf(context).scale(16) > 21
                           ? null

@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/phone_guard.dart';
+import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/look/look_parts.dart';
+import 'sign_in_screen.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key, required this.api});
@@ -105,6 +108,35 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     }
   }
 
+  Future<void> _linkEmail() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      var own = const QrOwnAccount();
+      try {
+        own = await widget.api.qrOwnAccount();
+      } catch (_) {
+        // Older servers without /qr-join/me fall through to the plain link flow.
+      }
+      if (!mounted) return;
+      if (own.needsEmail && !await unlockPhone(context)) return;
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (screenContext) => SignInScreen(
+            apiService: widget.api,
+            linkEmail: true,
+            onSignedIn: () => Navigator.pop(screenContext),
+          ),
+        ),
+      );
+      if (mounted) await _loadStatus();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   void dispose() {
     _current.dispose();
@@ -158,9 +190,23 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
     final status = _status;
     if (status == null || !status.available) {
-      return Text(
-        copy(ne: 'पहिले इमेल जोड्नुहोस्।', en: 'Link an email first.'),
-        style: Theme.of(context).textTheme.bodyLarge,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            copy(ne: 'पहिले इमेल जोड्नुहोस्।', en: 'Link an email first.'),
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('change-password-link-email'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+            ),
+            onPressed: _busy ? null : _linkEmail,
+            child: Text(copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email')),
+          ),
+        ],
       );
     }
 

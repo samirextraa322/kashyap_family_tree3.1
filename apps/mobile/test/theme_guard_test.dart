@@ -32,7 +32,6 @@ const _allowed = <String, (int, String)>{
   'screens/community/community_photo.dart': (4, 'black photo viewer'),
   'widgets/profile_photo_editor.dart': (3, 'crop guides over a photo'),
   // Drawings that are the same in both modes, or forced light.
-  'screens/household_map_screen.dart': (2, 'white dot inside a red pin'),
   'screens/tree_picture_sheet.dart': (2, 'light picture, red share button'),
   'widgets/family_book_painter.dart': (10, 'the printed book, always light'),
   'widgets/look/dhaka.dart': (1, 'the woven border'),
