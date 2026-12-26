@@ -101,7 +101,14 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
     setState(() { _busy = true; _errorKey = null; });
     try {
       if (!await _api.deleteOwnAccount(challengeId: _challenge!, otp: code)) {
-        if (_current) setState(() { _challenge = null; _confirmed = false; _kept = false; });
+        if (_current) {
+          setState(() {
+            _challenge = null;
+            _confirmed = false;
+            _kept = false;
+            _goes = DateTime.now().toUtc().add(const Duration(days: 30));
+          });
+        }
         await _loadOwn();
         return;
       }
@@ -146,6 +153,8 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
       body: SingleChildScrollView(
         padding: pageInsets(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Already asked: the way to keep the account comes first and alone.
+        if (_goes == null) ...[
         Text(_staysIn ? context.launchText(
             ne: 'तपाईंको खाता ३० दिन पर्खन्छ, त्यसपछि हट्छ। यो खातामा इमेल नभएकाले यो फोन त्यतिन्जेल साइन इन नै रहन्छ, र यहीँबाट मन बदल्न सकिन्छ। अरू कसैले तपाईंको फोनबाट यसो नगरोस् भनेर परिवारलाई पनि खबर जान्छ।',
             en: 'Your account waits 30 days and is then deleted. It has no email, so this phone stays signed in until then, and you can change your mind here. Your family is told too, so that nobody else can do this with your phone.')
@@ -162,6 +171,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
               : '${labels['helpPrefix']!} $helpEmail',
         ),
         const SizedBox(height: 20),
+        ],
         if (_errorKey != null)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

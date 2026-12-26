@@ -368,7 +368,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
               textAlign: TextAlign.center,
               style: theme.bodyLarge),
           const SizedBox(height: 16),
-          const SizedBox(height: 96, child: LoadingPerson()),
+          const BusyLine(),
           const SizedBox(height: 16),
           _secondary('qr-stop-waiting', copy(ne: 'रोक्नुहोस्', en: 'Stop'),
               () => _stop(_Step.intro)),

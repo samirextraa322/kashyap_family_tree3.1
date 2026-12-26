@@ -687,6 +687,7 @@ void main() {
         server.deletionAt = '2030-02-01T00:00:00.000Z';
         await show(tester, AccountDeletionScreen(api: server.api),
             language: look.language, dark: look.dark, width: width);
+        expect(find.textContaining(ne ? '३० दिनपछि हट्ने' : 'What is deleted'), findsNothing);
         await picture(tester, '15-delete-waiting-$tag');
         await press(tester, 'deletion-keep');
         expect(server.to('/me/delete/keep'), hasLength(1));
@@ -740,5 +741,27 @@ void main() {
     await press(tester, 'settings-email');
     expect(asked, 2);
     expect(find.byType(SignInScreen), findsOneWidget);
+  });
+
+  testWidgets('after asking to delete, the phone stays in and can keep it',
+      (tester) async {
+    const guard = MethodChannel('kashyap/guard');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        guard, (call) async => call.method == 'unlock' ? 'yes' : null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(guard, null));
+    final server = Server(signedIn: true, needsEmail: true);
+    server.override = (r) => r.url.path == '/me/delete'
+        ? jsonResponse({
+            'success': true,
+            'genealogyPreserved': true,
+            'deletedAt': '2030-01-01T00:00:00.000Z',
+            'staySignedIn': true
+          }, 201)
+        : null;
+    final gone = await server.api
+        .deleteOwnAccount(challengeId: 'c', otp: '123456');
+    expect(gone, isFalse);
+    expect(server.api.authToken, isNotNull);
   });
 }

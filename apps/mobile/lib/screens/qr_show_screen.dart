@@ -490,7 +490,9 @@ class _QrShowScreenState extends State<QrShowScreen>
         ];
       case _Step.joining:
         return [
-          const SizedBox(height: 120, child: LoadingPerson()),
+          const SizedBox(height: 48),
+          const BusyLine(),
+          const SizedBox(height: 16),
           Semantics(
               liveRegion: true,
               child: say(copy(ne: '$nameलाई जोड्दै…', en: 'Joining $name…'),
