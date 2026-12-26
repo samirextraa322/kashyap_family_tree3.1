@@ -11,6 +11,8 @@ interface AuthContextType {
   accessToken: string | null;
   isLoading: boolean;
   reconnecting: boolean;
+  /** The server ended a session that was open here, so the sign-in page can say why. */
+  expired: boolean;
   login: (session: AuthSessionDto) => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [reconnecting, setReconnecting] = useState(false);
+  const [expired, setExpired] = useState(false);
   const userRef = useRef(user);
   userRef.current = user;
   const accessTokenRef = useRef(accessToken);
@@ -331,6 +334,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setReconnecting(false);
           accessTokenRef.current = null;
           const hadSession = Boolean(localStorage.getItem(USER_KEY));
+          setExpired(hadSession);
           rememberToken(null);
           lastRefreshedAtRef.current = 0;
           setAccessToken(null);
@@ -507,6 +511,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signedOutRef.current = false;
     reconnectingRef.current = false;
     setReconnecting(false);
+    setExpired(false);
     lastRefreshedAtRef.current = refreshedAt;
     accessTokenRef.current = session.accessToken;
     rememberToken(session.accessToken, session.user.id);
@@ -579,6 +584,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         accessToken,
         isLoading,
         reconnecting,
+        expired,
         login,
         logout,
         refreshSession,

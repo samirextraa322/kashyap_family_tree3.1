@@ -332,7 +332,7 @@ function SidebarContent({
 function AdminShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const { user, accessToken, isLoading, reconnecting } = useAuth();
+  const { user, accessToken, isLoading, reconnecting, expired } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -346,9 +346,10 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!needsSignIn) return;
     const target = `${pathname}${typeof window !== 'undefined' ? window.location.search : ''}`;
-    const next = target && target !== '/' ? `?next=${encodeURIComponent(target)}` : '';
-    router.replace(`/login${next}`);
-  }, [needsSignIn, pathname, router]);
+    // The same address as the redirect after an ended session: whichever comes first, the reason stays.
+    const query = [expired && 'expired=1', target && (expired || target !== '/') && `next=${encodeURIComponent(target)}`].filter(Boolean).join('&');
+    router.replace(`/login${query && `?${query}`}`);
+  }, [needsSignIn, expired, pathname, router]);
 
   // The dashboard has nothing for somebody who only writes stories.
   const toStories = pathname === '/' && !!user && isEditorOnly(user.roles);
