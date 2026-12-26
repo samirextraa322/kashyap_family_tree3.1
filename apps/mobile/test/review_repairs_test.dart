@@ -367,4 +367,47 @@ void main() {
     expect(find.textContaining('प्रणाली'), findsOneWidget);
     expect(find.textContaining('secret-actor-uuid'), findsNothing);
   });
+
+  testWidgets('the round button stays away while the list settles at its end',
+      (tester) async {
+    final button = GlobalKey<PageActionButtonState>();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(_app(Scaffold(
+      floatingActionButton: PageActionButton(
+        key: button,
+        scroll: scroll,
+        page: GlobalKey(),
+        label: 'Add event',
+        onPressed: () {},
+        glyph: AppGlyph.eventAdd,
+        buttonKey: const ValueKey('settle-fab'),
+        heroTag: 'settle-fab',
+      ),
+    )));
+    final fab = find.byKey(const ValueKey('settle-fab'));
+    void moved(double pixels, double by) =>
+        button.currentState!.scrolled(ScrollUpdateNotification(
+          metrics: FixedScrollMetrics(
+              minScrollExtent: 0,
+              maxScrollExtent: 649,
+              pixels: pixels,
+              viewportDimension: 600,
+              axisDirection: AxisDirection.down,
+              devicePixelRatio: 1),
+          context: button.currentContext!,
+          scrollDelta: by,
+        ));
+    moved(700, 700);
+    await tester.pumpAndSettle();
+    expect(fab.hitTestable(), findsNothing);
+    // The list was shorter than it thought and moves back to its end.
+    moved(649, -51);
+    await tester.pumpAndSettle();
+    expect(fab.hitTestable(), findsNothing);
+    // A finger going up brings it back.
+    moved(600, -49);
+    await tester.pumpAndSettle();
+    expect(fab.hitTestable(), findsOneWidget);
+  });
 }
