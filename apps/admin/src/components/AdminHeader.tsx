@@ -54,6 +54,7 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   if (pathname === '/lookup') return [{ label: 'Family records' }, { label: 'ID lookup' }];
   if (pathname === '/community') return [{ label: 'Community' }, { label: 'Community' }];
   if (pathname === '/chat') return [{ label: 'Community' }, { label: 'Messages' }];
+  if (pathname === '/reports') return [{ label: 'Community' }, { label: 'Event reports' }];
   if (pathname === '/broadcasts') return [{ label: 'Community' }, { label: 'Notices' }];
   if (pathname === '/calendar') return [{ label: 'Community' }, { label: 'Calendar' }];
   if (pathname === '/cultural') return [{ label: 'Community' }, { label: 'Culture' }];

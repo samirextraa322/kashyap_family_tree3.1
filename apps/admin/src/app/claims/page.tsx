@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  Input,
   ErrorState,
   IdWithCopy,
   PageContainer,
@@ -24,6 +25,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import ClaimDisputesPanel from './claim-disputes-panel';
+import { nameMatches } from '../../lib/queue-search';
 import { Monogram } from '../../components/Monogram';
 import { ClaimDetailDto, ClaimReviewBlock, ErrorCode, Role } from '@kashyap/contracts';
 
@@ -81,6 +83,7 @@ export default function ClaimsAdminPage() {
   const loadVersion = useRef(0);
   const [loadedScope, setLoadedScope] = useState('');
   const [claims, setClaims] = useState<ClaimDetailDto[]>([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [activeClaim, setActiveClaim] = useState<ClaimDetailDto | null>(null);
@@ -244,10 +247,13 @@ export default function ClaimsAdminPage() {
 
   // What still needs an answer comes first, the longest wait at the top.
   const isWaiting = (status: string) => ['PENDING_TIER1', 'RESUBMITTED', 'PENDING_TIER2', 'DISPUTED'].includes(status);
-  const visibleClaims = loadedScope === scope
+  const listedClaims = loadedScope === scope
     ? [...claims].sort((a, b) => Number(isWaiting(b.status)) - Number(isWaiting(a.status))
         || (isWaiting(a.status) ? +new Date(a.createdAt) - +new Date(b.createdAt) : 0))
     : [];
+  const visibleClaims = listedClaims.filter((c) =>
+    nameMatches(search, [askedBy(c), c.targetPerson.primaryNameNepali, c.targetPerson.primaryNameEnglish]),
+  );
   const waitingCount = visibleClaims.filter((c) => isWaiting(c.status)).length;
   const detailsRef = useReveal(activeClaim?.id);
   const activeIndex = activeClaim ? visibleClaims.findIndex((c) => c.id === activeClaim.id) : -1;
@@ -305,6 +311,16 @@ export default function ClaimsAdminPage() {
         ))}
       </div>
 
+      <div className="max-w-sm">
+        <Input
+          type="search"
+          aria-label="Search by name"
+          placeholder="Search by name"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
       {loading ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]" aria-label="Loading claims">
           <Skeleton className="h-80 w-full rounded-xl" />
@@ -316,7 +332,7 @@ export default function ClaimsAdminPage() {
           message="Reload to retry loading the claims queue."
           onRetry={() => void loadClaims()}
         />
-      ) : visibleClaims.length === 0 ? (
+      ) : listedClaims.length === 0 ? (
         <EmptyState
           icon={UserCheck}
           title="No claims in this queue"
@@ -337,6 +353,11 @@ export default function ClaimsAdminPage() {
               <CardTitle className="text-sm">{waitingCount} waiting · {visibleClaims.length} listed</CardTitle>
             </CardHeader>
             <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
+              {visibleClaims.length === 0 && (
+                <p role="status" className="p-4 text-sm text-slate-600">
+                  Nobody in this list matches “{search.trim()}”.
+                </p>
+              )}
               {visibleClaims.map((claim) => {
                 const selected = activeClaim?.id === claim.id;
                 return (

@@ -8,6 +8,7 @@ export type AttentionKey =
   | 'posts'
   | 'comments'
   | 'messages'
+  | 'reports'
   | 'removals'
   | 'locations';
 

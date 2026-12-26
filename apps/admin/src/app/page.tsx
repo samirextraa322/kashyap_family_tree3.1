@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Copy,
   FileCheck2,
+  Flag,
   GitBranch,
   HeartHandshake,
   Home,
@@ -121,6 +122,15 @@ const QUEUES: Record<AttentionKey, QueueMeta> = {
     href: '/chat',
     tone: 'amber',
     icon: MessageSquare,
+  },
+  reports: {
+    label: 'Reported events and photos',
+    shortTitle: 'Event reports',
+    subtitle: 'Needs a look',
+    action: 'Review',
+    href: '/reports',
+    tone: 'amber',
+    icon: Flag,
   },
   removals: {
     label: 'Requests to remove a person',

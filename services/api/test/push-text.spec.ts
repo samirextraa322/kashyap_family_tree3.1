@@ -15,6 +15,8 @@ describe('pushText', () => {
   it('speaks the one chosen language, both when unknown, and no names either way', () => {
     expect(pushText('CHAT_MESSAGE_CREATED', 'ne').body).toBe('नयाँ सन्देश');
     expect(pushText('CHAT_MESSAGE_CREATED', 'en').body).toBe('New message');
+    expect(pushText('CHAT_MESSAGE_CREATED', 'ne').title).toBe('वंशज');
+    expect(pushText('CHAT_MESSAGE_CREATED', 'en').title).toBe('Bansaj');
     expect(pushText('CHAT_MESSAGE_CREATED', null).body).toBe('नयाँ सन्देश / New message');
     expect(pushText('SOMETHING_ELSE', 'en').body).toBe('You have a new update');
     for (const type of ['FAMILY_ADD_TO_CONFIRM', 'RELATIVE_INVITE_CONFIRMED', 'RELATIVE_INVITE_TO_CONFIRM']) {

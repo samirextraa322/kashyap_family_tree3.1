@@ -784,7 +784,7 @@ export default function PeoplePage() {
                         : 'Generation unavailable'}
                     </div>
                   </div>
-                  <Badge variant="warning">{Math.round((m.score || 0) * 100)}% match</Badge>
+                  <Badge variant="warning">{(m.score || 0) >= 0.85 ? 'Strong match' : 'Possible match'}</Badge>
                 </div>
               ))}
             </div>

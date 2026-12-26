@@ -19,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  Input,
   ErrorState,
   PageContainer,
   PageHeader,
@@ -28,6 +29,7 @@ import {
 import { ReviewEvidence } from './review-evidence';
 import { AddMePanel } from './add-me';
 import { askedName, FamilyGroupHead, groupTogether } from './family-group';
+import { nameMatches } from '../../lib/queue-search';
 import { Monogram } from '../../components/Monogram';
 
 function RelationshipPreview({ token, id, version }: { token: string; id: string; version: number }) {
@@ -175,6 +177,7 @@ export default function ChangeRequestsAdminPage() {
   scopeRef.current = scope;
   const listSequence = useRef(0);
   const [requests, setRequests] = useState<ChangeRequestDetailDto[]>([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string>('PENDING');
@@ -275,6 +278,18 @@ export default function ChangeRequestsAdminPage() {
     }
   }
 
+  // A family sent together stays together when one of them matches.
+  const shownGroups = groupTogether(requests).filter((group) =>
+    group.some((r) =>
+      nameMatches(search, [
+        r.currentSnapshot?.primaryNameNepali,
+        r.currentSnapshot?.primaryNameEnglish,
+        r.proposedChanges?.primaryNameNepali,
+        r.proposedChanges?.primaryNameEnglish,
+      ]),
+    ),
+  );
+  const shownCount = shownGroups.flat().length;
   const proposedRelationship = activeRequest?.visualDiff?.graphImpact?.proposedRelationship;
   const names = useProposedNames(accessToken, activeRequest, hasRole(Role.SUPER_ADMIN));
   const detailsRef = useReveal(activeRequest?.id);
@@ -353,6 +368,16 @@ export default function ChangeRequestsAdminPage() {
         ))}
       </div>
 
+      <div className="max-w-sm">
+        <Input
+          type="search"
+          aria-label="Search by the person's name"
+          placeholder="Search by the person's name"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
       {loading && requests.length === 0 ? (
         <div
           className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
@@ -379,10 +404,15 @@ export default function ChangeRequestsAdminPage() {
           {/* Left queue */}
           <Card className="overflow-hidden">
             <CardHeader className="py-3">
-              <CardTitle className="text-sm">Requests ({requests.length})</CardTitle>
+              <CardTitle className="text-sm">Requests ({shownCount === requests.length ? shownCount : `${shownCount} of ${requests.length}`})</CardTitle>
             </CardHeader>
             <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
-              {groupTogether(requests).map((group) => (
+              {shownGroups.length === 0 && (
+                <p role="status" className="p-4 text-sm text-slate-600">
+                  Nobody in this list matches “{search.trim()}”.
+                </p>
+              )}
+              {shownGroups.map((group) => (
                 <div
                   key={group[0].id}
                   className={`divide-y divide-slate-100${group.length > 1 ? ' border-l-4 border-maroon-700' : ''}`}
