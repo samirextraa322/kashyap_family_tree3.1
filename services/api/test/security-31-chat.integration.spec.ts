@@ -41,12 +41,15 @@ describe('SECURITY-31 chat, community and audit (PostgreSQL)', () => {
     await chat.send(id, user(a), { content: 'Fictional words', clientMessageId: randomUUID() });
     await f.db.query('UPDATE chat_participants SET last_read_sequence = 100 WHERE conversation_id = $1 AND user_id = $2', [id, b.userId]);
     expect((await chat.messages(id, user(a)))[0].readByUserIds).toContain(b.userId);
-    expect(await chat.mayShowTyping(id, user(a))).toBe(true);
     await f.db.query('INSERT INTO chat_blocks (blocker_id, blocked_id) VALUES ($1, $2)', [b.userId, a.userId]);
     const seen = (await chat.messages(id, user(a)))[0];
     expect(seen.readByUserIds).not.toContain(b.userId);
     expect(seen.deliveredToUserIds).not.toContain(b.userId);
-    expect(await chat.mayShowTyping(id, user(a))).toBe(false);
+    // Read through a cast so this file also runs against the code before the fix.
+    const mayShow = () => (chat as unknown as { mayShowTyping(c: string, u: unknown): Promise<boolean> }).mayShowTyping(id, user(a));
+    expect(await mayShow()).toBe(false);
+    await f.db.query('DELETE FROM chat_blocks WHERE blocker_id = $1', [b.userId]);
+    expect(await mayShow()).toBe(true);
   });
 
   it('M8: the member list of a group does not name a child to others', async () => {
