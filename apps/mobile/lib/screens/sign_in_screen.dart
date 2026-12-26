@@ -745,7 +745,7 @@ class _SignInScreenState extends State<SignInScreen>
   }
 
   Widget _appName(BuildContext context) => Text(
-        context.launchText(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+        context.launchText(ne: 'वंशज', en: 'Bansaj'),
         style: Theme.of(context)
             .textTheme
             .titleMedium

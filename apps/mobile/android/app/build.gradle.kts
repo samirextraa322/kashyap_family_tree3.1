@@ -83,7 +83,7 @@ android {
             if (devPreview) {
                 if (usbTest) throw GradleException("Choose either offline preview or USB testing.")
                 applicationIdSuffix = ".devpreview"
-                resValue("string", "dev_preview_name", "Nepali Bansawali — Offline Preview")
+                resValue("string", "dev_preview_name", "Bansaj — Offline Preview")
                 manifestPlaceholders["appLabel"] = "@string/dev_preview_name"
             }
             if (usbTest) {
@@ -95,14 +95,14 @@ android {
                 }
                 applicationIdSuffix = if (person.isEmpty()) ".usbtest" else ".usbtest.$person"
                 resValue("string", "usb_test_name",
-                    if (person.isEmpty()) "Nepali Bansawali — USB Test" else "Test ${person.replaceFirstChar { it.uppercase() }}")
+                    if (person.isEmpty()) "Bansaj — USB Test" else "Test ${person.replaceFirstChar { it.uppercase() }}")
                 manifestPlaceholders["appLabel"] = "@string/usb_test_name"
             }
         }
         release {
             signingConfig = signingConfigs.getByName("approvedRelease")
             if (internalPreview) {
-                resValue("string", "internal_preview_name", "नेपाली वंशावली — Preview")
+                resValue("string", "internal_preview_name", "वंशज — Preview")
                 manifestPlaceholders["appLabel"] = "@string/internal_preview_name"
             }
         }

@@ -33,5 +33,5 @@ export function pushText(eventType: string | null | undefined, language?: string
   const both = TEXT.find(([prefix]) => prefix.endsWith('_') ? eventType?.startsWith(prefix) : eventType === prefix)?.[1] ?? DEFAULT_TEXT;
   // Every entry is "Nepali / English".
   const [nepali, english] = both.split(' / ');
-  return { title: 'Nepali Bansawali', body: language === 'ne' ? nepali : language === 'en' ? english : both };
+  return { title: 'Bansaj', body: language === 'ne' ? nepali : language === 'en' ? english : both };
 }

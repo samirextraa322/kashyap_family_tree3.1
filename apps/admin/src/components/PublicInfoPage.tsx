@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { BansajMark } from './BansajMark';
 
 export function readPublicHelpEmail(): string | null {
   const raw = (process.env.PUBLIC_HELP_EMAIL ?? '').trim();
@@ -56,21 +57,19 @@ export function PublicInfoPage({
   ] as const;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1F1A17]">
+      <header className="border-b border-[#EDE3CF] bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-maroon-900 text-sm font-bold text-gold-300">
-              NB
-            </div>
+            <BansajMark size="md" />
             <div>
-              <p className="text-sm font-bold leading-tight text-slate-900">
-                Nepali Bansawali
+              <p className="font-wordmark text-sm font-semibold leading-tight text-[#1F1A17]">
+                Bansaj
               </p>
-              <p className="text-xs text-slate-600">नेपाली वंशावली</p>
+              <p className="text-xs text-[#574D44]">वंशज</p>
             </div>
           </div>
-          <nav aria-label="Public information pages" className="flex flex-wrap gap-3 text-sm">
+          <nav aria-label="Public information pages" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {nav.map((item) => (
               <Link
                 key={item.id}
@@ -78,8 +77,8 @@ export function PublicInfoPage({
                 aria-current={current === item.id ? 'page' : undefined}
                 className={
                   current === item.id
-                    ? 'font-semibold text-maroon-800 underline underline-offset-4'
-                    : 'text-slate-700 hover:text-maroon-800 hover:underline underline-offset-4'
+                    ? 'inline-flex min-h-[44px] items-center font-semibold text-maroon-800 underline underline-offset-4 sm:min-h-0'
+                    : 'inline-flex min-h-[44px] items-center text-slate-700 hover:text-maroon-800 hover:underline underline-offset-4 sm:min-h-0'
                 }
               >
                 {item.label}
@@ -89,7 +88,7 @@ export function PublicInfoPage({
         </div>
       </header>
 
-      <div className="mx-auto max-w-3xl space-y-6 px-5 py-8">
+      <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-5 sm:py-8">
         {draftBanner && (
           <div
             role="note"
@@ -103,27 +102,27 @@ export function PublicInfoPage({
         )}
 
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+          <h1 className="break-words text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             {titleEn}
           </h1>
-          <p className="text-lg font-medium text-slate-700">{titleNe}</p>
-          <div className="flex flex-wrap gap-3 pt-1 text-sm">
-            <a href="#english" className="font-medium text-maroon-800 underline underline-offset-2">
+          <p className="break-words text-lg font-medium text-slate-700">{titleNe}</p>
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
+            <a href="#english" className="inline-flex min-h-[44px] items-center font-medium text-maroon-800 underline underline-offset-2 sm:min-h-0">
               English
             </a>
             <span aria-hidden="true" className="text-slate-400">·</span>
-            <a href="#nepali" className="font-medium text-maroon-800 underline underline-offset-2">
+            <a href="#nepali" className="inline-flex min-h-[44px] items-center font-medium text-maroon-800 underline underline-offset-2 sm:min-h-0">
               नेपाली
             </a>
           </div>
         </div>
 
-        <article className="space-y-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <article className="shadow-warm space-y-8 break-words rounded-[20px] bg-white p-5 sm:p-8">
           {children}
         </article>
 
         <footer className="pb-8 text-center text-xs text-slate-500">
-          Nepali Bansawali · Private family genealogy and events
+          Bansaj · Private family genealogy and events
         </footer>
       </div>
     </div>

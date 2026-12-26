@@ -46,7 +46,13 @@ export default function MembersPage() {
     setLoadError('');
     try {
       const params = new URLSearchParams({ page: String(page), ...(query ? { q: query } : {}) });
-      setResult(await ApiClient.json<MemberPageDto>(`/admin/members?${params}`, accessToken));
+      const data = await ApiClient.json<MemberPageDto>(`/admin/members?${params}`, accessToken);
+      if (!data || !Array.isArray(data.items)) {
+        setResult(null);
+        setLoadError('The server sent an unexpected answer. Please try again.');
+        return;
+      }
+      setResult(data);
     } catch (error) {
       setResult(null);
       setLoadError(plainError(error));
@@ -198,7 +204,7 @@ export default function MembersPage() {
               ))}
             </div>
             {pages > 1 && (
-              <div className="flex items-center justify-between gap-2 border-t border-slate-200 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3 text-xs">
                 <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
                 <span>Page {page} of {pages}</span>
                 <Button size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>
@@ -252,7 +258,7 @@ export default function MembersPage() {
                       <p className="text-slate-600">You cannot change your own roles or suspend yourself.</p>
                     ) : (
                       <div className="flex flex-wrap items-end gap-2">
-                        <Field label="Add a role" htmlFor="member-role">
+                        <Field label="Add a role" htmlFor="member-role" className="w-full sm:w-auto">
                           <Select id="member-role" value={newRole} onChange={(e) => setNewRole(e.target.value as Role | '')}>
                             <option value="">Choose a role</option>
                             {Object.entries(ROLE_LABELS).map(([role, label]) => (
@@ -261,7 +267,7 @@ export default function MembersPage() {
                           </Select>
                         </Field>
                         {newRole && BRANCH_ROLES.includes(newRole) && (
-                          <Field label="For which branch" htmlFor="member-branch">
+                          <Field label="For which branch" htmlFor="member-branch" className="w-full sm:w-auto">
                             <Select id="member-branch" value={newBranch} onChange={(e) => setNewBranch(e.target.value)}>
                               <option value="">Choose a branch</option>
                               {branches.map((b) => <option key={b.id} value={b.id}>{b.nameEnglish}</option>)}

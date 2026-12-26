@@ -275,8 +275,8 @@ export default function BroadcastsPage() {
                         isSelected ? 'bg-maroon-50/80 ring-1 ring-inset ring-maroon-200' : 'hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-semibold text-slate-900">{n.title}</span>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <span className="min-w-0 break-words text-sm font-semibold text-slate-900">{n.title}</span>
                         <Badge variant="neutral">{formatEnumLabel(n.scope)}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
@@ -294,7 +294,7 @@ export default function BroadcastsPage() {
               <Card>
                 <CardHeader>
                   <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle>{selected.title}</CardTitle>
+                    <CardTitle className="break-words">{selected.title}</CardTitle>
                     <Badge variant="maroon">{formatEnumLabel(selected.scope)}</Badge>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
@@ -442,7 +442,7 @@ export default function BroadcastsPage() {
                         setPreview(null);
                         setRequestId('');
                       }}
-                      className="text-maroon-700 underline disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center break-words text-left text-maroon-700 underline disabled:opacity-50 sm:min-h-0"
                     >
                       Add {item.label}
                     </button>
@@ -451,14 +451,14 @@ export default function BroadcastsPage() {
               </ul>
               <ul aria-label="Selected members" className="space-y-1 text-sm">
                 {selectedMembers.map((item) => (
-                  <li key={item.id} className="flex items-center gap-2">
-                    <span>
+                  <li key={item.id} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words">
                       {item.label}
                     </span>
                     <button
                       type="button"
                       disabled={busy}
-                      className="text-xs font-medium text-red-700 underline"
+                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-red-700 underline sm:min-h-0"
                       onClick={() => {
                         setSelectedMembers((old) => old.filter((entry) => entry.id !== item.id));
                         setPreview(null);

@@ -31,7 +31,7 @@ export function CopyButton({ value, label = 'Copy ID', showText = false, classNa
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       className={cn(
-        'inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900',
+        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-[#E2D5BC] bg-white px-3 text-xs font-medium text-[#3D352E] transition-colors hover:bg-[#F3F0EB] hover:text-[#1F1A17] sm:h-7 sm:min-h-0 sm:min-w-0 sm:px-2.5 sm:text-[11px]',
         className,
       )}
     >
@@ -62,7 +62,7 @@ export function IdWithCopy({
   if (!id) return null;
   const buttonLabel = label === 'ID' ? 'Copy ID' : `Copy ${label}`;
   return (
-    <span className={cn('inline-flex max-w-full items-center gap-1.5 text-xs text-slate-500', className)}>
+    <span className={cn('inline-flex max-w-full items-center gap-1.5 text-xs text-[#6B5F54]', className)}>
       <CopyButton value={id} label={buttonLabel} showText className="shrink-0" />
     </span>
   );

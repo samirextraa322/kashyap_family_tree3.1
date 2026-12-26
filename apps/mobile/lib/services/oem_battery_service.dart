@@ -82,9 +82,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. स्वतः सुरुवात "Autostart" खोल्नुहोस्',
             titleEn: '1. Turn on Autostart',
             bodyNe:
-                'अटोस्टार्ट सेटिङमा गएर नेपाली वंशावलीको लागि पृष्ठभूमि सुरुवात अनुमति सक्रिय गर्नुहोस्।',
+                'अटोस्टार्ट सेटिङमा गएर वंशज एपको लागि पृष्ठभूमि सुरुवात अनुमति सक्रिय गर्नुहोस्।',
             bodyEn:
-                'Open Autostart settings and allow Nepali Bansawali to start in the background.',
+                'Open Autostart settings and allow Bansaj to start in the background.',
           ),
           OemChecklistStep(
             titleNe: '२. ब्याट्री बचत प्रतिबन्ध हटाउनुहोस्',
@@ -107,9 +107,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. स्वतः सुरुवात "Auto-launch" अनुमति दिनुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
-                'अटोस्टार्ट / एप व्यवस्थापनमा नेपाली वंशावलीलाई पृष्ठभूमिमा सुरु हुन अनुमति दिनुहोस्।',
+                'अटोस्टार्ट / एप व्यवस्थापनमा वंशज एपलाई पृष्ठभूमिमा सुरु हुन अनुमति दिनुहोस्।',
             bodyEn:
-                'Allow Nepali Bansawali to auto-launch in the background so pushes arrive when the app is closed.',
+                'Allow Bansaj to auto-launch in the background so pushes arrive when the app is closed.',
           ),
           OemChecklistStep(
             titleNe: '२. पृष्ठभूमि ब्याट्री गतिविधि खोल्नुहोस्',
@@ -132,9 +132,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. अटोस्टार्ट "Autostart" सक्रिय गर्नुहोस्',
             titleEn: '1. Enable Autostart',
             bodyNe:
-                'पृष्ठभूमि सुरुवात अनुमतिमा नेपाली वंशावलीको स्विच अन गर्नुहोस्।',
+                'पृष्ठभूमि सुरुवात अनुमतिमा वंशज एपको स्विच अन गर्नुहोस्।',
             bodyEn:
-                'Turn on Autostart / background startup permission for Nepali Bansawali.',
+                'Turn on Autostart / background startup permission for Bansaj.',
           ),
           OemChecklistStep(
             titleNe: '२. उच्च पृष्ठभूमि शक्ति प्रयोग अनुमति दिनुहोस्',
@@ -157,7 +157,7 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. स्वतः सुरुवात "Auto-launch" अन गर्नुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
-                'एप व्यवस्थापन / अटोस्टार्ट सेटिङबाट नेपाली वंशावलीलाई पृष्ठभूमिमा चल्न दिनुहोस्।',
+                'एप व्यवस्थापन / अटोस्टार्ट सेटिङबाट वंशज एपलाई पृष्ठभूमिमा चल्न दिनुहोस्।',
             bodyEn:
                 'Enable Auto-launch in App management so reminders are not frozen.',
           ),
@@ -190,9 +190,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '२. "Sleeping apps" सूचीबाट बाहिर राख्नुहोस्',
             titleEn: '2. Keep out of Sleeping apps',
             bodyNe:
-                'Device care → Battery → Background usage limits मा नेपाली वंशावलीलाई "Never auto sleeping apps" मा राख्नुहोस्।',
+                'Device care → Battery → Background usage limits मा वंशज एपलाई "Never auto sleeping apps" मा राख्नुहोस्।',
             bodyEn:
-                'In Device care → Battery → Background usage limits, ensure Nepali Bansawali is not in Sleeping or Deep sleeping apps.',
+                'In Device care → Battery → Background usage limits, ensure Bansaj is not in Sleeping or Deep sleeping apps.',
           ),
         ],
       );
@@ -207,9 +207,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. अटो-लन्च "Auto-launch" अनुमति दिनुहोस्',
             titleEn: '1. Allow Auto-launch',
             bodyNe:
-                'यदि तपाईंको OxygenOS संस्करणमा अटो-लन्च विकल्प छ भने नेपाली वंशावलीका लागि सक्रिय गर्नुहोस्।',
+                'यदि तपाईंको OxygenOS संस्करणमा अटो-लन्च विकल्प छ भने वंशज एपका लागि सक्रिय गर्नुहोस्।',
             bodyEn:
-                'If your OxygenOS version shows Auto-launch, enable it for Nepali Bansawali.',
+                'If your OxygenOS version shows Auto-launch, enable it for Bansaj.',
           ),
           OemChecklistStep(
             titleNe: '२. ब्याट्री अप्टिमाइजेसन "Don’t optimize" छान्नुहोस्',
@@ -240,9 +240,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '२. ब्याट्री अप्टिमाइजेसनबाट छुट दिनुहोस्',
             titleEn: '2. Ignore battery optimizations',
             bodyNe:
-                'ब्याट्री अप्टिमाइजेसन सेटिङमा नेपाली वंशावलीलाई पृष्ठभूमिमा चल्न अनुमति दिनुहोस्।',
+                'ब्याट्री अप्टिमाइजेसन सेटिङमा वंशज एपलाई पृष्ठभूमिमा चल्न अनुमति दिनुहोस्।',
             bodyEn:
-                'Allow Nepali Bansawali to ignore battery optimizations so reminders are delivered.',
+                'Allow Bansaj to ignore battery optimizations so reminders are delivered.',
           ),
         ],
       );
@@ -257,9 +257,9 @@ OemBatteryGuide guideForOemVendor(OemVendor vendor) {
             titleNe: '१. ब्याट्री अप्टिमाइजेसन प्रतिबन्ध हटाउनुहोस्',
             titleEn: '1. Exclude from battery optimization',
             bodyNe:
-                'ब्याट्री सेटिङमा नेपाली वंशावलीका लागि "Unrestricted" वा "Don’t optimize" छान्नुहोस्।',
+                'ब्याट्री सेटिङमा वंशज एपका लागि "Unrestricted" वा "Don’t optimize" छान्नुहोस्।',
             bodyEn:
-                'Set Nepali Bansawali to "Unrestricted" or "Don’t optimize" in battery settings.',
+                'Set Bansaj to "Unrestricted" or "Don’t optimize" in battery settings.',
           ),
           OemChecklistStep(
             titleNe: '२. पृष्ठभूमि डेटा र सूचना सक्रिय राख्नुहोस्',

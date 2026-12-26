@@ -357,13 +357,13 @@ export default function SettingsPage() {
                     <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900">
+                          <h3 className="break-words text-sm font-semibold text-slate-900">
                             {s.labelEnglish}
                           </h3>
                         </div>
-                        <p className="text-xs text-slate-600">{s.descriptionEnglish}</p>
+                        <p className="break-words text-xs text-slate-600">{s.descriptionEnglish}</p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2.5 sm:shrink-0">
                         <Badge
                           variant={
                             s.type === 'BOOLEAN'
@@ -445,7 +445,7 @@ export default function SettingsPage() {
                           branches.map((branch) => {
                             const checked = selectedBranches.includes(branch.id);
                             return (
-                              <label key={branch.id} className="flex items-center gap-2 text-sm text-slate-800">
+                              <label key={branch.id} className="flex min-h-[44px] items-center gap-2 text-sm text-slate-800 sm:min-h-0">
                                 <input
                                   type="checkbox"
                                   checked={checked}
@@ -563,7 +563,7 @@ export default function SettingsPage() {
                         {formatSingleValue(selected, r.oldValue, branchNames)} →{' '}
                         {formatSingleValue(selected, r.newValue, branchNames)}
                       </p>
-                      <p className="whitespace-pre-wrap text-xs text-slate-700">{r.reason}</p>
+                      <p className="whitespace-pre-wrap break-words text-xs text-slate-700">{r.reason}</p>
                       <p className="text-[11px] text-slate-500">
                         {r.actorId && !isUuid(r.actorId)
                           ? r.actorId

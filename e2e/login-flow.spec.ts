@@ -7,8 +7,8 @@ test.describe('End-to-End Browser Session Flow (Milestone 2)', () => {
   test('1. Regular user gets bilingual Access Denied state (BR-GOV-004)', async ({ page }) => {
     // 1. Load login page
     await page.goto('/login');
-    await expect(page).toHaveTitle(/Nepali Bansawali/i);
-    await expect(page.locator('#login-heading')).toHaveText('Nepali Bansawali');
+    await expect(page).toHaveTitle(/Bansaj/i);
+    await expect(page.locator('#login-heading')).toHaveText('Bansaj');
     await expect(page.locator('#login-heading')).toBeVisible();
 
     // 2. Enter non-admin mobile number

@@ -246,7 +246,7 @@ export default function ExactLookupPage() {
               {record.type === 'PERSON' && (
                 <Link
                   href={`/people/${encodeURIComponent(String(record.result.id || record.id))}`}
-                  className="inline-block text-sm font-medium text-maroon-700 underline"
+                  className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline sm:min-h-0"
                 >
                   Open person profile
                 </Link>
@@ -265,14 +265,14 @@ export default function ExactLookupPage() {
                 ))}
               </dl>
               {record.type === 'CLAIM' && (
-                <Link href="/claims" className="inline-block text-sm font-medium text-maroon-700 underline">
+                <Link href="/claims" className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline sm:min-h-0">
                   Open claim reviews
                 </Link>
               )}
               {record.type === 'CHANGE_REQUEST' && (
                 <Link
                   href="/change-requests"
-                  className="inline-block text-sm font-medium text-maroon-700 underline"
+                  className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline sm:min-h-0"
                 >
                   Open change reviews
                 </Link>

@@ -102,8 +102,8 @@ String buildEventShareText(
     if (location is String && location.trim().isNotEmpty)
       '${copy(ne: 'स्थान', en: 'Venue')}: ${location.trim()}',
     copy(
-        ne: 'नेपाली वंशावली एपमा जवाफ दिनुहोस्',
-        en: 'Reply in the Nepali Bansawali app'),
+        ne: 'वंशज एपमा जवाफ दिनुहोस्',
+        en: 'Reply in the Bansaj app'),
     if (link != null) '${copy(ne: 'डाउनलोड', en: 'Download')}: $link',
   ].join('\n');
 }

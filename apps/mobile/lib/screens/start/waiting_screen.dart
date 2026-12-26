@@ -250,8 +250,8 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final copy = context.launchText;
     // No names and no personal details leave the app.
     final text = copy(
-        ne: 'मैले नेपाली वंशावली एपमा परिवारमा जोडिन अनुरोध पठाएको छु। एप खोलेर जवाफ दिनुहोला।',
-        en: 'I asked to join the family on the Nepali Bansawali app. Please open the app and answer.');
+        ne: 'मैले वंशज एपमा परिवारमा जोडिन अनुरोध पठाएको छु। एप खोलेर जवाफ दिनुहोला।',
+        en: 'I asked to join the family on the Bansaj app. Please open the app and answer.');
     final copied = copy(
         ne: 'सन्देश कपी भयो। आफन्तलाई टाँसेर पठाउनुहोस्।',
         en: 'Message copied. Paste it and send it to your relative.');

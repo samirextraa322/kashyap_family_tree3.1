@@ -52,7 +52,12 @@ export function AuditRecoveryPanel() {
         );
       }
       const value = await r.json();
-      if (!controller.signal.aborted) setData(value);
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(value?.exhausted) || !Array.isArray(value?.requests)) {
+        setError('The server sent an unexpected answer. Please try again in a moment.');
+        return;
+      }
+      setData(value);
     } catch (e) {
       if (!controller.signal.aborted) {
         setError(e instanceof Error ? e.message : 'Recovery review unavailable');
@@ -120,7 +125,7 @@ export function AuditRecoveryPanel() {
               Reviewed audit retry
             </h2>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/mfa" className="text-sm font-medium text-maroon-700 underline">
+              <Link href="/mfa" className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline sm:min-h-0">
                 Verify authenticator
               </Link>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
@@ -167,10 +172,10 @@ export function AuditRecoveryPanel() {
                   {data.exhausted.map((event) => (
                     <li
                       key={event.id}
-                      className="flex flex-wrap items-center justify-between gap-2 break-all rounded-lg border border-slate-200 bg-slate-50 p-3"
+                      className="flex flex-wrap items-center justify-between gap-2 break-words rounded-lg border border-slate-200 bg-slate-50 p-3"
                     >
-                      <span>
-                        <span className="font-mono">{event.id}</span> · {event.retry_count} failed
+                      <span className="min-w-0">
+                        <span className="break-all font-mono">{event.id}</span> · {event.retry_count} failed
                         attempts · {new Date(event.created_at).toLocaleString()}
                       </span>
                       <Button
@@ -205,10 +210,10 @@ export function AuditRecoveryPanel() {
                   {data.requests.map((r) => (
                     <li
                       key={r.id}
-                      className="flex flex-wrap items-center justify-between gap-2 break-all rounded-lg border border-slate-200 bg-slate-50 p-3"
+                      className="flex flex-wrap items-center justify-between gap-2 break-words rounded-lg border border-slate-200 bg-slate-50 p-3"
                     >
-                      <span>
-                        <span className="font-mono">{r.outbox_id}</span> ·{' '}
+                      <span className="min-w-0">
+                        <span className="break-all font-mono">{r.outbox_id}</span> ·{' '}
                         {r.reason_code === 'DEPENDENCY_RECOVERED'
                           ? 'Dependency recovered'
                           : 'Delivery configuration repaired'}{' '}

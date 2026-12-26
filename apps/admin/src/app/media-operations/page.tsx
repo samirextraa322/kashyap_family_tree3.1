@@ -245,9 +245,9 @@ export default function MediaOperations() {
                 type="button"
                 disabled={busy}
                 onClick={() => void operate(() => request(`/${run.id}`), run.id)}
-                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
+                className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm hover:border-maroon-400 disabled:opacity-50"
               >
-                <span className="font-medium text-slate-900">
+                <span className="min-w-0 break-words font-medium text-slate-900">
                   {formatEnumLabel(run.status)} · {formatEnumLabel(run.phase)} ·{' '}
                   {formatDateTimeNepal(run.created_at)}
                 </span>
@@ -300,7 +300,92 @@ export default function MediaOperations() {
             ))}
           </div>
 
-          <TableWrapper>
+          {/* Mobile cards under 768px */}
+          <div className="space-y-3 md:hidden" aria-label="Inventory findings">
+            {report.items.map((item) => {
+              const selectable =
+                report.run.status === 'COMPLETE' &&
+                [
+                  'IMAGE_JOB_MISSING',
+                  'DELETION_QUEUE_MISSING',
+                  'ABANDONED_UPLOAD_REVIEW',
+                  'CLEANUP_FENCED',
+                  'LEGACY_MIGRATION_REVIEW',
+                ].includes(item.finding) &&
+                !['PENDING', 'PROCESSED'].includes(item.cleanup_status || '') &&
+                !['PENDING', 'PROCESSED'].includes(item.migration_status || '');
+              const checked = selected.includes(String(item.id));
+              return (
+                <Card key={item.id}>
+                  <CardContent className="space-y-2.5 p-4 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      {selectable ? (
+                        <label className="flex min-h-[44px] flex-1 cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-900">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select finding ${item.id}`}
+                            checked={checked}
+                            disabled={busy || (!checked && selected.length >= 20)}
+                            onChange={(e) =>
+                              setSelected((previous) =>
+                                e.target.checked
+                                  ? [...previous, String(item.id)]
+                                  : previous.filter((id) => id !== String(item.id)),
+                              )
+                            }
+                            className="h-4 w-4 shrink-0"
+                          />
+                          <span className="min-w-0 break-words">{formatEnumLabel(item.finding)}</span>
+                        </label>
+                      ) : (
+                        <p className="min-w-0 break-words text-sm font-semibold text-slate-900">
+                          {formatEnumLabel(item.finding)}
+                        </p>
+                      )}
+                    </div>
+                    <dl className="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2">
+                      <div>
+                        <dt className="text-slate-500">Asset</dt>
+                        <dd className="break-all font-mono text-slate-800">
+                          {item.asset_id || item.item_key.slice(0, 12)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Area</dt>
+                        <dd className="break-words text-slate-800">{item.bucket}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Upload / cleanup</dt>
+                        <dd className="space-y-1 break-words text-slate-800">
+                          <p>
+                            {formatEnumLabel(
+                              item.migration_status || item.cleanup_status || item.upload_state,
+                            )}
+                          </p>
+                          {item.expected_type && (
+                            <p className="text-slate-600">
+                              {item.expected_type} · {item.expected_bytes} bytes
+                            </p>
+                          )}
+                          {item.expected_checksum && (
+                            <p className="break-all font-mono text-slate-600">
+                              SHA256 {item.expected_checksum}
+                            </p>
+                          )}
+                          {item.cleanup_error && <p className="text-red-700">{item.cleanup_error}</p>}
+                          {item.migration_error && (
+                            <p className="text-red-700">{item.migration_error}</p>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          <TableWrapper className="hidden md:block">
             <Table>
               <caption className="px-4 py-2 text-left text-xs font-medium text-slate-600">
                 Inventory findings

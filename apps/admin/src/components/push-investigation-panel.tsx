@@ -227,7 +227,7 @@ export function PushInvestigationPanel() {
               Held push investigation
             </h2>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/mfa" className="text-sm font-medium text-maroon-700 underline">
+              <Link href="/mfa" className="inline-flex min-h-[44px] items-center text-sm font-medium text-maroon-700 underline sm:min-h-0">
                 Verify authenticator
               </Link>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
@@ -255,10 +255,10 @@ export function PushInvestigationPanel() {
                 {page.items.map((item) => (
                   <li
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-2 break-all rounded-lg border border-slate-200 bg-slate-50 p-3"
+                    className="flex flex-wrap items-center justify-between gap-2 break-words rounded-lg border border-slate-200 bg-slate-50 p-3"
                   >
-                    <span>
-                      <span className="font-mono">{item.id}</span> ·{' '}
+                    <span className="min-w-0">
+                      <span className="break-all font-mono">{item.id}</span> ·{' '}
                       {formatEnumLabel(item.deliveryStatus)} ·{' '}
                       {new Date(item.createdAt).toLocaleString()}
                     </span>
@@ -307,9 +307,9 @@ export function PushInvestigationPanel() {
                 {detail.attempts.map((a) => (
                   <li
                     key={a.id}
-                    className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3"
+                    className="break-words rounded-lg border border-slate-200 bg-slate-50 p-3"
                   >
-                    <span className="font-mono">{a.id}</span> · State:{' '}
+                    <span className="break-all font-mono">{a.id}</span> · State:{' '}
                     {formatEnumLabel(a.status)} · Effective outcome:{' '}
                     {formatEnumLabel(a.effectiveOutcome)} · Recorded provider outcome:{' '}
                     {a.recordedOutcome ? formatEnumLabel(a.recordedOutcome) : 'Not recorded'}

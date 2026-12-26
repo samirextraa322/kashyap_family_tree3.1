@@ -656,61 +656,108 @@ export default function CalendarAdminPage() {
           description="Schedule a gathering or observance using Create event above."
         />
       ) : viewMode === 'list' ? (
-        <TableWrapper>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableHeaderCell>Event</TableHeaderCell>
-                <TableHeaderCell>Type</TableHeaderCell>
-                <TableHeaderCell>AD / Nepal time</TableHeaderCell>
-                <TableHeaderCell>BS date / Tithi</TableHeaderCell>
-                <TableHeaderCell>Audience</TableHeaderCell>
-                <TableHeaderCell className="text-right">Details</TableHeaderCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {events.map((ev) => (
-                <TableRow key={ev.id}>
-                  <TableCell>
+        <>
+          {/* Mobile cards under 768px */}
+          <div className="space-y-3 md:hidden" aria-label="Calendar events">
+            {events.map((ev) => (
+              <Card key={ev.id}>
+                <CardContent className="space-y-2.5 p-4 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => setSelectedEvent(ev)}
-                      className="text-left font-semibold text-maroon-800 hover:underline"
+                      className="min-w-0 flex-1 break-words text-left text-base font-semibold text-maroon-800 hover:underline"
                     >
                       {ev.title}
                     </button>
                     {ev.lifecycleState === 'CANCELLED' && (
-                      <Badge variant="danger" className="ml-2">
-                        {label('cancelled')}
-                      </Badge>
+                      <Badge variant="danger">{label('cancelled')}</Badge>
                     )}
-                  </TableCell>
-                  <TableCell>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
                     <Badge variant="saffron">{formatEnumLabel(ev.eventType)}</Badge>
-                  </TableCell>
-                  <TableCell className="text-xs text-slate-700">
-                    {ev.startsAt ? formatNepalInstant(ev.startsAt) : 'Not set'}
-                  </TableCell>
-                  <TableCell className="text-xs text-slate-700">
-                    {ev.solarDate
-                      ? `BS ${ev.solarDate}`
-                      : ev.tithiYearBs
-                      ? `${formatBsDate(ev.tithiYearBs, ev.tithiMonthBs)} (${formatEnumLabel(ev.tithiPaksha)} ${ev.tithiNumber})`
-                      : 'Not set'}
-                  </TableCell>
-                  <TableCell>
                     <Badge variant="neutral">{formatEnumLabel(ev.audienceScope)}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button size="sm" variant="outline" onClick={() => setSelectedEvent(ev)}>
-                      Open
-                    </Button>
-                  </TableCell>
+                  </div>
+                  <dl className="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2 text-slate-700">
+                    <div>
+                      <dt className="text-slate-500">AD / Nepal time</dt>
+                      <dd>{ev.startsAt ? formatNepalInstant(ev.startsAt) : 'Not set'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">BS date / Tithi</dt>
+                      <dd>
+                        {ev.solarDate
+                          ? `BS ${ev.solarDate}`
+                          : ev.tithiYearBs
+                          ? `${formatBsDate(ev.tithiYearBs, ev.tithiMonthBs)} (${formatEnumLabel(ev.tithiPaksha)} ${ev.tithiNumber})`
+                          : 'Not set'}
+                      </dd>
+                    </div>
+                  </dl>
+                  <Button size="sm" variant="outline" className="w-full" onClick={() => setSelectedEvent(ev)}>
+                    Open
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <TableWrapper className="hidden md:block">
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Event</TableHeaderCell>
+                  <TableHeaderCell>Type</TableHeaderCell>
+                  <TableHeaderCell>AD / Nepal time</TableHeaderCell>
+                  <TableHeaderCell>BS date / Tithi</TableHeaderCell>
+                  <TableHeaderCell>Audience</TableHeaderCell>
+                  <TableHeaderCell className="text-right">Details</TableHeaderCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableWrapper>
+              </TableHead>
+              <TableBody>
+                {events.map((ev) => (
+                  <TableRow key={ev.id}>
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(ev)}
+                        className="text-left font-semibold text-maroon-800 hover:underline"
+                      >
+                        {ev.title}
+                      </button>
+                      {ev.lifecycleState === 'CANCELLED' && (
+                        <Badge variant="danger" className="ml-2">
+                          {label('cancelled')}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="saffron">{formatEnumLabel(ev.eventType)}</Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-700">
+                      {ev.startsAt ? formatNepalInstant(ev.startsAt) : 'Not set'}
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-700">
+                      {ev.solarDate
+                        ? `BS ${ev.solarDate}`
+                        : ev.tithiYearBs
+                        ? `${formatBsDate(ev.tithiYearBs, ev.tithiMonthBs)} (${formatEnumLabel(ev.tithiPaksha)} ${ev.tithiNumber})`
+                        : 'Not set'}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="neutral">{formatEnumLabel(ev.audienceScope)}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="outline" onClick={() => setSelectedEvent(ev)}>
+                        Open
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableWrapper>
+        </>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {events.map((ev) => (
@@ -726,7 +773,7 @@ export default function CalendarAdminPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedEvent(ev)}
-                      className="text-left text-base font-bold text-slate-900 hover:text-maroon-800 hover:underline"
+                      className="break-words text-left text-base font-bold text-slate-900 hover:text-maroon-800 hover:underline"
                     >
                       {ev.title}
                     </button>
@@ -828,7 +875,7 @@ export default function CalendarAdminPage() {
       {accessToken && <CalendarPeriod token={accessToken} />}
       {accessToken && (
         <details className="rounded-xl border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-semibold text-slate-900 sm:min-h-0">
             Browse all calendar events
           </summary>
           <div className="mt-4">
@@ -1184,7 +1231,7 @@ export default function CalendarAdminPage() {
                     onChange={(e) => setStartsAt(e.target.value)}
                   />
                 </Field>
-                <label className="flex items-center gap-2 text-sm text-slate-700">
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700 sm:min-h-0">
                   <input
                     type="checkbox"
                     checked={reminder}
@@ -1224,7 +1271,7 @@ export default function CalendarAdminPage() {
                   onChange={(e) =>
                     setFormData({ ...formData, tithiYearBs: Number(e.target.value) })
                   }
-                  className="p-2 text-xs"
+                  className="p-2 text-base sm:text-xs"
                 />
               </Field>
               <Field label="Month (1–12)" htmlFor="tithi-month-bs">
@@ -1234,7 +1281,7 @@ export default function CalendarAdminPage() {
                   onChange={(e) =>
                     setFormData({ ...formData, tithiMonthBs: Number(e.target.value) })
                   }
-                  className="p-2 text-xs"
+                  className="p-2 text-base sm:text-xs"
                 >
                   {Array.from({ length: 12 }, (_, i) => (
                     <option key={i + 1} value={i + 1}>
@@ -1248,7 +1295,7 @@ export default function CalendarAdminPage() {
                   id="tithi-paksha"
                   value={formData.tithiPaksha}
                   onChange={(e) => setFormData({ ...formData, tithiPaksha: e.target.value })}
-                  className="p-2 text-xs"
+                  className="p-2 text-base sm:text-xs"
                 >
                   <option value="SHUKLA">Shukla</option>
                   <option value="KRISHNA">Krishna</option>
@@ -1264,7 +1311,7 @@ export default function CalendarAdminPage() {
                   onChange={(e) =>
                     setFormData({ ...formData, tithiNumber: Number(e.target.value) })
                   }
-                  className="p-2 text-xs"
+                  className="p-2 text-base sm:text-xs"
                 />
               </Field>
             </div>
@@ -1304,7 +1351,7 @@ export default function CalendarAdminPage() {
                 </Button>
                 <div className="space-y-1">
                   {candidates.map((member) => (
-                    <label key={member.userId} className="flex items-center gap-2 text-sm">
+                    <label key={member.userId} className="flex min-h-[44px] items-center gap-2 text-sm sm:min-h-0">
                       <input
                         type="checkbox"
                         checked={invitees.includes(member.userId)}

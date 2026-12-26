@@ -212,7 +212,7 @@ async function mockSignedInSession(page: import('@playwright/test').Page) {
 test('login page has no Devanagari, no sidebar/header, and no horizontal scroll at 375px', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/login');
-  await expect(page.locator('#login-heading')).toHaveText('Nepali Bansawali');
+  await expect(page.locator('#login-heading')).toHaveText('Bansaj');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('navigation', { name: 'Administration navigation' })).toHaveCount(0);
   await expect(page.locator('header')).toHaveCount(0);
@@ -362,6 +362,8 @@ test('every route in the sidebar has no sideways scroll at 375px', async ({ page
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(overflow, `Horizontal overflow detected on ${route}`).toBe(false);
+    await page.waitForTimeout(500);
+    await expect(page.getByText('Application error'), `${route} crashed`).toHaveCount(0);
   }
 });
 

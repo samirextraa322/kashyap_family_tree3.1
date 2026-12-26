@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/format';
 import { AdminHeader } from './AdminHeader';
+import { BansajMark } from './BansajMark';
 import { useAuth } from '../context/auth-context';
 import { isEditorOnly, mayOpen } from '../lib/nav-roles';
 import {
@@ -48,7 +49,7 @@ import {
 export interface NavItem {
   label: string;
   href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number | string }>;
   countKey?: keyof DashboardPendingCounts;
 }
 
@@ -195,17 +196,15 @@ function SidebarContent({
   }, [pathname, collapsedGroups, rolesKey]);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-maroon-800 px-4 py-4">
+    <div className="flex h-full flex-col bg-[#FAF8F5] text-[#1F1A17]">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#EDE3CF] px-5 py-5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gold-500 text-sm font-bold text-slate-950">
-            NB
-          </div>
+          <BansajMark size="md" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold leading-tight text-white">
-              Nepali Bansawali
+            <p className="font-wordmark truncate text-[16px] font-semibold leading-tight text-[#1F1A17]">
+              Bansaj
             </p>
-            <p className="truncate text-xs text-maroon-200">Admin Portal</p>
+            <p className="truncate text-xs text-[#6B5F54]">Admin portal</p>
           </div>
         </div>
         {closeButton}
@@ -213,7 +212,7 @@ function SidebarContent({
 
       <nav
         aria-label="Administration navigation"
-        className="flex-1 space-y-4 overflow-y-auto px-3 py-4"
+        className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
       >
         {groups.map((group) => {
           const isOverview = group.id === 'overview';
@@ -226,7 +225,7 @@ function SidebarContent({
           return (
             <div key={group.id}>
               {isOverview ? (
-                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-maroon-200/80">
+                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54]">
                   {group.label}
                 </p>
               ) : (
@@ -235,20 +234,21 @@ function SidebarContent({
                   onClick={() => onToggleGroup(group.id)}
                   aria-expanded={!isCollapsed}
                   aria-controls={`nav-group-${group.id}`}
-                  className="mb-1 flex min-h-[36px] w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-maroon-200/90 transition-colors hover:bg-maroon-800/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
+                  className="mb-1 flex min-h-[44px] w-full items-center justify-between rounded-full px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B5F54] transition-colors hover:bg-[#F3F0EB] hover:text-[#1F1A17] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A8182D] lg:min-h-[34px]"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate">{group.label}</span>
                     {isCollapsed && groupPendingTotal > 0 && (
                       <span
                         aria-label={`${groupPendingTotal} pending`}
-                        className="rounded-full bg-gold-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-slate-950"
+                        className="rounded-full bg-[#F3DFE2] px-2 py-0.5 text-[10px] font-bold leading-none text-[#8A1224]"
                       >
                         {groupPendingTotal}
                       </span>
                     )}
                   </span>
                   <ChevronDown
+                    strokeWidth={1.65}
                     className={cn(
                       'h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none',
                       isCollapsed && '-rotate-90',
@@ -273,18 +273,25 @@ function SidebarContent({
                           onClick={onNavigate}
                           aria-current={active ? 'page' : undefined}
                           className={cn(
-                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none lg:min-h-[38px]',
-                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-300',
+                            'relative flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] px-3 py-2 text-sm transition-colors motion-reduce:transition-none lg:min-h-[40px]',
+                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D]',
                             active
-                              ? 'bg-maroon-700 text-white shadow-sm ring-1 ring-inset ring-gold-500/40'
-                              : 'text-maroon-100 hover:bg-maroon-800/80 hover:text-white',
+                              ? 'bg-[#F9ECED] font-semibold text-[#8A1224]'
+                              : 'font-medium text-[#3D352E] hover:bg-[#F3F0EB] hover:text-[#1F1A17]',
                           )}
                         >
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#A8182D]"
+                            />
+                          )}
                           <span className="flex min-w-0 items-center gap-3">
                             <Icon
+                              strokeWidth={1.65}
                               className={cn(
                                 'h-4 w-4 shrink-0',
-                                active ? 'text-gold-300' : 'text-maroon-200',
+                                active ? 'text-[#A8182D]' : 'text-[#6B5F54]',
                               )}
                               aria-hidden="true"
                             />
@@ -296,8 +303,8 @@ function SidebarContent({
                               className={cn(
                                 'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none',
                                 active
-                                  ? 'bg-gold-300 text-slate-950'
-                                  : 'bg-gold-500/20 text-gold-100 ring-1 ring-inset ring-gold-300/40',
+                                  ? 'bg-[#A8182D] text-white'
+                                  : 'bg-[#F3F0EB] text-[#574D44]',
                               )}
                             >
                               {pendingCount}
@@ -314,9 +321,9 @@ function SidebarContent({
         })}
       </nav>
 
-      <div className="shrink-0 border-t border-maroon-800 px-4 py-3 text-xs text-maroon-200/80">
-        <p className="font-semibold text-maroon-100">Jyphra Technology</p>
-        <p>Family administration</p>
+      <div className="shrink-0 border-t border-[#EDE3CF] px-5 py-4 text-xs text-[#6B5F54]">
+        <p className="font-semibold text-[#2B2520]">Jyphra Technology</p>
+        <p className="mt-0.5">Family administration</p>
       </div>
     </div>
   );
@@ -411,7 +418,7 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
 
   if (isPublicPage) {
     return (
-      <main id="main-content" tabIndex={-1} className="min-h-screen bg-slate-50">
+      <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#FAF8F5]">
         {children}
       </main>
     );
@@ -419,16 +426,16 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
 
   if (needsSignIn || toStories) {
     return (
-      <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <p className="text-sm text-slate-600">{toStories ? 'Opening culture stories...' : 'Opening sign in...'}</p>
+      <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4">
+        <p className="text-sm text-[#574D44]">{toStories ? 'Opening culture stories...' : 'Opening sign in...'}</p>
       </main>
     );
   }
 
   return (
-    <div className="flex min-h-screen w-full min-w-0 bg-slate-50">
+    <div className="flex min-h-screen w-full min-w-0 bg-[#FAF8F5]">
       {/* Desktop sidebar */}
-      <aside className="hidden bg-maroon-900 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col">
+      <aside className="hidden border-r border-[#E2D5BC] bg-[#FAF8F5] lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[266px] lg:shrink-0 lg:flex-col">
         <SidebarContent
           pathname={pathname}
           collapsedGroups={collapsedGroups}
@@ -446,11 +453,11 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
           className="fixed inset-0 z-50 flex lg:hidden"
         >
           <div
-            className="fixed inset-0 bg-slate-900/60"
+            className="fixed inset-0 bg-[#1F1A17]/40"
             onClick={closeDrawer}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-maroon-900 text-white shadow-xl">
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[#E2D5BC] bg-[#FAF8F5] shadow-warm-lg">
             <SidebarContent
               pathname={pathname}
               collapsedGroups={collapsedGroups}
@@ -462,9 +469,9 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={closeDrawer}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-maroon-100 hover:bg-maroon-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-300"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F3F0EB] text-[#3D352E] hover:bg-[#E9E3DA] hover:text-[#1F1A17] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A8182D]"
                 >
-                  <X className="h-5 w-5" aria-hidden="true" />
+                  <X className="h-5 w-5" strokeWidth={1.65} aria-hidden="true" />
                 </button>
               }
             />
@@ -482,7 +489,7 @@ function AdminShellInner({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 focus:outline-none"
+          className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 focus:outline-none"
         >
           <div className="w-full max-w-7xl min-w-0">{children}</div>
         </main>

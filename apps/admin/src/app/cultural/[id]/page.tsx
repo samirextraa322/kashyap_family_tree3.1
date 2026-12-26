@@ -350,7 +350,7 @@ export default function StoryEditorPage() {
     return (
       <PageContainer width="reading">
         <ErrorState title="Could not open this story" message={error} onRetry={() => { setError(''); load().catch((e: Error) => setError(e.message)); }} />
-        <Link href="/cultural" className="text-sm font-medium underline">Back to all stories</Link>
+        <Link href="/cultural" className="inline-flex min-h-[44px] items-center text-sm font-medium underline sm:min-h-0">Back to all stories</Link>
       </PageContainer>
     );
   }
@@ -389,7 +389,7 @@ export default function StoryEditorPage() {
       {restored && (
         <Alert variant="info">
           This is your unsaved text from this browser tab.{' '}
-          <button type="button" className="font-medium underline" onClick={() => { storage.clear(draftKey); setForm(saved); setRestored(false); }}>
+          <button type="button" className="inline-flex min-h-[44px] items-center font-medium underline sm:min-h-0" onClick={() => { storage.clear(draftKey); setForm(saved); setRestored(false); }}>
             Throw it away
           </button>
         </Alert>
