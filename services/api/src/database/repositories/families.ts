@@ -189,6 +189,34 @@ export async function assertNoFamilyLeftOwnerless(tx: Queryable, accountId: stri
 }
 
 /**
+ * A deletion that is due is carried out, whatever joined the family since it was asked for: each family the account
+ * owns goes to its longest-standing admin, else its longest-standing member who is not a protected minor. A family
+ * nobody else is in stays as it is, without an owner.
+ */
+export async function passOnFamilies(tx: Queryable, accountId: string): Promise<void> {
+  const owned = (await tx.query(
+    `SELECT family_id FROM family_memberships WHERE account_id = $1 AND role = 'OWNER' AND status = 'ACTIVE'
+        AND family_id <> '${FIRST_FAMILY_ID}' FOR UPDATE`,
+    [accountId],
+  )) as { rows?: { family_id: string }[] };
+  for (const { family_id: familyId } of owned.rows ?? []) {
+    const next = (await tx.query(
+      `SELECT m.account_id FROM family_memberships m JOIN persons p ON p.id = m.person_id JOIN user_accounts u ON u.id = m.account_id
+        WHERE m.family_id = $1 AND m.account_id <> $2 AND m.status = 'ACTIVE' AND p.is_minor_protected = FALSE
+          AND u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AND u.deletion_effective_at IS NULL
+        ORDER BY m.role = 'ADMIN' DESC, m.created_at, m.account_id LIMIT 1`,
+      [familyId, accountId],
+    )) as { rows?: { account_id: string }[] };
+    const successor = next.rows?.[0]?.account_id;
+    if (!successor) continue;
+    for (const [account, role] of [[accountId, 'MEMBER'], [successor, 'OWNER']]) {
+      await tx.query('UPDATE family_memberships SET role = $3, updated_at = NOW() WHERE account_id = $1 AND family_id = $2', [account, familyId, role]);
+      await syncFamilyAdminRoles(tx, account, familyId);
+    }
+  }
+}
+
+/**
  * Keeps the branch rows of an owner or admin in step with their membership: BRANCH_ADMIN on each branch of the
  * family, marked as the family's own. So every branch rule of today answers for them, inside their family only.
  * Call it after any change of a membership's role or status.
