@@ -19,10 +19,23 @@ class FirstPeopleScreen extends StatefulWidget {
     this.selfName,
     this.initialPeople = const [],
     required this.onFinish,
-    required this.onSkip,
+    this.onSkip,
     required this.onBack,
     this.onChanged,
+    this.onSlot,
+    this.countsAtOnce = true,
+    this.problem,
   });
+
+  /// Given by the real app: a place opens the family form there, and the names
+  /// shown are the ones in [initialPeople].
+  final ValueChanged<DraftRelation>? onSlot;
+
+  /// Nobody else is in the family yet, so what is added needs no yes.
+  final bool countsAtOnce;
+
+  /// Said above the button, such as when the family could not be read again.
+  final Widget? problem;
 
   final String? familyName;
 
@@ -32,7 +45,7 @@ class FirstPeopleScreen extends StatefulWidget {
 
   final List<DraftPerson> initialPeople;
   final ValueChanged<List<DraftPerson>> onFinish;
-  final VoidCallback onSkip;
+  final VoidCallback? onSkip;
   final VoidCallback onBack;
   final ValueChanged<List<DraftPerson>>? onChanged;
 
@@ -52,7 +65,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
   }
 
   DraftPerson? _personFor(DraftRelation relation) {
-    for (final person in _people) {
+    for (final person in widget.onSlot != null ? widget.initialPeople : _people) {
       if (person.relation == relation) return person;
     }
     return null;
@@ -80,6 +93,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
   }
 
   Future<void> _editSlot(DraftRelation relation) async {
+    if (widget.onSlot != null) return widget.onSlot!(relation);
     final existing = _personFor(relation);
     final label = _relationLabel(context, relation);
     final result = await showModalBottomSheet<String>(
@@ -188,6 +202,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                       ? _buildStackedTree(context)
                       : _buildGridTree(context),
                   const SizedBox(height: 24),
+                  if (widget.countsAtOnce)
                   SoftCard(
                     margin: EdgeInsets.zero,
                     child: Padding(
@@ -218,6 +233,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                       ),
                     ),
                   ),
+                  if (widget.problem != null) widget.problem!,
                   const SizedBox(height: 20),
                   FilledButton(
                     key: const Key('first-people-finish'),
@@ -234,6 +250,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                       textAlign: TextAlign.center,
                     ),
                   ),
+                  if (widget.onSkip != null) ...[
                   const SizedBox(height: 8),
                   TextButton(
                     key: const Key('first-people-skip'),
@@ -247,6 +264,7 @@ class _FirstPeopleScreenState extends State<FirstPeopleScreen> {
                       textAlign: TextAlign.center,
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

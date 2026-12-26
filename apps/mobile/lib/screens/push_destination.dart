@@ -6,6 +6,7 @@ import 'calendar_event_detail_screen.dart';
 import 'chat_screen.dart';
 import 'community/community_comments_screen.dart';
 import 'family_events_screen.dart';
+import 'family_group_screen.dart';
 import 'link_requests_screen.dart';
 import 'my_change_requests_screen.dart';
 import 'official_notices_screen.dart';
@@ -41,6 +42,9 @@ Future<WidgetBuilder?> pushDestination(
         if (targetKind == 'inbox') return null;
         if (targetKind == 'familyConnections') {
           return (_) => LinkRequestsScreen(api: api);
+        }
+        if (targetKind == 'family') {
+          return (_) => FamilyGroupScreen(api: api);
         }
         if (targetKind == 'myRequests') {
           return (_) => MyChangeRequestsScreen(api: api);

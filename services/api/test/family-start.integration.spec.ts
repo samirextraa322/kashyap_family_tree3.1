@@ -117,6 +117,15 @@ describe('Starting a family', () => {
     expect(later.body.status).toBe('PENDING');
   });
 
+  it('a founder’s family sending says each one is added, also when sent again', async () => {
+    const { who } = await t.start('Sender Madeup');
+    const body = { sendingId: randomUUID(), people: [{ key: 'f-1', relation: 'PARENT', primaryNameEnglish: 'Father Madeup', livingStatus: 'LIVING', gender: 'MALE' }] };
+    for (let i = 0; i < 2; i++) {
+      const res = await t.must(who, 'post', '/change-requests/family-sending', body);
+      expect(res.people).toEqual([expect.objectContaining({ key: 'f-1', status: 'SENT', added: true })]);
+    }
+  });
+
   it('an ordinary member of the first family still waits', async () => {
     const inA = await t.f.member('Waiting Zalkul');
     await t.db.query('INSERT INTO family_memberships (account_id, family_id, person_id) SELECT $1, family_id, id FROM persons WHERE id=$2', [inA.userId, inA.personId]);

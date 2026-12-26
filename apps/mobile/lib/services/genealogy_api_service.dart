@@ -804,6 +804,13 @@ class GenealogyApiService {
       body: json.encode({'requestToken': secret}), authenticated: signedIn);
   }
 
+  /// The account has a place now that it started a family: saved pages from
+  /// before it are dropped, and Home is built again.
+  Future<void> familyStarted() async {
+    await lastSeen.clear();
+    joinedByCode.value++;
+  }
+
   /// Goes up when this signed-in account was given its place by a code.
   final ValueNotifier<int> joinedByCode = ValueNotifier<int>(0);
 

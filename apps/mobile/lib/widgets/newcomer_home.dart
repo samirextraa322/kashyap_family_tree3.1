@@ -5,6 +5,7 @@ import '../screens/link_request_create_screen.dart';
 import '../screens/link_requests_screen.dart' show linkRequestSentMessage;
 import '../screens/start/ask_to_be_added_screen.dart';
 import '../screens/start/qr_scan_screen.dart';
+import '../screens/start/start_family_screen.dart';
 import '../screens/start/waiting_screen.dart';
 import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
@@ -54,6 +55,9 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   /// A relative's QR code can give this account its place.
   bool _qr = false;
 
+  /// Anybody can start a family of their own.
+  bool _canStart = false;
+
   @override
   void initState() {
     super.initState();
@@ -67,6 +71,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     final offered = await widget.api.capabilities();
     if (mounted) {
       _qr = offered.qrJoin;
+      _canStart = offered.familiesStart;
       // Somebody who came by a join link is never asked about one.
       setState(() => _later =
           later?.value == true || widget.api.joinInvitation.serial > 0);
@@ -100,6 +105,43 @@ class _NewcomerHomeState extends State<NewcomerHome> {
     _putOff();
     await _load();
   }
+
+  Future<void> _startFamily() async {
+    final navigator = Navigator.of(context);
+    final said = await openStartFamily(context, widget.api,
+        onSignOut: widget.onSignOut);
+    if (said == joinInstead && navigator.mounted && mounted) {
+      await _openInvited();
+    } else if (mounted) {
+      await _load();
+    }
+  }
+
+  /// The question about an invitation, on a page of its own.
+  Future<void> _openInvited() => _open(Builder(
+      builder: (page) => Scaffold(
+          appBar: AppBar(),
+          body: SafeArea(
+              child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: InvitedQuestion(
+                      api: widget.api,
+                      centred: true,
+                      onFind: widget.onFind == null
+                          ? null
+                          : () {
+                              Navigator.pop(page);
+                              widget.onFind!();
+                            },
+                      onAddMe: () {
+                        Navigator.pop(page);
+                        _addMe();
+                      },
+                      onCodeAccepted: () {
+                        Navigator.pop(page);
+                        _codeAccepted();
+                      },
+                      onLater: () => Navigator.pop(page)))))));
 
   @override
   void didUpdateWidget(covariant NewcomerHome old) {
@@ -159,31 +201,7 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 subtitle: copy(
                     ne: 'लिङ्क वा पारिवारिक कोड यहाँ हाल्नुहोस्',
                     en: 'Put in the link or family code here'),
-                onTap: () => _open(Builder(
-                    builder: (page) => Scaffold(
-                        appBar: AppBar(),
-                        body: SafeArea(
-                            child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(24),
-                                child: InvitedQuestion(
-                                    api: widget.api,
-                                    centred: true,
-                                    onFind: widget.onFind == null
-                                        ? null
-                                        : () {
-                                            Navigator.pop(page);
-                                            widget.onFind!();
-                                          },
-                                    onAddMe: () {
-                                      Navigator.pop(page);
-                                      _addMe();
-                                    },
-                                    onCodeAccepted: () {
-                                      Navigator.pop(page);
-                                      _codeAccepted();
-                                    },
-                                    onLater: () =>
-                                        Navigator.pop(page)))))))),
+                onTap: _openInvited),
             LinkRow(
                 key: const Key('newcomer-ask'),
                 icon: Icons.person_add_alt,
@@ -256,6 +274,25 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                 maintainAnimation: true,
                 maintainState: true,
                 child: ask),
+          // Not for somebody who came by an invitation, or is waiting for an
+          // answer: they are never led away from it.
+          if (_canStart &&
+              widget.api.joinInvitation.token == null &&
+              items != null &&
+              items.every((item) =>
+                  item.state == 'REFUSED' || item.state == 'EXPIRED'))
+            RowsCard(children: [
+              LinkRow(
+                  key: const Key('newcomer-start-family'),
+                  icon: Icons.account_tree_outlined,
+                  title: copy(
+                      ne: 'मेरो परिवार सुरु गर्नुहोस्',
+                      en: 'Start my family'),
+                  subtitle: copy(
+                      ne: 'कसैले सुरु गर्नुभएको छैन भने आफैँबाट',
+                      en: 'If nobody has started yours, begin with yourself'),
+                  onTap: _startFamily),
+            ]),
           Text(
               [
                 if (bs != null) context.bsDayMonth(bs),

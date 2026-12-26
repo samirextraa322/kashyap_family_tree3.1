@@ -161,6 +161,7 @@ export type DeliveryTarget =
   | { kind: 'post'; id: string }
   | { kind: 'familyConnections' }
   | { kind: 'myRequests' }
+  | { kind: 'family' }
   | { kind: 'inbox' };
 
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -563,6 +564,7 @@ export class NotificationInboxService {
       return { kind: 'familyConnections' };
     }
     if (action === 'CHANGE_REQUEST_CONFIRMED_BY_RELATIVE' || action === 'FAMILY_ADD_OBJECTED') return { kind: 'myRequests' };
+    if (isFamilyNotice(action)) return { kind: 'family' };
     return { kind: 'inbox' };
   }
 

@@ -16,8 +16,12 @@ import '../services/relative_invitations.dart';
 import 'start/family_step.dart';
 import '../widgets/old_account.dart';
 import 'start/join_invitation_screen.dart';
+import 'new_family/start_choice_screen.dart';
+import 'start/start_family_screen.dart';
 import 'member_account_screen.dart';
 import '../widgets/look/quiet_loading.dart';
+
+enum _Choice { asking, offered }
 
 /// Runs after authentication/MFA. Self-reported details grant no family access.
 class PersonalProfileGate extends StatefulWidget {
@@ -46,6 +50,10 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
   /// A newcomer holding a join link is not asked whether they were invited.
   bool _leftStepForLink = false;
   bool _findMyself = false;
+
+  /// What comes before the family step for a newcomer, when starting a family
+  /// is on: asked, then offered. Null is the family step as it always was.
+  _Choice? _choice;
   String? _error;
   /// The link last put on screen, so closing it does not open it again.
   int _offeredLink = 0;
@@ -99,6 +107,27 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     if (_current) await _offerInvitation();
   }
 
+  /// Asks whether starting a family is on. Unread means off, and a slow
+  /// answer is not waited for.
+  Future<void> _askChoice() async {
+    final offered = await widget.api
+        .capabilities()
+        .timeout(const Duration(seconds: 4), onTimeout: () => Capabilities.none);
+    if (!_current || _choice != _Choice.asking) return;
+    setState(
+        () => _choice = offered.familiesStart ? _Choice.offered : null);
+  }
+
+  void _leaveFamilyStep() {
+    if (_current) setState(() => _showFamilyStep = false);
+  }
+
+  Future<void> _startFamily() async {
+    final said = await openStartFamily(context, widget.api,
+        onSignOut: widget.onSignOut);
+    if (_current && said == joinInstead) setState(() => _choice = null);
+  }
+
   /// Changes when Home must ask the server again.
   int _homeEpoch = 0;
 
@@ -108,6 +137,7 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
     setState(() {
       _showFamilyStep = false;
       _canFindFamily = false;
+      _findMyself = false;
       _homeEpoch++;
     });
   }
@@ -188,6 +218,26 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
               child: Text(context.launchText(
                   ne: 'तपाईंको साइन इन बदलियो', en: 'Your sign-in changed'))));
     }
+    // Somebody holding an invitation is never led away from it.
+    if (_showFamilyStep &&
+        _choice != null &&
+        _canFindFamily &&
+        widget.api.joinInvitation.token == null) {
+      if (_choice == _Choice.asking) return const StartPage();
+      final language = widget.onLanguageSelected;
+      return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _leaveFamilyStep();
+          },
+          child: StartChoiceScreen(
+              onInvited: () => setState(() => _choice = null),
+              onStartNew: _startFamily,
+              onLater: _leaveFamilyStep,
+              onChangeLanguage: language == null
+                  ? null
+                  : () => language(Locale(context.usesNepali ? 'en' : 'ne'))));
+    }
     if (_showFamilyStep) {
       return FamilyStep(
           api: widget.api,
@@ -221,7 +271,11 @@ class _PersonalProfileGateState extends State<PersonalProfileGate> {
                     !alreadyLinked && widget.api.joinInvitation.token != null;
                 _showFamilyStep = !_leftStepForLink;
                 _canFindFamily = !alreadyLinked;
+                _choice = !alreadyLinked && !_leftStepForLink
+                    ? _Choice.asking
+                    : null;
               });
+              if (_choice != null) _askChoice();
               _offerInvitation();
             }
           },

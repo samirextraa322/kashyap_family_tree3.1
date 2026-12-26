@@ -236,6 +236,8 @@ export class FamilySendingService {
       requestId: made.id,
       confirmation: made.confirmation,
       ...(made.confirmationReason ? { confirmationReason: made.confirmationReason } : {}),
+      // A founder who is alone: it is in the tree already, and nobody is waited for.
+      ...(made.status === ChangeRequestStatus.APPROVED ? { added: true } : {}),
     };
   }
 
@@ -310,7 +312,8 @@ export class FamilySendingService {
 }
 
 /** What a request that was stored earlier is waiting for now, as the single route would say it. */
-function storedRoute(row: ChangeRequestRecord): Pick<ResultRow, 'confirmation'> {
+function storedRoute(row: ChangeRequestRecord): Pick<ResultRow, 'confirmation' | 'added'> {
+  if (row.status === ChangeRequestStatus.APPROVED) return { added: true };
   if (row.status === ChangeRequestStatus.ON_HOLD) return { confirmation: 'FIRST' };
   if (row.status !== ChangeRequestStatus.PENDING) return {};
   const open = row.relative_state === 'OPEN' && new Date(row.relative_expires_at ?? 0) > new Date();

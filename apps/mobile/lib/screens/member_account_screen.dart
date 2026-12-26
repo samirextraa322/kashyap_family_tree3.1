@@ -20,6 +20,7 @@ import 'access_invite_screen.dart';
 import 'family_book_screen.dart';
 import 'my_claims_screen.dart';
 import 'person_invitation_screen.dart';
+import 'family_group_screen.dart';
 import 'my_family_screen.dart';
 import 'my_requests_screen.dart';
 import 'help_screen.dart';
@@ -95,12 +96,16 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
     if (mounted && !_current) {
       setState(() {
         _profile = null;
+        _familiesOn = false;
         _staleAt = null;
         _showPhone = false;
         _loadFailed = false;
       });
     }
   }
+
+  /// Starting families is on, so the family has a page of its own.
+  bool _familiesOn = false;
 
   /// Goes up with every load, so the stories are read again too.
   int _stories = 0;
@@ -145,6 +150,11 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
 
   Future<void> _load() async {
     if (!_current || _api.authToken == null) return;
+    unawaited(widget.api.capabilities().then((offered) {
+      if (_current && offered.familiesStart != _familiesOn) {
+        setState(() => _familiesOn = offered.familiesStart);
+      }
+    }));
     if (_profile == null) {
       final saved = await widget.api.lastSeen.get('/profile/me');
       if (!_current) return;
@@ -201,6 +211,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
             api: widget.api,
             canInvite: personId != null)),
       ),
+      if (_familiesOn && personId != null) _familyGroupRow(context),
       LinkRow(
         icon: Icons.assignment_outlined,
         title: copy(
@@ -380,6 +391,7 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
   Widget _rows(BuildContext context, String? personId) {
     final copy = context.launchText;
     return RowsCard(children: [
+      if (_familiesOn && personId != null) _familyGroupRow(context),
       LinkRow(
         leading: ClipOval(
             child: Image.asset('assets/heritage/village.webp',
@@ -416,6 +428,15 @@ class _MemberAccountScreenState extends State<MemberAccountScreen> {
       ),
     ]);
   }
+
+  /// The family as a group: its name, place and who looks after it.
+  Widget _familyGroupRow(BuildContext context) => LinkRow(
+        key: const ValueKey('profile-family-group'),
+        icon: Icons.diversity_3_outlined,
+        title: context.launchText(
+            ne: 'परिवार र व्यवस्थापक', en: 'Family name and admins'),
+        onTap: () => _open(FamilyGroupScreen(api: widget.api)),
+      );
 
   @override
   Widget build(BuildContext context) {

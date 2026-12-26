@@ -1,0 +1,681 @@
+import 'package:flutter/material.dart';
+
+import '../localization/launch_copy.dart';
+import '../services/families.dart';
+import '../services/friendly_time.dart';
+import '../services/genealogy_api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/heritage.dart';
+import '../widgets/look/app_icon.dart';
+import '../widgets/look/look_parts.dart';
+import '../widgets/look/quiet_loading.dart';
+import 'my_family_screen.dart';
+
+const _buttonSize = Size.fromHeight(52);
+
+/// The member's family as a group: its name and place, how many are in it, and
+/// who looks after it. What may be changed is what the server says.
+class FamilyGroupScreen extends StatefulWidget {
+  const FamilyGroupScreen({super.key, required this.api});
+
+  final GenealogyApiService api;
+
+  @override
+  State<FamilyGroupScreen> createState() => _FamilyGroupScreenState();
+}
+
+class _FamilyGroupScreenState extends State<FamilyGroupScreen> {
+  late final int _session;
+  Family? _family;
+  bool _loading = true, _busy = false;
+  String? _problem;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.api.pushSessionGeneration;
+    widget.api.sessionChanges.addListener(_changed);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    widget.api.sessionChanges.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted && !_current) setState(() => _family = null);
+  }
+
+  Future<void> _load() async {
+    if (!_current) return;
+    setState(() {
+      _loading = true;
+      _problem = null;
+    });
+    try {
+      final active = (await loadMyFamilies(widget.api)).active;
+      if (!_current) return;
+      final family =
+          active == null ? null : await familyRequest(widget.api, active.id);
+      if (!_current) return;
+      setState(() {
+        _family = family;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!_current) return;
+      setState(() {
+        _problem = familyError(error, nepali: context.usesNepali);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _change(String path,
+      {required String method, Map<String, dynamic>? data}) async {
+    final family = _family;
+    if (family == null || _busy || !_current) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final after = await familyRequest(widget.api, family.id,
+          path: path, method: method, data: data);
+      if (_current) setState(() => _family = after);
+    } catch (error) {
+      if (!mounted || !_current) return;
+      final said = familyError(error, nepali: context.usesNepali);
+      // It may have changed elsewhere meanwhile.
+      await _load();
+      if (mounted && _current) setState(() => _problem = said);
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _ask(String title, String body, String yes) async {
+    final said = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              scrollable: true,
+              title: Text(title),
+              content: Text(body),
+              actions: [
+                TextButton(
+                    style:
+                        TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(dialog.launchText(
+                        ne: 'रद्द गर्नुहोस्', en: 'Cancel'))),
+                FilledButton(
+                    key: const Key('family-group-yes'),
+                    style:
+                        FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(yes, textAlign: TextAlign.center)),
+              ],
+            ));
+    return said == true && _current;
+  }
+
+  Future<FamilyMember?> _pick(String title, bool Function(String) offered) =>
+      Navigator.push<FamilyMember>(
+          context,
+          MaterialPageRoute<FamilyMember>(
+              builder: (_) => _MemberPicker(
+                  api: widget.api, title: title, offered: offered)));
+
+  Future<void> _addAdmin() async {
+    final family = _family!;
+    final copy = context.launchText;
+    final member = await _pick(
+        copy(ne: 'कसलाई व्यवस्थापक बनाउने?', en: 'Who should be an admin?'),
+        (id) => !family.admins.any((a) => a.personId == id));
+    if (member == null || !mounted || !_current) return;
+    final name = member.name;
+    if (await _ask(
+        context.launchText(
+            ne: 'व्यवस्थापक बनाउने?', en: 'Make them an admin?'),
+        context.launchText(
+            ne: '$nameले परिवारको नाम बदल्न, कार्यक्रम र पोस्ट हेरचाह गर्न सक्नुहुनेछ।',
+            en: '$name will be able to change the family’s name and look after its events and posts.'),
+        context.launchText(ne: 'बनाउनुहोस्', en: 'Make admin'))) {
+      await _change('/admins', method: 'POST', data: {'personId': member.id});
+    }
+  }
+
+  Future<void> _remove(FamilyAdmin admin) async {
+    final name = admin.name(context.usesNepali);
+    if (await _ask(
+        context.launchText(
+            ne: 'व्यवस्थापकबाट हटाउने?', en: 'Remove as admin?'),
+        context.launchText(
+            ne: '$name परिवारमै रहनुहुन्छ, तर व्यवस्थापक रहनुहुने छैन।',
+            en: '$name stays in the family, but is no longer an admin.'),
+        context.launchText(ne: 'हटाउनुहोस्', en: 'Remove'))) {
+      await _change('/admins/${admin.personId}', method: 'DELETE');
+    }
+  }
+
+  Future<void> _stepDown(String personId) async {
+    if (await _ask(
+        context.launchText(
+            ne: 'व्यवस्थापक पद छोड्ने?', en: 'Stop being an admin?'),
+        context.launchText(
+            ne: 'तपाईं परिवारमै रहनुहुन्छ। फेरि व्यवस्थापक बन्न परिवार प्रमुखले थप्नुपर्छ।',
+            en: 'You stay in the family. Only the owner can make you an admin again.'),
+        context.launchText(ne: 'छोड्नुहोस्', en: 'Step down'))) {
+      await _change('/admins/$personId', method: 'DELETE');
+    }
+  }
+
+  Future<void> _handOver() async {
+    final family = _family!;
+    final member = await _pick(
+        context.launchText(
+            ne: 'नयाँ परिवार प्रमुख को?', en: 'Who is the new owner?'),
+        (id) => id != family.personId);
+    if (member == null || !mounted || !_current) return;
+    final name = member.name;
+    if (await _ask(
+        context.launchText(
+            ne: '$nameलाई परिवार सुम्पने?',
+            en: 'Hand the family to $name?'),
+        context.launchText(
+            ne: '$name परिवार प्रमुख बन्नुहुनेछ र व्यवस्थापक थप्न वा हटाउन सक्नुहुनेछ। तपाईं व्यवस्थापक मात्र रहनुहुनेछ। यो तपाईं आफैँ फिर्ता लिन सक्नुहुने छैन।',
+            en: '$name becomes the owner and decides who the admins are. You stay as an admin. You cannot take this back yourself.'),
+        context.launchText(ne: 'सुम्पनुहोस्', en: 'Hand over'))) {
+      await _change('/owner', method: 'POST', data: {'personId': member.id});
+    }
+  }
+
+  Future<void> _edit() async {
+    final changed = await Navigator.push<Family>(
+        context,
+        MaterialPageRoute<Family>(
+            builder: (_) =>
+                _EditFamily(api: widget.api, family: _family!)));
+    if (changed != null && _current) setState(() => _family = changed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final family = _family;
+    return Scaffold(
+      appBar: AppBar(title: Text(copy(ne: 'मेरो परिवार', en: 'My family'))),
+      body: !_current
+          ? Center(
+              child: Text(copy(
+                  ne: 'तपाईंको साइन इन बदलियो।',
+                  en: 'Your sign-in changed.')))
+          : _loading && family == null
+              ? const Padding(
+                  padding: EdgeInsets.all(20), child: LoadingFaces())
+              : ListView(
+                  padding: pageInsets(
+                      context, const EdgeInsets.fromLTRB(20, 12, 20, 24)),
+                  children: [
+                    if (_busy || _loading) const BusyLine(),
+                    if (_problem != null) ...[
+                      Semantics(
+                          liveRegion: true,
+                          child: Text(_problem!,
+                              key: const Key('family-group-problem'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyLarge
+                                  ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error))),
+                      const SizedBox(height: 12),
+                    ],
+                    if (family != null)
+                      ..._page(context, family)
+                    else if (_problem != null)
+                      TextButton(
+                          key: const Key('family-group-retry'),
+                          onPressed: _load,
+                          child: Text(copy(
+                              ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again')))
+                    else
+                      Text(
+                          copy(
+                              ne: 'तपाईं अहिले कुनै परिवारमा हुनुहुन्न।',
+                              en: 'You are not in a family yet.'),
+                          textAlign: TextAlign.center),
+                  ],
+                ),
+    );
+  }
+
+  List<Widget> _page(BuildContext context, Family family) {
+    final copy = context.launchText;
+    final nepali = context.usesNepali;
+    final theme = Theme.of(context).textTheme;
+    final colors = context.colors;
+    String count(int n) => localDigits('$n', nepali: nepali);
+    final name = family.name(nepali);
+    final selfAdmin = family.canEdit &&
+        family.role == 'ADMIN' &&
+        family.personId != null;
+    return [
+      SoftCard(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(children: [
+            HeritageAvatar(name: name, size: 72),
+            const SizedBox(height: 12),
+            Semantics(
+                header: true,
+                child: Text(name,
+                    textAlign: TextAlign.center, style: theme.headlineSmall)),
+            if (family.originPlace case final place?) ...[
+              const SizedBox(height: 4),
+              Text.rich(
+                  TextSpan(children: [
+                    WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: AppIcon(AppGlyph.pin,
+                                size: 18, color: colors.muted))),
+                    TextSpan(text: place),
+                  ]),
+                  textAlign: TextAlign.center,
+                  style: theme.bodyLarge),
+            ],
+            const SizedBox(height: 8),
+            Text(
+                copy(
+                    ne: 'वंशवृक्षमा ${count(family.people)} जना · एपमा जोडिएका ${count(family.members)} जना',
+                    en: '${count(family.people)} ${family.people == 1 ? 'person' : 'people'} in the tree · ${count(family.members)} ${family.members == 1 ? 'member' : 'members'}'),
+                key: const Key('family-group-counts'),
+                textAlign: TextAlign.center,
+                style: theme.bodyMedium?.copyWith(color: colors.muted)),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (family.canEdit)
+        OutlinedButton(
+            key: const Key('family-group-edit'),
+            style: OutlinedButton.styleFrom(minimumSize: _buttonSize),
+            onPressed: _busy ? null : _edit,
+            child: Text(
+                copy(ne: 'नाम वा ठाउँ बदल्नुहोस्', en: 'Change name or place'),
+                textAlign: TextAlign.center)),
+      const SizedBox(height: 20),
+      Text(copy(ne: 'व्यवस्थापक', en: 'Admins'), style: theme.titleMedium),
+      const SizedBox(height: 8),
+      for (final admin in family.admins)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SoftCard(
+            key: Key('family-admin-${admin.personId}'),
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Person(
+                      name: admin.name(nepali),
+                      line: [
+                        admin.isOwner
+                            ? copy(ne: 'परिवार प्रमुख', en: 'Owner')
+                            : copy(ne: 'व्यवस्थापक', en: 'Admin'),
+                        if (admin.personId == family.personId)
+                          copy(ne: 'तपाईं', en: 'You'),
+                      ].join(' · ')),
+                  if (family.canManageAdmins && !admin.isOwner)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                          key: Key('family-remove-${admin.personId}'),
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48)),
+                          onPressed: _busy ? null : () => _remove(admin),
+                          child: Text(copy(
+                              ne: 'व्यवस्थापकबाट हटाउनुहोस्',
+                              en: 'Remove as admin'))),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      const SizedBox(height: 8),
+      if (family.canManageAdmins) ...[
+        FilledButton(
+            key: const Key('family-add-admin'),
+            style: FilledButton.styleFrom(minimumSize: _buttonSize),
+            onPressed: _busy ? null : _addAdmin,
+            child: Text(
+                copy(ne: 'व्यवस्थापक थप्नुहोस्', en: 'Add an admin'),
+                textAlign: TextAlign.center)),
+        const SizedBox(height: 8),
+        TextButton(
+            key: const Key('family-hand-over'),
+            style: TextButton.styleFrom(minimumSize: _buttonSize),
+            onPressed: _busy ? null : _handOver,
+            child: Text(
+                copy(
+                    ne: 'अरूलाई परिवार प्रमुख बनाउनुहोस्',
+                    en: 'Hand the family to somebody else'),
+                textAlign: TextAlign.center)),
+      ],
+      if (selfAdmin)
+        TextButton(
+            key: const Key('family-step-down'),
+            style: TextButton.styleFrom(minimumSize: _buttonSize),
+            onPressed: _busy ? null : () => _stepDown(family.personId!),
+            child: Text(
+                copy(ne: 'व्यवस्थापक पद छोड्नुहोस्', en: 'Stop being an admin'),
+                textAlign: TextAlign.center)),
+      if (!family.canEdit)
+        Text(
+            copy(
+                ne: 'परिवारको हेरचाह गर्नेले मात्र यहाँ केही बदल्न सक्नुहुन्छ।',
+                en: 'Only the people who look after the family can change this.'),
+            key: const Key('family-group-read-only'),
+            textAlign: TextAlign.center,
+            style: theme.bodyMedium?.copyWith(color: colors.muted)),
+    ];
+  }
+}
+
+/// A round face, the name and one line under it.
+class _Person extends StatelessWidget {
+  const _Person({required this.name, this.line});
+  final String name;
+  final String? line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    // Large words need the whole width.
+    final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final words = Column(
+        crossAxisAlignment:
+            large ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          Text(name,
+              textAlign: large ? TextAlign.center : null,
+              style: theme.titleMedium),
+          if (line != null) Text(line!, style: theme.bodySmall),
+        ]);
+    final face = HeritageAvatar(name: name, size: 44);
+    return large
+        ? Column(children: [face, const SizedBox(height: 6), words])
+        : Row(children: [
+            face,
+            const SizedBox(width: 12),
+            Expanded(child: words),
+          ]);
+  }
+}
+
+class FamilyMember {
+  const FamilyMember(this.id, this.name);
+  final String id, name;
+}
+
+/// The people of the tree who have joined with their own account.
+class _MemberPicker extends StatefulWidget {
+  const _MemberPicker(
+      {required this.api, required this.title, required this.offered});
+  final GenealogyApiService api;
+  final String title;
+  final bool Function(String personId) offered;
+
+  @override
+  State<_MemberPicker> createState() => _MemberPickerState();
+}
+
+class _MemberPickerState extends State<_MemberPicker> {
+  late final int _session = widget.api.pushSessionGeneration;
+  List<FamilyMember>? _members;
+  bool _failed = false;
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session;
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_current) return;
+    setState(() => _failed = false);
+    try {
+      final found = <Map<dynamic, dynamic>>[];
+      // The server gives the family a page at a time.
+      for (var page = 1; page <= 20; page++) {
+        final answer = await widget.api.requestJson(
+            '/genealogy/search?page=$page&limit=50',
+            boundAccountId: widget.api.chatAccountId);
+        if (!_current) return;
+        found.addAll((answer['items'] as List).whereType<Map>());
+        if (answer['hasMore'] != true) break;
+      }
+      if (!mounted) return;
+      final usesNepali = context.usesNepali;
+      setState(() => _members = [
+            for (final row in found)
+              if (row['isClaimed'] == true &&
+                  row['livingStatus'] != 'DECEASED' &&
+                  widget.offered('${row['id']}'))
+                FamilyMember(
+                    '${row['id']}',
+                    '${(usesNepali ? row['primaryNameNepali'] : row['primaryNameEnglish']) ?? row['primaryNameEnglish'] ?? row['primaryNameNepali'] ?? ''}'),
+          ]);
+    } catch (_) {
+      if (_current) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    final members = _members;
+    return Scaffold(
+      appBar: AppBar(),
+      body: ListView(
+        padding:
+            pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
+        children: [
+          Semantics(
+              header: true,
+              child: Text(widget.title, style: theme.titleLarge)),
+          const SizedBox(height: 16),
+          if (_failed) ...[
+            Text(copy(
+                ne: 'परिवारका सदस्य देखाउन सकिएन।',
+                en: 'Could not show the family’s members.')),
+            TextButton(
+                onPressed: _load,
+                child: Text(copy(
+                    ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+          ] else if (members == null)
+            const LoadingFaces()
+          else if (members.isEmpty) ...[
+            Text(
+                copy(
+                    ne: 'अहिले छान्न मिल्ने अरू कोही एपमा जोडिनुभएको छैन। पहिले आफन्तलाई बोलाउनुहोस्।',
+                    en: 'Nobody else to choose has joined the app yet. Invite a relative first.'),
+                key: const Key('family-members-none'),
+                style: theme.bodyLarge),
+            const SizedBox(height: 16),
+            FilledButton(
+                style: FilledButton.styleFrom(minimumSize: _buttonSize),
+                onPressed: () => Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute<void>(
+                        builder: (_) =>
+                            MyFamilyScreen(api: widget.api, canInvite: true))),
+                child: Text(copy(ne: 'आफन्त बोलाउनुहोस्', en: 'Invite family'),
+                    textAlign: TextAlign.center)),
+          ] else
+            for (final member in members)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SoftCard(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: Key('family-member-${member.id}'),
+                    onTap: () => Navigator.pop(context, member),
+                    child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: _Person(name: member.name)),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditFamily extends StatefulWidget {
+  const _EditFamily({required this.api, required this.family});
+  final GenealogyApiService api;
+  final Family family;
+
+  @override
+  State<_EditFamily> createState() => _EditFamilyState();
+}
+
+class _EditFamilyState extends State<_EditFamily> {
+  late final int _session = widget.api.pushSessionGeneration;
+  final _name = TextEditingController(), _place = TextEditingController();
+  String _nameBefore = '';
+  String? _problem;
+  bool _saving = false, _filled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _session; // Read now, before anything can change it.
+  }
+
+  bool get _current => mounted && widget.api.pushSessionGeneration == _session;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filled) return;
+    _filled = true;
+    _nameBefore = widget.family.name(context.usesNepali);
+    _name.text = _nameBefore;
+    _place.text = widget.family.originPlace ?? '';
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _place.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_current || _saving) return;
+    final name = _name.text.trim(), place = _place.text.trim();
+    final wrong = name.isEmpty
+        ? context.launchText(
+            ne: 'परिवारको नाम लेख्नुहोस्।', en: 'Write the family’s name.')
+        : name.runes.length > familyNameLimit ||
+                place.runes.length > familyPlaceLimit
+            ? context.launchText(
+                ne: 'धेरै लामो भयो। अलि छोटो लेख्नुहोस्।',
+                en: 'That is too long. Write it shorter.')
+            : null;
+    if (wrong != null) {
+      setState(() => _problem = wrong);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
+    try {
+      final after = await familyRequest(widget.api, widget.family.id,
+          method: 'PATCH',
+          data: {
+            // One name in place of both, only when it was rewritten.
+            if (name != _nameBefore) ...{
+              'nameNepali': '',
+              'nameEnglish': '',
+              ...familyNameFields(name),
+            },
+            'originPlace': place,
+          });
+      if (mounted && _current) Navigator.pop(context, after);
+    } catch (error) {
+      if (!mounted || !_current) return;
+      setState(() {
+        _saving = false;
+        _problem = familyError(error, nepali: context.usesNepali);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final theme = Theme.of(context).textTheme;
+    Widget field(String key, String label, TextEditingController controller) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(label, style: theme.titleMedium),
+                const SizedBox(height: 6),
+                TextField(
+                    key: Key(key),
+                    controller: controller,
+                    textCapitalization: TextCapitalization.words),
+              ]),
+        );
+    return Scaffold(
+      appBar: AppBar(),
+      body: ListView(
+        padding:
+            pageInsets(context, const EdgeInsets.fromLTRB(20, 8, 20, 24)),
+        children: [
+          field('family-edit-name',
+              copy(ne: 'परिवारको नाम', en: 'Family name'), _name),
+          field('family-edit-place',
+              copy(ne: 'घरगाउँ (ऐच्छिक)', en: 'Home place (optional)'), _place),
+          if (_problem != null) ...[
+            Semantics(
+                liveRegion: true,
+                child: Text(_problem!,
+                    key: const Key('family-edit-problem'),
+                    style: theme.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.error))),
+            const SizedBox(height: 12),
+          ],
+          if (_saving) const BusyLine(),
+          FilledButton(
+              key: const Key('family-edit-save'),
+              style: FilledButton.styleFrom(minimumSize: _buttonSize),
+              onPressed: _saving || !_current ? null : _save,
+              child: Text(copy(ne: 'राख्नुहोस्', en: 'Save'))),
+        ],
+      ),
+    );
+  }
+}

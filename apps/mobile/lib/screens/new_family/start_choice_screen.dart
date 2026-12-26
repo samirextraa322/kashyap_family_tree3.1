@@ -14,8 +14,12 @@ class StartChoiceScreen extends StatelessWidget {
     required this.onInvited,
     required this.onStartNew,
     this.onChangeLanguage,
+    this.onLater,
     this.isOffline = false,
   });
+
+  /// Somebody who only wants to look around can.
+  final VoidCallback? onLater;
 
   final VoidCallback onInvited;
   final VoidCallback onStartNew;
@@ -62,7 +66,7 @@ class StartChoiceScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Flexible(
                         child: Text(
-                          copy(ne: 'वंशावली', en: 'Bansawali'),
+                          copy(ne: 'वंशज', en: 'Bansaj'),
                           style: theme.textTheme.titleLarge,
                         ),
                       ),
@@ -190,6 +194,18 @@ class StartChoiceScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (onLater != null) ...[
+                    const SizedBox(height: 16),
+                    TextButton(
+                      key: const Key('start-choice-later'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.muted,
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      onPressed: onLater,
+                      child: Text(copy(ne: 'पछि', en: 'Later')),
+                    ),
+                  ],
                   if (onChangeLanguage != null) ...[
                     const SizedBox(height: 24),
                     Center(

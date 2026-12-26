@@ -165,6 +165,8 @@ export interface FamilySendingResultDto {
     requestId?: string;
     confirmation?: AdditionWaitsFor;
     confirmationReason?: 'REQUESTER_BIRTH_DATE_MISSING';
+    /** In the tree already: a founder who is alone has nobody to wait for. */
+    added?: boolean;
     /** People the sender can already see who look like this row. */
     candidates?: { personId: string; name: { ne?: string; en?: string }; birthYearBs: number | null }[];
   }[];
