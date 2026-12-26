@@ -159,6 +159,10 @@ export class WaitingAdditionsService {
           canConfirm = askable.get(key) ?? await this.familyAdd.visibleConfirmers(client, toProposal(row), NAMED_RELATIVES);
           askable.set(key, canConfirm);
         }
+        // Sent before relatives could say yes, or never sent to one: the same rule as for a new one.
+        const canAsk = !held && row.status === 'PENDING' && !row.relative_state
+          ? await this.familyAdd.visibleNames(client, await this.familyAdd.couldAsk(client, toProposal(row)), userId, NAMED_RELATIVES)
+          : [];
         items.push({
           id: row.id,
           type: row.request_type,
@@ -172,6 +176,7 @@ export class WaitingAdditionsService {
           livingStatus: changes.livingStatus ?? 'UNKNOWN',
           waitingFor: held ? 'FIRST' : relative ? 'RELATIVE' : 'ADMIN',
           canConfirm,
+          ...(canAsk.length ? { canAsk } : {}),
         });
       }
       return items;

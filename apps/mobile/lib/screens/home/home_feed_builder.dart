@@ -45,6 +45,7 @@ List<CultureArticle> parseCultureArticles(Object? raw) {
         publishedAt: publishedRaw is String
             ? DateTime.tryParse(publishedRaw)?.toUtc()
             : null,
+        prepared: '${entry['slug']}'.startsWith('learn-'),
         version: entry['version'] is int ? entry['version'] as int : 1,
         hasPicture: entry['has_picture'] == true,
         pictureDescription: words(entry['picture_description']),

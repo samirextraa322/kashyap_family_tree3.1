@@ -13,6 +13,6 @@ import { MediaStorageModule } from '../../media/media-storage.module';
   imports: [DatabaseModule, MediaStorageModule, forwardRef(() => GenealogyModule)],
   controllers: [ChangeRequestsController],
   providers: [ChangeRequestsService, DiffService, FamilyAddService, WaitingAdditionsService, FamilySendingService],
-  exports: [ChangeRequestsService, DiffService],
+  exports: [ChangeRequestsService, DiffService, FamilyAddService],
 })
 export class ChangeRequestsModule {}

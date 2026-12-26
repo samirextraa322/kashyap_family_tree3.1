@@ -25,7 +25,8 @@ class CanConfirm {
 /// sends these to the member who asked and to nobody else.
 class WaitingAddition {
   const WaitingAddition._(this.id, this.type, this.personId, this.waitsForId,
-      this._names, this.deceased, this.waitingFor, this.canConfirm, this.gender);
+      this._names, this.deceased, this.waitingFor, this.canConfirm, this.gender,
+      this.canAsk);
 
   static WaitingAddition? parse(Object? raw) {
     if (raw is! Map || raw['id'] is! String || raw['type'] is! String) {
@@ -45,7 +46,13 @@ class WaitingAddition {
               if (person is Map && person['personId'] is String)
                 CanConfirm(person['personId'] as String, person['name']),
         ],
-        '${raw['gender']}');
+        '${raw['gender']}',
+        [
+          if (raw['canAsk'] case final List people)
+            for (final person in people)
+              if (person is Map && person['personId'] is String)
+                CanConfirm(person['personId'] as String, person['name']),
+        ]);
   }
 
   final String id;
@@ -64,6 +71,9 @@ class WaitingAddition {
   /// `RELATIVE`, `ADMIN`, or `FIRST` while the one below them still waits.
   final String waitingFor;
   final List<CanConfirm> canConfirm;
+
+  /// For one with an admin: relatives who could say yes once asked.
+  final List<CanConfirm> canAsk;
 
   String name(BuildContext context) =>
       _pick(_names, context.usesNepali) ??
@@ -119,6 +129,11 @@ extension WaitingAdditionsApi on GenealogyApiService {
     ]);
   }
 
+  /// Sends an older addition of the member's own to the relatives.
+  Future<void> askRelatives(String id) =>
+      requestJson('/change-requests/${Uri.encodeComponent(id)}/ask-relatives',
+          method: 'POST');
+
   Future<void> takeBackAddition(String id) =>
       requestJson('/change-requests/${Uri.encodeComponent(id)}/withdraw',
           method: 'POST');
@@ -162,9 +177,20 @@ String waitingLine(
           ? copy(ne: 'नातेदारको पुष्टि बाँकी', en: 'Waiting for a relative')
           : copy(ne: '$nameको पुष्टि बाँकी', en: 'Waiting for $name');
     default:
+      final names = [
+        for (final person in item.canAsk)
+          if (person.name(context.usesNepali) case final name?) name,
+      ];
+      // The tree's small cards keep the short line.
+      if (names.isEmpty || !everyone) {
+        return copy(
+            ne: 'परिवारको व्यवस्थापकले हेर्न बाँकी',
+            en: 'Waiting for a family admin');
+      }
+      final who = namesOr(context, names);
       return copy(
-          ne: 'परिवारको व्यवस्थापकले हेर्न बाँकी',
-          en: 'Waiting for a family admin');
+          ne: 'व्यवस्थापकको पर्खाइमा · $whoले पनि पुष्टि गर्न सक्नुहुन्छ',
+          en: 'Waiting for a family admin · $who can also say yes');
   }
 }
 

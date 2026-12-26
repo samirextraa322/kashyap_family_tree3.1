@@ -144,6 +144,11 @@ class _NeedsReplyRow extends StatelessWidget {
             onAnswer: onAnswer,
             temple: temple);
       }
+    } else if (item.kind == NeedsReplyKind.addition) {
+      title = item.title;
+      leading = HeritageAvatar(name: title, size: 48);
+      subtitle = item.subtitle ?? '';
+      actionLabel = copy(ne: 'जाँच्नुहोस्', en: 'Check');
     } else {
       final fallbackName =
           copy(ne: 'परिवारको सदस्य', en: 'Family member');

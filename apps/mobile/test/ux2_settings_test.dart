@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:kashyap_mobile/localization/notification_text.dart';
 import 'package:kashyap_mobile/screens/authenticator_screen.dart';
 import 'package:kashyap_mobile/screens/device_sessions_screen.dart';
@@ -147,6 +148,9 @@ void main() {
       }
     });
     addTearDown(api.dispose);
+    // Sign-in times are told on the phone's clock; here a phone set to Nepal.
+    phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
+    addTearDown(resetPhoneOffset);
     await tester.pumpWidget(_app(DeviceSessionsScreen(apiService: api)));
     await tester.pumpAndSettle();
     expect(find.text('This phone'), findsOneWidget);

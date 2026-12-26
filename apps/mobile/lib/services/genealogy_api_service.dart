@@ -110,6 +110,9 @@ class GenealogyApiService {
   /// Why the server ended the last sign-in; null when the person left themselves.
   String? get sessionEndReason => _sessionEndReason;
   String? _sessionEndReason;
+
+  /// The e-mail this session was signed in with, kept beside its tokens.
+  String? _signInEmail;
   void Function()? onMfaRequired;
   void Function()? onAccountDeleted;
 
@@ -207,10 +210,21 @@ class GenealogyApiService {
     'accessToken': access, 'refreshToken': refresh,
     if (_nextRefreshToken != null && refresh == _refreshToken) 'nextRefreshToken': _nextRefreshToken,
     if (removalPending) 'pushRemovalPending': true,
+    if (_signInEmail != null) 'signInEmail': _signInEmail,
     if (includeCalendar && _pendingCalendarCreate != null) 'pendingCalendarCreate': _pendingCalendarCreate,
     if (includeProfileClaim && _pendingProfileClaim != null) 'pendingProfileClaim': _pendingProfileClaim,
     if (includeDispute && _pendingDispute != null) 'pendingDispute': _pendingDispute,
   };
+
+  /// So that an admin signed out by the hour finds the address filled in.
+  Future<void> rememberSignInEmail(String email) {
+    final generation = _sessionGeneration;
+    return _serializeSessionStorage(() async {
+      if (generation != _sessionGeneration || _authToken == null || _refreshToken == null) return;
+      _signInEmail = email;
+      await _sessionStore.write(json.encode(_storedSession(_authToken!, _refreshToken!, removalPending: _pushRemovalPending)));
+    });
+  }
 
   /// The flag shares the secure credential record and its serialized writes.
   /// Rotation retains it; accepting a replacement native session clears it.
@@ -299,6 +313,8 @@ class GenealogyApiService {
     }
     await _serializeSessionStorage(() async {
       if (generation != _sessionGeneration) { throw StateError('Session changed before storage'); }
+      // A new sign-in may be another person's.
+      if (replacement) _signInEmail = null;
       await _sessionStore.write(json.encode(_storedSession(access, refresh,
         removalPending: !replacement && _pushRemovalPending, includeCalendar: !replacement, includeProfileClaim: !replacement, includeDispute: !replacement)));
       if (generation != _sessionGeneration) { throw StateError('Session changed during storage'); }
@@ -344,6 +360,7 @@ class GenealogyApiService {
       _refreshToken = data['refreshToken'] as String;
       final next = data['nextRefreshToken'];
       _nextRefreshToken = next is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(next) ? next : null;
+      _signInEmail = data['signInEmail'] is String ? data['signInEmail'] as String : null;
       _pushRemovalPending = data['pushRemovalPending'] == true;
       final pending = data['pendingCalendarCreate'];
       if (pending != null) {
@@ -396,6 +413,15 @@ class GenealogyApiService {
   Future<void> _clearSession({String? endedBecause}) async {
     final generation = _advanceSessionGeneration();
     _sessionEndReason = endedBecause;
+    // Only the hourly admin sign-out fills the address in again. Signing out by
+    // hand, and every other end, leaves the box empty.
+    final email = _signInEmail;
+    _signInEmail = null;
+    final draft = endedBecause == 'ADMIN_LIMIT' && email != null
+        ? signInDraft
+            .write(SignInDraft(destination: email, email: true, forgot: false).encode())
+            .catchError((Object _) {})
+        : null;
     unawaited(NativeVoiceAudio.releaseAll());
     _authToken = null;
     _refreshToken = null;
@@ -407,6 +433,7 @@ class GenealogyApiService {
     try {
       await _serializeSessionStorage(() => _sessionStore.clear());
       await Future.wait([wiped, wipedPhotos, wipedRsvps]);
+      await draft;
     }
     finally {
       if (generation == _sessionGeneration) {
@@ -611,6 +638,8 @@ class GenealogyApiService {
 
   Future<void> logout() async {
     final generation = _sessionGeneration;
+    // Signing out by hand: no address is left behind, however this ends.
+    _signInEmail = null;
     _chatOutbox?.stop();
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());

@@ -61,6 +61,24 @@ class _DottedRing extends CustomPainter {
   bool shouldRepaint(_DottedRing old) => old.color != color;
 }
 
+/// Whom a waiting addition can be chased with; `ask` when the request has to
+/// be sent to the relatives first.
+List<(CanConfirm, bool)> remindable(WaitingAddition item) => [
+      if (item.waitingFor == 'RELATIVE')
+        for (final person in item.canConfirm) (person, false),
+      if (item.waitingFor == 'ADMIN')
+        for (final person in item.canAsk) (person, true),
+    ];
+
+/// The message the member sends themself.
+String reminderDraft(BuildContext context, String name) => context.launchText(
+    ne: 'नमस्ते! मैले हाम्रो वंशवृक्षमा $name थपेको छु। एपमा “पारिवारिक सम्बन्ध” खोलेर सही भए पुष्टि गरिदिनुहोस् है।',
+    en: 'Namaste! I added $name to our family tree. Please open “Family connections” in the app and confirm if it is right.');
+
+String notSent(BuildContext context) => context.launchText(
+    ne: 'पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
+    en: 'Could not send it. Try again.');
+
 /// What the member chose for a waiting person.
 enum WaitingChoice { addRelative, takenBack }
 
@@ -102,7 +120,7 @@ class _WaitingSheet extends StatefulWidget {
 class _WaitingSheetState extends State<_WaitingSheet> {
   late final int _session = widget.api.pushSessionGeneration;
   bool _busy = false;
-  bool _failed = false;
+  String? _failed;
 
   bool get _current => mounted && widget.api.pushSessionGeneration == _session;
 
@@ -147,19 +165,38 @@ class _WaitingSheetState extends State<_WaitingSheet> {
     ].join(' ');
   }
 
-  Future<void> _remind(CanConfirm person) async {
-    final copy = context.launchText;
-    final name = _asked.name(context);
+  Future<void> _remind(CanConfirm person, {required bool ask}) async {
+    final item = _asked;
+    final name = item.name(context);
+    final draft = reminderDraft(context, name);
     final page = widget.page, api = widget.api, session = _session;
+    if (ask) {
+      setState(() {
+        _busy = true;
+        _failed = null;
+      });
+      try {
+        await api.askRelatives(item.id);
+      } catch (_) {
+        if (_current) {
+          setState(() {
+            _busy = false;
+            _failed = notSent(context);
+          });
+        }
+        return;
+      }
+      if (!_current) return;
+    }
+    if (!mounted) return;
     Navigator.pop(context);
+    if (!page.mounted) return;
     await openDirectChatWithPerson(
       context: page,
       api: api,
       personId: person.personId,
       isCurrent: () => page.mounted && api.pushSessionGeneration == session,
-      initialDraft: copy(
-          ne: 'नमस्ते! मैले हाम्रो वंशवृक्षमा $name थपेको छु। एपमा “पारिवारिक सम्बन्ध” खोलेर सही भए पुष्टि गरिदिनुहोस् है।',
-          en: 'Namaste! I added $name to our family tree. Please open “Family connections” in the app and confirm if it is right.'),
+      initialDraft: draft,
     );
   }
 
@@ -197,7 +234,7 @@ class _WaitingSheetState extends State<_WaitingSheet> {
     if (yes != true || !_current) return;
     setState(() {
       _busy = true;
-      _failed = false;
+      _failed = null;
     });
     try {
       await widget.api.takeBackAddition(widget.item.id);
@@ -206,7 +243,9 @@ class _WaitingSheetState extends State<_WaitingSheet> {
       if (_current) {
         setState(() {
           _busy = false;
-          _failed = true;
+          _failed = context.launchText(
+              ne: 'फिर्ता लिन सकिएन। फेरि प्रयास गर्नुहोस्।',
+              en: 'Could not take it back. Try again.');
         });
       }
     }
@@ -243,30 +282,26 @@ class _WaitingSheetState extends State<_WaitingSheet> {
             const SizedBox(height: 12),
             Text(_explain(context),
                 key: const Key('waiting-explain'), style: theme.bodyLarge),
-            if (_failed)
+            if (_failed case final failed?)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(
-                      copy(
-                          ne: 'फिर्ता लिन सकिएन। फेरि प्रयास गर्नुहोस्।',
-                          en: 'Could not take it back. Try again.'),
+                  child: Text(failed,
                       style: TextStyle(
                           color: Theme.of(context).colorScheme.error)),
                 ),
               ),
             const Divider(height: 24),
-            if (asked.waitingFor == 'RELATIVE')
-              for (final person in asked.canConfirm)
-                if (person.name(context.usesNepali) case final who?)
-                  ListTile(
-                    key: ValueKey('waiting-remind-${person.personId}'),
-                    leading: const Icon(Icons.chat_bubble_outline),
-                    title: Text(
-                        copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
-                    onTap: _busy ? null : () => _remind(person),
-                  ),
+            for (final (person, ask) in remindable(asked))
+              if (person.name(context.usesNepali) case final who?)
+                ListTile(
+                  key: ValueKey('waiting-remind-${person.personId}'),
+                  leading: const Icon(Icons.chat_bubble_outline),
+                  title: Text(
+                      copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+                  onTap: _busy ? null : () => _remind(person, ask: ask),
+                ),
             ListTile(
               key: const Key('waiting-add-relative'),
               leading: const Icon(Icons.person_add_alt),

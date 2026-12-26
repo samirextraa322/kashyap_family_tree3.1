@@ -14,6 +14,8 @@ import '../widgets/heritage.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 import '../widgets/pull_to_refresh.dart';
+import '../widgets/waiting_person.dart';
+import 'chat_screen.dart' show openDirectChatWithPerson;
 import '../widgets/look/quiet_loading.dart';
 
 const _correctableTypes = {
@@ -101,6 +103,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
       'deathDateInvalid' => copy(
           ne: 'पूरा वि.सं. मिति वा वर्ष मात्र लेख्नुहोस्',
           en: 'Enter the full BS date, or only the year',
+        ),
+      'remindFailed' => copy(
+          ne: 'पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
+          en: 'Could not send it. Try again.',
         ),
       'withdrawFailed' => copy(
           ne: 'फिर्ता भएको पुष्टि भएन। पुनः लोड गरेर हेर्नुहोस्।',
@@ -502,6 +508,59 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     ];
   }
 
+  /// Sends an older one to the relatives if need be, then opens the chat with
+  /// a message the member sends themself.
+  Future<void> _remind(
+      WaitingAddition item, CanConfirm person, bool ask) async {
+    if (!_current || _busy) return;
+    final draft = reminderDraft(context, item.name(context));
+    final session = _session;
+    if (ask) {
+      setState(() => _busy = true);
+      var failed = false;
+      try {
+        await widget.api.askRelatives(item.id);
+      } catch (_) {
+        failed = true;
+      }
+      if (!_current) return;
+      setState(() => _busy = false);
+      await _load();
+      if (!_current) return;
+      if (failed) {
+        setState(() => _errorKey = 'remindFailed');
+        return;
+      }
+    }
+    if (!mounted) return;
+    await openDirectChatWithPerson(
+      context: context,
+      api: widget.api,
+      personId: person.personId,
+      isCurrent: () => mounted && widget.api.pushSessionGeneration == session,
+      initialDraft: draft,
+    );
+  }
+
+  List<Widget> _chase(BuildContext context, Map row) {
+    final item = _waiting.byId(row['id'] as String?);
+    if (item == null || row['status'] != 'PENDING') return const [];
+    return [
+      for (final (person, ask) in remindable(item))
+        if (person.name(context.usesNepali) case final who?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              key: ValueKey('request-remind-${person.personId}'),
+              icon: const Icon(Icons.chat_bubble_outline),
+              onPressed: _busy ? null : () => _remind(item, person, ask),
+              label: Text(context.launchText(
+                  ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+            ),
+          ),
+    ];
+  }
+
   Future<void> _withdraw() async {
     final row = _selected;
     if (!_current || _busy || row == null) return;
@@ -861,6 +920,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
                     ne: 'यो अनुरोध यहाँबाट सच्याउन मिल्दैन। आफ्नो परिवारको व्यवस्थापकसँग कुरा गर्नुहोस्।',
                     en: 'This kind of request cannot be corrected here. Please ask your family admin.')),
               ),
+            ..._chase(context, row),
             if (_withdrawable.contains(row['status'])) ...[
               const SizedBox(height: 8),
               TextButton(

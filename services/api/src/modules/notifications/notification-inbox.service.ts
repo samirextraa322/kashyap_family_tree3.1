@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService, classifyPushKind, lagBucket } from '../analytics';
 import { DatabaseService } from '../../database/database.service';
@@ -10,6 +10,8 @@ import { FamilyCirclesService } from '../genealogy';
 import { memberNames, type MemberName } from '../../common/names/member-names';
 import { relativeJoinedTexts } from './relative-joined-notices';
 import { requestNotices } from './request-notices';
+import { askingIsSettled, askingNotices, ASKING_ACTIONS } from './asking-notices';
+import { FamilyAddService } from '../change-requests';
 import { claimDisputeNotice, notificationCategoryEnabled } from './notification-policy';
 
 import { communityNoticeEligibility, POST_ANSWERED_ACTION, POST_COMMENTED_ACTION, postAnswers } from '../community/community-notice-eligibility';
@@ -175,6 +177,7 @@ export class NotificationInboxService {
     private readonly db: DatabaseService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly circles?: FamilyCirclesService,
+    @Optional() @Inject(forwardRef(() => FamilyAddService)) private readonly familyAdd?: FamilyAddService,
   ) {}
 
   private classify(action: string, newValue?: Record<string, unknown> | null): { category: Category; destination: string; message: string } | null {
@@ -373,6 +376,7 @@ export class NotificationInboxService {
     const requests = await requestNotices(this.db, pageRows.filter(r => /^(CHANGE_REQUEST|CLAIM)_/.test(r.action)).map(r => r.id as string), userId);
     const remembered = await this.remembranceNames(userId, [...pageRows.flatMap(r => r.remembrance_person_id ?? []), ...[...requests.values()].flatMap(r => r.personId ?? [])]);
     const joined = await relativeJoinedTexts(this.db, pageRows.filter(r => r.action==='RELATIVE_JOINED').map(r => r.id as string), userId, this.circles);
+    const asking = await askingNotices(this.db, pageRows.filter(r => ASKING_ACTIONS.includes(r.action)).map(r => r.id as string), userId, this.familyAdd);
     const items = pageRows.map(r=>{
       // The group's title, or in a private chat the sender's name when it may be shown.
       const sender = r.chat?.type==='DIRECT' ? senderNames.get(r.chat_sender_id as string) : undefined;
@@ -387,13 +391,16 @@ export class NotificationInboxService {
       const asked = requests.get(r.id as string);
       const about = asked?.personId ? remembered.get(asked.personId) : undefined;
       const answer = r.action === POST_ANSWERED_ACTION ? answers.get(r.outbox_id as string) : undefined;
-      const texts = chatTexts ?? rsvpTexts ?? (answer ? postAnsweredTexts(answer.userIds.length) : null)
+      const ask = asking.get(r.id as string);
+      const texts = (ask ? { message: `${ask.ne} (${ask.en})`, messageNe: ask.ne, messageEn: ask.en } : null)
+        ?? chatTexts ?? rsvpTexts ?? (answer ? postAnsweredTexts(answer.userIds.length) : null)
         ?? (detail ? { message: `${detail.ne} (${detail.en})`, messageNe: detail.ne, messageEn: detail.en } : null)
         ?? (asked ? { message: `${asked.messageNe} (${asked.messageEn})`, messageNe: asked.messageNe, messageEn: asked.messageEn } : null)
         ?? (join ? { message: `${join.messageNe} (${join.messageEn})`, messageNe: join.messageNe, messageEn: join.messageEn } : null)
         ?? { message: r.message, ...inboxTexts(r.message) };
       return {id:r.id,category:r.category,action:r.action,
         message:texts.message,messageNe:texts.messageNe,messageEn:texts.messageEn,
+        ...(ask?.settled ? {settled:true} : {}),
         ...(r.subject ? {subject:r.subject} : {}),...(answer ? {subject:answer.title,postId:answer.postId} : {}),destination:r.destination,createdAt:r.created_at,
         readAt:r.chat&&r.chat_unread>0 ? null : r.read_at,
         ...(r.chat ? {conversationId:r.chat_conversation_id,messageCount:r.chat_unread} : {}),
@@ -535,6 +542,8 @@ export class NotificationInboxService {
         [row.outbox_id, userId]);
       return person.rows[0] ? { kind: 'remembrance', id: person.rows[0].person_id } : { kind: 'inbox' };
     }
+    // Taken back or answered meanwhile: the notice list says so, where the other page would be empty.
+    if (row.outbox_id && ASKING_ACTIONS.includes(action) && await askingIsSettled(this.db, row.outbox_id, userId)) return { kind: 'inbox' };
     if (action.startsWith('LINK_REQUEST_') || action === 'FAMILY_ADD_TO_CONFIRM' || RELATIVE_INVITE_MESSAGES[action]) {
       return { kind: 'familyConnections' };
     }

@@ -161,7 +161,7 @@ class _CulturalContentScreenState extends State<CulturalContentScreen> {
                   key: ValueKey('culture-${article.id}'),
                   leading: ArticleThumbnail.of(widget.apiService, article),
                   title: article.title(nepali: context.usesNepali),
-                  subtitle: article.publishedAt == null
+                  subtitle: article.publishedAt == null || article.prepared
                       ? null
                       : friendlyDate(nepalWallClock(article.publishedAt!),
                           nepali: context.usesNepali),
