@@ -1,3 +1,4 @@
+import { familyOfBranchSql, familyOfPersonSql } from './families';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import {
@@ -24,6 +25,8 @@ export interface DuplicateMatchContext {
   viewer?: PersonVisibilityViewer;
   /** When true, score `sameBranch` using `branchId` without restricting SQL candidates to that branch. */
   crossBranch?: boolean;
+  /** The family to compare within, when neither a branch nor a record names it. */
+  familyId?: string;
 }
 
 interface CandidatePersonRow {
@@ -285,6 +288,13 @@ export class DuplicateRepository {
       params.push(excludePersonId);
       conditions.push(`p.id != $${params.length}`);
     }
+    // Names are compared inside one family only: that of the branch, else of the record being looked at, else the
+    // asker's. A warning about a namesake must never tell that another family has one.
+    const of: string[] = [];
+    if (branchId) of.push(familyOfBranchSql(`$${params.push(branchId)}`));
+    if (context.familyId) of.push(`$${params.push(context.familyId)}::uuid`);
+    if (excludePersonId) of.push(familyOfPersonSql(`$${params.push(excludePersonId)}`));
+    if (of.length) conditions.push(`p.family_id = COALESCE(${of.join(', ')}, p.family_id)`);
 
     // Rows without keys yet (not backfilled, or written by a path that does not compute them) fall back to
     // trigram similarity on the source name so they are not invisible in the meantime.

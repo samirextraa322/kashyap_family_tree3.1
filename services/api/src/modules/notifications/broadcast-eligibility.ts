@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 // The same current membership rule protects recipient selection, outbox delivery,
 // notice detail, and old inbox entries after a role or person branch changes.
 export function broadcastEligibility(b = 'b', u = 'u'): string {
@@ -8,6 +9,7 @@ export function broadcastEligibility(b = 'b', u = 'u'): string {
       AND bp.branch_id=${b}.branch_id)
   )`;
   return `${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL
+    AND ${inFamilySql(`${u}.id`, `${b}.family_id`)}
     AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=${u}.id
       AND role.role NOT IN ('GUEST','REGISTERED_USER'))
     AND (

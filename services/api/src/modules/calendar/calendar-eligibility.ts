@@ -1,3 +1,4 @@
+import { firstFamilySql, inFamilySql } from '../../database/repositories/families';
 import {
   SqlQueryExecutor,
   SyncLateClaimerRemindersOptions,
@@ -11,7 +12,7 @@ export function recurrenceVisibility(e = 'e', u = 'u'): string {
 // Alias arguments are internal SQL identifiers, never request values.
 export function eventVisibility(e = 'e', u = 'u'): string {
   return `${recurrenceVisibility(e,u)} AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
-    ${e}.host_user_id=${u}.id OR ${e}.audience_scope='PUBLIC'
+    ${e}.host_user_id=${u}.id OR ${inFamilySql(`${u}.id`, `${e}.family_id`)} AND (${e}.audience_scope='PUBLIC'
     OR (${e}.audience_scope='COMMUNITY' AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=${u}.id AND cr.role NOT IN ('GUEST','REGISTERED_USER')))
     OR (${e}.audience_scope='BRANCH' AND EXISTS(SELECT 1 FROM user_roles br WHERE br.user_id=${u}.id
       AND br.branch_id=${e}.branch_id AND br.role NOT IN ('GUEST','REGISTERED_USER')))
@@ -24,13 +25,18 @@ export function eventVisibility(e = 'e', u = 'u'): string {
           ((pl.parent_id=host.person_id AND pl.child_id=${u}.person_id) OR (pl.child_id=host.person_id AND pl.parent_id=${u}.person_id)))
         OR EXISTS(SELECT 1 FROM spouse_links sl WHERE sl.confidence='VERIFIED' AND sl.status='CURRENT' AND
           ((sl.person_id=host.person_id AND sl.spouse_id=${u}.person_id) OR (sl.spouse_id=host.person_id AND sl.person_id=${u}.person_id)))
-      )))
+      ))))
   )`;
+}
+
+/** A Super Admin's reach past an event's audience: in the first family only. */
+export function superAdminSql(e = 'e', u = 'u'): string {
+  return `(${firstFamilySql(`${e}.family_id`)} AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN'))`;
 }
 
 /** SQL predicate matching accounts that can view a calendar event (including SUPER_ADMIN for non-recurring events). */
 export function eventViewableOrSuperAdmin(e = 'e', u = 'u'): string {
-  return `(${eventVisibility(e, u)} OR (${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_roles sr WHERE sr.user_id=${u}.id AND sr.role='SUPER_ADMIN')))`;
+  return `(${eventVisibility(e, u)} OR (${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND ${superAdminSql(e, u)}))`;
 }
 
 /** SQL predicate matching organizers and calendar-recognized event managers for non-recurring events. */
@@ -38,7 +44,7 @@ export function eventManageability(e = 'e', u = 'u'): string {
   return `(${e}.recurrence_rule_id IS NULL AND ${u}.is_active=TRUE AND ${u}.is_suspended=FALSE AND ${u}.deleted_at IS NULL AND (
     ${e}.host_user_id=${u}.id
     OR EXISTS(SELECT 1 FROM user_roles mr WHERE mr.user_id=${u}.id AND (
-      mr.role='SUPER_ADMIN'
+      (mr.role='SUPER_ADMIN' AND ${firstFamilySql(`${e}.family_id`)})
       OR (${e}.branch_id IS NOT NULL AND mr.role='BRANCH_ADMIN' AND mr.branch_id=${e}.branch_id)
     ))
   ))`;

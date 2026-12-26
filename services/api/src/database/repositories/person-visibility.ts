@@ -1,4 +1,5 @@
 import { livingMinorSql } from '../../common/privacy/known-minor';
+import { inFamilySql } from './families';
 
 /**
  * Profile-visibility predicate shared by Person search and duplicate/match candidate lookup, so a hidden
@@ -45,6 +46,8 @@ export function appendPersonVisibilityConditions(
     conditions.push('p.is_archived = FALSE');
   }
 
+  // Everything below is inside the viewer's families, also for a main admin, whose own is the first.
+  conditions.push(inFamilySql(viewer?.userId ? `$${params.push(viewer.userId)}::uuid` : 'NULL::uuid', 'p.family_id'));
   if (isSuperAdmin) return undefined;
   // PUBLIC pages (never a living child's), the viewer's own record, their family circles, and an admin's branches.
   const open = [`(p.profile_visibility = 'PUBLIC' AND NOT ${livingMinorSql('p')})`];

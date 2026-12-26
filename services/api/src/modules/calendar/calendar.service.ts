@@ -1,3 +1,4 @@
+import { familyForWrite } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
 import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
@@ -16,6 +17,7 @@ import { FamilyCirclesService, PersonPhotoService, PrivacyEngineService } from '
 import { CalendarDeliveryService } from './calendar-delivery.service';
 import {
   eventVisibility,
+  superAdminSql,
   recurrenceVisibility,
   syncLateClaimerCalendarInbox,
   syncLateClaimerReminders,
@@ -37,7 +39,7 @@ import {
 import { buildCalendarEventRoster, CalendarRosterRow, detectPossibleDoubleCount } from './calendar-roster';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 
-const keys=['title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId','askPartySize'];
+const keys=['familyId','title','description','eventType','audienceScope','branchId','location','solarDate','tithiYearBs','tithiMonthBs','tithiPaksha','tithiNumber','invitedUserIds','startsAt','reminderOffsets','version','audienceSelection','audiencePreviewId','askPartySize'];
 
 interface GuestChange {audienceSelection?:unknown;audiencePreviewId?:unknown;removePersonIds?:unknown}
 interface GuestEvent {id:string;version:number;host_user_id:string;audience_scope:string;audience_preview_id:string|null;audience_stale_since:Date|null;recurrence_rule_id:string|null;starts_at:Date|string|null}
@@ -327,11 +329,12 @@ export class CalendarService {
       // unreviewed default audience on its own.
       const confirmed=dto.audienceSelection!==undefined?await this.audiences.confirm(userId,dto,client):null;
       const preview=confirmed??await this.previewInvitations(userId,{invitedUserIds:dto.invitedUserIds??[],audienceScope:dto.audienceScope,branchId:dto.branchId},client,authorizedActor);
+      const family=await familyForWrite(client,userId,{familyId:dto.familyId?uuid(dto.familyId,'family'):null,branchId:dto.branchId});
       const e=(await client.query(`INSERT INTO calendar_events(host_user_id,title,description,event_type,audience_scope,branch_id,location,
-        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+        date_bs,tithi_year_bs,tithi_month_bs,tithi_paksha,tithi_number,is_public,provenance,starts_at,reminder_offsets,audience_preview_id,ask_party_size,family_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
         [userId,dto.title.trim(),dto.description??null,dto.eventType,dto.audienceScope,dto.branchId??null,dto.location??null,date.dateBs,
-          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null,Boolean(dto.askPartySize)])).rows[0];
+          dto.tithiYearBs??null,dto.tithiMonthBs??null,dto.tithiPaksha?.toUpperCase()??null,dto.tithiNumber??null,dto.audienceScope==='PUBLIC',JSON.stringify(date.provenance),date.startsAt,date.offsets,confirmed?.id??null,Boolean(dto.askPartySize),family])).rows[0];
       const unclaimedPersonIds=confirmed?.unclaimedPersonIds??[];
       await this.saveInvitations(e.id,preview.recipients,client,unclaimedPersonIds,true);
       if(confirmed){
@@ -432,6 +435,8 @@ export class CalendarService {
         location:e.location,solarDate:e.date_bs,tithiYearBs:e.tithi_year_bs,tithiMonthBs:e.tithi_month_bs,tithiPaksha:e.tithi_paksha,tithiNumber:e.tithi_number,
         startsAt:!isDerivedBsStart&&e.starts_at?new Date(e.starts_at).toISOString():undefined,reminderOffsets:e.reminder_offsets};
       const next={...current,...dto};
+      if(dto.familyId||dto.branchId)await familyForWrite(client,actor.id,{familyId:dto.familyId??e.family_id,branchId:next.branchId});
+      if(dto.familyId&&dto.familyId!==e.family_id)throw new BadRequestException('An event stays in its family');
       const date=await this.validate(next,client);await this.authorizeScope(actor.id,next,client);
       if(e.audience_preview_id&&(dto.audienceScope!==undefined||dto.branchId!==undefined)&&dto.audienceSelection===undefined&&dto.invitedUserIds===undefined)
         throw new BadRequestException('Visibility changed; preview the genealogy audience again');
@@ -789,7 +794,7 @@ export class CalendarService {
     const past=options?.when==='past';
     const over=`COALESCE(CASE WHEN e.starts_at IS NOT NULL THEN e.starts_at<$8::timestamptz ELSE e.date_bs<$9::text END,false)`;
     const matching=`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN'))
+      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR ${superAdminSql()})
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$6::timestamptz AND e.starts_at<$7::timestamptz))
@@ -824,7 +829,7 @@ export class CalendarService {
     await syncLateClaimerCalendarInbox(this.db,actor.id);
     await syncLateClaimerReminders(this.db,actor.id);
     const rows=(await this.db.query(`SELECT e.* FROM calendar_events e JOIN user_accounts u ON u.id=$1
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN'))
+      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR ${superAdminSql()})
       AND (($2::int IS NULL OR left(e.date_bs,4)=$2::text OR e.tithi_year_bs=$2)
         AND ($3::int IS NULL OR substring(e.date_bs,6,2)=$3::text OR substring(e.date_bs,6,2)=LPAD($3::text,2,'0') OR e.tithi_month_bs=$3)
         OR (e.date_bs IS NULL AND e.starts_at>=$8::timestamptz AND e.starts_at<$9::timestamptz))
@@ -847,7 +852,7 @@ export class CalendarService {
     const displayDate=period.source==='AD'?"to_char(e.starts_at AT TIME ZONE 'Asia/Kathmandu','YYYY-MM-DD')":"e.date_bs";
     const eligible=`SELECT e.*,${displayDate} AS display_date FROM calendar_events e JOIN user_accounts u ON u.id=$1
       CROSS JOIN (SELECT $2::text AS period_start,$3::text AS period_end,$4::int AS period_year,$5::int AS period_month) bounds
-      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='SUPER_ADMIN')) AND (${dateFilter})`;
+      WHERE ${recurrenceVisibility()} AND (${eventVisibility()} OR ${superAdminSql()}) AND (${dateFilter})`;
     const params=[actor.id,period.source==='AD'?period.start:period.view==='DAY'?period.date:period.prefix,period.end,period.year,period.month];
     // A dot promises something to go to; a cancelled event stays in the list, marked, but is not counted.
     const counts=(await this.db.query(`WITH eligible AS (${eligible}) SELECT display_date,count(*) FILTER (WHERE lifecycle_state<>'CANCELLED')::int AS count FROM eligible GROUP BY display_date`,params)).rows;

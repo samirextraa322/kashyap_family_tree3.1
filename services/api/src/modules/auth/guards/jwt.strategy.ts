@@ -8,6 +8,8 @@ import { ErrorCode, Role } from '@kashyap/contracts';
 import { getJwtSecret, JWT_ISSUER, JWT_AUDIENCE, JWT_ALGORITHM } from '../auth.constants';
 import { privilegedSessionExpired } from '../privileged-session.policy';
 import { UserRoleAssignment } from '../decorators/current-user.decorator';
+import { DatabaseService } from '../../../database/database.service';
+import { wallRequest } from '../family-wall';
 
 export interface JwtPayload {
   sub: string;
@@ -28,6 +30,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     private readonly userRepo: UserRepository,
     private readonly sessionRepo: SessionRepository,
     private readonly mfa: MfaService,
+    private readonly db: DatabaseService,
   ) {
     super({
       passReqToCallback: true,
@@ -125,6 +128,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       role: r.role,
       branchId: r.branch_id,
     }));
+
+    // Ids of another family's records name nothing from here on (family-wall.ts).
+    if (request) await wallRequest(this.db, user.id, request);
 
     return {
       id: user.id,

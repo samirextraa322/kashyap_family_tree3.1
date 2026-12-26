@@ -1,6 +1,8 @@
-import { ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ErrorCode } from '@kashyap/contracts';
+import { DatabaseService } from '../../../database/database.service';
+import { wallRequest } from '../family-wall';
 
 /**
  * For pages that are open to visitors but show more to a member.
@@ -11,6 +13,18 @@ import { ErrorCode } from '@kashyap/contracts';
  */
 @Injectable()
 export class OptionalJwtAuthGuard extends AuthGuard('jwt') {
+  constructor(@Optional() private readonly db?: DatabaseService) {
+    super();
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const passed = (await super.canActivate(context)) as boolean;
+    // A member's request is walled as theirs; a visitor sees the first family only, as before.
+    const request = context.switchToHttp().getRequest();
+    if (!request.user && this.db) await wallRequest(this.db, null, request);
+    return passed;
+  }
+
   handleRequest<T>(err: unknown, user: T, info: unknown, context: ExecutionContext): T {
     if (!err && user) return user;
     const header: unknown = context.switchToHttp().getRequest()?.headers?.authorization;

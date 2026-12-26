@@ -85,8 +85,8 @@ export async function twoFamilies(dbName: string) {
   /** Signed in and let in by family B's member, but not joined to anybody yet. */
   const newcomerB = async (name = 'Bemnew'): Promise<Reader> => {
     const userId = await f.account({ personalProfile: { fullName: `${name} Madeup-Rai`, nameLanguage: 'en', birthDate: { calendar: 'AD', value: '1990-01-01' } } }, Role.REGISTERED_USER);
-    await db.query(`INSERT INTO access_invites(destination_hash,destination_hint,channel,issuer_kind,issuer_account_id,issuer_person_id,status,expires_at,used_by,used_at)
-      VALUES($1,'+977******','sms','member',$2,$3,'used',NOW()+INTERVAL '10 days',$4,NOW())`, [randomUUID().replace(/-/g, '').repeat(2), member.userId, member.personId, userId]);
+    await db.query(`INSERT INTO access_invites(destination_hash,destination_hint,channel,issuer_kind,issuer_account_id,issuer_person_id,status,expires_at,used_by,used_at,family_id)
+      VALUES($1,'+977******','sms','member',$2,$3,'used',NOW()+INTERVAL '10 days',$4,NOW(),$5)`, [randomUUID().replace(/-/g, '').repeat(2), member.userId, member.personId, userId, familyB]);
     return { userId, personId: '', token: await f.token(userId) };
   };
   const B = { family: familyB, branch: branchB, people, owner, member, second, newcomer: newcomerB };

@@ -1,3 +1,4 @@
+import { familyForWrite, FIRST_FAMILY_ID, inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
@@ -15,6 +16,7 @@ interface NoticeInput {
   branchId: string | null;
   generation: number | null;
   targetUserIds: string[] | null;
+  familyId: string | null;
 }
 
 @Injectable()
@@ -22,7 +24,8 @@ export class NotificationBroadcastsService {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository) {}
 
   private parse(body: any, sending: boolean): NoticeInput {
-    allowedFields(body, ['requestId', 'title', 'body', 'scope', 'branchId', 'generation', 'targetUserIds']);
+    allowedFields(body, ['requestId', 'title', 'body', 'scope', 'branchId', 'generation', 'targetUserIds', 'familyId']);
+    const familyId = body.familyId === undefined ? null : uuid(body.familyId, 'familyId');
     if (!['ALL', 'BRANCH', 'GENERATION', 'DEFINED'].includes(body.scope)) throw new BadRequestException('Invalid audience scope');
     const scope = body.scope as NoticeInput['scope'];
     const branchId = body.branchId === undefined ? null : uuid(body.branchId, 'branchId');
@@ -45,13 +48,14 @@ export class NotificationBroadcastsService {
       requestId: sending ? uuid(body.requestId, 'requestId') : '',
       title: sending ? textField(body.title, 'Title', 180) : '',
       body: sending ? textField(body.body, 'Notice', 4000) : '',
-      scope, branchId, generation, targetUserIds: targetUserIds?.slice().sort() ?? null,
+      scope, branchId, generation, targetUserIds: targetUserIds?.slice().sort() ?? null, familyId,
     };
   }
 
   // Recheck current database roles at the point of use, including before returning
   // an idempotent response. Session role claims are never authority for a send.
-  private async authorize(user: AuthenticatedUser, input: NoticeInput, client?: PoolClient): Promise<void> {
+  /** Returns the family the notice is for: "all" means everyone in it. */
+  private async authorize(user: AuthenticatedUser, input: NoticeInput, client?: PoolClient): Promise<string> {
     const authority = await this.db.query(`SELECT
       EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role IN ('SUPER_ADMIN','CENTRAL_ADMIN')) AS global_admin,
       EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role='BRANCH_ADMIN' AND branch_id=$2) AS branch_admin`,
@@ -63,6 +67,13 @@ export class NotificationBroadcastsService {
       const exists = await this.db.query('SELECT 1 FROM branches WHERE id=$1', [input.branchId], client);
       if (!exists.rows.length) throw new BadRequestException('Unknown branch');
     }
+    const at = client ?? { query: (sql: string, params?: unknown[]) => this.db.query(sql, params) };
+    const family = await familyForWrite(at, user.id, { familyId: input.familyId, branchId: input.branchId });
+    // A main admin's reach is the first family; elsewhere only the branch admin of the branch may send.
+    if (family !== FIRST_FAMILY_ID && !authority.rows[0].branch_admin) {
+      throw new ForbiddenException('Broadcast authority for this audience is required');
+    }
+    return family;
   }
 
   private readonly audienceSql = `FROM user_accounts u JOIN notification_broadcasts b ON b.id=$1
@@ -70,11 +81,11 @@ export class NotificationBroadcastsService {
 
   async preview(user: AuthenticatedUser, body: any) {
     const input = this.parse(body, false);
-    await this.authorize(user, input);
+    const family = await this.authorize(user, input);
     const result = await this.db.query(`SELECT count(*)::int AS count FROM
-      (VALUES($1::varchar,$2::uuid,$3::int,$4::uuid[])) AS b(scope,branch_id,generation,target_user_ids)
+      (VALUES($1::varchar,$2::uuid,$3::int,$4::uuid[],$5::uuid)) AS b(scope,branch_id,generation,target_user_ids,family_id)
       CROSS JOIN user_accounts u WHERE ${broadcastEligibility()}`,
-      [input.scope, input.branchId, input.generation, input.targetUserIds]);
+      [input.scope, input.branchId, input.generation, input.targetUserIds, family]);
     if (input.targetUserIds && result.rows[0].count !== input.targetUserIds.length) {
       throw new ForbiddenException('One or more selected members are outside the permitted audience');
     }
@@ -86,8 +97,8 @@ export class NotificationBroadcastsService {
       throw new BadRequestException('Search with the last 3–4 digits of a member phone');
     }
     const branchId = branchIdRaw === undefined ? null : uuid(branchIdRaw, 'branchId');
-    const input: NoticeInput = {requestId:'',title:'',body:'',scope:'DEFINED',branchId,generation:null,targetUserIds:[]};
-    await this.authorize(user,input);
+    const input: NoticeInput = {requestId:'',title:'',body:'',scope:'DEFINED',branchId,generation:null,targetUserIds:[],familyId:null};
+    const family = await this.authorize(user,input);
     // The search is bounded and never reveals a full phone number or any person record.
     const rows = await this.db.query(`SELECT u.id, '••••' || right(u.phone_number,4) AS label
       FROM user_accounts u WHERE u.is_active=TRUE AND u.is_suspended=FALSE AND u.deleted_at IS NULL
@@ -97,23 +108,24 @@ export class NotificationBroadcastsService {
         EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.branch_id=$2
           AND role.role NOT IN ('GUEST','REGISTERED_USER')) OR
         EXISTS(SELECT 1 FROM persons p WHERE p.id=u.person_id AND p.branch_id=$2 AND p.is_archived=FALSE))
-      ORDER BY u.id LIMIT 20`,[query,branchId]);
+      AND ${inFamilySql('u.id', '$3::uuid')}
+      ORDER BY u.id LIMIT 20`,[query,branchId,family]);
     return rows.rows.map(row=>({id:row.id,label:row.label}));
   }
 
   async send(user: AuthenticatedUser, body: any) {
     const input = this.parse(body, true);
     return this.db.transaction(async client => {
-      await this.authorize(user, input, client);
+      const family = await this.authorize(user, input, client);
       const inserted = await client.query(`INSERT INTO notification_broadcasts
-        (created_by_user_id,request_id,title,body,scope,branch_id,generation,target_user_ids)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        (created_by_user_id,request_id,title,body,scope,branch_id,generation,target_user_ids,family_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
         ON CONFLICT(created_by_user_id,request_id) DO NOTHING RETURNING id`,
-        [user.id, input.requestId, input.title, input.body, input.scope, input.branchId, input.generation, input.targetUserIds]);
+        [user.id, input.requestId, input.title, input.body, input.scope, input.branchId, input.generation, input.targetUserIds, family]);
       if (!inserted.rows.length) {
         const old = (await client.query('SELECT * FROM notification_broadcasts WHERE created_by_user_id=$1 AND request_id=$2',
           [user.id, input.requestId])).rows[0];
-        if (!old || old.title !== input.title || old.body !== input.body || old.scope !== input.scope ||
+        if (!old || old.family_id !== family || old.title !== input.title || old.body !== input.body || old.scope !== input.scope ||
           old.branch_id !== input.branchId || old.generation !== input.generation ||
           JSON.stringify(old.target_user_ids) !== JSON.stringify(input.targetUserIds)) {
           throw new ConflictException('requestId has already been used for a different notice');

@@ -1,3 +1,4 @@
+import { familyForWrite } from '../../database/repositories/families';
 import { FamilyCirclesService, PersonPhotoService, type MemberPhoto, type ViewerContext } from '../genealogy';
 import { authorFields, memberNames, type MemberName, type SeesPerson } from '../../common/names/member-names';
 import { decodeCursor, encodeCursor, feedLimit, searchPattern } from '../../common/search/feed-search';
@@ -295,7 +296,8 @@ export class CommunityService {
   }
 
   async createPost(user: AuthenticatedUser, body: any) {
-    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId', 'audience']);
+    allowedFields(body, ['title', 'content', 'category', 'branchId', 'clientPostId', 'audience', 'familyId']);
+    const familyId = body.familyId ? uuid(body.familyId, 'family') : null;
     const audience = postAudience(body.audience);
     const branchId = body.branchId ? uuid(body.branchId, 'branch') : null;
     branchAccess(user, branchId);
@@ -319,8 +321,9 @@ export class CommunityService {
         const replayed = await replayExisting(client);
         if (replayed) return replayed;
         if (audience === 'RELATIVES') await this.assertRelatives(user, client);
-        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience)
-          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience])).rows[0];
+        const family = await familyForWrite(client, user.id, { familyId, branchId });
+        const row = (await client.query(`INSERT INTO community_posts (author_user_id, branch_id, title, content, category, status, client_post_id, audience, family_id)
+          VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8) RETURNING *`, [user.id, branchId, title, content, body.category, clientPostId, audience, family])).rows[0];
         await this.saveRevision(row, user.id, 'Initial submission', client);
         await this.audit.recordAuditIntent({ action: 'COMMUNITY_POST_SUBMITTED', entityType: 'community_post', entityId: row.id, actorId: user.id, newValue: { status: 'PENDING', branchId, audience } }, client);
         const names = await memberNames(this.db, [user.id], user.id, client, () => false);

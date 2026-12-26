@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import type { DatabaseService } from '../../database/database.service';
 import type { FamilyCirclesService } from '../genealogy';
@@ -17,7 +18,7 @@ export function communityNoticeEligibility(): string {
   AND (o.new_value->>'version')=p.version::text
   AND (o.new_value->>'automatic') IS DISTINCT FROM 'true'
   AND NOT (COALESCE(o.old_value->>'status','')='PUBLISHED' AND COALESCE(o.new_value->>'status','')='PUBLISHED')
-  AND ${active('u')} AND ${mayReadBranch('u.id', 'p')}`;
+  AND ${active('u')} AND ${mayReadBranch('u.id', 'p')} AND ${inFamilySql('u.id', 'p.family_id')}`;
 }
 
 /** One quiet line in the app for each post and day; the number is counted when it is read. */
@@ -51,6 +52,7 @@ export async function postAnswers(
     JOIN user_accounts u ON u.id=p.author_user_id ${answered}
     WHERE p.author_user_id=$1 AND n.kind=$2 AND ($3::uuid IS NULL OR n.outbox_id=$3) AND who.id<>u.id
       AND ${active('u')} AND ${mayReadBranch('u.id', 'p')} AND ${active('who')} AND ${mayReadBranch('who.id', 'p')}
+      AND ${inFamilySql('u.id', 'p.family_id')} AND ${inFamilySql('who.id', 'p.family_id')}
       AND NOT EXISTS(SELECT 1 FROM chat_blocks b WHERE (b.blocker_id=u.id AND b.blocked_id=who.id) OR (b.blocker_id=who.id AND b.blocked_id=u.id))`,
   [authorId, kind, only ?? null], client)).rows;
 

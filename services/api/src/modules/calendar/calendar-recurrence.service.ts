@@ -103,10 +103,10 @@ export class CalendarRecurrenceService implements OnModuleInit, OnModuleDestroy 
     const source=await this.source(tx,r.source_event_id,r.owner_id);
     if(source.version===r.source_version)for(const y of [year,year+1].filter(y=>y<=2090)){
      const at=annualOccurrence(r.source_date,y,r.local_time,r.leap_policy);if(!at||new Date(at).getTime()<=Date.now())continue;
-     const e=(await tx.query(`INSERT INTO calendar_events(host_user_id,title,event_type,audience_scope,is_public,starts_at,reminder_offsets,provenance,recurrence_rule_id,recurrence_year)
-      VALUES($1,'Private annual reminder','GENERAL_EVENT','PRIVATE',FALSE,$2,ARRAY[1440],$3,$4,$5)
+     const e=(await tx.query(`INSERT INTO calendar_events(host_user_id,title,event_type,audience_scope,is_public,starts_at,reminder_offsets,provenance,recurrence_rule_id,recurrence_year,family_id)
+      VALUES($1,'Private annual reminder','GENERAL_EVENT','PRIVATE',FALSE,$2,ARRAY[1440],$3,$4,$5,(SELECT family_id FROM calendar_events WHERE id=$6))
       ON CONFLICT(recurrence_rule_id,recurrence_year) WHERE recurrence_rule_id IS NOT NULL DO NOTHING RETURNING *`,
-      [r.owner_id,at,JSON.stringify({source:'APPROVED_AD_ANNUAL',ruleVersion:r.rule_version,sourceEventId:r.source_event_id,sourceVersion:r.source_version,ruleId:r.id,year:y}),r.id,y])).rows[0];
+      [r.owner_id,at,JSON.stringify({source:'APPROVED_AD_ANNUAL',ruleVersion:r.rule_version,sourceEventId:r.source_event_id,sourceVersion:r.source_version,ruleId:r.id,year:y}),r.id,y,r.source_event_id])).rows[0];
      if(e){await tx.query("INSERT INTO calendar_event_revisions(event_id,version,actor_id,action,snapshot) VALUES($1,1,$2,'CALENDAR_EVENT_CREATED',$3)",[e.id,r.owner_id,JSON.stringify({...e,invitedUserIds:[]})]);
       await this.evidence(tx,r.owner_id,r.id,'CALENDAR_RECURRENCE_MATERIALIZED',r.version);await this.delivery.recordNotice(e,'CALENDAR_EVENT_CREATED',r.owner_id,tx);await this.delivery.reschedule(e,tx);created++;}
     }

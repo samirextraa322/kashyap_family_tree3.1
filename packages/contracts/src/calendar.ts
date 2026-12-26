@@ -58,6 +58,8 @@ export interface CalendarAudiencePreviewDto {
 }
 
 export interface CreateCalendarEventDto {
+  /** For a member of more than one family; left out, the family of their own person. */
+  familyId?: string;
   /** Optional UUID retry identity, scoped to the authenticated account and create operation. */
   creationKey?: string;
   audienceSelection?: GenealogyAudienceSelection;
