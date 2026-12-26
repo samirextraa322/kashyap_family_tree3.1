@@ -59,7 +59,12 @@ class ReadOnlyTreeScreen extends StatefulWidget {
     required this.apiService,
     this.myPersonId,
     this.actions = const [],
+    this.startAt,
   });
+
+  /// Whom to open on, when not [rootPersonId]: as after "Show the tree from
+  /// here", with the way back to the member's own tree.
+  final String? startAt;
 
   /// Given where the frame holds Back for the tab.
   final TreeBack? back;
@@ -125,7 +130,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   @override
   void initState() {
     super.initState();
-    _focusId = widget.rootPersonId;
+    _focusId = widget.startAt ?? widget.rootPersonId;
+    final me = widget.myPersonId;
+    if (widget.startAt != null && me != null && _focusId != me) {
+      _history.add(me);
+    }
     _session = widget.apiService.pushSessionGeneration;
     _sessionWatch =
         Timer.periodic(const Duration(milliseconds: 500), (_) => _current());
