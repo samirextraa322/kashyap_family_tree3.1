@@ -74,6 +74,30 @@ test('every pair of possible duplicates can be reached', async ({ page }) => {
   expect(asked).toContain('2');
 });
 
+test('choosing the filter already chosen while the list loads does not leave it loading for ever', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/genealogy/duplicates/**', async (route) => {
+    if (!new URL(route.request().url()).searchParams.has('page')) return route.fulfill({ status: 404, json: { message: 'none' } });
+    await held;
+    const person = (id: string) => ({ id, primaryNameNepali: 'काल्पनिक', primaryNameEnglish: `Fictional ${id}`, generation: 4 });
+    return route.fulfill({
+      json: {
+        total: 1, page: 1, limit: 15,
+        items: [{ id: 'd-1', status: 'DETECTED', confidenceScore: 0.9, detectionSignals: { nameSimilarity: 1 },
+          personAId: 'a', personBId: 'b', personA: person('a'), personB: person('b'), createdAt: T }],
+      },
+    });
+  });
+  const asked = page.waitForRequest((request) => request.url().includes('/genealogy/duplicates/candidates'));
+  await page.goto('/duplicates');
+  await asked;
+  await page.getByLabel('Filter duplicate status').selectOption('DETECTED');
+  release();
+  await expect(page.getByText('Pairs to check (1)')).toBeVisible();
+});
+
 test('a claim is found by name', async ({ page }) => {
   await signIn(page);
   const claim = (id: string, name: string) => ({

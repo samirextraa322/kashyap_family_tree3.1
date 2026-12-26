@@ -951,7 +951,8 @@ export default function DuplicatesPage() {
               value={statusFilter}
               disabled={merging}
               onChange={(e) => {
-                if (mergingRef.current) return;
+                // The same choice again asks for nothing new, so it must not drop the answer under way.
+                if (mergingRef.current || e.target.value === statusFilter) return;
                 listSeqRef.current += 1;
                 resetSelection();
                 setStatusFilter(e.target.value);
