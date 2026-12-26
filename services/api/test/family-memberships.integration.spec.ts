@@ -133,9 +133,6 @@ describe('Memberships follow every join and every undone join', () => {
     const stays = await relative(), goes = await relative(), who = await t.B.newcomer(goes.name);
     const asked = await ok(who, 'post', '/newcomers/ask', { fatherName: 'Bemowner' });
     await ok(t.A.chief, 'post', `/newcomers/${asked.id}/add`, { connectPersonId: goes.id });
-    // As with joins from before a record noted its account. With the note, the merge itself fails on a unique index,
-    // and did so before there were families.
-    await t.db.query('UPDATE persons SET is_claimed=FALSE, claimed_user_id=NULL WHERE id=$1', [goes.id]);
     const version = async (id: string) => (await t.db.query('SELECT version FROM persons WHERE id=$1', [id])).rows[0].version;
     await ok(t.A.chief, 'post', '/genealogy/duplicates/merge', { survivingPersonId: stays.id, mergedPersonId: goes.id, justificationReason: 'Fictional: one person twice',
       survivingPersonVersion: await version(stays.id), mergedPersonVersion: await version(goes.id) });

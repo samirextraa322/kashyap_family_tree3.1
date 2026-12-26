@@ -128,6 +128,8 @@ export class DuplicateRepository {
   async listCandidates(
     query: DuplicateCandidateQueryDto,
     client?: PoolClient,
+    /** Only pairs with both records in these branches. Omit for every pair. */
+    bothInBranches?: string[],
   ): Promise<{ items: DuplicateCandidateRecord[]; total: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
@@ -142,6 +144,14 @@ export class DuplicateRepository {
       conditions.push(`status = $${paramIdx++}`);
     } else {
       conditions.push(`status IN ('DETECTED', 'UNDER_REVIEW')`);
+    }
+
+    if (bothInBranches) {
+      params.push(bothInBranches);
+      const branches = `$${paramIdx++}::uuid[]`;
+      for (const side of ['person_a_id', 'person_b_id']) {
+        conditions.push(`EXISTS (SELECT 1 FROM persons p WHERE p.id = duplicate_candidates.${side} AND p.branch_id = ANY(${branches}))`);
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

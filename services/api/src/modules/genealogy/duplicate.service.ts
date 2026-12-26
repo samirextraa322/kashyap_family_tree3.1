@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   NotFoundException,
   BadRequestException, ConflictException,
   ForbiddenException,
@@ -16,6 +17,7 @@ import { hasUsableName } from '../../common/matching/name-matcher';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { isoDay } from './life-dates';
 import { PrivacyEngineService, ViewerContext } from './privacy/privacy-engine.service';
+import { FamilyCirclesService } from './privacy/family-circles.service';
 import {
   ErrorCode,
   Role,
@@ -42,7 +44,19 @@ export class DuplicateService {
     private readonly duplicateRepo: DuplicateRepository,
     private readonly auditOutboxRepo: AuditOutboxRepository,
     private readonly privacyEngine: PrivacyEngineService,
+    @Optional() private readonly familyCircles?: FamilyCirclesService,
   ) {}
+
+  /**
+   * The branches whose records this viewer may administer, by the privacy engine's own answer; undefined for
+   * someone who may administer every record. A pair is theirs only when both records are in these branches, and
+   * whoever may administer a record may also see it.
+   */
+  private administeredBranches(viewer?: ViewerContext): string[] | undefined {
+    if (this.privacyEngine.isAuthorizedAdmin(viewer)) return undefined;
+    const named = [...(viewer?.roleAssignments ?? []).map((a) => a.branchId), viewer?.branchId, ...(viewer?.branchIds ?? [])];
+    return [...new Set(named)].filter((id): id is string => !!id && this.privacyEngine.isAuthorizedAdmin(viewer, id));
+  }
 
   /**
    * Pre-creation duplicate evaluation before committing a proposed Person (DUP-FR-001)
@@ -158,7 +172,7 @@ export class DuplicateService {
     query: DuplicateCandidateQueryDto,
     viewer?: ViewerContext,
   ): Promise<{ items: DuplicateCandidateDto[]; total: number }> {
-    const { items, total } = await this.duplicateRepo.listCandidates(query);
+    const { items, total } = await this.duplicateRepo.listCandidates(query, undefined, this.administeredBranches(viewer));
 
     const candidates = await Promise.all(
       items.map(async (rec) => {
@@ -202,6 +216,9 @@ export class DuplicateService {
     candidateId?: string,
     viewer?: ViewerContext,
   ): Promise<DuplicateCompareDto> {
+    // Relatives of the two records are shown only when the viewer may see them, which may be through the family.
+    if (this.familyCircles) viewer = await this.familyCircles.withCircles(viewer);
+
     const [personA, personB] = await Promise.all([
       this.loadDetail(personAId, viewer),
       this.loadDetail(personBId, viewer),
@@ -216,7 +233,11 @@ export class DuplicateService {
 
     let candidateRecord = null;
     if (candidateId) {
-      candidateRecord = await this.duplicateRepo.getCandidateById(candidateId);
+      // An id that belongs to another pair is ignored: its signals carry that pair's names.
+      const named = await this.duplicateRepo.getCandidateById(candidateId);
+      if (named && [named.person_a_id, named.person_b_id].sort().join() === [personA.id, personB.id].sort().join()) {
+        candidateRecord = named;
+      }
     }
     if (!candidateRecord) {
       candidateRecord = await this.duplicateRepo.findCandidate(personAId, personBId);
@@ -526,20 +547,20 @@ export class DuplicateService {
         });
       }
 
-      if (survivingRecord.is_archived || mergedRecord.is_archived) {
-        throw new BadRequestException({
-          errorCode: ErrorCode.CANNOT_MODIFY_PROCESSED_REQUEST,
-          message: 'Cannot merge already archived or previously merged person records',
-        });
-      }
-
-      // Dual-branch authorization check
+      // Dual-branch authorization check, before any answer that says something about either record
       const allowedA = this.privacyEngine.isAuthorizedAdmin(actor, survivingRecord.branch_id);
       const allowedB = this.privacyEngine.isAuthorizedAdmin(actor, mergedRecord.branch_id);
       if (!allowedA || !allowedB) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
           message: 'Branch Administrators can only merge records within their assigned branch scope',
+        });
+      }
+
+      if (survivingRecord.is_archived || mergedRecord.is_archived) {
+        throw new BadRequestException({
+          errorCode: ErrorCode.CANNOT_MODIFY_PROCESSED_REQUEST,
+          message: 'Cannot merge already archived or previously merged person records',
         });
       }
 
@@ -583,26 +604,20 @@ export class DuplicateService {
         }
       }
 
-      // 4. Check Claim Invariants (DUP-FR-005 / DUP_5005) & validate actual user_accounts ownership under transaction
-      const userAccountsRes = await client.query(
-        'SELECT id, person_id FROM user_accounts WHERE person_id IN ($1, $2)',
+      // 4. One account at most (DUP-FR-005 / DUP_5005). An account is joined to a record by
+      // user_accounts.person_id, by the record's claimed_user_id, or by both.
+      const linked = await client.query(
+        'SELECT id FROM user_accounts WHERE person_id IN ($1, $2) ORDER BY id FOR UPDATE',
         [survivingPersonId, mergedPersonId],
       );
-      const userSurviving = userAccountsRes.rows.find((u) => u.person_id === survivingPersonId);
-      const userMerged = userAccountsRes.rows.find((u) => u.person_id === mergedPersonId);
-      if (userSurviving && userMerged && userSurviving.id !== userMerged.id) {
+      const accounts = new Set<string>(
+        [...linked.rows.map((u) => u.id), survivingRecord.claimed_user_id, mergedRecord.claimed_user_id].filter(Boolean),
+      );
+      if (accounts.size > 1) {
         throw new BadRequestException({
           errorCode: ErrorCode.CANNOT_MERGE_CLAIMED_PERSONS,
-          message: 'Cannot merge two persons claimed by distinct user accounts (DUP_5005)',
+          message: 'These two records belong to two different accounts, so they cannot be merged (DUP_5005).',
         });
-      }
-      if (survivingRecord.is_claimed && mergedRecord.is_claimed) {
-        if (survivingRecord.claimed_user_id && mergedRecord.claimed_user_id && survivingRecord.claimed_user_id !== mergedRecord.claimed_user_id) {
-          throw new BadRequestException({
-            errorCode: ErrorCode.CANNOT_MERGE_CLAIMED_PERSONS,
-            message: 'Cannot merge two persons claimed by two distinct user accounts (DUP_5005)',
-          });
-        }
       }
 
       // 5. Pre-merge snapshots for immutable audit record
@@ -630,10 +645,12 @@ export class DuplicateService {
         }
       }
 
-      // If merged was claimed and surviving was not, transfer claim
-      if (!survivingRecord.is_claimed && mergedRecord.is_claimed) {
+      // The claim goes with the record that stays. An account may claim only one record at a time, so the record
+      // that goes lets it go first.
+      if (mergedRecord.is_claimed || mergedRecord.claimed_user_id) {
         resolvedFields.is_claimed = true;
-        resolvedFields.claimed_user_id = mergedRecord.claimed_user_id;
+        if (mergedRecord.claimed_user_id) resolvedFields.claimed_user_id = mergedRecord.claimed_user_id;
+        await client.query('UPDATE persons SET claimed_user_id = NULL, is_claimed = FALSE WHERE id = $1', [mergedPersonId]);
       }
 
       // Update surviving record
@@ -767,6 +784,13 @@ export class DuplicateService {
     return this.privacyEngine.filterPersonSummary(summary, viewer);
   }
 
+  /** A relative of a compared record, left out when the viewer may not see them. */
+  private async loadRelative(personId: string, viewer?: ViewerContext): Promise<PersonSummaryDto | null> {
+    const person = await this.personRepo.findById(personId, true);
+    if (!person || !this.privacyEngine.isRecordVisible(person, viewer)) return null;
+    return this.loadSummary(personId, viewer);
+  }
+
   private async loadDetail(personId: string, viewer?: ViewerContext): Promise<PersonDetailDto | null> {
     const person = await this.personRepo.findById(personId, true);
     if (!person) return null;
@@ -789,7 +813,7 @@ export class DuplicateService {
         id: pl.id,
         personId: pl.parent_id,
         parentType: pl.parent_type,
-        person: (await this.loadSummary(pl.parent_id, viewer))!,
+        person: (await this.loadRelative(pl.parent_id, viewer))!,
       })),
     );
 
@@ -798,7 +822,7 @@ export class DuplicateService {
         id: cl.id,
         personId: cl.child_id,
         parentType: cl.parent_type,
-        person: (await this.loadSummary(cl.child_id, viewer))!,
+        person: (await this.loadRelative(cl.child_id, viewer))!,
       })),
     );
 
@@ -808,7 +832,7 @@ export class DuplicateService {
         spousePersonId: sl.spouse_id,
         status: sl.status,
         marriageDateBs: sl.marriage_date_bs,
-        person: (await this.loadSummary(sl.spouse_id, viewer))!,
+        person: (await this.loadRelative(sl.spouse_id, viewer))!,
       })),
     );
 

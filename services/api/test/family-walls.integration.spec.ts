@@ -55,11 +55,6 @@ const KNOWN_READ_LEAKS: Record<string, string> = {
   '/community/posts/:id/revisions': '403/404',
   '/person-invitations/person/:personId': '403/404',
 };
-/** On top of those, for the admin of family B's only branch. */
-const KNOWN_READ_LEAKS_TO_OWNER: Record<string, string> = {
-  // The whole duplicate queue with names, also of people who are hidden from everybody else.
-  '/genealogy/duplicates/candidates': 'ZalBranch ZalBranchNe ZalDuplicate ZalFather ZalGrandfather',
-};
 /** For an account that family B has let in and that is not joined to a person yet. */
 const KNOWN_READ_LEAKS_TO_NEWCOMER: Record<string, string> = {
   // Events for the public.
@@ -257,7 +252,7 @@ describe('Two families that are not connected', () => {
   }, 120000);
 
   it('reading, as the owner of family B', async () => {
-    expect(await readAll(t.B.owner)).toEqual({ ...KNOWN_READ_LEAKS, ...KNOWN_READ_LEAKS_TO_OWNER });
+    expect(await readAll(t.B.owner)).toEqual(KNOWN_READ_LEAKS);
   }, 120000);
 
   it('reading, as somebody family B has invited who is not joined yet', async () => {
