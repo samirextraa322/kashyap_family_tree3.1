@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { ErrorCode, Gender, Role } from '@kashyap/contracts';
 import type { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import type { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { mayAdminister } from '../../common/authority/may-administer';
 import { familyOfPersonSql } from '../../database/repositories/families';
 import { isMinorProtectedOnCreate } from '../genealogy';
 import type { ChangeRequestRecord } from './change-requests.service';
@@ -46,6 +47,15 @@ export interface AdditionOrigin {
 }
 
 const ADMIN_ORIGIN: AdditionOrigin = { createdVia: 'admin_direct', birthSource: 'verified', trust: 'verifier', minorProtected: false };
+
+/**
+ * An admin needs authority over both people, and a record with no branch is the main admin's. A relative's or
+ * inviter's confirmation carries no roles: it keeps its own rule, that the two are not in different branches.
+ */
+function mayLink(actor: AdditionActor, branchA: string | null, branchB: string | null, as?: Role[]): boolean {
+  if (actor.roles.length === 0) return !branchA || !branchB || branchA === branchB;
+  return mayAdminister(actor, branchA, as) && mayAdminister(actor, branchB, as);
+}
 
 const yearOf = (date?: string): number | null => (date ? Number(String(date).slice(0, 4)) : null);
 
@@ -153,18 +163,11 @@ export async function applyAddition(
     // Cross-branch link dual authority check
     const childBranchRes = await client.query('SELECT branch_id FROM persons WHERE id = $1', [childId]);
     const childBranchId = childBranchRes.rows[0]?.branch_id;
-    if (targetPerson.branch_id && childBranchId && targetPerson.branch_id !== childBranchId) {
-      if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-        const reviewerBranches = (reviewer.roleAssignments || [])
-          .filter((ra) => ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER)
-          .map((ra) => ra.branchId);
-        if (!reviewerBranches.includes(targetPerson.branch_id) || !reviewerBranches.includes(childBranchId)) {
-          throw new ForbiddenException({
-            errorCode: ErrorCode.BRANCH_MISMATCH,
-            message: 'Cross-branch relationship links require administrative authority for both branches',
-          });
-        }
-      }
+    if (!mayLink(reviewer, targetPerson.branch_id, childBranchId)) {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.BRANCH_MISMATCH,
+        message: 'Cross-branch relationship links require administrative authority for both branches',
+      });
     }
 
     // Insert parent_links
@@ -219,18 +222,11 @@ export async function applyAddition(
     // Cross-branch link dual authority check
     const parentBranchRes = await client.query('SELECT branch_id FROM persons WHERE id = $1', [parentId]);
     const parentBranchId = parentBranchRes.rows[0]?.branch_id;
-    if (targetPerson.branch_id && parentBranchId && targetPerson.branch_id !== parentBranchId) {
-      if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-        const reviewerBranches = (reviewer.roleAssignments || [])
-          .filter((ra) => ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER)
-          .map((ra) => ra.branchId);
-        if (!reviewerBranches.includes(targetPerson.branch_id) || !reviewerBranches.includes(parentBranchId)) {
-          throw new ForbiddenException({
-            errorCode: ErrorCode.BRANCH_MISMATCH,
-            message: 'Cross-branch relationship links require administrative authority for both branches',
-          });
-        }
-      }
+    if (!mayLink(reviewer, targetPerson.branch_id, parentBranchId)) {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.BRANCH_MISMATCH,
+        message: 'Cross-branch relationship links require administrative authority for both branches',
+      });
     }
 
     await client.query(
@@ -274,22 +270,12 @@ export async function applyAddition(
     // Enforce dual-branch authorization if existing spouse belongs to a different branch
     const spouseRes = await client.query('SELECT * FROM persons WHERE id = $1', [spouseId]);
     const spousePerson = spouseRes.rows[0];
-    if (spousePerson && spousePerson.branch_id && spousePerson.branch_id !== targetPerson.branch_id) {
-      if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-        const reviewerBranches = (reviewer.roleAssignments || [])
-          .filter((ra) => ra.role === Role.BRANCH_ADMIN)
-          .map((ra) => ra.branchId);
-
-        const hasSource = reviewerBranches.includes(targetPerson.branch_id);
-        const hasSpouseBranch = reviewerBranches.includes(spousePerson.branch_id);
-
-        if (!hasSource || !hasSpouseBranch) {
-          throw new ForbiddenException({
-            errorCode: ErrorCode.BRANCH_MISMATCH,
-            message: 'Cross-branch spouse linking requires administrative authority over both branches',
-          });
-        }
-      }
+    const spouseCrossBranch = !!spousePerson?.branch_id && spousePerson.branch_id !== targetPerson.branch_id;
+    if (spousePerson && !mayLink(reviewer, targetPerson.branch_id, spousePerson.branch_id, spouseCrossBranch ? [Role.BRANCH_ADMIN] : undefined)) {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.BRANCH_MISMATCH,
+        message: 'Cross-branch spouse linking requires administrative authority over both branches',
+      });
     }
 
     const spouseProvenance = {

@@ -23,6 +23,7 @@ import {
   ErrorCode,
 } from '@kashyap/contracts';
 import { highestRole } from '../auth';
+import { isMainAdmin, mayAdminister, NO_BRANCH_MESSAGE, NO_BRANCH_MESSAGE_NE } from '../../common/authority/may-administer';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { DatabaseService } from '../../database/database.service';
 import { familyOfBranchOrAccountSql } from '../../database/repositories/families';
@@ -78,6 +79,14 @@ function reviewPersonId(req: ChangeRequestRecord): string | null {
   if (req.request_type !== 'ADD_ME') return req.target_person_id ?? null;
   const asked = (req.proposed_changes ?? {}) as { invitedPersonId?: string; relativePersonId?: string };
   return asked.invitedPersonId ?? asked.relativePersonId ?? null;
+}
+
+/** The branch a request about somebody not yet in the tree would write into. */
+function proposedBranchId(req: ChangeRequestRecord): string | null {
+  const changes = (req.proposed_changes ?? {}) as { branchId?: unknown; newPerson?: { branchId?: unknown } };
+  const branchId = req.request_type === 'NEW_PERSON' ? changes.branchId
+    : req.request_type === 'MEMORIAL' ? changes.newPerson?.branchId : null;
+  return typeof branchId === 'string' && branchId ? branchId : null;
 }
 
 /** Without a named relative no branch can be told, so only the main admin answers. */
@@ -389,7 +398,7 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, actor);
-      await this.validateBranchAuthority(client, actor, reviewPersonId(gcr));
+      await this.validateBranchAuthority(client, actor, gcr);
       await this.validateFamilyRecusal(client, actor, gcr);
       this.assertActiveRequest(gcr.status);
       if (gcr.request_type === 'ADD_ME') throw new BadRequestException('Answer by adding or refusing');
@@ -571,7 +580,7 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, actor);
-      await this.validateBranchAuthority(client, actor, reviewPersonId(gcr));
+      await this.validateBranchAuthority(client, actor, gcr);
       await this.validateFamilyRecusal(client, actor, gcr);
       this.assertActiveRequest(gcr.status);
 
@@ -647,7 +656,7 @@ export class ChangeRequestsService {
       }
 
       assertMayAnswerNewcomer(gcr, reviewer);
-      await this.validateBranchAuthority(client, reviewer, reviewPersonId(gcr));
+      await this.validateBranchAuthority(client, reviewer, gcr);
       await this.validateFamilyRecusal(client, reviewer, gcr);
 
       // Genuine Idempotency check: authorized idempotent retry
@@ -888,9 +897,7 @@ export class ChangeRequestsService {
         let memorialPersonId: string = gcr.target_person_id as string;
         if (!memorialPersonId) {
           const destBranch = payload.newPerson!.branchId;
-          const authorised = reviewer.roles.includes(Role.SUPER_ADMIN) || (reviewer.roleAssignments || []).some(
-            (ra) => (ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER) && ra.branchId === destBranch,
-          );
+          const authorised = mayAdminister(reviewer, destBranch);
           if (!authorised) {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
@@ -932,12 +939,14 @@ export class ChangeRequestsService {
       } else if (requestType === 'REMOVE_PARENT_LINK') {
         const parentId = changes.parentPersonId || changes.parentId;
         if (parentId) {
+          await this.assertMayUnlink(client, reviewer, targetPerson, parentId);
           await client.query('DELETE FROM parent_links WHERE parent_id = $1 AND child_id = $2', [parentId, targetPerson.id]);
           await client.query('UPDATE persons SET version = version + 1, updated_at = NOW() WHERE id = $1', [targetPerson.id]);
         }
       } else if (requestType === 'REMOVE_SPOUSE_LINK') {
         const spouseId = changes.spousePersonId || changes.spouseId;
         if (spouseId) {
+          await this.assertMayUnlink(client, reviewer, targetPerson, spouseId, true);
           await client.query(
             'DELETE FROM spouse_links WHERE (person_id = $1 AND spouse_id = $2) OR (person_id = $2 AND spouse_id = $1)',
             [targetPerson.id, spouseId],
@@ -957,20 +966,12 @@ export class ChangeRequestsService {
         }
 
         // Require dual authorization: source AND destination branch authority (or Super Admin)
-        if (!reviewer.roles.includes(Role.SUPER_ADMIN)) {
-          const reviewerBranches = (reviewer.roleAssignments || [])
-            .filter((ra) => ra.role === Role.BRANCH_ADMIN)
-            .map((ra) => ra.branchId);
-
-          const hasSource = reviewerBranches.includes(targetPerson.branch_id);
-          const hasDest = reviewerBranches.includes(destBranchId);
-
-          if (!hasSource || !hasDest) {
-            throw new ForbiddenException({
-              errorCode: ErrorCode.BRANCH_MISMATCH,
-              message: 'Branch transfer requires administrative authority for both source and destination branches',
-            });
-          }
+        if (!mayAdminister(reviewer, targetPerson.branch_id, [Role.BRANCH_ADMIN]) ||
+            !mayAdminister(reviewer, destBranchId, [Role.BRANCH_ADMIN])) {
+          throw new ForbiddenException({
+            errorCode: ErrorCode.BRANCH_MISMATCH,
+            message: 'Branch transfer requires administrative authority for both source and destination branches',
+          });
         }
 
         await client.query(
@@ -1035,22 +1036,14 @@ export class ChangeRequestsService {
       throw new NotFoundException('Change request not found');
     }
 
-    // Actor authorization: requester, branch admin/verifier for the branch, or Super Admin
-    if (actor && !actor.roles?.includes(Role.SUPER_ADMIN) && req.requester_user_id !== actor.id) {
-      let targetBranchId: string | null = null;
+    // Actor authorization: requester, branch admin/verifier for the branch, or Super/Central Admin
+    if (req.requester_user_id !== actor.id) {
       const placedBy = reviewPersonId(req);
-      if (placedBy) {
-        const pRes = await this.db.query('SELECT branch_id FROM persons WHERE id = $1', [placedBy]);
-        targetBranchId = pRes.rows[0]?.branch_id;
-      }
+      const targetBranchId: string | null | undefined = placedBy
+        ? (await this.db.query('SELECT branch_id FROM persons WHERE id = $1', [placedBy])).rows[0]?.branch_id
+        : proposedBranchId(req);
 
-      const hasAuthority = (actor.roleAssignments || []).some(
-        (ra) =>
-          (ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER) &&
-          ra.branchId === targetBranchId,
-      );
-
-      if (!hasAuthority) {
+      if (!mayAdminister(actor, targetBranchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.FORBIDDEN,
           message: 'You do not have authorization to view this change request',
@@ -1186,16 +1179,10 @@ export class ChangeRequestsService {
     const res = await this.db.query<any>(sql, params);
 
     let rows = res.rows;
-    if (actor && isReviewer && !actor.roles?.includes(Role.SUPER_ADMIN)) {
-      const authorizedBranches = (actor.roleAssignments || [])
-        .filter((ra) => ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER)
-        .map((ra) => ra.branchId)
-        .filter((b): b is string => b !== null);
-
-      rows = rows.filter((r: any) => r.person_branch_id
-        ? authorizedBranches.includes(r.person_branch_id)
-        // A newcomer who named nobody in the tree is only for the main admin.
-        : r.request_type !== 'ADD_ME' || r.requester_user_id === actor.id);
+    if (actor && isReviewer) {
+      rows = rows.filter((r: any) => r.requester_user_id === actor.id
+        // A newcomer who named nobody in the tree, or a record with no branch, is only for the main admin.
+        || mayAdminister(actor, reviewPersonId(r) ? r.person_branch_id : proposedBranchId(r)));
     }
 
     return Promise.all(rows.map(async (r: any) =>
@@ -1210,7 +1197,7 @@ export class ChangeRequestsService {
     if (!reviewer) return false;
     try {
       assertMayAnswerNewcomer(req, actor);
-      await this.validateBranchAuthority(this.db, actor, reviewPersonId(req));
+      await this.validateBranchAuthority(this.db, actor, req);
       await this.validateFamilyRecusal(this.db, actor, req);
       return true;
     } catch (error) {
@@ -1290,25 +1277,37 @@ export class ChangeRequestsService {
     };
   }
 
-  private async validateBranchAuthority(client: any, actor: AuthenticatedUser, targetPersonId?: string | null) {
-    if (actor.roles.includes(Role.SUPER_ADMIN)) return;
-    if (!targetPersonId) return;
+  private async validateBranchAuthority(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {
+    if (isMainAdmin(actor)) return;
+    const personId = reviewPersonId(req);
+    const branchId: string | null | undefined = personId
+      ? (await client.query('SELECT branch_id FROM persons WHERE id = $1', [personId])).rows[0]?.branch_id
+      : proposedBranchId(req);
 
-    const personRes = await client.query('SELECT branch_id FROM persons WHERE id = $1', [targetPersonId]);
-    const targetBranchId = personRes.rows[0]?.branch_id;
-    if (!targetBranchId) return;
-
-    const hasAuthority = (actor.roleAssignments || []).some(
-      (ra) =>
-        (ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER) &&
-        ra.branchId === targetBranchId,
-    );
-
-    if (!hasAuthority) {
+    if (!mayAdminister(actor, branchId)) {
       throw new ForbiddenException({
         errorCode: ErrorCode.BRANCH_MISMATCH,
-        message: `Branch mismatch: You do not possess administrative authority for branch ${targetBranchId}`,
-        messageNepali: 'शाखा बेमेल: तपाईंसँग यस शाखाको लागि प्रशासनिक अधिकार छैन।',
+        message: branchId ? `Branch mismatch: You do not possess administrative authority for branch ${branchId}` : NO_BRANCH_MESSAGE,
+        messageNepali: branchId ? 'शाखा बेमेल: तपाईंसँग यस शाखाको लागि प्रशासनिक अधिकार छैन।' : NO_BRANCH_MESSAGE_NE,
+      });
+    }
+  }
+
+  /** Removing a link needs authority over both people, as adding it did. */
+  private async assertMayUnlink(
+    client: PoolClient,
+    actor: AuthenticatedUser,
+    target: { branch_id: string | null },
+    otherId: string,
+    spouse = false,
+  ) {
+    const other = (await client.query('SELECT branch_id FROM persons WHERE id = $1', [otherId])).rows[0];
+    if (!other) return; // no such person, so there is no link to remove
+    const as = spouse && other.branch_id !== target.branch_id ? [Role.BRANCH_ADMIN] : undefined;
+    if (!mayAdminister(actor, target.branch_id, as) || !mayAdminister(actor, other.branch_id, as)) {
+      throw new ForbiddenException({
+        errorCode: ErrorCode.BRANCH_MISMATCH,
+        message: 'Cross-branch relationship links require administrative authority for both branches',
       });
     }
   }

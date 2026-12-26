@@ -147,8 +147,8 @@ export class GenealogyService {
 
   private checkDualBranchAuthority(actor?: ActorContext, branchA?: string, branchB?: string): void {
     if (!actor) return;
-    const allowedA = !branchA || this.privacyEngine.isAuthorizedAdmin(actor, branchA);
-    const allowedB = !branchB || this.privacyEngine.isAuthorizedAdmin(actor, branchB);
+    const allowedA = this.privacyEngine.isAuthorizedAdmin(actor, branchA);
+    const allowedB = this.privacyEngine.isAuthorizedAdmin(actor, branchB);
     if (!allowedA || !allowedB) {
       throw new ForbiddenException({
         errorCode: ErrorCode.BRANCH_MISMATCH,
@@ -284,11 +284,15 @@ export class GenealogyService {
       return this.db!.transaction(async (client: PoolClient) => {
         await this.linkRepo!.acquireGraphMutationLock(client);
         const [parent, child] = await Promise.all([
-          this.personRepo!.findById(parentId, false, client),
-          this.personRepo!.findById(childId, false, client),
+          this.personRepo!.findById(parentId, true, client),
+          this.personRepo!.findById(childId, true, client),
         ]);
 
-        if (parent && child && actor) {
+        // Archived relatives still belong to a branch, so both ends are always checked.
+        if (actor) {
+          if (!parent || !child) {
+            throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Parent link not found to remove' });
+          }
           this.checkDualBranchAuthority(actor, parent.branch_id, child.branch_id);
         }
 
@@ -419,11 +423,15 @@ export class GenealogyService {
         await this.linkRepo!.acquireGraphMutationLock(client);
 
         const [p1, p2] = await Promise.all([
-          this.personRepo!.findById(personId, false, client),
-          this.personRepo!.findById(spouseId, false, client),
+          this.personRepo!.findById(personId, true, client),
+          this.personRepo!.findById(spouseId, true, client),
         ]);
 
-        if (p1 && p2 && actor) {
+        // Archived relatives still belong to a branch, so both ends are always checked.
+        if (actor) {
+          if (!p1 || !p2) {
+            throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'Spouse link not found to remove' });
+          }
           this.checkDualBranchAuthority(actor, p1.branch_id, p2.branch_id);
         }
 
@@ -691,7 +699,7 @@ export class GenealogyService {
         return created.id;
       });
 
-      return (await this.getPersonById(createdId, actor ? { userId: actor.id, roles: actor.roles, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
+      return (await this.getPersonById(createdId, actor ? { userId: actor.id, personId: actor.personId, roles: actor.roles, roleAssignments: actor.roleAssignments, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
     }
 
     // In-memory fallback
@@ -859,7 +867,7 @@ export class GenealogyService {
         return id;
       });
 
-      return (await this.getPersonById(updatedId, actor ? { userId: actor.id, roles: actor.roles, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
+      return (await this.getPersonById(updatedId, actor ? { userId: actor.id, personId: actor.personId, roles: actor.roles, roleAssignments: actor.roleAssignments, branchId: actor.branchId, branchIds: actor.branchIds } : { userId: 'system', roles: [Role.SUPER_ADMIN] }))!;
     }
 
     // In-memory fallback

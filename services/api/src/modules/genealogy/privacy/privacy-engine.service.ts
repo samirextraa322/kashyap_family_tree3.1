@@ -16,6 +16,7 @@ import {
   isSupportedBsYear,
   BsDate,
 } from '@kashyap/localization';
+import { mayAdminister } from '../../../common/authority/may-administer';
 import { isLivingMinor, type MinorFacts } from '../../../common/privacy/known-minor';
 import type { FamilyCircle, FamilyCircles } from './family-circles';
 
@@ -117,34 +118,7 @@ export class PrivacyEngineService {
    */
   public isAuthorizedAdmin(viewer?: ViewerContext, personBranchId?: string): boolean {
     if (!viewer || !viewer.roles || viewer.roles.length === 0) return false;
-    if (viewer.roles.includes(Role.SUPER_ADMIN) || viewer.roles.includes(Role.CENTRAL_ADMIN)) {
-      return true;
-    }
-
-    // Authoritative roleAssignments check
-    if (viewer.roleAssignments !== undefined) {
-      if (
-        viewer.roleAssignments.some(
-          (a) => a.role === Role.SUPER_ADMIN || a.role === Role.CENTRAL_ADMIN,
-        )
-      ) {
-        return true;
-      }
-      if (!personBranchId) return false;
-      return viewer.roleAssignments.some(
-        (a) =>
-          (a.role === Role.BRANCH_ADMIN || a.role === Role.BRANCH_VERIFIER) &&
-          a.branchId === personBranchId,
-      );
-    }
-
-    if (viewer.roles.includes(Role.BRANCH_ADMIN) || viewer.roles.includes(Role.BRANCH_VERIFIER)) {
-      if (!personBranchId) return false;
-      if (viewer.branchId && viewer.branchId === personBranchId) return true;
-      if (viewer.branchIds && viewer.branchIds.includes(personBranchId)) return true;
-      return false;
-    }
-    return false;
+    return mayAdminister(viewer, personBranchId);
   }
 
   /**

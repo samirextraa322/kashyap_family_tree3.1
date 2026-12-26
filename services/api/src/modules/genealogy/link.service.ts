@@ -14,6 +14,8 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { mayAdminister } from '../../common/authority/may-administer';
+import { assertReviewerIndependence } from './reviewer-independence';
 import { createHash, randomInt } from 'crypto';
 import type { PoolClient } from 'pg';
 import {
@@ -2155,6 +2157,7 @@ export class LinkService {
     if (!this.privacyEngine.isAuthorizedAdmin({ userId: actor.id, roles: actor.roles as Role[], roleAssignments: actor.roleAssignments, branchIds: actor.branchIds }, row.parent_branch_id ?? undefined)) {
       throw new ForbiddenException('Branch verifier or admin authority required for this branch');
     }
+    await assertReviewerIndependence(this.db, this.kinship, actor.id, row);
 
     const stored = Array.isArray(row.review_candidates)
       ? (row.review_candidates as Array<{ personId: string; score: number; signals?: Record<string, unknown> }>)
@@ -2175,17 +2178,22 @@ export class LinkService {
         birth_year_bs: number | null;
         birth_year_ad: number | null;
         display_name: string | null;
+        branch_id: string | null;
       }>(
-        `SELECT p.id, p.birth_year_bs, EXTRACT(YEAR FROM p.birth_date_ad)::int AS birth_year_ad,
+        `SELECT p.id, p.branch_id, p.birth_year_bs, EXTRACT(YEAR FROM p.birth_date_ad)::int AS birth_year_ad,
                 (SELECT full_name FROM person_names pn WHERE pn.person_id = p.id ORDER BY pn.is_primary DESC, pn.created_at ASC LIMIT 1) AS display_name
          FROM persons p
-         WHERE p.id = ANY($1::uuid[])`,
+         WHERE p.id = ANY($1::uuid[]) AND p.is_archived = FALSE`,
         [candidateIds],
       )
     ).rows;
-    const byId = new Map(personRows.map((p) => [p.id, p]));
+    // Only records that are still there and that this reviewer may look at; the rest are as if never listed.
+    const byId = new Map<string, (typeof personRows)[number]>();
+    for (const p of personRows) {
+      if (mayAdminister(actor, p.branch_id) || (await this.db.transaction((tx) => this.canSeePerson(tx, actor.id, p.id)))) byId.set(p.id, p);
+    }
 
-    const candidates: LinkReviewCandidateDto[] = stored.map((entry) => {
+    const candidates: LinkReviewCandidateDto[] = stored.filter((entry) => byId.has(entry.personId)).map((entry) => {
       const p = byId.get(entry.personId);
       return {
         personId: entry.personId,
