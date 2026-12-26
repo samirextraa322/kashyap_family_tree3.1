@@ -101,6 +101,9 @@ void main() {
               await tester.pumpAndSettle();
               await _decode(tester);
               await _save(tester, '${tab.name}-${look.name}${size.name}-scrolled');
+              // It slid away going down and comes back going up.
+              await tester.drag(page.first, const Offset(0, 120));
+              await tester.pumpAndSettle();
               await tester.tap(find.byKey(const ValueKey('community-write')));
               await tester.pumpAndSettle();
               await _save(tester, '${tab.name}-${look.name}${size.name}-sheet');
