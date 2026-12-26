@@ -99,6 +99,9 @@ class HomeFeedController extends ChangeNotifier {
   List<LinkRequest> get incomingLinks => _incomingLinks;
   List<LinkRequest> get outgoingLinks => _outgoingLinks;
 
+  /// Relatives' additions that wait for this member's yes.
+  List<Map<String, dynamic>> _toConfirm = const [];
+
   /// Relatives who can be invited and answers waiting; empty while off.
   RelativeInvitations get invitations => _invitations;
 
@@ -121,6 +124,7 @@ class HomeFeedController extends ChangeNotifier {
     _incomingLinks = const [];
     _outgoingLinks = const [];
     _rawLinks = const {};
+    _toConfirm = const [];
     _posts = const [];
     _postsNextCursor = null;
     _notices = const [];
@@ -176,6 +180,7 @@ class HomeFeedController extends ChangeNotifier {
       {bool force = false, bool quiet = false}) async {
     if (!_current || api.authToken == null) return;
     final epoch = ++_linkEpoch;
+    final additions = _loadToConfirm(epoch, quiet);
     try {
       final asked = api.requestJson(
         linkRequestsPath,
@@ -212,7 +217,80 @@ class HomeFeedController extends ChangeNotifier {
         _markStale(saved.at);
       }
       _notify();
+    } finally {
+      await additions;
     }
+  }
+
+  /// Without an answer Home keeps what it showed.
+  Future<void> _loadToConfirm(int epoch, bool quiet) async {
+    try {
+      final raw = await api.requestJson('/change-requests/to-confirm',
+          boundAccountId: api.chatAccountId);
+      if (!_current || epoch != _linkEpoch || raw is! List) return;
+      final rows = [
+        for (final row in raw)
+          if (row is Map && row['id'] is String)
+            Map<String, dynamic>.from(row),
+      ];
+      String ids(List<Map<String, dynamic>> list) =>
+          list.map((row) => row['id']).join(',');
+      _whenAtTop('confirm', quiet && ids(_toConfirm) != ids(rows),
+          () => _toConfirm = rows);
+    } catch (_) {
+      // Another page asks again; nothing else on Home depends on this.
+    }
+  }
+
+  /// One card for each relative who asks, naming who is to be added.
+  List<NeedsReplyItem> _additionReplies(bool nepali) {
+    String? pick(Object? names) {
+      if (names is! Map) return null;
+      final value = nepali
+          ? names['ne'] ?? names['en']
+          : names['en'] ?? names['ne'];
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
+    final groups = <Object, List<Map<String, dynamic>>>{};
+    for (final row in _toConfirm) {
+      groups.putIfAbsent(row['group'] ?? row['id'] as Object, () => []).add(row);
+    }
+    return [
+      for (final rows in groups.values)
+        () {
+          final first = rows.first;
+          final by = pick(first['requesterName']) ??
+              (nepali ? 'एक आफन्त' : 'A relative');
+          final who = [
+            for (final row in rows)
+              if (pick(row['personName']) case final name?) name,
+          ];
+          final named = who.isEmpty
+              ? (nepali ? 'कसैलाई' : 'someone')
+              : who.join(nepali ? ' र ' : ' and ');
+          final target = rows.length == 1 ? pick(first['targetName']) : null;
+          final place = target == null
+              ? null
+              : switch (first['type']) {
+                  'ADD_PARENT' =>
+                    nepali ? '$targetका आमाबुबा' : 'Parent of $target',
+                  'ADD_CHILD' =>
+                    nepali ? '$targetको सन्तान' : 'Child of $target',
+                  _ => nepali ? '$targetको जीवनसाथी' : 'Spouse of $target',
+                };
+          return NeedsReplyItem(
+            id: first['id'] as String,
+            kind: NeedsReplyKind.addition,
+            title: by,
+            subtitle: [
+              nepali ? '$namedलाई थप्न चाहनुहुन्छ' : 'Wants to add $named',
+              if (place != null) place,
+            ].join('\n'),
+            isCloseFamily: true,
+          );
+        }(),
+    ];
   }
 
   Future<void> loadInvitations() async {
@@ -673,6 +751,7 @@ class HomeFeedController extends ChangeNotifier {
             joinReply: reply,
             isCloseFamily: true,
           ),
+        ..._additionReplies(nepali),
         ...buildNeedsReply(
           viewerId: api.chatAccountId,
           upcomingDates: upcomingDates,
