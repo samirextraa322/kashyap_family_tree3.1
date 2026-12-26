@@ -115,7 +115,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(requested.firstWhere((p) => !p.endsWith('/profile/me')),
           endsWith(path));
-      expect(find.text('Link your family record'), findsOneWidget);
+      expect(find.text('Join your family'), findsOneWidget);
       await capture(tester, '$screenshotName-unlinked');
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.byTooltip('Create a group'), findsNothing);
@@ -123,7 +123,7 @@ void main() {
       expect(findFamily, 1);
 
       pending = true;
-      await tester.tap(find.text('Check access again'));
+      await tester.tap(find.text('Check again'));
       await tester.pumpAndSettle();
       expect(find.text('Your family link is under review'), findsOneWidget);
       await capture(tester, '$screenshotName-pending');

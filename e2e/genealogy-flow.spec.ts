@@ -22,7 +22,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
 
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('text=Home dashboard')).toBeVisible();
-    await expect(page.locator('text=Super Admin')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('Super Admin');
 
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
     expect(token).toBeTruthy();
@@ -373,7 +373,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
       csvChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const csvContent = Buffer.concat(csvChunks).toString('utf8');
-    expect(csvContent).toContain('id,primaryNameNepali,primaryNameEnglish');
+    expect(csvContent).toContain('"Record ID","Name (Nepali)","Name (English)"');
     
     // Assert seeded protected person's ID is present in CSV
     expect(csvContent).toContain(seededPerson.id);

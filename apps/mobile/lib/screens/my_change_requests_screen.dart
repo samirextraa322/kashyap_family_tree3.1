@@ -75,7 +75,7 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   final Map<Object?, PersonSummary> _names = {};
   WaitingAdditions _waiting = WaitingAdditions.none;
   Map<String, dynamic>? _selected;
-  String? _id, _errorKey;
+  String? _id, _errorKey, _told, _toldId;
   bool _busy = false, _expired = false;
   int _epoch = 0;
 
@@ -157,6 +157,8 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
         _epoch++;
         _clear();
         _busy = false;
+        _told = null;
+        _toldId = null;
         _errorKey = 'sessionChanged';
       });
     }
@@ -508,30 +510,55 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
     ];
   }
 
-  /// Sends an older one to the relatives if need be, then opens the chat with
-  /// a message the member sends themself.
-  Future<void> _remind(
-      WaitingAddition item, CanConfirm person, bool ask) async {
+  /// Sends a reminder to the relatives without opening a chat. Writing a chat
+  /// message is a separate optional button.
+  Future<void> _remind(WaitingAddition item, CanConfirm person) async {
+    if (!_current || _busy) return;
+    if (wasReminded(widget.api, item.id, person.personId)) return;
+    final copy = context.launchText;
+    final who = person.name(context.usesNepali) ??
+        copy(ne: 'नातेदार', en: 'your relative');
+    setState(() {
+      _busy = true;
+      _errorKey = null;
+      _told = null;
+      _toldId = null;
+    });
+    String? blocked;
+    var alreadySent = false;
+    var failed = false;
+    try {
+      await widget.api.askRelatives(item.id);
+      markReminded(widget.api, item.id, person.personId);
+    } catch (error) {
+      if (!mounted) return;
+      blocked = reminderBlockedMessage(context, error);
+      alreadySent = isReminderAlreadySent(error);
+      if (alreadySent) markReminded(widget.api, item.id, person.personId);
+      failed = true;
+    }
+    if (!_current) return;
+    setState(() => _busy = false);
+    if (!failed) {
+      _told = copy(ne: '$whoलाई सम्झना पठाइयो।', en: 'Reminder sent to $who.');
+      _toldId = item.id;
+    } else if (blocked != null) {
+      _told = blocked;
+      _toldId = item.id;
+    } else {
+      _errorKey = 'remindFailed';
+    }
+    if (!failed || alreadySent) {
+      await _load();
+      if (!_current) return;
+    }
+    setState(() {});
+  }
+
+  Future<void> _message(WaitingAddition item, CanConfirm person) async {
     if (!_current || _busy) return;
     final draft = reminderDraft(context, item.name(context));
     final session = _session;
-    if (ask) {
-      setState(() => _busy = true);
-      var failed = false;
-      try {
-        await widget.api.askRelatives(item.id);
-      } catch (_) {
-        failed = true;
-      }
-      if (!_current) return;
-      setState(() => _busy = false);
-      await _load();
-      if (!_current) return;
-      if (failed) {
-        setState(() => _errorKey = 'remindFailed');
-        return;
-      }
-    }
     if (!mounted) return;
     await openDirectChatWithPerson(
       context: context,
@@ -543,21 +570,58 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   }
 
   List<Widget> _chase(BuildContext context, Map row) {
+    final copy = context.launchText;
     final item = _waiting.byId(row['id'] as String?);
     if (item == null || row['status'] != 'PENDING') return const [];
+    final told = _toldId == item.id ? _told : null;
     return [
-      for (final (person, ask) in remindable(item))
-        if (person.name(context.usesNepali) case final who?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: OutlinedButton.icon(
-              key: ValueKey('request-remind-${person.personId}'),
-              icon: const Icon(Icons.chat_bubble_outline),
-              onPressed: _busy ? null : () => _remind(item, person, ask),
-              label: Text(context.launchText(
-                  ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+      if (told != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              told,
+              key: const ValueKey('request-reminded-note'),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: context.colors.accent),
             ),
           ),
+        ),
+      for (final (person, _) in remindable(item))
+        if (person.name(context.usesNepali) case final who?) ...[
+          Builder(builder: (context) {
+            final reminded =
+                wasReminded(widget.api, item.id, person.personId);
+            return Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton.icon(
+                key: ValueKey('request-remind-${person.personId}'),
+                icon: Icon(reminded
+                    ? Icons.check_circle_outline
+                    : Icons.notifications_none_outlined),
+                onPressed: _busy || reminded
+                    ? null
+                    : () => _remind(item, person),
+                label: Text(reminded
+                    ? copy(ne: 'सम्झाइयो', en: 'Reminded')
+                    : copy(ne: '$whoलाई सम्झाउनुहोस्', en: 'Remind $who')),
+              ),
+            );
+          }),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton.icon(
+              key: ValueKey('request-message-${person.personId}'),
+              icon: const Icon(Icons.chat_bubble_outline),
+              onPressed: _busy ? null : () => _message(item, person),
+              label: Text(copy(
+                  ne: '$whoलाई सन्देश लेख्नुहोस्', en: 'Message $who')),
+            ),
+          ),
+        ],
     ];
   }
 

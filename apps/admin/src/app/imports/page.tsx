@@ -140,6 +140,7 @@ export default function ImportsPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [catalog, setCatalog] = useState<Page>({ items: [], nextAfter: null });
   const [detail, setDetail] = useState<GenealogyImportDetail | null>(null);
+  const [erasedBatchId, setErasedBatchId] = useState<string | null>(null);
   const [runs, setRuns] = useState<Runs>({ items: [], nextBefore: null });
   const [duplicates, setDuplicates] = useState<GenealogyImportDuplicateMatch[]>([]);
   const [draftDecisions, setDraftDecisions] = useState<Record<string, DraftDecision>>({});
@@ -261,6 +262,7 @@ export default function ImportsPage() {
       const token = accessToken;
       const e = ++epoch.current;
       setDetail(null);
+      setErasedBatchId(null);
       setRuns({ items: [], nextBefore: null });
       setDuplicates([]);
       setDraftDecisions({});
@@ -273,13 +275,31 @@ export default function ImportsPage() {
       requestKey.current = null;
       setBusy(true);
       try {
+        let erased = false;
         const [d, r] = await Promise.all([
-          ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(id)}`, token),
+          ApiClient.genealogyImports<GenealogyImportDetail>(`/${encodeURIComponent(id)}`, token).catch(
+            (x: unknown) => {
+              if (
+                x instanceof ApiError &&
+                x.status === 409 &&
+                x.message.toLowerCase().includes('erased')
+              ) {
+                erased = true;
+                return null;
+              }
+              throw x;
+            },
+          ),
           ApiClient.genealogyImports<Runs>(`/${encodeURIComponent(id)}/runs`, token),
         ]);
         if (!valid(token, e)) return;
-        setDetail(d);
         setRuns(r);
+        if (erased || !d) {
+          setDetail(null);
+          setErasedBatchId(id);
+          return;
+        }
+        setDetail(d);
         await Promise.all([
           loadPromotionStatus(id, token, e),
           loadDuplicates(id, token, e),
@@ -308,6 +328,7 @@ export default function ImportsPage() {
   useEffect(() => {
     setCatalog({ items: [], nextAfter: null });
     setDetail(null);
+    setErasedBatchId(null);
     setRuns({ items: [], nextBefore: null });
     setDuplicates([]);
     setDraftDecisions({});
@@ -500,6 +521,7 @@ export default function ImportsPage() {
       ]);
       if (!valid(token, e)) return;
       setCatalog(c);
+      setErasedBatchId(null);
       setDetail(d);
       setRuns({ items: d.runs, nextBefore: d.runs.length === 50 ? d.runs[49].sequence : null });
       setUploadOpen(false);
@@ -764,7 +786,9 @@ export default function ImportsPage() {
         reason: eraseReason,
       });
       if (valid(token, e)) {
+        const erasedId = detail.id;
         setDetail(null);
+        setErasedBatchId(erasedId);
         setDuplicates([]);
         setDraftDecisions({});
         setPromotion(null);
@@ -1047,6 +1071,52 @@ export default function ImportsPage() {
       )}
 
       {/* Selected batch details */}
+      {!detail && erasedBatchId && (
+        <div className="space-y-4">
+          <Alert variant="warning" role="alert">
+            Source payload erased. Retained check reports remain available below.
+          </Alert>
+          {runs.items.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  {formatImportTitle(catalog.items.find((b) => b.id === erasedBatchId)?.datasetKey)}
+                </CardTitle>
+                <CardDescription>Retained check history</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <section aria-label="Import reports" className="space-y-2">
+                  <ul className="space-y-2 text-xs text-slate-700">
+                    {runs.items.map((run) => (
+                      <li key={run.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-slate-900">
+                            Run #{run.sequence} · {formatDateTimeNepal(run.createdAt)}
+                          </span>
+                          <Badge variant={run.report.validationPassed ? 'success' : 'warning'}>
+                            {run.report.validationPassed ? 'Passed' : 'Problems found'}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-slate-600">{run.reason}</p>
+                        {run.report.issues.length > 0 && (
+                          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-slate-600">
+                            {run.report.issues.map((issue, idx) => (
+                              <li key={`${issue.sourceId}-${issue.code}-${idx}`}>
+                                {describeIssue(issue)}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
       {detail && stagedPreview && (
         <div className="space-y-5">
           <Card>
@@ -1476,6 +1546,27 @@ export default function ImportsPage() {
                     ))}
                   </ul>
                 </Alert>
+              )}
+
+              {runs.items.length > 0 && (
+                <section aria-label="Import reports" className="space-y-2 border-t border-slate-200 pt-4">
+                  <h3 className="text-sm font-semibold text-slate-900">Check history</h3>
+                  <ul className="space-y-2 text-xs text-slate-700">
+                    {runs.items.map((run) => (
+                      <li key={run.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-slate-900">
+                            Run #{run.sequence} · {formatDateTimeNepal(run.createdAt)}
+                          </span>
+                          <Badge variant={run.report.validationPassed ? 'success' : 'warning'}>
+                            {run.report.validationPassed ? 'Passed' : 'Problems found'}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-slate-600">{run.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
 
               {/* Family-by-family preview */}

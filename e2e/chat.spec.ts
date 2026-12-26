@@ -7,6 +7,8 @@ test('Branch messaging authenticates both browsers and persists messages, separa
  const otherContext=await browser.newContext({ extraHTTPHeaders: { Origin: `http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}` } });
  try{
   await login(page,'9800000002');await page.goto('/chat');
+  // Wait for session restoration before using the current access token.
+  await expect(page.getByRole('heading',{name:'Messages',exact:true})).toBeVisible();
   const branches=await page.request.get(`${API}/genealogy/branches`,{headers:await headers(page)});expect(branches.ok()).toBeTruthy();
   const branch=(await branches.json()).find((b:any)=>b.code==='KASKI');
   const title=`Fictional branch conversation ${randomUUID()}`;

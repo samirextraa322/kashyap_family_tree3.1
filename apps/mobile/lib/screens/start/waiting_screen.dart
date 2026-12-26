@@ -139,25 +139,18 @@ class _WaitingScreenState extends State<WaitingScreen> {
     'ESCALATED',
   };
 
-  bool _hasWaitingName(BuildContext context, WaitingAddition item) {
-    final nepali = context.usesNepali;
-    return switch (item.waitingFor) {
-      'FIRST' => _waiting.byId(item.waitsForId)?.maybeName(nepali) != null,
-      'RELATIVE' =>
-        item.canConfirm.any((person) => person.name(nepali) != null),
-      _ => item.canAsk.any((person) => person.name(nepali) != null),
-    };
-  }
-
   String _changeSubtitle(BuildContext context, Map row) {
     final id = row['id'];
     final asked = id is String ? _waiting.byId(id) : null;
     if (asked != null &&
-        const {'PENDING', 'ON_HOLD'}.contains(row['status']) &&
-        _hasWaitingName(context, asked)) {
+        const {'PENDING', 'ON_HOLD'}.contains(row['status'])) {
       return waitingLine(context, asked, _waiting, everyone: true);
     }
-    return changeStatusLabel(context, row['status']);
+    return row['status'] == 'PENDING' && row['confirmation'] == 'RELATIVE'
+        ? context.launchText(
+            ne: 'नातेदार वा व्यवस्थापकको पुष्टि बाँकी',
+            en: 'Waiting for a relative or an admin')
+        : changeStatusLabel(context, row['status']);
   }
 
   List<Widget> _otherRows(BuildContext context, List<_Other> others) {

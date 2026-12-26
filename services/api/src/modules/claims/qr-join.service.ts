@@ -14,7 +14,7 @@ import { UserAccountRecord, UserRepository } from '../../database/repositories/u
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { AnalyticsService } from '../analytics';
 import { AuthenticatedUser, member, SessionIssuer } from '../auth';
-import { minorFromBirthFacts, nptDayWindow, tellCloseFamily } from '../genealogy';
+import { nptDayWindow, tellCloseFamily } from '../genealogy';
 import { MinorPolicyService, minorNotAllowed } from '../profile';
 import { ClaimsService } from './claims.service';
 import {
@@ -303,11 +303,36 @@ export class QrJoinService {
       assertAccountCanJoin(user);
       await this.neutral(() => assertNoOpenClaim(tx, person.id, user.id));
       await this.join(tx, row, user.id, person, false);
+      if (row.of_age) {
+        await tx.query('UPDATE user_accounts SET min_age_attested_at = COALESCE(min_age_attested_at, CURRENT_TIMESTAMP) WHERE id = $1', [user.id]);
+      }
       return null;
     });
     if (left !== null) return { status: 'WAITING', secondsLeft: left };
     this.analytics?.record(AnalyticsEventName.LINK_COMPLETED, actor.id, { path: 'invitation', days_since_profile: 0 });
     return { status: 'JOINED' };
+  }
+
+  /** The phone that asked stopped waiting. Only a waiting request is cancelled; a yes or join stays as it is. */
+  async stop(body: unknown): Promise<{ stopped: boolean }> {
+    return this.stopRequest(this.token(body, ['requestToken'], 'requestToken'), null);
+  }
+
+  async stopAsMember(actor: AuthenticatedUser, body: unknown): Promise<{ stopped: boolean }> {
+    return this.stopRequest(this.token(body, ['requestToken'], 'requestToken'), actor.id);
+  }
+
+  private async stopRequest(requestToken: string, accountId: string | null): Promise<{ stopped: boolean }> {
+    return identityTransaction(this.db, async (tx) => {
+      const row = (await tx.query<CodeRow>(`${CODE} WHERE request_hash = $1 FOR UPDATE`, [hash(requestToken)])).rows[0];
+      if (!row || row.requested_by !== accountId) throw unavailable();
+      if (row.status === 'MATCHED' || row.status === 'USED') return { stopped: false };
+      if (row.status === 'WAITING') {
+        await tx.query("UPDATE qr_join_codes SET status = 'CANCELLED', match_number = NULL WHERE id = $1", [row.id]);
+        await this.audit.recordAuditIntent({ action: 'QR_JOIN_STOPPED', entityType: 'QR_JOIN_CODE', entityId: row.id, actorId: accountId }, tx);
+      }
+      return { stopped: true };
+    });
   }
 
   /** The request only this phone knows the secret of. Refused, over, or replaced: all answered alike. */
@@ -404,10 +429,9 @@ export class QrJoinService {
     return this.invitations.mayBeInvited(person) && !isProtectedOrUnder({ ...person, birth_date_ad: person.birth_date_ad_text }, QR_MINIMUM_AGE);
   }
 
-  /** Asked unless the record shows an adult; and always while the app asks everybody for their age. */
-  private minimumAge(person: JoiningPerson): number | null {
-    const adult = minorFromBirthFacts({}, person.birth_date_ad_text, person.birth_year_bs, person.birth_date_bs) === false;
-    return adult && !this.config.minAge.enforcementEnabled ? null : QR_MINIMUM_AGE;
+  /** Always asked, whatever birth date is recorded on the place. */
+  private minimumAge(_person: JoiningPerson): number {
+    return QR_MINIMUM_AGE;
   }
 
   /** The record may have lost its birth date since the scan: then the question was never answered. */

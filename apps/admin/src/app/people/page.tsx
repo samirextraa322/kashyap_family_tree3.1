@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Download, Plus, Search, Users, X } from 'lucide-react';
 import { useAuth } from '../../context/auth-context';
@@ -84,19 +84,42 @@ export default function PeoplePage() {
 
   const [exporting, setExporting] = useState(false);
 
+  // Guards against late search or duplicate-check responses overwriting newer results.
+  const mountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const evalSeqRef = useRef(0);
+
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      evalSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     ApiClient.listBranches()
       .then((b) => {
+        if (!active) return;
         setBranches(b);
         if (b.length > 0 && !addForm.branchId) {
           setAddForm((prev) => ({ ...prev, branchId: b[0].id }));
         }
       })
-      .catch((err) => console.error('Failed to load branches', err));
+      .catch((err) => {
+        if (active) console.error('Failed to load branches', err);
+      });
+    return () => {
+      active = false;
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchPersons = useCallback(async () => {
     if (sessionLoading) return;
+    const seq = ++listSeqRef.current;
+    const isCurrent = () => mountedRef.current && listSeqRef.current === seq;
     setLoading(true);
     setError(null);
     try {
@@ -112,6 +135,7 @@ export default function PeoplePage() {
         },
         token || undefined,
       );
+      if (!isCurrent()) return;
       if (!res || !Array.isArray(res.items)) {
         setItems([]);
         setTotal(0);
@@ -121,24 +145,32 @@ export default function PeoplePage() {
       setItems(res.items);
       setTotal(typeof res.total === 'number' ? res.total : res.items.length);
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : 'Unable to load people directory');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [query, branchId, generation, livingStatus, gender, page, limit, token, sessionLoading]);
 
   useEffect(() => {
     void fetchPersons();
+    return () => {
+      listSeqRef.current += 1;
+    };
   }, [fetchPersons]);
 
   useEffect(() => {
+    evalSeqRef.current += 1;
     if (!showAddModal || (!addForm.firstNameNepali && !addForm.firstNameEnglish)) {
       setDuplicateWarnings([]);
+      setEvaluatingDuplicates(false);
       return;
     }
 
+    let active = true;
+    const seq = evalSeqRef.current;
     const timer = setTimeout(async () => {
-      if (!token) return;
+      if (!token || !active) return;
       setEvaluatingDuplicates(true);
       try {
         const matches = await ApiClient.evaluateDuplicates(
@@ -169,15 +201,22 @@ export default function PeoplePage() {
           },
           token,
         );
+        if (!active || !mountedRef.current || evalSeqRef.current !== seq) return;
         setDuplicateWarnings(matches);
       } catch {
         // Silently ignore evaluation errors
       } finally {
-        setEvaluatingDuplicates(false);
+        if (active && mountedRef.current && evalSeqRef.current === seq) {
+          setEvaluatingDuplicates(false);
+        }
       }
     }, 400);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      evalSeqRef.current += 1;
+      clearTimeout(timer);
+    };
   }, [
     showAddModal,
     addForm.firstNameNepali,

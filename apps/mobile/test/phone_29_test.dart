@@ -292,7 +292,7 @@ void main() {
         find.text(
             'Waiting for a family admin · Pemba Sherpa can also say yes'),
         findsOneWidget);
-    expect(find.text('Waiting for review'), findsOneWidget);
+    expect(find.text('Waiting for a family admin'), findsOneWidget);
   });
 
   testWidgets('3. an addition waiting for my yes is on Home with both names',

@@ -17,6 +17,7 @@ async function inspect(page: import('@playwright/test').Page) {
 }
 
 test('authenticated proposer records a bounded private proposal and reloads its persisted history without activation', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await login(page);
   const user = await page.evaluate(() => JSON.parse(localStorage.getItem('kashyap_admin_user')!));
   await page.goto('/cultural');
@@ -44,8 +45,10 @@ test('authenticated proposer records a bounded private proposal and reloads its 
   await page.reload();
   const card = page.getByRole('article').filter({ hasText: term });
   await card.getByRole('button', { name: /Details and history/ }).click();
-  await expect(detail).toContainText(result.id);
-  await expect(detail).toContainText(user.id);
+  await detail.getByRole('button', { name: 'Copy Proposal ID', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(result.id);
+  await detail.getByRole('button', { name: 'Copy Proposer', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(user.id);
   const persisted = await page.request.get(`${API}${routePath}/${result.id}`, { headers: await headers(page) });
   expect(persisted.ok()).toBeTruthy();
   expect(persisted.headers()['cache-control']).toContain('no-store');

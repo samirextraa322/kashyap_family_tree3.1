@@ -805,7 +805,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
                 // The person shown; "Back to me" above leads home.
                 onPressed: () {
                   _moved = false;
-                  _fit();
+                  _fit(showClose: true);
                 },
                 child: const AppIcon(AppGlyph.target),
               ),
@@ -1069,7 +1069,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   }
 
   /// Opens with every name readable, around the person in focus.
-  void _fit() {
+  /// When [showClose] is true (the find-me button), the whole close family
+  /// (parents, spouses, children and any attached chips) is fitted between the
+  /// header and the bottom button bar using the real measured card heights.
+  void _fit({bool showClose = false}) {
     if (!mounted) return;
     final open = _openPending;
     _motion.stop();
@@ -1103,30 +1106,46 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     }
     final plan = _plan!;
     final me = plan.cards[_me]!;
+    final bounds = Offset.zero & graph.size;
     // As much as can be read at once: everybody, or the person in focus with
-    // parents and spouses, or fewer of them.
-    var shown = Offset.zero & graph.size;
+    // parents, spouses and children, or fewer of them.
+    var shown = bounds;
+    final fitClose = showClose && fit(shown.size) < _readableScale;
     if (fit(shown.size) < _readableScale) {
       final beside = plan.cards.keys.where((id) => _besides.hasMatch(id));
       final parents = plan.cards.keys.where((id) => _parents.hasMatch(id));
-      final close = plan.around([_me, ...beside, ...parents])!;
-      shown = [
-        // With what stands folded above the parents.
-        Rect.fromLTRB(close.left, math.max(0, close.top - 64), close.right,
-            close.bottom),
-        close,
-        plan.around([_me, ...parents])!,
-        plan.around([_me, ...beside])!,
-        me,
-      ].map((rect) => rect.inflate(6)).firstWhere(
-          (rect) => fit(rect.size) >= _readableScale,
-          orElse: () => me.inflate(6));
+      final kids = plan.cards.keys.where((id) => _children.hasMatch(id));
+      final closeWithKidsIds = [_me, ...beside, ...parents, ...kids];
+      final closeIds = [_me, ...beside, ...parents];
+      final closeWithKidsParts = plan.aroundWithParts(closeWithKidsIds)!;
+      final closeWithKids = plan.around(closeWithKidsIds)!;
+      final closeParts = plan.aroundWithParts(closeIds)!;
+      final close = plan.around(closeIds)!;
+      if (showClose) {
+        // Bring the whole close family into view, measured from real cards.
+        shown = closeWithKidsParts.inflate(6).intersect(bounds);
+      } else {
+        shown = [
+          closeWithKidsParts,
+          closeWithKids,
+          closeParts,
+          close,
+          plan.around([_me, ...parents])!,
+          plan.around([_me, ...beside])!,
+          me,
+        ]
+            .map((rect) => rect.inflate(6).intersect(bounds))
+            .firstWhere((rect) => fit(rect.size) >= _readableScale,
+                orElse: () => me.inflate(6).intersect(bounds));
+      }
     }
     // Rather a little smaller than cards cut off at the side.
     final wide = viewport.size.width / graph.size.width;
-    final scale = _fittedScale = math
-        .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
-        .clamp(_readableScale, 1.0)
+    final scale = _fittedScale = (fitClose
+            ? fit(shown.size).clamp(_lowestScale, 1.0)
+            : math
+                .min(fit(shown.size), wide < _readableScale ? 1.0 : wide)
+                .clamp(_readableScale, 1.0))
         .toDouble();
     // The person in focus as near the middle as can be while [shown] stays on
     // the screen, and everybody does when all of them fit.
@@ -1170,9 +1189,10 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _motion.forward(from: 0);
   }
 
-  /// Places right beside, and one step above, the person in focus.
+  /// Places right beside, one step above, and one step below the person in focus.
   static final _besides = RegExp(r'^0\.[sw]\d+$'),
-      _parents = RegExp(r'^0\.a(\d+|\.w\d+)$');
+      _parents = RegExp(r'^0\.a(\d+|\.w\d+)$'),
+      _children = RegExp(r'^0\.c(\d+|\.w\d+)$');
 
   void _step() {
     final opening = _opening;

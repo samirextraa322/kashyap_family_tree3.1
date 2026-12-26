@@ -118,6 +118,258 @@ const STRENGTH_LABEL: Record<MatchStrength, { label: string; variant: 'danger' |
   weak: { label: 'Weak match', variant: 'neutral' },
 };
 
+type ConflictFieldKey =
+  | 'generation'
+  | 'gender'
+  | 'living_status'
+  | 'birth_year_bs'
+  | 'birth_place'
+  | 'death_year_bs'
+  | 'death_place'
+  | 'gotra'
+  | 'mool_ghar';
+
+type PersonPropKey =
+  | 'generation'
+  | 'gender'
+  | 'livingStatus'
+  | 'birthYearBs'
+  | 'birthPlace'
+  | 'deathYearBs'
+  | 'deathPlace'
+  | 'gotra'
+  | 'moolGhar';
+
+type ChoiceSide = 'a' | 'b';
+
+interface ConflictFieldDef {
+  key: ConflictFieldKey;
+  prop: PersonPropKey;
+  label: string;
+  format: (value: unknown) => string;
+}
+
+/** Exact material conflict keys enforced by DuplicateService.mergePersons. */
+const CONFLICT_FIELDS: ConflictFieldDef[] = [
+  { key: 'generation', prop: 'generation', label: 'Generation', format: (v) => formatGeneration(Number(v)) },
+  { key: 'gender', prop: 'gender', label: 'Gender', format: (v) => formatEnumLabel(String(v)) },
+  { key: 'living_status', prop: 'livingStatus', label: 'Living status', format: (v) => formatEnumLabel(String(v)) },
+  { key: 'birth_year_bs', prop: 'birthYearBs', label: 'Birth year (BS)', format: (v) => String(v) },
+  { key: 'birth_place', prop: 'birthPlace', label: 'Birth place', format: (v) => String(v) },
+  { key: 'death_year_bs', prop: 'deathYearBs', label: 'Death year (BS)', format: (v) => String(v) },
+  { key: 'death_place', prop: 'deathPlace', label: 'Death place', format: (v) => String(v) },
+  { key: 'gotra', prop: 'gotra', label: 'Gotra', format: (v) => String(v) },
+  { key: 'mool_ghar', prop: 'moolGhar', label: 'Mool ghar', format: (v) => String(v) },
+];
+
+type PersonDates = {
+  birth_year_bs: number | null;
+  birth_date_bs: string | null;
+  birth_date_ad: string | null;
+  death_year_bs: number | null;
+  death_date_bs: string | null;
+  death_date_ad: string | null;
+};
+
+function isPresent(value: unknown): boolean {
+  return value !== null && value !== undefined;
+}
+
+function isNonEmpty(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== '';
+}
+
+function isMaterialConflict(valA: unknown, valB: unknown): boolean {
+  return isPresent(valA) && isPresent(valB) && String(valA) !== String(valB);
+}
+
+function isSingleSided(valA: unknown, valB: unknown): boolean {
+  return isNonEmpty(valA) !== isNonEmpty(valB);
+}
+
+function formatConflictValue(def: ConflictFieldDef, value: unknown): string {
+  if (!isNonEmpty(value)) return 'Not recorded';
+  return def.format(value);
+}
+
+function datesOf(person: DuplicateCompareDto['personA']): PersonDates {
+  return {
+    birth_year_bs: isPresent(person.birthYearBs) ? Number(person.birthYearBs) : null,
+    birth_date_bs: isNonEmpty(person.birthDateBs) ? String(person.birthDateBs) : null,
+    birth_date_ad: isNonEmpty(person.birthDateAd) ? String(person.birthDateAd) : null,
+    death_year_bs: isPresent(person.deathYearBs) ? Number(person.deathYearBs) : null,
+    death_date_bs: isNonEmpty(person.deathDateBs) ? String(person.deathDateBs) : null,
+    death_date_ad: isNonEmpty(person.deathDateAd) ? String(person.deathDateAd) : null,
+  };
+}
+
+/** Matches mergedPersonColumns in services/api/src/database/repositories/person-merge.ts. */
+function datesContradict(d: PersonDates): boolean {
+  if (
+    d.birth_date_ad &&
+    d.death_date_ad &&
+    new Date(d.death_date_ad).getTime() < new Date(d.birth_date_ad).getTime()
+  ) {
+    return true;
+  }
+  if (d.birth_year_bs !== null && d.death_year_bs !== null && d.death_year_bs < d.birth_year_bs) {
+    return true;
+  }
+  return false;
+}
+
+function formatDatesSummary(d: PersonDates): string {
+  const birth =
+    d.birth_date_bs ||
+    (d.birth_year_bs !== null
+      ? `${d.birth_year_bs} BS`
+      : d.birth_date_ad
+      ? `${d.birth_date_ad} AD`
+      : 'Not recorded');
+  const death =
+    d.death_date_bs ||
+    (d.death_year_bs !== null
+      ? `${d.death_year_bs} BS`
+      : d.death_date_ad
+      ? `${d.death_date_ad} AD`
+      : 'Not recorded');
+  return `Born: ${birth} · Died: ${death}`;
+}
+
+function computeEffectiveDates(
+  survivor: DuplicateCompareDto['personA'],
+  merged: DuplicateCompareDto['personA'],
+  resolved: Record<string, unknown>,
+): PersonDates {
+  const sDates = datesOf(survivor);
+  const mDates = datesOf(merged);
+  const afterLivingStatus = isPresent(resolved.living_status)
+    ? String(resolved.living_status)
+    : survivor.livingStatus;
+
+  const copyBirth =
+    !('birth_year_bs' in resolved) &&
+    !('birth_date_bs' in resolved) &&
+    !('birth_date_ad' in resolved) &&
+    sDates.birth_year_bs === null &&
+    sDates.birth_date_bs === null &&
+    sDates.birth_date_ad === null &&
+    (mDates.birth_year_bs !== null || mDates.birth_date_bs !== null || mDates.birth_date_ad !== null);
+
+  const copyDeath =
+    afterLivingStatus === 'DECEASED' &&
+    !('death_year_bs' in resolved) &&
+    !('death_date_bs' in resolved) &&
+    !('death_date_ad' in resolved) &&
+    sDates.death_year_bs === null &&
+    sDates.death_date_bs === null &&
+    sDates.death_date_ad === null &&
+    (mDates.death_year_bs !== null || mDates.death_date_bs !== null || mDates.death_date_ad !== null);
+
+  const pick = <K extends keyof PersonDates>(key: K, copy: boolean): PersonDates[K] => {
+    if (key in resolved) return (resolved[key] ?? null) as PersonDates[K];
+    return copy ? mDates[key] : sDates[key];
+  };
+
+  return {
+    birth_year_bs: pick('birth_year_bs', copyBirth),
+    birth_date_bs: pick('birth_date_bs', copyBirth),
+    birth_date_ad: pick('birth_date_ad', copyBirth),
+    death_year_bs: pick('death_year_bs', copyDeath),
+    death_date_bs: pick('death_date_bs', copyDeath),
+    death_date_ad: pick('death_date_ad', copyDeath),
+  };
+}
+
+function pairIdsMatch(
+  candidate: DuplicateCandidateDto | null,
+  comp: DuplicateCompareDto | null,
+): boolean {
+  if (!candidate || !comp || !comp.personA || !comp.personB) return false;
+  if (comp.candidateId && comp.candidateId !== candidate.id) return false;
+  if (!candidate.personAId || !candidate.personBId) return false;
+  if (comp.personA.id === comp.personB.id) return false;
+  const candKey = [candidate.personAId, candidate.personBId].sort().join('\0');
+  const compKey = [comp.personA.id, comp.personB.id].sort().join('\0');
+  return candKey === compKey;
+}
+
+function selectionIdsMatch(
+  candidate: DuplicateCandidateDto | null,
+  comp: DuplicateCompareDto | null,
+  keptId: string,
+): boolean {
+  if (!pairIdsMatch(candidate, comp)) return false;
+  return keptId === comp!.personA.id || keptId === comp!.personB.id;
+}
+
+function buildFieldResolutions(
+  comp: DuplicateCompareDto,
+  survivingPersonId: string,
+  fieldChoices: Partial<Record<ConflictFieldKey, ChoiceSide>>,
+  dateChoice: ChoiceSide | null,
+): {
+  resolutions: Record<string, unknown>;
+  materialConflicts: ConflictFieldDef[];
+  missingConflicts: ConflictFieldDef[];
+  singleSidedFields: Array<{ def: ConflictFieldDef; side: ChoiceSide }>;
+  effectiveDates: PersonDates;
+  dateContradicts: boolean;
+} {
+  const materialConflicts: ConflictFieldDef[] = [];
+  const missingConflicts: ConflictFieldDef[] = [];
+  const singleSidedFields: Array<{ def: ConflictFieldDef; side: ChoiceSide }> = [];
+  const resolutions: Record<string, unknown> = {};
+
+  for (const def of CONFLICT_FIELDS) {
+    const valA = comp.personA[def.prop];
+    const valB = comp.personB[def.prop];
+    if (isMaterialConflict(valA, valB)) {
+      materialConflicts.push(def);
+      const choice = fieldChoices[def.key];
+      if (!choice) {
+        missingConflicts.push(def);
+      } else {
+        const chosenPerson = choice === 'a' ? comp.personA : comp.personB;
+        resolutions[def.key] = chosenPerson[def.prop];
+        // The exact dates go with the year. Without one, the other record's date must not stay beside this year.
+        if (def.key === 'birth_year_bs') {
+          resolutions.birth_date_bs = chosenPerson.birthDateBs || null;
+          resolutions.birth_date_ad = chosenPerson.birthDateAd || null;
+        }
+        if (def.key === 'death_year_bs') {
+          resolutions.death_date_bs = chosenPerson.deathDateBs || null;
+          resolutions.death_date_ad = chosenPerson.deathDateAd || null;
+        }
+      }
+    } else if (isSingleSided(valA, valB)) {
+      singleSidedFields.push({ def, side: isNonEmpty(valA) ? 'a' : 'b' });
+    }
+  }
+
+  if (dateChoice) {
+    const chosenDates = datesOf(dateChoice === 'a' ? comp.personA : comp.personB);
+    resolutions.birth_year_bs = chosenDates.birth_year_bs;
+    resolutions.birth_date_bs = chosenDates.birth_date_bs;
+    resolutions.birth_date_ad = chosenDates.birth_date_ad;
+    resolutions.death_year_bs = chosenDates.death_year_bs;
+    resolutions.death_date_bs = chosenDates.death_date_bs;
+    resolutions.death_date_ad = chosenDates.death_date_ad;
+  }
+
+  const survivor = survivingPersonId === comp.personB.id ? comp.personB : comp.personA;
+  const merged = survivingPersonId === comp.personB.id ? comp.personA : comp.personB;
+  const effectiveDates = computeEffectiveDates(survivor, merged, resolutions);
+  return {
+    resolutions,
+    materialConflicts,
+    missingConflicts,
+    singleSidedFields,
+    effectiveDates,
+    dateContradicts: datesContradict(effectiveDates),
+  };
+}
+
 export default function DuplicatesPage() {
   const { accessToken, user } = useAuth();
   const token = accessToken;
@@ -139,7 +391,8 @@ export default function DuplicatesPage() {
   const [loadingCompare, setLoadingCompare] = useState(false);
 
   const [survivingPersonId, setSurvivingPersonId] = useState<string>('');
-  const [fieldOverrides, setFieldOverrides] = useState<Record<string, unknown>>({});
+  const [fieldChoices, setFieldChoices] = useState<Partial<Record<ConflictFieldKey, ChoiceSide>>>({});
+  const [dateChoice, setDateChoice] = useState<ChoiceSide | null>(null);
   const [justificationReason, setJustificationReason] = useState<string>('');
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
@@ -151,13 +404,53 @@ export default function DuplicatesPage() {
   const detailsRef = useReveal(tapped);
   const ask = useAsk();
 
+  // Guards against late responses from older requests, filter/page changes, and unmounted updates.
+  const mountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const compareSeqRef = useRef(0);
+  const mergingRef = useRef(false);
+  const dismissingRef = useRef(false);
+  const activeCandidateRef = useRef<DuplicateCandidateDto | null>(null);
+  const comparisonRef = useRef<DuplicateCompareDto | null>(null);
+  const survivingPersonIdRef = useRef<string>('');
+
+  activeCandidateRef.current = activeCandidate;
+  comparisonRef.current = comparison;
+  survivingPersonIdRef.current = survivingPersonId;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      compareSeqRef.current += 1;
+    };
+  }, []);
+
+  const resetSelection = useCallback(() => {
+    compareSeqRef.current += 1;
+    setActiveCandidate(null);
+    setComparison(null);
+    setLoadingCompare(false);
+    setSurvivingPersonId('');
+    setFieldChoices({});
+    setDateChoice(null);
+    setJustificationReason('');
+    setMergeError(null);
+  }, []);
+
   const selectCandidate = useCallback(
-    async (c: DuplicateCandidateDto) => {
+    async (c: DuplicateCandidateDto, options?: { allowDuringMerge?: boolean }) => {
+      if (mergingRef.current && !options?.allowDuringMerge) return;
+      const seq = ++compareSeqRef.current;
+      const isCurrent = () => mountedRef.current && compareSeqRef.current === seq;
+
       setActiveCandidate(c);
       setLoadingCompare(true);
       setMergeError(null);
       setSurvivingPersonId(c.personAId);
-      setFieldOverrides({});
+      setFieldChoices({});
+      setDateChoice(null);
       setJustificationReason('');
       setComparison(null);
 
@@ -168,26 +461,49 @@ export default function DuplicatesPage() {
           c.id,
           tokenRef.current || undefined,
         );
+        if (!isCurrent()) return;
         if (!comp || !comp.personA || !comp.personB) {
           setMergeError('The server sent an incomplete comparison. Please try again.');
           return;
         }
+        if (!pairIdsMatch(c, comp)) {
+          setMergeError('The server returned details for a different pair. Please refresh and try again.');
+          return;
+        }
         setComparison(comp);
       } catch (err: unknown) {
+        if (!isCurrent()) return;
         setMergeError(err instanceof Error ? err.message : 'Unable to load comparison');
       } finally {
-        setLoadingCompare(false);
+        if (isCurrent()) {
+          setLoadingCompare(false);
+        }
       }
     },
     [],
   );
 
   const signedInAs = token ? user?.id : undefined;
-  const fetchCandidates = useCallback(async () => {
-    const token = tokenRef.current;
-    if (!signedInAs || !token) return;
+  const fetchCandidates = useCallback(async (options?: { allowDuringMerge?: boolean }) => {
+    const activeToken = tokenRef.current;
+    if (!signedInAs || !activeToken) return;
+    if (mergingRef.current && !options?.allowDuringMerge) return;
+
+    const seq = ++listSeqRef.current;
+    compareSeqRef.current += 1;
+    const isCurrent = () => mountedRef.current && listSeqRef.current === seq;
+
     setLoading(true);
     setError(null);
+    setActiveCandidate(null);
+    setComparison(null);
+    setLoadingCompare(false);
+    setSurvivingPersonId('');
+    setFieldChoices({});
+    setDateChoice(null);
+    setJustificationReason('');
+    setMergeError(null);
+
     try {
       const res = await ApiClient.listDuplicateCandidates(
         {
@@ -195,13 +511,13 @@ export default function DuplicatesPage() {
           page,
           limit: 15,
         },
-        token,
+        activeToken,
       );
+      if (!isCurrent()) return;
       if (!res || !Array.isArray(res.items)) {
         setCandidates([]);
         setTotal(0);
-        setActiveCandidate(null);
-        setComparison(null);
+        resetSelection();
         setError('The server sent an unexpected duplicate list. Please try again.');
         return;
       }
@@ -211,49 +527,77 @@ export default function DuplicatesPage() {
       setCandidates(sorted);
       setTotal(typeof res.total === 'number' ? res.total : sorted.length);
       if (sorted.length > 0) {
-        void selectCandidate(sorted[0]);
+        void selectCandidate(sorted[0], { allowDuringMerge: options?.allowDuringMerge });
       } else {
-        setActiveCandidate(null);
-        setComparison(null);
+        resetSelection();
       }
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : 'Unable to load duplicate candidates');
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        setLoading(false);
+      }
     }
-  }, [statusFilter, page, signedInAs, selectCandidate]);
+  }, [statusFilter, page, signedInAs, selectCandidate, resetSelection]);
 
   useEffect(() => {
     void fetchCandidates();
+    return () => {
+      listSeqRef.current += 1;
+      compareSeqRef.current += 1;
+    };
   }, [fetchCandidates]);
 
   const handleDismiss = async () => {
-    if (!token || !activeCandidate) return;
+    const activeToken = tokenRef.current;
+    if (!activeToken || loadingCompare || mergingRef.current || dismissingRef.current) return;
+    const candidate = activeCandidateRef.current;
+    const comp = comparisonRef.current;
+    const keptId = survivingPersonIdRef.current;
+    if (!candidate || !selectionIdsMatch(candidate, comp, keptId)) {
+      setMergeError('The selected pair and comparison do not match. Please select the pair again.');
+      return;
+    }
+    const seq = compareSeqRef.current;
+    dismissingRef.current = true;
     setDismissing(true);
     setMergeError(null);
     setNotice(null);
     try {
       await ApiClient.resolveCandidate(
-        activeCandidate.id,
+        candidate.id,
         {
           status: DuplicateCandidateStatus.NOT_A_DUPLICATE,
           notes: dismissReason.trim() || 'Confirmed as not a duplicate by administrator',
         },
-        token,
+        activeToken,
       );
+      if (!mountedRef.current || compareSeqRef.current !== seq) return;
       setNotice('Marked as different people. This pair has been removed from the waiting list.');
-      void fetchCandidates();
+      await fetchCandidates();
     } catch (err: unknown) {
+      if (!mountedRef.current || compareSeqRef.current !== seq) return;
       setMergeError(err instanceof Error ? err.message : 'Could not save your choice');
     } finally {
-      setDismissing(false);
+      dismissingRef.current = false;
+      if (mountedRef.current) {
+        setDismissing(false);
+      }
     }
   };
 
   const handleNotSure = () => {
-    if (!activeCandidate) return;
+    if (loadingCompare || mergingRef.current || dismissingRef.current) return;
+    const candidate = activeCandidateRef.current;
+    const comp = comparisonRef.current;
+    const keptId = survivingPersonIdRef.current;
+    if (!candidate || !selectionIdsMatch(candidate, comp, keptId)) {
+      setMergeError('The selected pair and comparison do not match. Please select the pair again.');
+      return;
+    }
     setMergeError(null);
-    const currentIndex = candidates.findIndex((c) => c.id === activeCandidate.id);
+    const currentIndex = candidates.findIndex((c) => c.id === candidate.id);
     if (candidates.length <= 1) {
       setNotice('Nothing was saved. This is the only pair in this list.');
       return;
@@ -274,18 +618,39 @@ export default function DuplicatesPage() {
 
   const handleExecuteMerge = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !activeCandidate || !comparison) return;
-    if (!justificationReason.trim()) {
+    const activeToken = tokenRef.current;
+    if (!activeToken || loadingCompare || mergingRef.current || dismissingRef.current) return;
+
+    const candidate = activeCandidateRef.current;
+    const comp = comparisonRef.current;
+    const keptId = survivingPersonIdRef.current;
+    if (!candidate || !comp || !selectionIdsMatch(candidate, comp, keptId)) {
+      setMergeError('The selected pair and comparison do not match. Please select the pair again.');
+      return;
+    }
+
+    const plan = buildFieldResolutions(comp, keptId, fieldChoices, dateChoice);
+    if (plan.missingConflicts.length > 0) {
+      setMergeError(
+        `Please choose which value is right for: ${plan.missingConflicts.map((f) => f.label).join(', ')}.`,
+      );
+      return;
+    }
+    if (plan.dateContradicts) {
+      setMergeError('Birth and death dates conflict. Please choose the right dates before merging.');
+      return;
+    }
+    const reason = justificationReason.trim();
+    if (!reason) {
       setMergeError('Please write why these two records are the same person.');
       return;
     }
 
-    const absorbedPersonId =
-      survivingPersonId === comparison.personA.id ? comparison.personB.id : comparison.personA.id;
-    const survivingPerson =
-      survivingPersonId === comparison.personA.id ? comparison.personA : comparison.personB;
-    const absorbedPerson =
-      survivingPersonId === comparison.personA.id ? comparison.personB : comparison.personA;
+    const seq = compareSeqRef.current;
+    const absorbedPersonId = keptId === comp.personA.id ? comp.personB.id : comp.personA.id;
+    const survivingPerson = keptId === comp.personA.id ? comp.personA : comp.personB;
+    const absorbedPerson = keptId === comp.personA.id ? comp.personB : comp.personA;
+    const fieldResolutionsPayload = plan.resolutions;
 
     const sure = await ask({
       title: 'Combine these two records?',
@@ -295,6 +660,28 @@ export default function DuplicatesPage() {
     });
     if (sure === null) return;
 
+    // Re-verify after the confirmation dialog that the active pair, comparison, and kept record have not changed.
+    if (
+      !mountedRef.current ||
+      compareSeqRef.current !== seq ||
+      mergingRef.current ||
+      dismissingRef.current ||
+      activeCandidateRef.current?.id !== candidate.id ||
+      comparisonRef.current?.personA.id !== comp.personA.id ||
+      comparisonRef.current?.personB.id !== comp.personB.id ||
+      survivingPersonIdRef.current !== keptId ||
+      !selectionIdsMatch(activeCandidateRef.current, comparisonRef.current, survivingPersonIdRef.current)
+    ) {
+      if (mountedRef.current) {
+        setMergeError('The selected pair changed while the confirmation dialog was open. Nothing was merged.');
+      }
+      return;
+    }
+
+    const latestToken = tokenRef.current;
+    if (!latestToken) return;
+
+    mergingRef.current = true;
     setMerging(true);
     setMergeError(null);
     setNotice(null);
@@ -302,24 +689,30 @@ export default function DuplicatesPage() {
     try {
       await ApiClient.mergePersons(
         {
-          survivingPersonId,
+          survivingPersonId: keptId,
           mergedPersonId: absorbedPersonId,
-          justificationReason: justificationReason.trim(),
+          justificationReason: reason,
           survivingPersonVersion: survivingPerson.version,
           mergedPersonVersion: absorbedPerson.version,
-          fieldResolutions: fieldOverrides,
+          fieldResolutions: fieldResolutionsPayload,
         },
-        token,
+        latestToken,
       );
+      if (!mountedRef.current) return;
       setNotice('Records merged successfully.');
-      void fetchCandidates();
+      await fetchCandidates({ allowDuringMerge: true });
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       setMergeError(err instanceof Error ? err.message : 'Failed to execute merge');
     } finally {
-      setMerging(false);
+      mergingRef.current = false;
+      if (mountedRef.current) {
+        setMerging(false);
+      }
     }
   };
 
+  const idsMatch = selectionIdsMatch(activeCandidate, comparison, survivingPersonId);
   const bothClaimed = Boolean(comparison?.personA?.isClaimed && comparison?.personB?.isClaimed);
   const activeIndex = activeCandidate
     ? candidates.findIndex((c) => c.id === activeCandidate.id)
@@ -331,6 +724,46 @@ export default function DuplicatesPage() {
   const activeReasons = matchReasons(activeSignals);
   const activeExtraNotes = extraSignalNotes(activeSignals);
   const isPendingPair = activeCandidate?.status === DuplicateCandidateStatus.DETECTED;
+
+  const resolutionPlan = comparison ? buildFieldResolutions(comparison, survivingPersonId, fieldChoices, dateChoice) : null;
+  const missingConflicts = resolutionPlan?.missingConflicts ?? [];
+  const materialConflicts = resolutionPlan?.materialConflicts ?? [];
+  const singleSidedFields = resolutionPlan?.singleSidedFields ?? [];
+  const dateContradicts = resolutionPlan?.dateContradicts ?? false;
+  const showDateChoice = Boolean(dateContradicts || dateChoice !== null);
+  const datesA = comparison ? datesOf(comparison.personA) : null;
+  const datesB = comparison ? datesOf(comparison.personB) : null;
+  const datesAValid = datesA ? !datesContradict(datesA) : false;
+  const datesBValid = datesB ? !datesContradict(datesB) : false;
+
+  const missingRequirements: string[] = [];
+  if (!idsMatch) {
+    missingRequirements.push('matching pair details');
+  } else {
+    for (const f of missingConflicts) missingRequirements.push(f.label);
+    if (dateContradicts) missingRequirements.push('non-conflicting birth and death dates');
+    if (!justificationReason.trim()) missingRequirements.push('a reason why they are the same person');
+  }
+
+  let mergeButtonLabel = 'Same person';
+  if (merging) {
+    mergeButtonLabel = 'Combining...';
+  } else if (loadingCompare) {
+    mergeButtonLabel = 'Loading comparison...';
+  } else if (!idsMatch && comparison) {
+    mergeButtonLabel = 'Same person — pair mismatch';
+  } else if (missingConflicts.length === 1) {
+    mergeButtonLabel = `Same person — choose ${missingConflicts[0].label}`;
+  } else if (missingConflicts.length > 1) {
+    mergeButtonLabel = `Same person — choose ${missingConflicts.length} details`;
+  } else if (dateContradicts) {
+    mergeButtonLabel = 'Same person — choose dates';
+  } else if (!justificationReason.trim()) {
+    mergeButtonLabel = 'Same person — add a reason';
+  }
+
+  const actionsDisabled = loadingCompare || merging || dismissing || !idsMatch;
+  const mergeDisabled = actionsDisabled || bothClaimed || missingConflicts.length > 0 || dateContradicts || !justificationReason.trim();
 
   const compareRows: Array<{ label: string; a: string; b: string; isNepali?: boolean }> =
     comparison
@@ -380,8 +813,8 @@ export default function DuplicatesPage() {
             : []),
           {
             label: 'Date of birth (BS)',
-            a: comparison.personA.birthDateBs || 'Unavailable',
-            b: comparison.personB.birthDateBs || 'Unavailable',
+            a: comparison.personA.birthDateBs || (isPresent(comparison.personA.birthYearBs) ? `${comparison.personA.birthYearBs} BS` : 'Unavailable'),
+            b: comparison.personB.birthDateBs || (isPresent(comparison.personB.birthYearBs) ? `${comparison.personB.birthYearBs} BS` : 'Unavailable'),
           },
           ...(comparison.personA.birthPlace || comparison.personB.birthPlace
             ? [
@@ -392,12 +825,39 @@ export default function DuplicatesPage() {
                 },
               ]
             : []),
-          ...(comparison.personA.deathDateBs || comparison.personB.deathDateBs
+          ...(comparison.personA.deathDateBs || comparison.personB.deathDateBs || isPresent(comparison.personA.deathYearBs) || isPresent(comparison.personB.deathYearBs)
             ? [
                 {
                   label: 'Date of death (BS)',
-                  a: comparison.personA.deathDateBs || 'Unavailable',
-                  b: comparison.personB.deathDateBs || 'Unavailable',
+                  a: comparison.personA.deathDateBs || (isPresent(comparison.personA.deathYearBs) ? `${comparison.personA.deathYearBs} BS` : 'Unavailable'),
+                  b: comparison.personB.deathDateBs || (isPresent(comparison.personB.deathYearBs) ? `${comparison.personB.deathYearBs} BS` : 'Unavailable'),
+                },
+              ]
+            : []),
+          ...(comparison.personA.deathPlace || comparison.personB.deathPlace
+            ? [
+                {
+                  label: 'Death place',
+                  a: comparison.personA.deathPlace || 'Unavailable',
+                  b: comparison.personB.deathPlace || 'Unavailable',
+                },
+              ]
+            : []),
+          ...(comparison.personA.gotra || comparison.personB.gotra
+            ? [
+                {
+                  label: 'Gotra',
+                  a: comparison.personA.gotra || 'Unavailable',
+                  b: comparison.personB.gotra || 'Unavailable',
+                },
+              ]
+            : []),
+          ...(comparison.personA.moolGhar || comparison.personB.moolGhar
+            ? [
+                {
+                  label: 'Mool ghar',
+                  a: comparison.personA.moolGhar || 'Unavailable',
+                  b: comparison.personB.moolGhar || 'Unavailable',
                 },
               ]
             : []),
@@ -431,13 +891,15 @@ export default function DuplicatesPage() {
       <button
         key={c.id}
         type="button"
+        disabled={merging}
         onClick={() => {
+          if (mergingRef.current) return;
           setTapped(c.id);
           setNotice(null);
           void selectCandidate(c);
         }}
         aria-current={selected ? 'true' : undefined}
-        className={`block w-full rounded-[16px] p-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] ${cardTone}`}
+        className={`block w-full rounded-[16px] p-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8182D] disabled:cursor-not-allowed disabled:opacity-60 ${cardTone}`}
       >
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <Badge variant={STRENGTH_LABEL[strength].variant}>
@@ -479,7 +941,11 @@ export default function DuplicatesPage() {
             <Select
               aria-label="Filter duplicate status"
               value={statusFilter}
+              disabled={merging}
               onChange={(e) => {
+                if (mergingRef.current) return;
+                listSeqRef.current += 1;
+                resetSelection();
                 setStatusFilter(e.target.value);
                 setPage(1);
                 setNotice(null);
@@ -490,7 +956,7 @@ export default function DuplicatesPage() {
               <option value={DuplicateCandidateStatus.MERGED}>Combined</option>
               <option value={DuplicateCandidateStatus.NOT_A_DUPLICATE}>Different people</option>
             </Select>
-            <Button variant="outline" size="sm" onClick={() => void fetchCandidates()}>
+            <Button variant="outline" size="sm" disabled={merging} onClick={() => void fetchCandidates()}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Refresh
             </Button>
@@ -587,6 +1053,7 @@ export default function DuplicatesPage() {
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={actionsDisabled}
                       onClick={handleNotSure}
                       className="shrink-0"
                     >
@@ -713,51 +1180,254 @@ export default function DuplicatesPage() {
 
                       {/* Open links & record selector for combining */}
                       {isPendingPair ? (
-                        <fieldset className="rounded-[20px] bg-[#F8F1E1] p-4 sm:p-5">
-                          <legend className="px-1 text-sm font-semibold text-[#543C12]">
-                            If they are the same person, which record should we keep?
-                          </legend>
-                          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {[
-                              { person: comparison.personA, label: 'Person A' },
-                              { person: comparison.personB, label: 'Person B' },
-                            ].map(({ person, label }) => (
-                              <label
-                                key={person.id}
-                                className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[16px] bg-white p-3.5 transition-colors ${
-                                  survivingPersonId === person.id
-                                    ? 'ring-2 ring-[#A8182D]'
-                                    : 'shadow-warm hover:bg-[#FAF8F5]'
-                                }`}
-                              >
-                                <input
-                                  type="radio"
-                                  name="surviving"
-                                  value={person.id}
-                                  checked={survivingPersonId === person.id}
-                                  onChange={() => setSurvivingPersonId(person.id)}
-                                  className="mt-1 h-4 w-4 shrink-0 accent-[#A8182D]"
-                                />
-                                <div className="min-w-0">
-                                  <p className="break-words text-sm font-semibold text-[#1F1A17]">
-                                    <span lang="ne">
-                                      {personDisplayName(person, label)}
-                                    </span>{' '}
-                                    <span className="text-xs font-normal text-[#6B5F54]">
-                                      ({label})
-                                    </span>
-                                  </p>
-                                  <Link
-                                    href={`/people/${person.id}`}
-                                    className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#A8182D] underline sm:min-h-0"
+                        <div className="space-y-4">
+                          <fieldset className="rounded-[20px] bg-[#F8F1E1] p-4 sm:p-5">
+                            <legend className="px-1 text-sm font-semibold text-[#543C12]">
+                              If they are the same person, which record should we keep?
+                            </legend>
+                            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              {[
+                                { person: comparison.personA, label: 'Person A' },
+                                { person: comparison.personB, label: 'Person B' },
+                              ].map(({ person, label }) => (
+                                <label
+                                  key={person.id}
+                                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[16px] bg-white p-3.5 transition-colors ${
+                                    survivingPersonId === person.id
+                                      ? 'ring-2 ring-[#A8182D]'
+                                      : 'shadow-warm hover:bg-[#FAF8F5]'
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name="surviving"
+                                    value={person.id}
+                                    disabled={merging || loadingCompare}
+                                    checked={survivingPersonId === person.id}
+                                    onChange={() => {
+                                      if (mergingRef.current) return;
+                                      setSurvivingPersonId(person.id);
+                                      setDateChoice(null);
+                                    }}
+                                    className="mt-1 h-4 w-4 shrink-0 accent-[#A8182D]"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="break-words text-sm font-semibold text-[#1F1A17]">
+                                      <span lang="ne">
+                                        {personDisplayName(person, label)}
+                                      </span>{' '}
+                                      <span className="text-xs font-normal text-[#6B5F54]">
+                                        ({label})
+                                      </span>
+                                    </p>
+                                    <Link
+                                      href={`/people/${person.id}`}
+                                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#A8182D] underline sm:min-h-0"
+                                    >
+                                      Open full record
+                                    </Link>
+                                  </div>
+                                </label>
+                              ))}
+                            </div>
+                          </fieldset>
+
+                          {(materialConflicts.length > 0 || showDateChoice || singleSidedFields.length > 0) && (
+                            <section
+                              aria-label="Resolve differing details"
+                              className="space-y-4 rounded-[20px] border border-[#EDE3CF] bg-[#FAF8F5] p-4 sm:p-5"
+                            >
+                              <div className="space-y-1">
+                                <h3 className="text-sm font-semibold text-[#1F1A17]">
+                                  Which is right?
+                                </h3>
+                                <p className="text-xs text-[#574D44]">
+                                  When both records have different details, pick the one to keep before combining them.
+                                </p>
+                              </div>
+
+                              {materialConflicts.map((def) => {
+                                const nameA = personDisplayName(comparison.personA, 'Person A');
+                                const nameB = personDisplayName(comparison.personB, 'Person B');
+                                const chosen = fieldChoices[def.key];
+                                const valA = formatConflictValue(def, comparison.personA[def.prop]);
+                                const valB = formatConflictValue(def, comparison.personB[def.prop]);
+                                return (
+                                  <fieldset
+                                    key={def.key}
+                                    className="space-y-2 rounded-[16px] bg-white p-3.5 shadow-warm"
                                   >
-                                    Open full record
-                                  </Link>
+                                    <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#1F1A17]">
+                                      <span>{def.label} — Which is right?</span>
+                                      {!chosen && <Badge variant="warning">Choose one</Badge>}
+                                    </legend>
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                      {(
+                                        [
+                                          { side: 'a' as const, value: valA, owner: nameA, slot: 'Person A' },
+                                          { side: 'b' as const, value: valB, owner: nameB, slot: 'Person B' },
+                                        ]
+                                      ).map((opt) => (
+                                        <label
+                                          key={opt.side}
+                                          className={`flex min-h-[44px] min-w-0 cursor-pointer items-start gap-2.5 rounded-[12px] border p-3 transition-colors ${
+                                            chosen === opt.side
+                                              ? 'border-[#A8182D] bg-[#F9ECED]/60'
+                                              : 'border-[#E2D5BC] bg-white hover:bg-[#FAF8F5]'
+                                          }`}
+                                        >
+                                          <input
+                                            type="radio"
+                                            name={`conflict-${def.key}`}
+                                            value={opt.side}
+                                            disabled={merging || loadingCompare}
+                                            checked={chosen === opt.side}
+                                            onChange={() => {
+                                              if (mergingRef.current) return;
+                                              setFieldChoices((prev) => ({ ...prev, [def.key]: opt.side }));
+                                              if (def.key === 'birth_year_bs' || def.key === 'death_year_bs' || def.key === 'living_status') {
+                                                setDateChoice(null);
+                                              }
+                                              setMergeError(null);
+                                            }}
+                                            className="mt-1 h-4 w-4 shrink-0 accent-[#A8182D]"
+                                          />
+                                          <span className="min-w-0 flex-1 break-words">
+                                            <span className="block text-sm font-semibold text-[#1F1A17]">
+                                              {opt.value}
+                                            </span>
+                                            <span className="block text-xs text-[#6B5F54]">
+                                              From <span lang="ne">{opt.owner}</span> ({opt.slot})
+                                            </span>
+                                          </span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </fieldset>
+                                );
+                              })}
+
+                              {showDateChoice && datesA && datesB && (
+                                <fieldset className="space-y-2 rounded-[16px] border border-[#E7C2C8] bg-white p-3.5 shadow-warm">
+                                  <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#1F1A17]">
+                                    <span>Birth and death dates — Which is right?</span>
+                                    {dateContradicts && <Badge variant="danger">Dates conflict</Badge>}
+                                  </legend>
+                                  <p className="text-xs text-[#574D44]">
+                                    Combining these records gives a death date earlier than the birth date. Choose which record’s dates to keep.
+                                  </p>
+                                  {!datesAValid && !datesBValid && (
+                                    <Alert variant="error">
+                                      Neither record has a valid birth and death date pair on its own. Fix the dates on the person record first.
+                                    </Alert>
+                                  )}
+                                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    {(
+                                      [
+                                        {
+                                          side: 'a' as const,
+                                          summary: formatDatesSummary(datesA),
+                                          owner: personDisplayName(comparison.personA, 'Person A'),
+                                          slot: 'Person A',
+                                          valid: datesAValid,
+                                        },
+                                        {
+                                          side: 'b' as const,
+                                          summary: formatDatesSummary(datesB),
+                                          owner: personDisplayName(comparison.personB, 'Person B'),
+                                          slot: 'Person B',
+                                          valid: datesBValid,
+                                        },
+                                      ]
+                                    ).map((opt) => (
+                                      <label
+                                        key={opt.side}
+                                        className={`flex min-h-[44px] min-w-0 items-start gap-2.5 rounded-[12px] border p-3 transition-colors ${
+                                          !opt.valid
+                                            ? 'cursor-not-allowed border-[#EDE3CF] bg-[#F3F0EB] opacity-70'
+                                            : dateChoice === opt.side
+                                            ? 'cursor-pointer border-[#A8182D] bg-[#F9ECED]/60'
+                                            : 'cursor-pointer border-[#E2D5BC] bg-white hover:bg-[#FAF8F5]'
+                                        }`}
+                                      >
+                                        <input
+                                          type="radio"
+                                          name="conflict-dates"
+                                          value={opt.side}
+                                          disabled={merging || loadingCompare || !opt.valid}
+                                          checked={dateChoice === opt.side}
+                                          onChange={() => {
+                                            if (mergingRef.current || !opt.valid) return;
+                                            setDateChoice(opt.side);
+                                            setMergeError(null);
+                                          }}
+                                          className="mt-1 h-4 w-4 shrink-0 accent-[#A8182D]"
+                                        />
+                                        <span className="min-w-0 flex-1 break-words">
+                                          <span className="block text-sm font-semibold text-[#1F1A17]">
+                                            {opt.summary}
+                                          </span>
+                                          <span className="block text-xs text-[#6B5F54]">
+                                            From <span lang="ne">{opt.owner}</span> ({opt.slot})
+                                            {!opt.valid ? ' · Invalid dates' : ''}
+                                          </span>
+                                        </span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </fieldset>
+                              )}
+
+                              {singleSidedFields.length > 0 && (
+                                <div className="space-y-2 border-t border-[#EDE3CF] pt-3">
+                                  <p className="text-xs font-semibold text-[#574D44]">
+                                    Already filled from the only record that has a value:
+                                  </p>
+                                  {singleSidedFields.map(({ def, side }) => {
+                                    const owner =
+                                      side === 'a'
+                                        ? personDisplayName(comparison.personA, 'Person A')
+                                        : personDisplayName(comparison.personB, 'Person B');
+                                    const slot = side === 'a' ? 'Person A' : 'Person B';
+                                    const value = formatConflictValue(
+                                      def,
+                                      side === 'a'
+                                        ? comparison.personA[def.prop]
+                                        : comparison.personB[def.prop],
+                                    );
+                                    return (
+                                      <fieldset
+                                        key={def.key}
+                                        className="rounded-[12px] bg-[#F3F0EB] px-3.5 py-2.5"
+                                      >
+                                        <legend className="text-xs font-semibold text-[#3D352E]">
+                                          {def.label}
+                                        </legend>
+                                        <label className="mt-1 flex min-h-[44px] min-w-0 items-center gap-2.5 sm:min-h-0">
+                                          <input
+                                            type="radio"
+                                            name={`single-${def.key}`}
+                                            value={side}
+                                            checked
+                                            readOnly
+                                            disabled={merging || loadingCompare}
+                                            className="h-4 w-4 shrink-0 accent-[#A8182D]"
+                                          />
+                                          <span className="min-w-0 break-words text-xs text-[#1F1A17]">
+                                            <strong className="font-semibold">{value}</strong>{' '}
+                                            <span className="text-[#6B5F54]">
+                                              from <span lang="ne">{owner}</span> ({slot}) — kept automatically
+                                            </span>
+                                          </span>
+                                        </label>
+                                      </fieldset>
+                                    );
+                                  })}
                                 </div>
-                              </label>
-                            ))}
-                          </div>
-                        </fieldset>
+                              )}
+                            </section>
+                          )}
+                        </div>
                       ) : (
                         <div className="flex flex-wrap gap-3 text-sm">
                           <Link
@@ -805,12 +1475,19 @@ export default function DuplicatesPage() {
                             id="merge-justification"
                             required
                             rows={2}
+                            disabled={merging || loadingCompare}
                             placeholder="Write briefly how you know these two records are the same person..."
                             value={justificationReason}
                             onChange={(e) => setJustificationReason(e.target.value)}
                             className="bg-white text-sm"
                           />
                         </div>
+
+                        {missingRequirements.length > 0 && !bothClaimed && (
+                          <p role="status" className="break-words text-xs font-medium text-[#543C12]">
+                            Still needed before combining: {missingRequirements.join(', ')}.
+                          </p>
+                        )}
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <div className="space-y-1">
@@ -819,9 +1496,9 @@ export default function DuplicatesPage() {
                               variant="primary"
                               size="md"
                               className="w-full"
-                              disabled={merging || bothClaimed}
+                              disabled={mergeDisabled}
                             >
-                              {merging ? 'Combining...' : 'Same person'}
+                              {mergeButtonLabel}
                             </Button>
                             <p className="text-xs text-slate-600">
                               Combines both records (cannot be undone).
@@ -835,7 +1512,7 @@ export default function DuplicatesPage() {
                               size="md"
                               className="w-full"
                               onClick={() => void handleDismiss()}
-                              disabled={dismissing || merging}
+                              disabled={actionsDisabled}
                             >
                               {dismissing ? 'Saving...' : 'Different people'}
                             </Button>
@@ -851,7 +1528,7 @@ export default function DuplicatesPage() {
                               size="md"
                               className="w-full"
                               onClick={handleNotSure}
-                              disabled={merging || dismissing}
+                              disabled={actionsDisabled}
                             >
                               Not sure
                             </Button>

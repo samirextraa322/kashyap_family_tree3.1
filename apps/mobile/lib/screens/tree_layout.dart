@@ -73,10 +73,11 @@ class TreeLine {
 }
 
 class TreePlan {
-  const TreePlan(this.size, this.cards, this.lines);
+  const TreePlan(this.size, this.cards, this.lines, {this.cells = const {}});
   final Size size;
   final Map<String, Rect> cards;
   final List<TreeLine> lines;
+  final Map<String, TreeCell> cells;
 
   /// The smallest frame around those of [ids] that are drawn.
   Rect? around(Iterable<String> ids) {
@@ -84,6 +85,23 @@ class TreePlan {
     for (final id in ids) {
       final card = cards[id];
       if (card != null) all = all?.expandToInclude(card) ?? card;
+    }
+    return all;
+  }
+
+  /// Like [around], also including the measured space of any chips standing
+  /// right above or below those cards.
+  Rect? aroundWithParts(Iterable<String> ids) {
+    Rect? all;
+    for (final id in ids) {
+      final card = cards[id];
+      if (card == null) continue;
+      final cell = cells[id];
+      final full = cell == null
+          ? card
+          : Rect.fromLTRB(card.left, card.top - cell.above, card.right,
+              card.bottom + cell.below);
+      all = all?.expandToInclude(full) ?? full;
     }
     return all;
   }
@@ -625,7 +643,8 @@ class _Layout {
             TreeLine(line.kind, line.from, line.to,
                 [for (final point in line.points) point + move],
                 waiting: line.waiting),
-        ]);
+        ],
+        cells: Map.unmodifiable(cells));
   }
 }
 

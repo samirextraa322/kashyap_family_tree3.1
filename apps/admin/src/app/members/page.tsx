@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Users } from 'lucide-react';
 import { MemberDetailDto, MemberPageDto, MemberSummaryDto, Role } from '@kashyap/contracts';
@@ -41,12 +41,31 @@ export default function MembersPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const detailsRef = useReveal(member?.id);
 
+  // Guards against late responses when switching searches, pages, or selected members.
+  const mountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selected;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      detailSeqRef.current += 1;
+    };
+  }, []);
+
   const load = useCallback(async () => {
     if (!accessToken || !allowed) return;
+    const seq = ++listSeqRef.current;
+    const isCurrent = () => mountedRef.current && listSeqRef.current === seq;
     setLoadError('');
     try {
       const params = new URLSearchParams({ page: String(page), ...(query ? { q: query } : {}) });
       const data = await ApiClient.json<MemberPageDto>(`/admin/members?${params}`, accessToken);
+      if (!isCurrent()) return;
       if (!data || !Array.isArray(data.items)) {
         setResult(null);
         setLoadError('The server sent an unexpected answer. Please try again.');
@@ -54,6 +73,7 @@ export default function MembersPage() {
       }
       setResult(data);
     } catch (error) {
+      if (!isCurrent()) return;
       setResult(null);
       setLoadError(plainError(error));
     }
@@ -61,6 +81,9 @@ export default function MembersPage() {
 
   useEffect(() => {
     void load();
+    return () => {
+      listSeqRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -68,32 +91,46 @@ export default function MembersPage() {
   }, [allowed]);
 
   async function open(id: string) {
-    if (!accessToken) return;
+    if (!accessToken || busy) return;
+    const seq = ++detailSeqRef.current;
+    const isCurrent = () => mountedRef.current && detailSeqRef.current === seq;
     setSelected(id);
     setMember(null);
     setMessage(null);
     setNewRole('');
     setNewBranch('');
     try {
-      setMember(await ApiClient.json<MemberDetailDto>(`/admin/members/${id}`, accessToken));
+      const data = await ApiClient.json<MemberDetailDto>(`/admin/members/${id}`, accessToken);
+      if (!isCurrent()) return;
+      setMember(data);
     } catch (error) {
+      if (!isCurrent()) return;
       setMessage({ type: 'error', text: plainError(error) });
     }
   }
 
   async function change(path: string, body: unknown, done: string) {
     if (!accessToken || !member) return;
+    const targetId = member.id;
+    const seq = detailSeqRef.current;
+    const isCurrent = () =>
+      mountedRef.current && detailSeqRef.current === seq && selectedRef.current === targetId;
     setBusy(true);
     setMessage(null);
     try {
       await ApiClient.json(path, accessToken, 'POST', body);
-      setMember(await ApiClient.json<MemberDetailDto>(`/admin/members/${member.id}`, accessToken));
-      setMessage({ type: 'success', text: done });
+      const updated = await ApiClient.json<MemberDetailDto>(`/admin/members/${targetId}`, accessToken);
+      if (isCurrent()) {
+        setMember(updated);
+        setMessage({ type: 'success', text: done });
+      }
       await load();
     } catch (error) {
-      setMessage({ type: 'error', text: plainError(error) });
+      if (isCurrent()) {
+        setMessage({ type: 'error', text: plainError(error) });
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -186,9 +223,10 @@ export default function MembersPage() {
                 <button
                   key={item.id}
                   type="button"
+                  disabled={busy}
                   aria-current={selected === item.id ? 'true' : undefined}
                   onClick={() => void open(item.id)}
-                  className={`block w-full p-4 text-left ${selected === item.id ? 'bg-maroon-50/80' : 'hover:bg-slate-50'}`}
+                  className={`block w-full p-4 text-left disabled:cursor-not-allowed disabled:opacity-60 ${selected === item.id ? 'bg-maroon-50/80' : 'hover:bg-slate-50'}`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 break-words text-sm font-semibold text-slate-900">{shownName(item)}</span>

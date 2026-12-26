@@ -64,6 +64,16 @@ export class QrJoinController {
     appOnly(req);
     return this.qr.finish(body, { ip: req.ip || req.socket.remoteAddress || 'unknown', userAgent: req.headers['user-agent'] || 'unknown' });
   }
+
+  /** The scanning phone stopped waiting, proven by its own request token. */
+  @Post('stop')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  stop(@Req() req: Request, @Body() body: unknown) {
+    appOnly(req);
+    return this.qr.stop(body);
+  }
 }
 
 @Controller('qr-join')
@@ -120,6 +130,15 @@ export class QrJoinMemberController {
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   finish(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
     return this.qr.finishAsMember(actor, body);
+  }
+
+  @Post('member/stop')
+  @UseGuards(QrJoinSwitch)
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  stop(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    return this.qr.stopAsMember(actor, body);
   }
 
   @Post('codes')

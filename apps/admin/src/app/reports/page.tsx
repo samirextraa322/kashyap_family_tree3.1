@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
@@ -39,6 +39,16 @@ export default function ContentReportsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLoading && (!user || !accessToken)) router.replace('/login');
@@ -46,14 +56,19 @@ export default function ContentReportsPage() {
 
   const load = useCallback(async () => {
     if (!accessToken) return;
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => mountedRef.current && loadSeqRef.current === seq;
     setError('');
+    setItems(null);
     try {
       const result = await ApiClient.json<{ items: ContentReportItem[] }>(
         `/calendar/content-reports?status=${status}`,
         accessToken,
       );
+      if (!isCurrent()) return;
       setItems(result.items);
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       setError(e instanceof Error ? e.message : 'Reports could not load');
     }
   }, [accessToken, status]);
@@ -61,6 +76,9 @@ export default function ContentReportsPage() {
   useEffect(() => {
     if (isLoading || !accessToken) return;
     void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [isLoading, accessToken, load]);
 
   async function resolve(id: string, decision: 'DISMISSED' | 'ACTIONED') {

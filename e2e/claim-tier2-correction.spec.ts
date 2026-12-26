@@ -66,9 +66,8 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBeUndefined();
     await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
     await expect(page.getByText(notes, { exact: true })).toBeVisible();
-    await expect(page.getByText('Record version', { exact: true }).locator('..').locator('dd')).toHaveText(`v${corrected.version}`);
-    await expect(page.getByText('Resubmissions', { exact: true }).locator('..').locator('dd')).toHaveText('0');
-    await expect(page.getByRole('button', { name: /Approve and link/ })).toHaveCount(0);
+    await expect(page.getByText('Times sent again', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Approve: link and make verified member/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Vouch/ })).toHaveCount(0);
     const resubmitted = await checked(await api.post(`${API}/claims/${claim.id}/resubmit`, {
       headers: memberHeaders, data: { relationshipDescription: 'Corrected fictional relationship', statementOfTruth: true, expectedVersion: corrected.version },
@@ -88,11 +87,14 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
     expect(final.version).toBe(resubmitted.version);
     const reload = page.waitForResponse(r => new URL(r.url()).pathname === '/claims' && r.request().method() === 'GET');
     await page.getByRole('button', { name: /^Refresh$/ }).click();
-    expect((await reload).ok()).toBeTruthy();
+    const reloadedClaims = await checked(await reload);
+    const reloadedClaim = reloadedClaims.find((item: any) => item.id === claim.id);
+    expect(reloadedClaim.version).toBe(resubmitted.version);
+    expect(reloadedClaim.resubmissionCount).toBe(1);
     await page.getByRole('button').filter({ hasText: person.primaryNameEnglish }).click();
     await expect(page.locator('dd').filter({ hasText: /^Corrected fictional relationship$/ })).toBeVisible();
-    await expect(page.getByText('Resubmissions', { exact: true }).locator('..').locator('dd')).toHaveText('1');
-    await expect(page.getByRole('button', { name: /Approve and link/ })).toHaveCount(0);
+    await expect(page.getByText('Times sent again', { exact: true }).locator('..').locator('dd')).toHaveText('1');
+    await expect(page.getByRole('button', { name: /Approve: link and make verified member/ })).toHaveCount(0);
     expect((await checked(await api.get(`${API}/profile/me`, { headers: memberHeaders }))).personId).toBeUndefined();
   } finally {
     await reviewerContext.close();

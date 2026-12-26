@@ -167,6 +167,12 @@ export async function undoApprovedJoin(
     `UPDATE qr_join_codes SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'USED'`,
     [claim.id, actorId],
   );
+  // Unused invites issued while joined stop with the join; used ones stay listed for a main admin.
+  await client.query(
+    `UPDATE access_invites SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP, revoked_by = $2
+      WHERE issuer_account_id = $1 AND status = 'issued' AND created_at >= $3`,
+    [claim.claimant_user_id, actorId, options.since ?? claim.created_at],
+  );
 
   await client.query(
     `INSERT INTO workflow_state_transitions (entity_type, entity_id, from_state, to_state, actor_user_id, reason_notes)

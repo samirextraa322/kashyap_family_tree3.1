@@ -256,7 +256,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       const SizedBox(height: 10),
       _choice(
           key: 'invite-qr',
-          icon: Icons.qr_code_2,
+          icon: Icons.qr_code_2_outlined,
           title: copy(ne: 'QR कोड देखाउनुहोस्', en: 'Show a QR code'),
           badge: copy(ne: 'सँगै बसेको बेला', en: 'Sitting together'),
           body: copy(

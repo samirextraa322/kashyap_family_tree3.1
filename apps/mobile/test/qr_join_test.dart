@@ -129,6 +129,8 @@ class Server {
                     'refreshToken': 'refresh-qr'
                   }
               }, 201);
+            case '/qr-join/stop' || '/qr-join/member/stop':
+              return jsonResponse({'stopped': true});
           }
           return jsonResponse({'message': 'Raw server text'}, 404);
         }));
@@ -378,6 +380,24 @@ void main() {
           text: link);
     });
   }
+
+  testWidgets('tapping Stop while waiting tells the server with the request token',
+      (tester) async {
+    for (final signedIn in [false, true]) {
+      final server = Server(signedIn: signedIn);
+      await show(tester, scan(server, text: link));
+      await press(tester, 'qr-start');
+      await press(tester, 'qr-yes');
+      expect(find.byKey(const Key('qr-stop-waiting')), findsOneWidget);
+      await press(tester, 'qr-stop-waiting');
+      final path = signedIn ? '/qr-join/member/stop' : '/qr-join/stop';
+      final stopped = server.to(path);
+      expect(stopped, hasLength(1));
+      expect(jsonDecode(stopped.single.body), {'requestToken': 'request-secret'});
+      expect(find.byKey(const Key('qr-start')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets('a refused camera says why and offers the link instead',
       (tester) async {
