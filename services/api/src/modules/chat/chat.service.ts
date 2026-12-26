@@ -1092,10 +1092,10 @@ export class ChatService {
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');
    if(report.reporter_id===user.id)throw new ForbiddenException('Another moderator must review your report');
    const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
+   if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    // The main admin decides about the first family's messages, a family's admin about their own family's; any
    // other report does not exist for them.
    if(!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${sharesFamilySql('$2::uuid','m.sender_id')} AND ($3 OR ${reportedInFamiliesSql('m.sender_id','$4')})`,[report.message_id,user.id,central,families])).rows.length)throw new NotFoundException('Report not found');
-   if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    if(body.decision==='REMOVED'){
     await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);
     await client.query(`UPDATE elder_question_answers SET hidden_at=coalesce(hidden_at,NOW()),hidden_by=coalesce(hidden_by,$2),
