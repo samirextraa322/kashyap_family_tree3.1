@@ -29,10 +29,11 @@ describe('Name visibility on own claims and calendar event history', () => {
       [personId, language, firstName, lastName, fullName],
     );
 
+  // Closed ones: a member may have only one open claim.
   const addClaim = (claimantUserId: string, targetPersonId: string) =>
     t.id(
       `INSERT INTO profile_claims(target_person_id,claimant_user_id,status,relationship_description,statement_of_truth)
-       VALUES($1,$2,'PENDING_TIER1','Fictional claim',TRUE) RETURNING id`,
+       VALUES($1,$2,'REJECTED','Fictional claim',TRUE) RETURNING id`,
       [targetPersonId, claimantUserId],
     );
 
