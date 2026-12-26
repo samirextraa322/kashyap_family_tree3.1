@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 
@@ -38,6 +39,12 @@ export interface AccountDataExport {
   notes: string[];
 }
 
+const exportRateLimited = () => new HttpException(
+  { statusCode: 429, code: 'DATA_EXPORT_RATE_LIMITED', errorCode: 'DATA_EXPORT_RATE_LIMITED',
+    message: 'An export was prepared recently. Please try again in a few minutes.' },
+  HttpStatus.TOO_MANY_REQUESTS,
+);
+
 @Injectable()
 export class ProfileExportService {
   constructor(
@@ -46,18 +53,23 @@ export class ProfileExportService {
   ) {}
 
   async exportAccount(userId: string, now: Date = new Date()): Promise<AccountDataExport> {
-    const recent = await this.db.query(
+    // One export per account at a time: the limit below only counts exports that have finished. Holding the
+    // lock (and not waiting for it) stops parallel requests from all passing the check together.
+    return this.db.transaction(async (tx) => {
+      const free = (await tx.query<{ free: boolean }>(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free', [`data-export:${userId}`])).rows[0]?.free;
+      if (!free) throw exportRateLimited();
+      return this.buildExport(userId, now, tx);
+    });
+  }
+
+  private async buildExport(userId: string, now: Date, tx: PoolClient): Promise<AccountDataExport> {
+    const recent = await tx.query(
       `SELECT 1 FROM audit_outbox WHERE action = $1 AND entity_id = $2
          AND created_at > $3::timestamptz - make_interval(mins => $4) LIMIT 1`,
       [DATA_EXPORT_AUDIT_ACTION, userId, now.toISOString(), DATA_EXPORT_RATE_LIMIT_MINUTES],
     );
-    if (recent.rows.length) {
-      throw new HttpException(
-        { statusCode: 429, code: 'DATA_EXPORT_RATE_LIMITED', errorCode: 'DATA_EXPORT_RATE_LIMITED',
-          message: 'An export was prepared recently. Please try again in a few minutes.' },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
+    if (recent.rows.length) throw exportRateLimited();
 
     const cap = DATA_EXPORT_SECTION_CAP;
     const truncated: string[] = [];
@@ -170,7 +182,7 @@ export class ProfileExportService {
         },
         truncated,
       },
-    });
+    }, tx);
     return result;
   }
 }

@@ -3,7 +3,7 @@
  * Minor-account policy: inject MinorPolicyService (provided and exported by ProfileModule) and call
  * `assertNotMinor(userId)` before issuing access invites, accepting mutual-consent links, etc.
  */
-export { MinorPolicyService, isMinor, minorNotAllowed, selfReportedAdBirthDate, todayInNepal, MINOR_NOT_ALLOWED } from './minor-policy';
+export { MinorPolicyService, isMinor, minorNotAllowed, selfReportedAdBirthDate, todayInNepal, MINOR_NOT_ALLOWED, loadAccountBirthDate } from './minor-policy';
 export { MINOR_MAX_SCOPE, scopeExceeds, minorVisibilityLocked, MINOR_VISIBILITY_LOCKED } from './minor-policy';
 export { readPersonalProfile } from './profile-onboarding';
 export type { MinorPrivacyField } from './minor-policy';

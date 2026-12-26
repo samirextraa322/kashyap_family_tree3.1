@@ -490,6 +490,8 @@ class _PersonalProfileOnboardingState extends State<PersonalProfileOnboarding> {
       if (_current) {
         setState(() => _error = isConnectionProblem(error)
             ? offlineMessage(nepali: context.usesNepali)
+            : error is ApiRequestException && error.errorCode == 'MINOR_BIRTH_DATE_LOCKED'
+            ? friendlyError(error, nepali: context.usesNepali)
             : error is ApiRequestException &&
                 const {400, 503}.contains(error.statusCode) &&
                 _calendar == 'BS'

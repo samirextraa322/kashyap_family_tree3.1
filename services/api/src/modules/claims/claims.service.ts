@@ -1070,6 +1070,16 @@ export class ClaimsService {
       // Check authorization and family recusal BEFORE returning any idempotent response
       await this.validateFamilyRecusal(client, actor, claim);
 
+      // Whoever approved the claim does not also judge the complaint against that approval.
+      if (dispute.status !== DisputeStatus.RESOLVED && dispute.status !== DisputeStatus.DISMISSED &&
+          (actor.id === claim.tier1_reviewed_by || actor.id === claim.tier2_reviewed_by)) {
+        throw new ForbiddenException({
+          errorCode: ErrorCode.SEPARATION_OF_DUTIES_VIOLATION,
+          message: 'You reviewed this claim, so another Super Admin has to decide the dispute about it. If there is no other Super Admin, ask Jyphra Technology to add one.',
+          messageNepali: 'तपाईंले नै यो दाबी जाँच्नुभएको थियो, त्यसैले यसको विवाद अर्का सुपर एडमिनले टुङ्ग्याउनुपर्छ। अर्को सुपर एडमिन नभए जाइफ्रा टेक्नोलोजीलाई थप्न भन्नुहोस्।',
+        });
+      }
+
       // Idempotency: if already terminal, return existing state
       if (dispute.status === DisputeStatus.RESOLVED || dispute.status === DisputeStatus.DISMISSED) {
         return {

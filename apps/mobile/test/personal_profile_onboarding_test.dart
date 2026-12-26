@@ -57,6 +57,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a refused change of an under-18 date says who can correct it', (tester) async {
+    final api = GenealogyApiService(client: MockClient((request) async {
+      if (request.method == 'GET') return jsonResponse(incomplete);
+      return jsonResponse({'errorCode': 'MINOR_BIRTH_DATE_LOCKED', 'message': 'Locked'}, 403);
+    }))
+      ..setAuthToken('fictional-session');
+    addTearDown(api.dispose);
+    await render(tester, api);
+    await fill(tester);
+    await tester.tap(find.byKey(const Key('onboarding-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('branch admin'), findsWidgets);
+    expect(find.textContaining('Profile was not saved'), findsNothing);
+  });
+
   testWidgets(
       'required self profile gates family UI and submits original date before continuing',
       (tester) async {

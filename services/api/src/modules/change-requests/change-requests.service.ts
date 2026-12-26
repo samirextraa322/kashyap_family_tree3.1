@@ -40,7 +40,7 @@ import {
   applyApprovedMemorial,
   LinkService,
 } from '../genealogy';
-import { isAddRelativeType, validateProposal } from './proposal-validation';
+import { EXISTING_RELATIVE_KEYS, isAddRelativeType, validateProposal } from './proposal-validation';
 import { applyAddition, finalizeApproval } from './apply-addition';
 import { FamilyAddService } from './family-add.service';
 import { personSnapshot } from './person-snapshot';
@@ -186,20 +186,7 @@ export class ChangeRequestsService {
     },
   ): Promise<ChangeRequestDetailDto> {
     const { memorialPayload = null, clientRequestId } = options;
-    // A hidden person is answered exactly like a person who does not exist, before anything else is checked.
-    if (dto.targetPersonId && !(await this.linkService.canSeePerson(client, requesterUserId, dto.targetPersonId))) {
-      throw new NotFoundException({
-        errorCode: ErrorCode.PERSON_NOT_FOUND,
-        message: `Target person record not found: ${dto.targetPersonId}`,
-      });
-    }
-    // The same for the relative a request names: nobody can link, or feel out, a person they may not see.
-    for (const key of ['childPersonId', 'parentPersonId', 'parentId', 'spousePersonId', 'spouseId']) {
-      const named = changes[key];
-      if (typeof named === 'string' && named && !(await this.linkService.canSeePerson(client, requesterUserId, named))) {
-        throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'That person was not found' });
-      }
-    }
+    await this.assertSeesNamedPeople(client, requesterUserId, dto.targetPersonId, changes);
     if (isAddRelativeType(dto.type)) {
       const account = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [requesterUserId]);
       if (!account.rows[0]?.person_id) {
@@ -318,6 +305,28 @@ export class ChangeRequestsService {
   }
 
   /** LIFE-03: search first. A likely duplicate in the tree blocks a new-person memorial unless the submitter confirms. */
+  /** A hidden person is answered exactly like a person who does not exist. */
+  private async assertSeesNamedPeople(
+    client: PoolClient,
+    requesterUserId: string,
+    targetPersonId: string | null | undefined,
+    changes: Record<string, unknown>,
+  ) {
+    if (targetPersonId && !(await this.linkService.canSeePerson(client, requesterUserId, targetPersonId))) {
+      throw new NotFoundException({
+        errorCode: ErrorCode.PERSON_NOT_FOUND,
+        message: `Target person record not found: ${targetPersonId}`,
+      });
+    }
+    // The same for the relative a request names: nobody can link, or feel out, a person they may not see.
+    for (const key of [...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId']) {
+      const named = changes[key];
+      if (typeof named === 'string' && named && !(await this.linkService.canSeePerson(client, requesterUserId, named))) {
+        throw new NotFoundException({ errorCode: ErrorCode.PERSON_NOT_FOUND, message: 'That person was not found' });
+      }
+    }
+  }
+
   private async assertNoLikelyDuplicate(client: PoolClient, payload: ReturnType<typeof validateMemorialPayload>): Promise<void> {
     const np = payload.newPerson!;
     const candidates = await this.duplicateService.evaluateProposedPerson(
@@ -458,6 +467,8 @@ export class ChangeRequestsService {
         throw new BadRequestException('A proposed changes object and valid optional reason are required');
       }
       validateProposal(gcr.request_type || gcr.type, gcr.target_person_id, dto.proposedChanges);
+      // A corrected proposal may name somebody new, so who may be named is checked again.
+      await this.assertSeesNamedPeople(client, requesterUserId, gcr.target_person_id, dto.proposedChanges);
 
       let refreshedBaseVersion = gcr.base_version;
       let snapshot = gcr.current_snapshot;
@@ -1313,31 +1324,38 @@ export class ChangeRequestsService {
   }
 
   private async validateFamilyRecusal(client: any, actor: AuthenticatedUser, req: ChangeRequestRecord) {
-    if (!req.target_person_id) return;
+    // Everyone the request is about: its own person, and the one it would link or merge with them.
+    const changes = (req.proposed_changes ?? {}) as Record<string, unknown>;
+    const about = [reviewPersonId(req), ...[...EXISTING_RELATIVE_KEYS, 'secondaryPersonId', 'mergedPersonId'].map((key) => changes[key])]
+      .filter((id): id is string => typeof id === 'string' && isUuid(id));
+    if (!about.length) return;
     const actorUserRes = await client.query('SELECT person_id FROM user_accounts WHERE id = $1', [actor.id]);
     const actorPersonId = actorUserRes.rows[0]?.person_id;
     if (!actorPersonId) return;
 
-    if (actorPersonId === req.target_person_id) {
+    if (about.includes(actorPersonId)) {
       throw new ForbiddenException({
         errorCode: ErrorCode.SELF_VERIFICATION_PROHIBITED,
-        message: 'Family recusal: Reviewer cannot verify change proposals for their own person record',
+        message: 'Family recusal: Reviewer cannot verify change proposals for their own person record. Another admin of this branch or a Super Admin can.',
       });
     }
 
     const relRes = await client.query(
       `SELECT 1 FROM parent_links 
-       WHERE (parent_id = $1 AND child_id = $2) OR (parent_id = $2 AND child_id = $1)
+       WHERE (parent_id = $1 AND child_id = ANY($2::uuid[])) OR (child_id = $1 AND parent_id = ANY($2::uuid[]))
        UNION
        SELECT 1 FROM spouse_links 
-       WHERE (person_id = $1 AND spouse_id = $2) OR (person_id = $2 AND spouse_id = $1)`,
-      [actorPersonId, req.target_person_id],
+       WHERE (person_id = $1 AND spouse_id = ANY($2::uuid[])) OR (spouse_id = $1 AND person_id = ANY($2::uuid[]))
+       UNION
+       SELECT 1 FROM parent_links mine JOIN parent_links theirs ON theirs.parent_id = mine.parent_id
+       WHERE mine.child_id = $1 AND theirs.child_id = ANY($2::uuid[])`,
+      [actorPersonId, about],
     );
 
     if (relRes.rows.length > 0) {
       throw new ForbiddenException({
         errorCode: ErrorCode.SELF_VERIFICATION_PROHIBITED,
-        message: 'Family recusal: Reviewer cannot review change proposals for immediate family members (parent, child, spouse)',
+        message: 'Family recusal: Reviewer cannot review change proposals for immediate family members (parent, child, spouse, sibling). Another admin of this branch or a Super Admin can.',
       });
     }
   }
