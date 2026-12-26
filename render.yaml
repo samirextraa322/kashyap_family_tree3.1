@@ -34,6 +34,9 @@ services:
         value: "4"
       - key: SEED_ADMINS
         value: "false"
+      # The test server keeps the first family's five reference branches. Leave unset on any other server.
+      - key: SEED_REFERENCE_BRANCHES
+        value: "true"
 
       # Database and cache (owner pastes these; never commit them)
       - key: DATABASE_URL
