@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode, Role, type GotraToCheckDto } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -31,8 +32,8 @@ export class GotraCheckService {
     const { rows } = await this.db.query<Row>(
       `SELECT p.id, p.generation, b.name_english AS branch_name, count(*) OVER ()::int AS total,
               (SELECT n.full_name FROM person_names n WHERE n.person_id = p.id ORDER BY n.is_primary DESC, n.id LIMIT 1) AS name
-       ${TO_CHECK} ORDER BY p.generation NULLS LAST, p.created_at, p.id LIMIT ${LIST_LIMIT}`,
-      this.reach(user));
+       ${TO_CHECK} AND ${inFamilySql('$3::uuid', 'p.family_id')} ORDER BY p.generation NULLS LAST, p.created_at, p.id LIMIT ${LIST_LIMIT}`,
+      [...this.reach(user), user.id]);
     return {
       total: rows[0]?.total ?? 0,
       items: rows.map((r) => ({ id: r.id, name: r.name, generation: r.generation, branchName: r.branch_name })),

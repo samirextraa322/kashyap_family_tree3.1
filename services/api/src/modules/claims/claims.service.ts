@@ -1295,6 +1295,7 @@ export class ClaimsService {
       status: options?.status,
       claimantUserId: claimantFilter,
       branchId: branchFilter,
+      forAccount: actor?.id,
     });
 
     return Promise.all(records.map((r) => this.mapToDetailDto(r, undefined, actor)));

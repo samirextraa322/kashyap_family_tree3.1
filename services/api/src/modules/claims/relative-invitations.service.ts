@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -303,8 +304,9 @@ export class RelativeInvitationsService {
               COALESCE(a.person_id = r.target_person_id, FALSE) AS still_joined
          FROM relative_invitations r LEFT JOIN user_accounts a ON a.id = r.opened_by
         WHERE ($1::text IS NULL OR r.status = $1)
+          AND ${inFamilySql('$3::uuid', '(SELECT family_id FROM persons WHERE id = r.target_person_id)')}
           AND ($2::uuid IS NULL OR (r.created_at, r.id) < (SELECT created_at, id FROM relative_invitations WHERE id = $2))
-        ORDER BY r.created_at DESC, r.id DESC LIMIT 51`, [status ?? null, cursor ?? null])).rows;
+        ORDER BY r.created_at DESC, r.id DESC LIMIT 51`, [status ?? null, cursor ?? null, actor.id])).rows;
     const items = rows.slice(0, 50).map((row): AdminRelativeInvitationDto => ({
       id: row.id, relation: row.relation,
       status: (row.status === 'OPEN' || row.status === 'WAITING') && expired(row) ? 'EXPIRED' : row.status,

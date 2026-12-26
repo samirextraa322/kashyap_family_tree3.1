@@ -1,3 +1,4 @@
+import { inFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -63,12 +64,14 @@ export class PersonRemovalService {
     return { received: true, respondWithinDays: 30 };
   }
 
-  async list(status?: string) {
+  async list(status?: string, actorId?: string) {
     const valid: RemovalStatus[] = ['received', 'first_approved', 'granted', 'declined'];
     if (status !== undefined && !valid.includes(status as RemovalStatus)) throw new BadRequestException('Unknown status');
     const rows = (await this.db.query<RemovalRow>(
+      // A request that names no record yet came in from outside and is the first family's to look at.
       `SELECT * FROM person_removal_requests WHERE ($1::text IS NULL OR status = $1)
-        ORDER BY due_at, created_at LIMIT 200`, [status ?? null])).rows;
+         AND ${inFamilySql('$2::uuid', `COALESCE((SELECT family_id FROM persons WHERE id = person_removal_requests.person_id), '${FIRST_FAMILY_ID}'::uuid)`)}
+        ORDER BY due_at, created_at LIMIT 200`, [status ?? null, actorId ?? null])).rows;
     return { items: rows.map((r) => this.toDto(r)) };
   }
 

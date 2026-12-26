@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode, Role, type WaitingMarriagesDto } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -29,8 +30,8 @@ export class MarriagesService {
     const { rows } = await this.db.query<WaitingRow>(
       `SELECT m.*, ${name('a')} AS a_name, ${name('b')} AS b_name, a.generation AS a_generation, b.generation AS b_generation,
               ${disputedMarriageSql('m.a_id', 'm.b_id')} AS disputed, count(*) OVER ()::int AS total
-         ${WAITING_MARRIAGES_SQL} ORDER BY m.added_at, m.a_id, m.b_id LIMIT ${LIST_LIMIT}`,
-      this.reach(user));
+         ${WAITING_MARRIAGES_SQL} AND ${inFamilySql('$3::uuid', 'a.family_id')} ORDER BY m.added_at, m.a_id, m.b_id LIMIT ${LIST_LIMIT}`,
+      [...this.reach(user), user.id]);
     return {
       total: rows[0]?.total ?? 0,
       items: rows.map((r) => ({

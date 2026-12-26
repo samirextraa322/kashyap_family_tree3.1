@@ -51,6 +51,25 @@ export function accountFamiliesSql(account: string): string {
 /** SQL: may the account see what belongs to the family in `family`? */
 export const inFamilySql = (account: string, family: string): string => `${family} IN (${accountFamiliesSql(account)})`;
 
+/** SQL: the family of the change request in this alias: its target's, else its sender's. */
+export function requestFamilySql(request: string): string {
+  const sender = `${request}.requester_user_id`;
+  return `COALESCE((SELECT family_id FROM persons WHERE id = ${request}.target_person_id),
+    (SELECT rp.family_id FROM persons rp WHERE rp.id::text = COALESCE(${request}.proposed_changes->>'invitedPersonId', ${request}.proposed_changes->>'relativePersonId')),
+    (SELECT sb.family_id FROM branches sb WHERE sb.id::text = ${request}.proposed_changes->>'branchId'
+        OR sb.id::text = ${request}.proposed_changes->'newPerson'->>'branchId' LIMIT 1),
+    (SELECT sp.family_id FROM user_accounts su JOIN persons sp ON sp.id = su.person_id WHERE su.id = ${sender}),
+    (SELECT sf.family_id FROM (${accountFamiliesSql(sender)}) sf ORDER BY sf.family_id LIMIT 1))`;
+}
+
+/** SQL: do the two accounts belong to a family together, as far as the first of them may see? */
+export const sharesFamilySql = (viewer: string, account: string): string =>
+  `EXISTS (SELECT 1 FROM (${accountFamiliesSql(account)}) theirs WHERE ${inFamilySql(viewer, 'theirs.family_id')})`;
+
+/** SQL: is the account one of the first family's? */
+export const firstFamilyAccountSql = (account: string): string =>
+  `'${FIRST_FAMILY_ID}'::uuid IN (${accountFamiliesSql(account)})`;
+
 /** SQL: is this the first family? What an app-wide role may do, it may do there and nowhere else. */
 export const firstFamilySql = (family: string): string => `${family} = '${FIRST_FAMILY_ID}'::uuid`;
 

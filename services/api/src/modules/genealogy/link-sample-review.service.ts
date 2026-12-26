@@ -1,3 +1,4 @@
+import { inFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import {
   BadRequestException,
   ConflictException,
@@ -111,6 +112,9 @@ function primaryReviewRole(actor: AuthenticatedUser): Role {
   if (actor.roles.includes(Role.BRANCH_VERIFIER)) return Role.BRANCH_VERIFIER;
   return actor.roles[0] ?? Role.REGISTERED_USER;
 }
+
+/** A sample belongs to its branch's family; one of no branch is from before there were families. */
+const sampleFamily = `COALESCE((SELECT family_id FROM branches WHERE id = ls.branch_id), '${FIRST_FAMILY_ID}'::uuid)`;
 
 @Injectable()
 export class LinkSampleReviewService {
@@ -314,6 +318,9 @@ export class LinkSampleReviewService {
       conditions.push(`ls.branch_id = ANY($${params.length}::uuid[])`);
     }
 
+    params.push(actor.id);
+    conditions.push(inFamilySql(`$${params.length}::uuid`, sampleFamily));
+
     params.push(limit);
     const res = await this.db.query<LinkSampleRow>(
       `SELECT ls.*
@@ -341,7 +348,9 @@ export class LinkSampleReviewService {
       `SELECT
          count(*) FILTER (WHERE status = 'escalated')::int AS escalated_count,
          count(*) FILTER (WHERE status = 'pending')::int AS pending_count
-       FROM link_samples`,
+       FROM link_samples ls
+       WHERE ${inFamilySql('$1::uuid', sampleFamily)}`,
+      [actor.id],
     );
     const row = res.rows[0] ?? { escalated_count: 0, pending_count: 0 };
     return {

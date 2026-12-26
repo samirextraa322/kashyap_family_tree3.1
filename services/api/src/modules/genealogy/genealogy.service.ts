@@ -1299,9 +1299,10 @@ export class GenealogyService {
       }
     }
 
-    const conditions = ['p.is_archived = FALSE'];
-    const params: any[] = [];
-    let paramIdx = 1;
+    // Only the exporter's own families, whatever their role reaches.
+    const conditions = ['p.is_archived = FALSE', inFamilySql('$1::uuid', 'p.family_id')];
+    const params: any[] = [actor.id];
+    let paramIdx = 2;
 
     if (targetBranchId) {
       params.push(targetBranchId);

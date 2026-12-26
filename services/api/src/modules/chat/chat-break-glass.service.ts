@@ -1,3 +1,4 @@
+import { sharesFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
@@ -68,10 +69,12 @@ export class ChatBreakGlassService {
     });
   }
 
-  async list(status?: string) {
+  async list(status?: string, actorId?: string) {
     if (status !== undefined && !STATUSES.includes(status as BreakGlassStatus)) throw new BadRequestException('Unknown status');
     const rows = (await this.db.query<Row>(
-      `SELECT * FROM chat_break_glass_requests ORDER BY created_at DESC, id LIMIT 200`)).rows;
+      `SELECT * FROM chat_break_glass_requests r WHERE EXISTS (SELECT 1 FROM chat_participants cp
+          WHERE cp.conversation_id = r.conversation_id AND ${sharesFamilySql('$1::uuid', 'cp.user_id')})
+        ORDER BY created_at DESC, id LIMIT 200`, [actorId ?? null])).rows;
     const now = new Date();
     const items = rows.map((r) => this.toDto(r, now)).filter((d) => status === undefined || d.status === status);
     return { items };

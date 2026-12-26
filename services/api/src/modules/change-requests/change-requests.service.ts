@@ -1,3 +1,4 @@
+import { inFamilySql, requestFamilySql } from '../../database/repositories/families';
 import {
   Injectable,
   Inject,
@@ -1181,6 +1182,9 @@ export class ChangeRequestsService {
       sql += ` AND r.status = $${pIdx++}`;
       params.push(options.status);
     }
+
+    sql += ` AND ${inFamilySql(`$${pIdx++}::uuid`, requestFamilySql('r'))}`;
+    params.push(actor.id);
 
     sql += ' ORDER BY r.created_at DESC';
     const res = await this.db.query<any>(sql, params);

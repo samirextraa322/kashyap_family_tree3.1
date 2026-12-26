@@ -1,4 +1,4 @@
-import { familyOfBranchSql, familyOfPersonSql } from './families';
+import { familyOfBranchSql, familyOfPersonSql, inFamilySql, FIRST_FAMILY_ID } from './families';
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../database.service';
 import {
@@ -133,6 +133,8 @@ export class DuplicateRepository {
     client?: PoolClient,
     /** Only pairs with both records in these branches. Omit for every pair. */
     bothInBranches?: string[],
+    /** Only pairs of this account's families. */
+    forAccount?: string,
   ): Promise<{ items: DuplicateCandidateRecord[]; total: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
@@ -147,6 +149,11 @@ export class DuplicateRepository {
       conditions.push(`status = $${paramIdx++}`);
     } else {
       conditions.push(`status IN ('DETECTED', 'UNDER_REVIEW')`);
+    }
+
+    if (forAccount) {
+      params.push(forAccount);
+      conditions.push(`EXISTS (SELECT 1 FROM persons p WHERE p.id = duplicate_candidates.person_a_id AND ${inFamilySql(`$${paramIdx++}::uuid`, 'p.family_id')})`);
     }
 
     if (bothInBranches) {
@@ -294,6 +301,8 @@ export class DuplicateRepository {
     if (branchId) of.push(familyOfBranchSql(`$${params.push(branchId)}`));
     if (context.familyId) of.push(`$${params.push(context.familyId)}::uuid`);
     if (excludePersonId) of.push(familyOfPersonSql(`$${params.push(excludePersonId)}`));
+    // A system check with nothing to name the family compares within the first, never across families.
+    if (!context.viewer) of.push(`'${FIRST_FAMILY_ID}'::uuid`);
     if (of.length) conditions.push(`p.family_id = COALESCE(${of.join(', ')}, p.family_id)`);
 
     // Rows without keys yet (not backfilled, or written by a path that does not compute them) fall back to

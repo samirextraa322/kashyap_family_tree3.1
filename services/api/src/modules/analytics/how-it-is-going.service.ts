@@ -1,3 +1,4 @@
+import { FIRST_FAMILY_ID, firstFamilyAccountSql, firstFamilySql, requestFamilySql } from '../../database/repositories/families';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 
@@ -102,6 +103,10 @@ const QUEUE_LABELS: Record<string, string> = {
   event_reports: 'Reported events and event photos',
 };
 
+// The numbers are read by the main admins, who have the first family: every count is of that family.
+const person0 = (family: string) => firstFamilySql(`COALESCE(${family}, '${FIRST_FAMILY_ID}'::uuid)`);
+const person = (id: string) => person0(`(SELECT family_id FROM persons WHERE id = ${id})`);
+
 @Injectable()
 export class HowItIsGoingService {
   constructor(private readonly db: DatabaseService) {}
@@ -120,11 +125,11 @@ export class HowItIsGoingService {
         WITH all_invites AS (
           SELECT created_at, consumed_at AS joined_at
           FROM person_link_invitations
-          WHERE revoked_at IS NULL
+          WHERE revoked_at IS NULL AND ${person('target_person_id')}
           UNION ALL
           SELECT created_at, used_at AS joined_at
           FROM access_invites
-          WHERE revoked_at IS NULL
+          WHERE revoked_at IS NULL AND ${firstFamilySql('family_id')}
         )
         SELECT
           COUNT(*)::text AS invited,
@@ -141,6 +146,7 @@ export class HowItIsGoingService {
           AND u.is_active = TRUE
           AND u.is_suspended = FALSE
           AND u.analytics_opt_out = FALSE
+          AND ${firstFamilyAccountSql('u.id')}
           AND (
             EXISTS (
               SELECT 1 FROM user_sessions s
@@ -157,13 +163,13 @@ export class HowItIsGoingService {
       this.db.query<{ opt_in: string }>(`
         SELECT COUNT(*)::text AS opt_in
         FROM household_locations
-        WHERE status = 'APPROVED' AND map_consent = TRUE
+        WHERE status = 'APPROVED' AND map_consent = TRUE AND ${person('person_id')}
       `),
       this.db.query<{ events: string; invited: string; replied: string }>(`
         WITH recent_events AS (
           SELECT id, starts_at
           FROM calendar_events
-          WHERE lifecycle_state = 'ACTIVE'
+          WHERE lifecycle_state = 'ACTIVE' AND ${firstFamilySql('family_id')}
             AND starts_at IS NOT NULL
             AND starts_at <= NOW()
             AND starts_at >= NOW() - INTERVAL '90 days'
@@ -224,30 +230,30 @@ export class HowItIsGoingService {
           AND u.is_active = TRUE
           AND u.is_suspended = FALSE
           AND u.analytics_opt_out = FALSE
-          AND p.is_archived = FALSE
+          AND p.is_archived = FALSE AND ${firstFamilySql('p.family_id')}
           AND p.birth_date_ad IS NOT NULL
       `),
       this.db.query<{ open_count: string; median_hours: string | null; oldest_hours: string | null }>(`
         WITH open_items AS (
           SELECT created_at FROM profile_claims
-            WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED', 'CORRECTION_REQUESTED')
+            WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED', 'CORRECTION_REQUESTED') AND ${person('target_person_id')}
           UNION ALL
           SELECT created_at FROM genealogy_change_requests
-            WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
+            WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED') AND ${firstFamilySql(requestFamilySql('genealogy_change_requests'))}
           UNION ALL
           SELECT created_at FROM link_requests
-            WHERE status IN ('proposed', 'half_accepted', 'needs_review')
+            WHERE status IN ('proposed', 'half_accepted', 'needs_review') AND ${person('parent_person_id')}
           UNION ALL
           SELECT created_at FROM person_removal_requests
-            WHERE status IN ('received', 'first_approved')
+            WHERE status IN ('received', 'first_approved') AND ${person('person_id')}
           UNION ALL
-          SELECT created_at FROM community_reports WHERE status = 'OPEN'
+          SELECT created_at FROM community_reports WHERE status = 'OPEN' AND ${person0(`(SELECT family_id FROM community_posts WHERE id = post_id)`)}
           UNION ALL
-          SELECT created_at FROM community_comment_reports WHERE status = 'OPEN'
+          SELECT created_at FROM community_comment_reports WHERE status = 'OPEN' AND ${person0(`(SELECT p.family_id FROM community_comments c JOIN community_posts p ON p.id = c.post_id WHERE c.id = comment_id)`)}
           UNION ALL
-          SELECT created_at FROM chat_message_reports WHERE status = 'OPEN'
+          SELECT created_at FROM chat_message_reports WHERE status = 'OPEN' AND ${firstFamilyAccountSql('(SELECT sender_id FROM chat_messages WHERE id = message_id)')}
           UNION ALL
-          SELECT created_at FROM content_reports WHERE status = 'OPEN'
+          SELECT created_at FROM content_reports WHERE status = 'OPEN' AND ${person0(`(SELECT family_id FROM calendar_events WHERE id = event_id)`)}
         )
         SELECT
           COUNT(*)::text AS open_count,
@@ -258,24 +264,24 @@ export class HowItIsGoingService {
       this.db.query<WaitRow>(`
         WITH open_items AS (
           SELECT 'claims' AS key, created_at FROM profile_claims
-            WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED', 'CORRECTION_REQUESTED')
+            WHERE status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED', 'CORRECTION_REQUESTED') AND ${person('target_person_id')}
           UNION ALL
           SELECT 'changes' AS key, created_at FROM genealogy_change_requests
-            WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED')
+            WHERE status IN ('PENDING', 'RESUBMITTED', 'ESCALATED') AND ${firstFamilySql(requestFamilySql('genealogy_change_requests'))}
           UNION ALL
           SELECT 'links' AS key, created_at FROM link_requests
-            WHERE status IN ('proposed', 'half_accepted', 'needs_review')
+            WHERE status IN ('proposed', 'half_accepted', 'needs_review') AND ${person('parent_person_id')}
           UNION ALL
           SELECT 'removals' AS key, created_at FROM person_removal_requests
-            WHERE status IN ('received', 'first_approved')
+            WHERE status IN ('received', 'first_approved') AND ${person('person_id')}
           UNION ALL
-          SELECT 'post_reports' AS key, created_at FROM community_reports WHERE status = 'OPEN'
+          SELECT 'post_reports' AS key, created_at FROM community_reports WHERE status = 'OPEN' AND ${person0(`(SELECT family_id FROM community_posts WHERE id = post_id)`)}
           UNION ALL
-          SELECT 'comment_reports' AS key, created_at FROM community_comment_reports WHERE status = 'OPEN'
+          SELECT 'comment_reports' AS key, created_at FROM community_comment_reports WHERE status = 'OPEN' AND ${person0(`(SELECT p.family_id FROM community_comments c JOIN community_posts p ON p.id = c.post_id WHERE c.id = comment_id)`)}
           UNION ALL
-          SELECT 'chat_reports' AS key, created_at FROM chat_message_reports WHERE status = 'OPEN'
+          SELECT 'chat_reports' AS key, created_at FROM chat_message_reports WHERE status = 'OPEN' AND ${firstFamilyAccountSql('(SELECT sender_id FROM chat_messages WHERE id = message_id)')}
           UNION ALL
-          SELECT 'event_reports' AS key, created_at FROM content_reports WHERE status = 'OPEN'
+          SELECT 'event_reports' AS key, created_at FROM content_reports WHERE status = 'OPEN' AND ${person0(`(SELECT family_id FROM calendar_events WHERE id = event_id)`)}
         )
         SELECT
           key,

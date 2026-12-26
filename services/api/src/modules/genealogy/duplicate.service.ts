@@ -175,7 +175,7 @@ export class DuplicateService {
     query: DuplicateCandidateQueryDto,
     viewer?: ViewerContext,
   ): Promise<{ items: DuplicateCandidateDto[]; total: number }> {
-    const { items, total } = await this.duplicateRepo.listCandidates(query, undefined, this.administeredBranches(viewer));
+    const { items, total } = await this.duplicateRepo.listCandidates(query, undefined, this.administeredBranches(viewer), viewer?.userId);
 
     const candidates = await Promise.all(
       items.map(async (rec) => {

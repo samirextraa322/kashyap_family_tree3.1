@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import {
   BadRequestException,
   ConflictException,
@@ -202,9 +203,10 @@ export class ContentReportsService {
        JOIN calendar_events e ON e.id = r.event_id
        WHERE ($1 = 'ALL' OR r.status = $1)
          AND ($2 OR e.branch_id = ANY($3::uuid[]))
+         AND ${inFamilySql('$4::uuid', 'e.family_id')}
        ORDER BY CASE WHEN r.status = 'OPEN' THEN 0 ELSE 1 END, r.created_at DESC
        LIMIT 100`,
-      [status, global, branchIds],
+      [status, global, branchIds, user.id],
     );
 
     return {

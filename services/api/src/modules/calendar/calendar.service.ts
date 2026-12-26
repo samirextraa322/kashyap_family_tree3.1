@@ -1,4 +1,4 @@
-import { familyForWrite } from '../../database/repositories/families';
+import { familyForWrite, inFamilySql } from '../../database/repositories/families';
 import { searchPattern } from '../../common/search/feed-search';
 import type { PoolClient } from 'pg';
 import { createHash } from 'crypto';
@@ -212,6 +212,10 @@ export class CalendarService {
   ){
     const userIds=recipients.map(r=>r.userId);
     const recipientPersonIds=recipients.map(r=>r.personId??null);
+    // An organizer of two families cannot put somebody of one on an event of the other.
+    const outsiders=await client.query(`SELECT 1 FROM unnest($2::uuid[]) AS a(id) CROSS JOIN calendar_events e
+      WHERE e.id=$1 AND NOT ${inFamilySql('a.id','e.family_id')} LIMIT 1`,[eventId,userIds]);
+    if(outsiders?.rows?.length)throw new ForbiddenException('One or more selected invitees are unavailable in this scope');
     if(!isNewEvent){
       const personIds=[...new Set([...recipientPersonIds.filter((id):id is string=>Boolean(id)),...unclaimedPersonIds])];
       await client.query(

@@ -1,3 +1,4 @@
+import { inFamilySql } from './families';
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
@@ -120,6 +121,8 @@ export class ClaimRepository {
     status?: ClaimStatus;
     claimantUserId?: string;
     branchId?: string;
+    /** Only claims on records of this account's families. */
+    forAccount?: string;
   }): Promise<ClaimRecord[]> {
     let sql = `
       SELECT c.* FROM profile_claims c
@@ -140,6 +143,11 @@ export class ClaimRepository {
     if (options?.branchId) {
       sql += ` AND p.branch_id = $${pIdx++}`;
       params.push(options.branchId);
+    }
+
+    if (options?.forAccount) {
+      sql += ` AND ${inFamilySql(`$${pIdx++}::uuid`, 'p.family_id')}`;
+      params.push(options.forAccount);
     }
 
     sql += ' ORDER BY c.created_at DESC';

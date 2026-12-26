@@ -1,3 +1,4 @@
+import { familyForWrite } from '../../database/repositories/families';
 import type { PoolClient } from 'pg';
 import { CapabilityCohortService, communityReelsEnabled } from '../capabilities';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
@@ -78,10 +79,11 @@ export class CommunityReelService {
         if (!account) throw new ConflictException('Active account required');
         const previous = await replay(client);
         if (previous) return previous;
+        const family = await familyForWrite(client, user.id, { branchId: branch });
         const post = (await client.query(`INSERT INTO community_posts
-          (id,author_user_id,branch_id,title,content,category,status,comments_enabled)
-          VALUES($1,$2,$3,$4,$5,'DISCUSSION','PENDING',$6) RETURNING *`,
-          [id,user.id,branch,caption.slice(0, 160),caption,comments])).rows[0];
+          (id,author_user_id,branch_id,title,content,category,status,comments_enabled,family_id)
+          VALUES($1,$2,$3,$4,$5,'DISCUSSION','PENDING',$6,$7) RETURNING *`,
+          [id,user.id,branch,caption.slice(0, 160),caption,comments,family])).rows[0];
         await client.query(`INSERT INTO media_assets
           (id,uploader_user_id,storage_key,bucket,file_name,mime_type,byte_size,sha256_checksum,is_private,
            quarantine_status,retention_status,storage_path,scan_evidence)

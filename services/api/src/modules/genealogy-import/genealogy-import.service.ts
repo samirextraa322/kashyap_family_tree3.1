@@ -1,3 +1,4 @@
+import { inFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PoolClient } from 'pg';
@@ -326,9 +327,10 @@ export class GenealogyImportService {
               `SELECT id,dataset_key,branch_id,source_hash,source_description,created_by,created_at,person_count,parent_count
                  FROM genealogy_import_batches
                 WHERE ($1::uuid IS NULL OR id > $1)
+                  AND ${inFamilySql('$2::uuid', '(SELECT family_id FROM branches WHERE id = genealogy_import_batches.branch_id)')}
                 ORDER BY id
                 LIMIT 51`,
-              [after],
+              [after, userId],
             )
           ).rows
         : (

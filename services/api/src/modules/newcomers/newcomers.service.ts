@@ -7,7 +7,7 @@ import { Gender, Role } from '@kashyap/contracts';
 import { highestRole, type AuthenticatedUser } from '../auth';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
-import { familyOfBranchSql } from '../../database/repositories/families';
+import { familyOfBranchSql, firstFamilySql } from '../../database/repositories/families';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
@@ -606,7 +606,8 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async nobodyInTree(tx: PoolClient): Promise<boolean> {
-    return !(await tx.query('SELECT 1 FROM persons WHERE is_archived = FALSE LIMIT 1')).rowCount;
+    // The tree of the Super Admin who asks: the first family's.
+    return !(await tx.query(`SELECT 1 FROM persons WHERE is_archived = FALSE AND ${firstFamilySql('family_id')} LIMIT 1`)).rowCount;
   }
 
   private async assertUsableAccount(tx: PoolClient, user: JoiningAccount | undefined): Promise<void> {

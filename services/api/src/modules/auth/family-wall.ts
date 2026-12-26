@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
-import { accountFamiliesSql, FIRST_FAMILY_ID } from '../../database/repositories/families';
+import { accountFamiliesSql, FIRST_FAMILY_ID, requestFamilySql } from '../../database/repositories/families';
 
 /**
  * The wall for everything asked for by id. Before a request is handled, each id in its address, query and body
@@ -55,10 +55,8 @@ const BY_FAMILY: ReadonlyArray<readonly [table: string, family: string]> = [
   ['jutho_records', '(SELECT family_id FROM persons WHERE id = t.deceased_person_id)'],
   ['elder_question_answers', '(SELECT family_id FROM persons WHERE id = t.elder_person_id)'],
   ['genealogy_import_batches', '(SELECT family_id FROM branches WHERE id = t.branch_id)'],
-  ['genealogy_change_requests', `COALESCE((SELECT family_id FROM persons WHERE id = t.target_person_id),
-     (SELECT p.family_id FROM user_accounts u JOIN persons p ON p.id = u.person_id WHERE u.id = t.requester_user_id),
-     (SELECT b.family_id FROM user_roles r JOIN branches b ON b.id = r.branch_id WHERE r.user_id = t.requester_user_id LIMIT 1),
-     '${FIRST_FAMILY_ID}'::uuid)`],
+  ['genealogy_change_requests', requestFamilySql('t')],
+  ['link_samples', '(SELECT family_id FROM branches WHERE id = t.branch_id)'],
 ];
 
 /** Records of people rather than of one family: [table, SQL for the accounts behind it]. */

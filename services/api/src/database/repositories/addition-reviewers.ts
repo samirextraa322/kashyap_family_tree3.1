@@ -1,3 +1,4 @@
+import { inFamilySql, requestFamilySql } from './families';
 import type { PoolClient } from 'pg';
 import type { AuditOutboxRepository } from './audit-outbox.repository';
 
@@ -24,6 +25,7 @@ export async function additionReviewers(db: Query, requestId: string): Promise<s
        JOIN user_accounts u ON u.id <> r.requester_user_id
         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
       WHERE r.id = $1 AND r.status = 'PENDING'
+        AND ${inFamilySql('u.id', `COALESCE(t.family_id, ${requestFamilySql('r')})`)}
         AND COALESCE(r.relative_state = 'OPEN' AND r.relative_expires_at > NOW(), FALSE) = FALSE
         AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER')
@@ -58,6 +60,7 @@ export async function claimReviewers(db: Query, claimId: string): Promise<string
        JOIN user_accounts u ON u.id <> c.claimant_user_id
         AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
       WHERE c.id = $1 AND c.status IN ('PENDING_TIER1', 'PENDING_TIER2', 'RESUBMITTED', 'ESCALATED')
+        AND ${inFamilySql('u.id', 't.family_id')}
         AND EXISTS (SELECT 1 FROM user_roles a WHERE a.user_id = u.id
               AND (a.role = 'SUPER_ADMIN' OR (a.role IN ('BRANCH_ADMIN', 'BRANCH_VERIFIER') AND a.branch_id = t.branch_id)))
         AND u.person_id IS DISTINCT FROM c.target_person_id

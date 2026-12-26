@@ -1,3 +1,4 @@
+import { sharesFamilySql } from '../../database/repositories/families';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { MemberDetailDto, MemberPageDto, MemberSummaryDto, Role } from '@kashyap/contracts';
 import type { PoolClient } from 'pg';
@@ -71,10 +72,11 @@ export class MembersService {
       await requireCurrentSuperAdmin(tx, actorId);
       const found = await tx.query<AccountRow & { total: number }>(
         `SELECT m.*, count(*) OVER()::int AS total FROM (${ACCOUNTS}) m
-         WHERE $1::text IS NULL OR m.name ILIKE $1 OR m.person_name ILIKE $1 OR m.email ILIKE $1 OR m.phone_number LIKE $1
+         WHERE ($1::text IS NULL OR m.name ILIKE $1 OR m.person_name ILIKE $1 OR m.email ILIKE $1 OR m.phone_number LIKE $1)
+           AND ${sharesFamilySql('$3::uuid', 'm.id')}
          ORDER BY lower(COALESCE(m.name, m.email, m.phone_number)), m.id
          LIMIT ${PAGE_SIZE} OFFSET $2`,
-        [pattern, (page - 1) * PAGE_SIZE],
+        [pattern, (page - 1) * PAGE_SIZE, actorId],
       );
       return {
         items: await this.summaries(tx, found.rows),

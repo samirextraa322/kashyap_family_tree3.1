@@ -1,3 +1,4 @@
+import { sharesFamilySql } from '../../database/repositories/families';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { ChatMediaService } from './chat-media.service';
 import { Injectable, Optional, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
@@ -1050,7 +1051,8 @@ export class ChatService {
    EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
    FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
-   ORDER BY r.created_at DESC,r.id LIMIT 100`)).rows;
+   WHERE ${sharesFamilySql('$1::uuid','m.sender_id')}
+   ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id])).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);

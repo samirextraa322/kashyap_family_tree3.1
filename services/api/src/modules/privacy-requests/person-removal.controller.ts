@@ -26,8 +26,8 @@ export class AdminPersonRemovalController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @Roles(Role.SUPER_ADMIN, Role.CENTRAL_ADMIN)
-  list(@Query('status') status?: string) {
-    return this.removals.list(status);
+  list(@CurrentUser() user: AuthenticatedUser, @Query('status') status?: string) {
+    return this.removals.list(status, user.id);
   }
 
   @Post(':id/first-approval')
