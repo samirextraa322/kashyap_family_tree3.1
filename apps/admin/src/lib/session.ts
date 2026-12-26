@@ -10,6 +10,7 @@ let latest: string | null = null;
 let owner: string | null = null;
 /** Tokens this tab has held for the signed-in account; only these are ever swapped for a newer one. */
 const known = new Set<string>();
+const waiting: ((token: string) => void)[] = [];
 
 export function rememberToken(token: string | null, userId?: string | null) {
   if (!token) {
@@ -23,10 +24,16 @@ export function rememberToken(token: string | null, userId?: string | null) {
   }
   known.add(token);
   latest = token;
+  waiting.splice(0).forEach((resolve) => resolve(token));
 }
 
 export function latestToken(): string | null {
   return latest;
+}
+
+/** For a request a page makes as it opens, which can be before the sign-in has been restored. */
+export function signedInToken(): Promise<string> {
+  return latest ? Promise.resolve(latest) : new Promise((resolve) => waiting.push(resolve));
 }
 
 export function setRenewer(next: Renewer) {
