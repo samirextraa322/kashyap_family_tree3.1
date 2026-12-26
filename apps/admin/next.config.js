@@ -13,14 +13,15 @@ const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@kashyap/contracts', '@kashyap/localization', '@kashyap/design-tokens'],
   async headers() {
-    // Never shown inside another site's frame, no content-type guessing, and no page addresses sent elsewhere.
+    // Never shown inside another site's frame, no content-type guessing, no full page addresses sent elsewhere,
+    // and powerful browser features disabled. Portal HTML pages also receive a per-request nonce CSP in middleware.ts.
     const base = {
       source: '/:path*',
       headers: [
-        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
         { key: 'X-Frame-Options', value: 'DENY' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()' },
       ],
     };
     const noindex = (source) => ({

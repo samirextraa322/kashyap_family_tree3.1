@@ -26,6 +26,20 @@ async function write(value?:Envelope){const db=await database();try{await new Pr
  });}finally{db.close();}}
 async function lock<T>(work:()=>Promise<T>):Promise<T>{supported();return await navigator.locks.request(STORAGE_LOCK,work) as T;}
 export async function purgeBrowserChatOutbox(){localStorage.setItem('kashyap_chat_outbox_generation',crypto.randomUUID());await lock(()=>write());signal();}
+export function subscribeChatOutbox(listener:()=>void){let channel:BroadcastChannel|undefined;try{channel=new BroadcastChannel(CHANNEL);channel.onmessage=listener;}catch{}window.addEventListener(CHANNEL,listener);return()=>{channel?.close();window.removeEventListener(CHANNEL,listener);};}
+/** Read-only view of encrypted queued messages while reconnecting without an access token. */
+export async function readQueuedChatMessages(owner:string,api:string):Promise<QueuedChatMessage[]>{
+ const normalizedApi=new URL(api).href.replace(/\/$/,'');
+ const generation=localStorage.getItem('kashyap_chat_outbox_generation');
+ if(localStorage.getItem('kashyap_admin_signed_out'))return [];
+ return lock(async()=>{
+  const value=await read();
+  if(!value||value.owner!==owner||value.api!==normalizedApi)return [];
+  const rows=await decode(value);
+  if(localStorage.getItem('kashyap_admin_signed_out')||localStorage.getItem('kashyap_chat_outbox_generation')!==generation)return [];
+  return rows;
+ });
+}
 function aad(value:Envelope){return new TextEncoder().encode(JSON.stringify([value.owner,value.api,value.epoch]));}
 async function decode(value:Envelope):Promise<QueuedChatMessage[]>{
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(value.iv),additionalData:aad(value)},value.key,value.data);

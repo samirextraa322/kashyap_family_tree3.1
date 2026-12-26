@@ -204,7 +204,6 @@ async function mockSignedInSession(page: import('@playwright/test').Page) {
   );
   await page.addInitScript((user) => {
     localStorage.removeItem('kashyap_admin_signed_out');
-    localStorage.setItem('kashyap_admin_access_token', 'mock-token');
     localStorage.setItem('kashyap_admin_user', JSON.stringify(user));
   }, mockUser);
 }

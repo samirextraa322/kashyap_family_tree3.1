@@ -33,7 +33,7 @@ interface ContentReportItem {
 
 export default function ContentReportsPage() {
   const router = useRouter();
-  const { user, accessToken, isLoading } = useAuth();
+  const { user, accessToken, isLoading, reconnecting } = useAuth();
   const [status, setStatus] = useState<'OPEN' | 'ALL'>('OPEN');
   const [items, setItems] = useState<ContentReportItem[] | null>(null);
   const [error, setError] = useState('');
@@ -51,8 +51,8 @@ export default function ContentReportsPage() {
   }, []);
 
   useEffect(() => {
-    if (!isLoading && (!user || !accessToken)) router.replace('/login');
-  }, [isLoading, user, accessToken, router]);
+    if (!isLoading && !reconnecting && (!user || !accessToken)) router.replace('/login');
+  }, [isLoading, reconnecting, user, accessToken, router]);
 
   const load = useCallback(async () => {
     if (!accessToken) return;
