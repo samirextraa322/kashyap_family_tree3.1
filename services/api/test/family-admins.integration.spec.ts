@@ -230,6 +230,23 @@ describe('A family’s own admins', () => {
     expect((await t.db.query('SELECT 1 FROM user_roles WHERE user_id=$1 AND family_grant', [second.userId])).rows).toHaveLength(0);
   });
 
+  it('hands out only help inside the family, and takes nobody’s membership away', async () => {
+    const helper = await t.member(branchB, 'Helper Madeup');
+    const role = (by: Who, what: 'assign' | 'revoke', to: Who, name: Role, branchId = branchB) =>
+      t.call(by, 'post', `/auth/roles/${what}`, { userId: to.userId, role: name, branchId });
+    // A culture editor writes for the whole app.
+    for (const name of [Role.CULTURAL_HISTORIAN, Role.VERIFIED_MEMBER, Role.BRANCH_ADMIN, Role.CENTRAL_ADMIN]) {
+      expect([name, (await role(owner, 'assign', helper, name)).status]).toEqual([name, 403]);
+    }
+    // An admin cannot turn the owner into a stranger in their own family.
+    expect((await role(admin, 'revoke', owner, Role.VERIFIED_MEMBER)).status).toBe(403);
+    expect(await row('SELECT count(*)::int AS n FROM user_roles WHERE user_id=$1 AND role=$2', [owner.userId, Role.VERIFIED_MEMBER])).toEqual({ n: 1 });
+    // Help on their own branch is theirs to give and take, and nobody else's.
+    expect((await role(other, 'assign', helper, Role.BRANCH_VERIFIER)).status).toBeGreaterThanOrEqual(400);
+    expect((await role(owner, 'assign', helper, Role.BRANCH_VERIFIER)).status).toBeLessThan(300);
+    expect((await role(owner, 'revoke', helper, Role.BRANCH_VERIFIER)).status).toBeLessThan(300);
+  });
+
   it('never leaves a family others are in without an owner', async () => {
     const families = await t.start('Deepa Madeup', 'Handover family');
     const heir = await t.member(families.branch, 'Heir Madeup');
