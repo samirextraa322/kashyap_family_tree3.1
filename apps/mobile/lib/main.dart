@@ -243,7 +243,7 @@ class _KashyapAppState extends State<KashyapApp> with WidgetsBindingObserver {
     return MaterialApp(
       key: ValueKey(_sessionEpoch),
       onGenerateTitle: (context) =>
-          context.launchText(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+          context.launchText(ne: 'वंशज', en: 'Bansaj'),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

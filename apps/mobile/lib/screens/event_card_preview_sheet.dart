@@ -318,7 +318,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
                     dateLine: eventDateText(context, widget.event),
                     venue: _cleanVenue(),
                     brandName:
-                        copy(ne: 'नेपाली वंशावली', en: 'Nepali Bansawali'),
+                        copy(ne: 'वंशज', en: 'Bansaj'),
                     link: _cleanLink(),
                   ),
                 ),

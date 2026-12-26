@@ -65,9 +65,9 @@ export function PublicInfoPage({
             </div>
             <div>
               <p className="text-sm font-bold leading-tight text-slate-900">
-                Nepali Bansawali
+                Bansaj
               </p>
-              <p className="text-xs text-slate-600">नेपाली वंशावली</p>
+              <p className="text-xs text-slate-600">वंशज</p>
             </div>
           </div>
           <nav aria-label="Public information pages" className="flex flex-wrap gap-3 text-sm">
@@ -123,7 +123,7 @@ export function PublicInfoPage({
         </article>
 
         <footer className="pb-8 text-center text-xs text-slate-500">
-          Nepali Bansawali · Private family genealogy and events
+          Bansaj · Private family genealogy and events
         </footer>
       </div>
     </div>

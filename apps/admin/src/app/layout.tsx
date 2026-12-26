@@ -5,7 +5,7 @@ import { AdminShell } from '../components/AdminShell';
 import { ConfirmProvider } from '../components/confirm';
 
 export const metadata: Metadata = {
-  title: 'Nepali Bansawali Administration Portal',
+  title: 'Bansaj Administration Portal',
   description: 'Governance, verification, and genealogy administration portal',
 };
 

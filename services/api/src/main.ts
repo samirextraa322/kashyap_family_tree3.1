@@ -68,8 +68,8 @@ async function bootstrap() {
   // OpenAPI Documentation per ADR-007
   const docs = apiDocsEnabled(appConfig.nodeEnv);
   const config = new DocumentBuilder()
-    .setTitle('Nepali Bansawali API')
-    .setDescription('Official REST API specification for Nepali Bansawali Platform')
+    .setTitle('Bansaj API')
+    .setDescription('Official REST API specification for Bansaj Platform')
     .setVersion('1.0.0')
     .addBearerAuth()
     .build();
@@ -78,6 +78,6 @@ async function bootstrap() {
 
   const port = appConfig.port;
   await app.listen(port);
-  logger.log(`🚀 Nepali Bansawali API running on port ${port} (role=${appConfig.role}${docs ? '; Swagger docs at /api/docs' : ''})`);
+  logger.log(`🚀 Bansaj API running on port ${port} (role=${appConfig.role}${docs ? '; Swagger docs at /api/docs' : ''})`);
 }
 bootstrap();

@@ -64,7 +64,7 @@ test('signed-out visit to a protected page goes to sign-in with next param', asy
   await page.route('**/auth/refresh', (route) => route.fulfill({ status: 401, json: { message: 'Unauthorized' } }));
   await page.goto('/settings');
   await page.waitForURL('**/login?next=%2Fsettings');
-  await expect(page.getByRole('heading', { name: 'Nepali Bansawali' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bansaj' })).toBeVisible();
 });
 
 test('IdWithCopy hides raw UUID and shows Copy ID button', async ({ page }) => {

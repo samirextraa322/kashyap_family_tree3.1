@@ -174,7 +174,7 @@ void main() {
         'Fictional gathering\n'
         '18 Poush 2083 BS · Sat, 2 Jan 2027 · 10:00\u00A0AM\n'
         'Venue: Fictional hall\n'
-        'Reply in the Nepali Bansawali app');
+        'Reply in the Bansaj app');
   });
 
   testWidgets('share text adds the download link only when one is set',

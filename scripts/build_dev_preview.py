@@ -16,7 +16,7 @@ tools=sorted((sdk/'build-tools').glob('*/aapt'),key=lambda p:tuple(int(x) for x 
 assert tools
 badging=subprocess.check_output([str(tools[-1]),'dump','badging',str(apk)],text=True)
 assert "name='com.example.kashyap_mobile.devpreview'" in badging
-assert "application-label:'Nepali Bansawali — Offline Preview'" in badging
+assert "application-label:'Bansaj — Offline Preview'" in badging
 assert 'application-debuggable' in badging
 signature=subprocess.check_output([str(tools[-1].with_name('apksigner')),'verify','--print-certs',str(apk)],text=True)
 from android_signing import verified_certificate_digests
