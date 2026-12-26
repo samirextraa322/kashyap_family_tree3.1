@@ -88,6 +88,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
 
     if (!user.is_active || user.deleted_at) {
+      // Closed and signed out together, as after a wrong join by QR code: the phone goes back to its first page.
+      if (session?.revoked_at) {
+        throw new UnauthorizedException({ errorCode: ErrorCode.SESSION_EXPIRED, message: 'Session expired or revoked' });
+      }
       throw new ForbiddenException({
         errorCode: ErrorCode.ACCOUNT_DELETED,
         message: 'Account has been deactivated.',

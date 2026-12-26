@@ -4,8 +4,9 @@ import type { Request } from 'express';
 import { assertQrJoinEnabled } from '../../platform/config/qr-join';
 import { AuthenticatedUser, CurrentUser, JwtAuthGuard } from '../auth';
 import { QrJoinService } from './qr-join.service';
+import { QrJoinedService } from './qr-joined.service';
 
-/** Off means the routes do not exist, for anybody. */
+/** Off means nobody new joins by a code: those routes do not exist. What was already joined can still be seen, undone and stopped. */
 @Injectable()
 export class QrJoinSwitch implements CanActivate {
   canActivate(): boolean {
@@ -44,28 +45,58 @@ export class QrJoinController {
     return this.qr.preview(body);
   }
 
-  @Post('accept')
+  /** Only asks: the inviter must say that the number on both phones is the same. */
+  @Post('ask')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  accept(@Req() req: Request, @Body() body: unknown) {
+  ask(@Req() req: Request, @Body() body: unknown) {
     appOnly(req);
-    return this.qr.accept(body, { ip: req.ip || req.socket.remoteAddress || 'unknown', userAgent: req.headers['user-agent'] || 'unknown' });
+    return this.qr.ask(body);
+  }
+
+  /** Asked again every few seconds while the inviter looks. */
+  @Post('finish')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  finish(@Req() req: Request, @Body() body: unknown) {
+    appOnly(req);
+    return this.qr.finish(body, { ip: req.ip || req.socket.remoteAddress || 'unknown', userAgent: req.headers['user-agent'] || 'unknown' });
   }
 }
 
 @Controller('qr-join')
-@UseGuards(QrJoinSwitch, JwtAuthGuard)
+@UseGuards(JwtAuthGuard)
 export class QrJoinMemberController {
-  constructor(private readonly qr: QrJoinService) {}
+  constructor(private readonly qr: QrJoinService, private readonly joined: QrJoinedService) {}
 
   @Get('me')
   @Header('Cache-Control', 'private, no-store')
   me(@CurrentUser() actor: AuthenticatedUser) {
-    return this.qr.me(actor);
+    return this.joined.me(actor);
+  }
+
+  @Get('joins')
+  @Header('Cache-Control', 'private, no-store')
+  joins(@CurrentUser() actor: AuthenticatedUser) {
+    return this.joined.recent(actor);
+  }
+
+  @Post('joins/:id/confirm')
+  @HttpCode(200)
+  confirm(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.joined.confirm(actor, id);
+  }
+
+  @Post('emails/:id/stop')
+  @HttpCode(200)
+  stopEmail(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.joined.stopEmail(actor, id);
   }
 
   @Post('member/open')
+  @UseGuards(QrJoinSwitch)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -73,15 +104,26 @@ export class QrJoinMemberController {
     return this.qr.previewForMember(actor, body);
   }
 
-  @Post('member/accept')
+  @Post('member/ask')
+  @UseGuards(QrJoinSwitch)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  accept(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
-    return this.qr.acceptForMember(actor, body);
+  ask(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    return this.qr.askAsMember(actor, body);
+  }
+
+  @Post('member/finish')
+  @UseGuards(QrJoinSwitch)
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  finish(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
+    return this.qr.finishAsMember(actor, body);
   }
 
   @Post('codes')
+  @UseGuards(QrJoinSwitch)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   show(@CurrentUser() actor: AuthenticatedUser, @Body() body: unknown) {
@@ -92,6 +134,14 @@ export class QrJoinMemberController {
   @Header('Cache-Control', 'private, no-store')
   status(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
     return this.qr.status(actor, id);
+  }
+
+  @Post('codes/:id/answer')
+  @UseGuards(QrJoinSwitch)
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  answer(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.qr.answer(actor, id, body);
   }
 
   @Post('codes/:id/cancel')

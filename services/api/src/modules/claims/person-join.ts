@@ -1,3 +1,4 @@
+import { closeQrAccount } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -151,6 +152,8 @@ export async function undoApprovedJoin(
     `UPDATE relative_invitations SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'JOINED'`,
     [claim.id, actorId],
   );
+  const madeByCode = (await client.query("SELECT 1 FROM qr_join_codes WHERE claim_id = $1 AND used_by = $2 AND status = 'USED' AND new_account",
+    [claim.id, claim.claimant_user_id])).rows.length > 0;
   // A join by QR code that is undone also loses "seen in person": the account proved nothing else.
   await client.query(
     `UPDATE user_accounts SET created_by_qr_at = NULL WHERE id = $1
@@ -170,6 +173,8 @@ export async function undoApprovedJoin(
   await clearAfterSeparation(client, {
     accountId: claim.claimant_user_id, personId: claim.target_person_id, since: options.since ?? claim.created_at, samePerson: options.samePerson,
   });
+  // Whichever way it was undone. Somebody who already had an account keeps it.
+  if (madeByCode) await closeQrAccount(client, claim.claimant_user_id);
 }
 
 /** When the account's personal details were finished, for the joining-time measure. */

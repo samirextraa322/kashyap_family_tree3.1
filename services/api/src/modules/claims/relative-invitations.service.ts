@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { createHash, randomBytes } from 'crypto';
 import type { PoolClient } from 'pg';
 import {
-  AdminRelativeInvitationDto, AdminRelativeInvitationPageDto, AnalyticsEventName, CloseRelation, InvitableRelativeDto, PersonNamesDto,
+  AdminLaterThroughDto, AdminRelativeInvitationDto, AdminRelativeInvitationPageDto, AnalyticsEventName, CloseRelation, InvitableRelativeDto, PersonNamesDto,
   RelativeInvitationIssuedDto, RelativeInvitationPreviewDto, RelativeInvitationProgressDto, RelativeInvitationReplyDto,
   RelativeInvitationsDto, RelativeInvitationState, Role,
 } from '@kashyap/contracts';
@@ -10,6 +10,7 @@ import { isProtectedOrUnder } from '../../common/privacy/known-minor';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { DatabaseService } from '../../database/database.service';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
+import { laterThrough } from '../../database/repositories/later-joins';
 import type { ClaimRecord } from '../../database/repositories/claim.repository';
 import { GenealogyLinkRepository } from '../../database/repositories/genealogy-link.repository';
 import { UserRepository } from '../../database/repositories/user.repository';
@@ -300,28 +301,47 @@ export class RelativeInvitationsService {
     this.assertSuperAdmin(actor);
     if (cursor !== undefined) uuid(cursor, 'cursor');
     if (status !== undefined && !['WAITING', 'JOINED', 'UNDONE'].includes(status)) throw new BadRequestException('Unknown status');
+    // Joins by QR code stand in the same list; a code nobody joined with is not worth a line.
     const rows = (await this.db.query<InvitationRow & {
-      undone_at: Date | null; person_ne: string | null; person_en: string | null; inviter_ne: string | null; inviter_en: string | null;
+      way: 'LINK' | 'QR'; undone_at: Date | null; person_ne: string | null; person_en: string | null; inviter_ne: string | null; inviter_en: string | null;
       account_name: string | null; email: string | null; phone: string | null; still_joined: boolean;
     }>(
-      `SELECT r.*, ${nameSql('r.target_person_id', 'ne')} AS person_ne, ${nameSql('r.target_person_id', 'en')} AS person_en,
+      `WITH every AS (
+         SELECT 'LINK' AS way, id, target_person_id, inviter_user_id, inviter_person_id, relation, status, created_at, expires_at, opened_by, opened_at, decided_at, undone_at
+           FROM relative_invitations
+         UNION ALL
+         SELECT 'QR', id, target_person_id, inviter_user_id, inviter_person_id, NULL, CASE status WHEN 'USED' THEN 'JOINED' ELSE status END, created_at, expires_at,
+                used_by, requested_at, used_at, undone_at
+           FROM qr_join_codes WHERE used_by IS NOT NULL)
+       SELECT r.*, ${nameSql('r.target_person_id', 'ne')} AS person_ne, ${nameSql('r.target_person_id', 'en')} AS person_en,
               ${nameSql('r.inviter_person_id', 'ne')} AS inviter_ne, ${nameSql('r.inviter_person_id', 'en')} AS inviter_en,
               ${ACCOUNT_NAME} AS account_name, ${ACCOUNT_EMAIL} AS email, a.phone_number AS phone,
               COALESCE(a.person_id = r.target_person_id, FALSE) AS still_joined
-         FROM relative_invitations r LEFT JOIN user_accounts a ON a.id = r.opened_by
+         FROM every r LEFT JOIN user_accounts a ON a.id = r.opened_by
         WHERE ($1::text IS NULL OR r.status = $1)
-          AND ($2::uuid IS NULL OR (r.created_at, r.id) < (SELECT created_at, id FROM relative_invitations WHERE id = $2))
+          AND ($2::uuid IS NULL OR (r.created_at, r.id) < (SELECT created_at, id FROM every WHERE id = $2))
         ORDER BY r.created_at DESC, r.id DESC LIMIT 51`, [status ?? null, cursor ?? null])).rows;
-    const items = rows.slice(0, 50).map((row): AdminRelativeInvitationDto => ({
-      id: row.id, relation: row.relation,
-      status: (row.status === 'OPEN' || row.status === 'WAITING') && expired(row) ? 'EXPIRED' : row.status,
-      person: { id: row.target_person_id, nameNe: row.person_ne, nameEn: row.person_en },
-      inviter: { userId: row.inviter_user_id, nameNe: row.inviter_ne, nameEn: row.inviter_en },
-      account: row.opened_by ? { userId: row.opened_by, name: row.account_name || null, contact: maskedContact(row.email, row.phone) } : null,
-      createdAt: iso(row.created_at), openedAt: row.opened_at ? iso(row.opened_at) : null, decidedAt: row.decided_at ? iso(row.decided_at) : null,
-      undoneAt: row.undone_at ? iso(row.undone_at) : null, canUndo: row.status === 'JOINED' && row.still_joined,
-    }));
+    const items: AdminRelativeInvitationDto[] = [];
+    for (const row of rows.slice(0, 50)) {
+      items.push({
+        id: row.id, way: row.way, relation: row.relation ?? await closeRelationTo(this.db, row.inviter_person_id, row.target_person_id),
+        status: (row.status === 'OPEN' || row.status === 'WAITING') && expired(row) ? 'EXPIRED' : row.status,
+        person: { id: row.target_person_id, nameNe: row.person_ne, nameEn: row.person_en },
+        inviter: { userId: row.inviter_user_id, nameNe: row.inviter_ne, nameEn: row.inviter_en },
+        account: row.opened_by ? { userId: row.opened_by, name: row.account_name || null, contact: maskedContact(row.email, row.phone) } : null,
+        createdAt: iso(row.created_at), openedAt: row.opened_at ? iso(row.opened_at) : null, decidedAt: row.decided_at ? iso(row.decided_at) : null,
+        undoneAt: row.undone_at ? iso(row.undone_at) : null, canUndo: row.status === 'JOINED' && row.still_joined,
+        later: row.status === 'UNDONE' && row.opened_by && row.decided_at && row.undone_at ? await this.later(row.opened_by, row.decided_at, row.undone_at) : [],
+      });
+    }
     return { items, nextCursor: rows.length > 50 ? items[49].id : null };
+  }
+
+  private async later(accountId: string, since: Date, until: Date): Promise<AdminLaterThroughDto[]> {
+    const found = await laterThrough(this.db, accountId, since, until);
+    return Promise.all(found.map(async (one) => ({
+      kind: one.kind, at: iso(one.at), standing: one.standing, person: one.personId ? { id: one.personId, ...(await this.names(this.db, one.personId)) } : null,
+    })));
   }
 
   /** The same undo as an upheld dispute, with the same independence rule: not one's own join, nor close family's. */
@@ -331,25 +351,26 @@ export class RelativeInvitationsService {
     allowedFields(body, ['reason']);
     const reason = textField((body as { reason?: unknown }).reason, 'Reason', 1000);
     return identityTransaction(this.db, async (tx) => {
-      const seen = (await tx.query<{ claim_id: string | null }>('SELECT claim_id FROM relative_invitations WHERE id = $1', [id])).rows[0];
+      const seen = (await tx.query<{ claim_id: string | null; qr: boolean }>(
+        'SELECT claim_id, FALSE AS qr FROM relative_invitations WHERE id = $1 UNION ALL SELECT claim_id, TRUE FROM qr_join_codes WHERE id = $1', [id])).rows[0];
       if (!seen) throw new NotFoundException('Invitation not found');
       if (!seen.claim_id) throw conflict('RELATIVE_INVITE_NOT_JOINED', 'Nobody joined with this invitation');
       // The order of a dispute decision: dispute, claim, account and person, invitation.
       const disputes = (await tx.query<{ id: string }>("SELECT id FROM claim_disputes WHERE claim_id = $1 AND status IN ('OPEN', 'UNDER_REVIEW') FOR UPDATE", [seen.claim_id])).rows;
       const claim = (await tx.query<ClaimRecord>('SELECT * FROM profile_claims WHERE id = $1 FOR UPDATE', [seen.claim_id])).rows[0];
-      const row = (await tx.query<InvitationRow & { branch_id: string | null }>(
-        'SELECT r.*, p.branch_id FROM relative_invitations r JOIN persons p ON p.id = r.target_person_id WHERE r.id = $1', [id])).rows[0];
+      const row = (await tx.query<{ status: string; inviter_user_id: string; target_person_id: string; branch_id: string | null }>(
+        `SELECT r.status, r.inviter_user_id, r.target_person_id, p.branch_id FROM ${seen.qr ? 'qr_join_codes' : 'relative_invitations'} r JOIN persons p ON p.id = r.target_person_id WHERE r.id = $1`, [id])).rows[0];
       const independent = row.inviter_user_id !== actor.id && await canReviewEvidenceContext(tx,
         { kind: 'CLAIM', target_person_id: row.target_person_id, requester_user_id: claim.claimant_user_id, branch_id: row.branch_id }, actor);
       if (!independent) throw new ForbiddenException('Another administrator, who is not close family, must do this');
       if (row.status === 'UNDONE') return { id, undone: true as const };
-      if (row.status !== 'JOINED' || !['APPROVED', 'DISPUTED'].includes(claim.status)) throw conflict('RELATIVE_INVITE_NOT_JOINED', 'This join was already changed');
+      if (row.status !== (seen.qr ? 'USED' : 'JOINED') || !['APPROVED', 'DISPUTED'].includes(claim.status)) throw conflict('RELATIVE_INVITE_NOT_JOINED', 'This join was already changed');
       await this.claims.undoApprovedJoin(tx, claim, actor.id, `Invitation undone: ${reason}`);
       for (const dispute of disputes) {
         await tx.query("UPDATE claim_disputes SET status = 'RESOLVED', resolution_notes = $2, resolved_by = $3, resolved_at = NOW(), updated_at = NOW() WHERE id = $1", [dispute.id, reason, actor.id]);
       }
-      await this.audit.recordAuditIntent({ action: 'RELATIVE_INVITE_UNDONE', entityType: 'RELATIVE_INVITATION', entityId: id, actorId: actor.id, actorRole: Role.SUPER_ADMIN,
-        oldValue: { status: 'JOINED' }, newValue: { status: 'UNDONE', reason, claimId: claim.id } }, tx);
+      await this.audit.recordAuditIntent({ action: seen.qr ? 'QR_JOIN_UNDONE' : 'RELATIVE_INVITE_UNDONE', entityType: seen.qr ? 'QR_JOIN_CODE' : 'RELATIVE_INVITATION', entityId: id, actorId: actor.id, actorRole: Role.SUPER_ADMIN,
+        oldValue: { status: row.status }, newValue: { status: 'UNDONE', reason, claimId: claim.id } }, tx);
       return { id, undone: true as const };
     });
   }

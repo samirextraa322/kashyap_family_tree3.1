@@ -12,8 +12,16 @@ import { AuthenticatedUser } from '../src/modules/auth/decorators/current-user.d
 import { CaptureEmailProvider, EmailProvider } from '../src/modules/auth/email/email-provider';
 import { ClaimsService } from '../src/modules/claims/claims.service';
 import { QrJoinService } from '../src/modules/claims/qr-join.service';
+import { QrJoinedService } from '../src/modules/claims/qr-joined.service';
+import { NotificationInboxService } from '../src/modules/notifications/notification-inbox.service';
 import { ProfileService } from '../src/modules/profile/profile.service';
-import { APP_CONFIG, AppConfig } from '../src/platform/config/app-config';
+import { RedisService } from '../src/redis/redis.service';
+import { AccessInvitesService } from '../src/modules/auth/access-invites/access-invites.service';
+import { FamilyAddService } from '../src/modules/change-requests/family-add.service';
+import { RelativeInvitationsService } from '../src/modules/claims/relative-invitations.service';
+import { standings } from '../src/modules/cultural-rules/cultural-people';
+import { FamilyCodesService } from '../src/modules/genealogy/family-codes.service';
+import { GuardianService } from '../src/modules/genealogy/guardian.service';
 import { qrJoinEnabled } from '../src/platform/config/qr-join';
 import { assertDatabaseIsolation, createDisposableDatabase, DisposableDatabase } from './helpers/disposable-db';
 
@@ -21,8 +29,8 @@ type Account = AuthenticatedUser & { token: string; email: string };
 const GONE = { status: 404, response: { errorCode: 'QR_CODE_UNAVAILABLE' } };
 const FROM = { ip: '127.0.0.1', userAgent: 'test-phone' };
 
-describe('QR-JOIN: a relative shows a code and the person beside them is in', () => {
-  let app: INestApplication, isolated: DisposableDatabase, db: DatabaseService, service: QrJoinService, url: string;
+describe('QR-JOIN: a relative shows a code, both phones show one number, and the person beside them is in', () => {
+  let app: INestApplication, isolated: DisposableDatabase, db: DatabaseService, service: QrJoinService, after: QrJoinedService, url: string;
   let branch: string;
   const capture = new CaptureEmailProvider();
 
@@ -66,7 +74,23 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
   }
   const tokenOf = (code: QrJoinCodeDto) => code.link.split('#')[1];
   const show = async (who: Account, personId: string) => { const code = await service.show(who, { personId }); return { ...code, token: tokenOf(code) }; };
-  const scan = (token: string) => service.accept({ token }, FROM);
+  type Shown = Awaited<ReturnType<typeof show>>;
+  const ask = (token: string) => service.ask({ token, ofAge: true });
+  const yes = async (who: Account, id: string) => service.answer(who, id, { matches: true, matchNumber: (await service.status(who, id)).waiting!.matchNumber });
+  /** Everything: scanned, both numbers looked at, joined and signed in. */
+  const join = async (who: Account, code: Shown) => {
+    const { requestToken } = await ask(code.token);
+    await yes(who, code.id);
+    const done = await service.finish({ requestToken }, FROM);
+    if (done.status !== 'JOINED') throw new Error('not joined');
+    return done.session!;
+  };
+  const daysAgo = (id: string, days: number) => db.query("UPDATE qr_join_codes SET used_at=used_at-make_interval(days=>$2::int), requested_at=requested_at-make_interval(days=>$2::int) WHERE id=$1", [id, days]);
+  /** The newcomer as an actor for calling services directly. */
+  const actorOf = async (session: { user: { id: string } }, base: Account) => {
+    const row = await one<{ id: string; person_id: string | null }>('SELECT s.id, u.person_id FROM user_sessions s JOIN user_accounts u ON u.id=s.user_id WHERE s.user_id=$1 LIMIT 1', [session.user.id]);
+    return { ...base, id: session.user.id, sessionId: row.id, personId: row.person_id, roles: [Role.VERIFIED_MEMBER], roleAssignments: [{ role: Role.VERIFIED_MEMBER, branchId: branch }] } as unknown as Account;
+  };
   const accountsMade = async () => (await one<{ n: number }>('SELECT count(*)::int AS n FROM user_accounts WHERE created_by_qr_at IS NOT NULL')).n;
   const http = async (method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) => {
     const response = await fetch(url + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
@@ -77,13 +101,14 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
   beforeAll(async () => {
     process.env.RELATIVE_INVITES_ENABLED = 'true';
     process.env.EMAIL_OTP_HASH_KEY = 'isolated-email-test-key-at-least-32-characters';
+    process.env.ACCESS_INVITE_HASH_KEY = 'isolated-qr-invite-key-at-least-32-characters';
     isolated = await createDisposableDatabase('qr_join');
     process.env.DB_NAME = isolated.dbName;
     const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(EmailProvider).useValue(capture).compile();
     app = module.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
     await app.init(); await app.listen(0, '127.0.0.1'); url = await app.getUrl();
-    db = app.get(DatabaseService); service = app.get(QrJoinService);
+    db = app.get(DatabaseService); service = app.get(QrJoinService); after = app.get(QrJoinedService);
     await assertDatabaseIsolation(db, isolated.dbName);
     branch = (await one<{ id: string }>("INSERT INTO branches(code,name_nepali,name_english) VALUES('QR_A','काल्पनिक','Fictional') RETURNING id")).id;
   }, 60000);
@@ -102,16 +127,28 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     expect(JSON.stringify(stored)).not.toContain(token);
 
     const preview = await http('POST', '/qr-join/open', { token });
-    expect(preview).toEqual({ status: 200, body: { person: { nameNe: null, nameEn: 'Hari Fictional' }, inviter: { nameNe: null, nameEn: 'Sita Fictional' }, minimumAge: null } });
+    expect(preview).toEqual({ status: 200, body: { person: { nameNe: null, nameEn: 'Hari Fictional' }, inviter: { nameNe: null, nameEn: 'Sita Fictional' }, minimumAge: 18 } });
     expect((await service.status(sita, code.id)).status).toBe('OPEN');
 
-    const joined = await http('POST', '/qr-join/accept', { token, deviceInfo: { platform: 'android', appVersion: '1.0.0' } });
-    expect(joined.status).toBe(200);
+    // The scan makes nothing: it waits, with the same number on both phones.
+    const before = await accountsMade();
+    const asked = await http('POST', '/qr-join/ask', { token, ofAge: true });
+    expect(asked).toEqual({ status: 200, body: { requestToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), matchNumber: expect.stringMatching(/^[1-9][0-9]{3}$/), expiresInSeconds: expect.any(Number) } });
+    expect((await http('GET', `/qr-join/codes/${code.id}`, undefined, sita.token)).body).toEqual({ status: 'WAITING', waiting: { matchNumber: asked.body.matchNumber, account: null, secondsLeft: expect.any(Number) } });
+    const requestToken = asked.body.requestToken;
+    expect((await http('POST', '/qr-join/finish', { requestToken })).body).toEqual({ status: 'WAITING', secondsLeft: expect.any(Number) });
+    expect(await accountsMade()).toBe(before);
+    expect((await http('POST', `/qr-join/codes/${code.id}/answer`, { matches: true, matchNumber: asked.body.matchNumber }, sita.token)).body).toEqual({ status: 'MATCHED' });
+    expect(await accountsMade()).toBe(before);
+
+    const finished = await http('POST', '/qr-join/finish', { requestToken, deviceInfo: { platform: 'android', appVersion: '1.0.0' } });
+    expect(finished).toMatchObject({ status: 200, body: { status: 'JOINED' } });
+    const joined = { body: finished.body.session };
     expect(joined.body.user).toMatchObject({ personId: hari, isClaimed: true, roles: ['REGISTERED_USER', 'VERIFIED_MEMBER'], phoneNumber: '' });
     const me = await http('GET', '/profile/me', undefined, joined.body.accessToken);
     expect(me.status).toBe(200);
     expect(me.body.onboarding).toMatchObject({ required: false, completed: true, familyStatus: 'LINKED' });
-    expect((await http('GET', '/qr-join/me', undefined, joined.body.accessToken)).body).toEqual({ needsEmail: true });
+    expect((await http('GET', '/qr-join/me', undefined, joined.body.accessToken)).body).toEqual({ needsEmail: true, emailWaiting: null, deletionAt: null, trialUntil: expect.any(String) });
     expect((await http('POST', '/auth/native/refresh', { refreshToken: joined.body.refreshToken })).status).toBe(200);
 
     const id = joined.body.user.id;
@@ -119,35 +156,124 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     expect(await one('SELECT via, status FROM profile_claims WHERE claimant_user_id=$1', [id])).toEqual({ via: 'invitation', status: 'APPROVED' });
     expect((await service.status(sita, code.id))).toMatchObject({ status: 'JOINED', joined: { account: null } });
     const audit = JSON.stringify((await db.query('SELECT * FROM audit_outbox WHERE entity_id=$1 OR actor_id=$2', [code.id, id])).rows);
-    expect(audit).toContain('QR_JOIN_ACCEPTED'); expect(audit).toContain('QR_JOIN_SHOWN'); expect(audit).not.toContain(token);
+    expect(audit).toContain('QR_JOIN_ACCEPTED'); expect(audit).toContain('QR_JOIN_SHOWN'); expect(audit).not.toContain(token); expect(audit).not.toContain(requestToken); expect(audit).not.toContain(asked.body.matchNumber + '"');
     // Told in the app to the close family, the one who showed it included.
     expect((await db.query("SELECT recipient_user_id FROM notification_inbox WHERE action='RELATIVE_JOINED' AND recipient_user_id=$1", [sita.id])).rows).toHaveLength(1);
+    const notice = (await app.get(NotificationInboxService).list(sita.id)).items.find((item: any) => item.action === 'RELATIVE_JOINED') as any;
+    expect(notice).toMatchObject({ personId: hari, messageEn: 'Hari Fictional joined the family. Invited by Sita Fictional.' });
   });
 
-  it('counts such a member as verified: they can invite their own close relatives', async () => {
+  it('makes nothing when the inviter says no, when the number differs, or when only a photo of the code is used', async () => {
     const { sita, hari } = await family();
-    const session = await scan((await show(sita, hari)).token);
-    const sibling = await person('Gita');
-    await parentOf(hari, sibling);
-    const row = await one<{ id: string }>('SELECT id FROM user_sessions WHERE user_id=$1', [session.user.id]);
-    const parent = { ...sita, id: session.user.id, sessionId: row.id, roles: [Role.VERIFIED_MEMBER] } as Account;
-    await expect(service.show(parent, { personId: sibling })).resolves.toHaveProperty('link');
+    const code = await show(sita, hari);
+    const before = await accountsMade();
+    // Somebody elsewhere was faster with a photo. The parent's own phone gets nothing, and the numbers differ.
+    const thief = await ask(code.token);
+    await expect(ask(code.token)).rejects.toMatchObject(GONE);
+    await expect(service.finish({ requestToken: 'A'.repeat(43) }, FROM)).rejects.toMatchObject(GONE);
+    const other = String((Number(thief.matchNumber) % 9000) + 1000);
+    await expect(service.answer(sita, code.id, { matches: true, matchNumber: other })).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_CHANGED' } });
+    const stranger = await family();
+    await expect(service.answer(stranger.sita, code.id, { matches: true, matchNumber: thief.matchNumber })).rejects.toMatchObject({ status: 404 });
+    expect(await service.answer(sita, code.id, { matches: false, matchNumber: thief.matchNumber })).toEqual({ status: 'REFUSED' });
+    await expect(service.finish({ requestToken: thief.requestToken }, FROM)).rejects.toMatchObject(GONE);
+    expect(await accountsMade()).toBe(before);
+    expect((await db.query('SELECT 1 FROM persons WHERE id=$1 AND is_claimed', [hari])).rows).toHaveLength(0);
+    // A yes after the code ran out is no yes, and neither is a finish.
+    const late = await show(sita, hari); const slow = await ask(late.token);
+    const over = () => db.query("UPDATE qr_join_codes SET created_at=NOW()-INTERVAL '6 minutes', expires_at=NOW()-INTERVAL '1 second' WHERE id=$1", [late.id]);
+    await over();
+    expect(await service.answer(sita, late.id, { matches: true, matchNumber: slow.matchNumber })).toEqual({ status: 'EXPIRED' });
+    await expect(service.finish({ requestToken: slow.requestToken }, FROM)).rejects.toMatchObject(GONE);
+    const third = await show(sita, hari); const again = await ask(third.token); await yes(sita, third.id);
+    await db.query("UPDATE qr_join_codes SET created_at=NOW()-INTERVAL '6 minutes', expires_at=NOW()-INTERVAL '1 second' WHERE id=$1", [third.id]);
+    await expect(service.finish({ requestToken: again.requestToken }, FROM)).rejects.toMatchObject(GONE);
+    expect(await accountsMade()).toBe(before);
+  });
+
+  it('gives a first week without a say for others, which ends with time or with a second relative who is independent of the inviter', async () => {
+    const f = await family();
+    const code = await show(f.sita, f.hari);
+    const parent = await actorOf(await join(f.sita, code), f.sita);
+    const gita = await person('Gita'); await parentOf(f.hari, gita);
+    const child = await person('Kavi', { birth_date_ad: '2020-01-01' }); await parentOf(f.hari, child);
+    const TRIAL = { status: 403, response: { errorCode: 'QR_TRIAL' } };
+    const refused = async () => {
+      await expect(service.show(parent, { personId: gita })).rejects.toMatchObject(TRIAL);
+      await expect(app.get(RelativeInvitationsService).issue(parent, { personId: gita })).rejects.toMatchObject(TRIAL);
+      await expect(app.get(FamilyCodesService).create(parent)).rejects.toMatchObject(TRIAL);
+      await expect(app.get(GuardianService).addGuardian(child, parent as any)).rejects.toMatchObject(TRIAL);
+      await expect(app.get(AccessInvitesService).issue(parent, { channel: 'email', destination: `new-${randomUUID()}@example.test` })).rejects.toMatchObject(TRIAL);
+      expect(await db.transaction((tx) => standings(tx, [parent.id]))).toEqual(new Map([[parent.id, expect.objectContaining({ ready: true, onTrial: true })]]));
+    };
+    await refused();
+
+    // Gita was invited by the same Sita: one person could hold all three phones, so her word does not count.
+    const gitaAccount = await account({ personId: gita, name: 'Gita Fictional' });
+    await db.query(`INSERT INTO relative_invitations(target_person_id,inviter_user_id,inviter_person_id,relation,token_hash,status,expires_at,opened_by,opened_at,decided_by,decided_at,claim_id)
+      SELECT $1,$2,$3,'SIBLING',md5(random()::text)||md5(random()::text),'JOINED',NOW()+INTERVAL '1 day',$4,NOW(),$2,NOW(),(SELECT claim_id FROM qr_join_codes WHERE id=$5)`, [gita, f.sita.id, f.sitaPerson, gitaAccount.id, code.id]);
+    await expect(after.confirm(gitaAccount, code.id)).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_OTHER_RELATIVE' } });
+    await expect(after.confirm(f.sita, code.id)).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_OTHER_RELATIVE' } });
+    expect((await after.recent(gitaAccount)).joins[0]).toMatchObject({ id: code.id, canConfirm: false, confirmed: false });
+    await expect(after.confirm((await family()).sita, code.id)).rejects.toMatchObject({ status: 404 });
+    await refused();
+
+    const mohan = await person('Mohan'); await parentOf(f.hari, mohan);
+    const mohanAccount = await account({ personId: mohan, name: 'Mohan Fictional' });
+    expect((await after.recent(mohanAccount)).joins).toEqual([expect.objectContaining({ id: code.id, mine: false, canConfirm: true, undoSecondsLeft: 0,
+      person: { id: f.hari, nameNe: null, nameEn: 'Hari Fictional' }, inviter: { nameNe: null, nameEn: 'Sita Fictional' } })]);
+    expect((await http('POST', `/qr-join/joins/${code.id}/confirm`, {}, mohanAccount.token)).body).toEqual({ confirmed: true });
+    expect(await after.confirm(mohanAccount, code.id)).toEqual({ confirmed: true }); // double tap
+    expect((await after.me(parent)).trialUntil).toBeNull();
+    const other = await person('Rita'); await parentOf(f.hari, other);
+    await expect(service.show(parent, { personId: other })).resolves.toHaveProperty('link');
+    await expect(app.get(GuardianService).addGuardian(child, parent as any)).resolves.toMatchObject({ guardianAccountId: parent.id });
+
+    // Or simply after seven days.
+    const g = await family(); const second = await show(g.sita, g.hari);
+    const waited = await actorOf(await join(g.sita, second), g.sita);
+    const sibling = await person('Nima'); await parentOf(g.hari, sibling);
+    await daysAgo(second.id, 6); await expect(service.show(waited, { personId: sibling })).rejects.toMatchObject(TRIAL);
+    await daysAgo(second.id, 1); await expect(service.show(waited, { personId: sibling })).resolves.toHaveProperty('link');
+  });
+
+  it('never lets the inviter and a second phone of their own confirm each other, however long ago it was', async () => {
+    const f = await family();
+    const code = await show(f.sita, f.hari);
+    const parent = await actorOf(await join(f.sita, code), f.sita);
+    await daysAgo(code.id, 400);
+    const add = app.get(FamilyAddService) as any;
+    expect(await add.independent(db, f.sita.id, parent.id)).toBe(false);
+    expect(await add.independent(db, parent.id, f.sita.id)).toBe(false);
+    // Somebody else is a second opinion, but not in the first week.
+    const mohan = await person('Mohan'); await parentOf(f.hari, mohan);
+    const mohanAccount = await account({ personId: mohan });
+    expect(await add.independent(db, mohanAccount.id, parent.id)).toBe(true);
+    await daysAgo(code.id, -400);
+    expect(await add.independent(db, mohanAccount.id, parent.id)).toBe(false);
+    expect(await add.independent(db, parent.id, mohanAccount.id)).toBe(true);
   });
 
   it('lets only one of two phones that scan at once in', async () => {
     const { sita, hari } = await family();
-    const { token } = await show(sita, hari);
+    const { token, id } = await show(sita, hari);
     const before = await accountsMade();
-    const both = await Promise.allSettled([scan(token), scan(token)]);
+    const both = await Promise.allSettled([ask(token), ask(token)]);
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     expect((both.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject(GONE);
+    // And a double finish makes one account.
+    const first = (both.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ requestToken: string }>).value;
+    await yes(sita, id);
+    const twice = await Promise.allSettled([1, 2].map(() => service.finish({ requestToken: first.requestToken }, FROM)));
+    expect(twice.filter((r) => r.status === 'fulfilled').length).toBeLessThanOrEqual(1);
+    await service.finish({ requestToken: first.requestToken }, FROM).catch(() => undefined);
     expect(await accountsMade()).toBe(before + 1);
   });
 
   it('gives one and the same answer for a used, expired, replaced, cancelled or unknown code', async () => {
     const answers = new Set<string>();
     const refused = async (token: string) => {
-      for (const path of ['/qr-join/open', '/qr-join/accept']) {
+      for (const path of ['/qr-join/open', '/qr-join/ask']) {
         const answer = await http('POST', path, { token }, undefined, {});
         expect(answer.status).toBe(404);
         const { correlationId: _c, timestamp: _t, path: _p, ...rest } = answer.body;
@@ -155,7 +281,7 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
       }
     };
     const before = async () => accountsMade();
-    const used = await family(); const usedCode = await show(used.sita, used.hari); await scan(usedCode.token);
+    const used = await family(); const usedCode = await show(used.sita, used.hari); await join(used.sita, usedCode);
     const expired = await family(); const old = await show(expired.sita, expired.hari);
     await db.query("UPDATE qr_join_codes SET created_at=NOW()-INTERVAL '6 minutes', expires_at=NOW()-INTERVAL '1 second' WHERE id=$1", [old.id]);
     expect((await service.status(expired.sita, old.id)).status).toBe('EXPIRED');
@@ -165,7 +291,7 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     for (const token of [usedCode.token, old.token, first.token, gone.token, 'A'.repeat(43), 'short']) await service.preview({ token }).then(() => { throw new Error('opened'); }, (e) => expect(e).toMatchObject(GONE));
     await refused(usedCode.token); await refused(old.token);
     expect(answers.size).toBe(1);
-    for (const token of [first.token, gone.token, 'A'.repeat(43)]) await expect(scan(token)).rejects.toMatchObject(GONE);
+    for (const token of [first.token, gone.token, 'A'.repeat(43)]) await expect(ask(token)).rejects.toMatchObject(GONE);
     expect(await accountsMade()).toBe(made);
   });
 
@@ -185,11 +311,17 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     ];
     for (const [what, change] of cases) {
       const f = await family();
-      const { token } = await show(f.sita, f.hari);
+      // The change comes after the scan and the yes, and in a second family before the scan.
+      const inTime = await show(f.sita, f.hari); const { requestToken } = await ask(inTime.token); await yes(f.sita, inTime.id);
       await change(f);
       const made = await accountsMade();
+      await expect(service.finish({ requestToken }, FROM).then(() => `${what}: finished`)).rejects.toMatchObject(GONE);
+      const g = await family(); const { token, id } = await show(g.sita, g.hari); const waiting = await family(); const w = await show(waiting.sita, waiting.hari);
+      const n = await ask(w.token); await change(waiting); await change(g);
+      await expect(service.answer(waiting.sita, w.id, { matches: true, matchNumber: n.matchNumber }).then(() => `${what}: yes`)).rejects.toMatchObject({ status: 409 });
+      expect(id).toBeTruthy();
       await expect(service.preview({ token }).then(() => `${what}: opened`)).rejects.toMatchObject(GONE);
-      await expect(scan(token).then(() => `${what}: joined`)).rejects.toMatchObject(GONE);
+      await expect(ask(token).then(() => `${what}: asked`)).rejects.toMatchObject(GONE);
       expect([what, await accountsMade()]).toEqual([what, made]);
     }
   });
@@ -203,7 +335,7 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     await expect(service.show(far.sita, { personId: await person('Stranger') })).rejects.toMatchObject({ response: { errorCode: 'RELATIVE_INVITE_NOT_ALLOWED' } });
     await expect(service.show(await account({}), { personId: far.hari })).rejects.toMatchObject({ status: 403 });
     // No way back in by code: neither for one who joined by a code, nor for one with an email.
-    await scan((await show(far.sita, far.hari)).token);
+    await join(far.sita, await show(far.sita, far.hari));
     await expect(service.show(far.sita, { personId: far.hari })).rejects.toMatchObject({ response: { errorCode: 'RELATIVE_INVITE_ALREADY_JOINED' } });
     const withEmail = await family();
     await account({ personId: withEmail.hari, name: 'Hari Fictional' });
@@ -214,15 +346,23 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     const f = await family();
     const hari = await account({ name: 'Hari Fictional' });
     const { token, id } = await show(f.sita, f.hari);
-    await expect(service.acceptForMember(f.sita, { token })).rejects.toMatchObject({ response: { errorCode: 'ALREADY_IN_FAMILY' } });
+    await expect(service.askAsMember(f.sita, { token, ofAge: true })).rejects.toMatchObject({ response: { errorCode: 'ALREADY_IN_FAMILY' } });
     for (const role of [Role.SUPER_ADMIN, Role.BRANCH_ADMIN, Role.BRANCH_VERIFIER]) {
       const admin = await account({ role });
       await expect(service.previewForMember(admin, { token })).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_ACCOUNT_NOT_ALLOWED' } });
-      await expect(service.acceptForMember(admin, { token })).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_ACCOUNT_NOT_ALLOWED' } });
+      await expect(service.askAsMember(admin, { token, ofAge: true })).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_ACCOUNT_NOT_ALLOWED' } });
     }
-    await expect(service.acceptForMember(await account({ profile: false }), { token })).rejects.toMatchObject({ status: 409 });
+    await expect(service.askAsMember(await account({ profile: false }), { token, ofAge: true })).rejects.toMatchObject({ status: 409 });
     expect((await http('POST', '/qr-join/member/open', { token }, hari.token)).body.person.nameEn).toBe('Hari Fictional');
-    expect((await http('POST', '/qr-join/member/accept', { token }, hari.token))).toEqual({ status: 200, body: { status: 'JOINED' } });
+    const { requestToken } = (await http('POST', '/qr-join/member/ask', { token, ofAge: true }, hari.token)).body;
+    // The inviter sees whose account it is before saying yes. Another account cannot use this phone's secret.
+    expect((await service.status(f.sita, id)).waiting?.account).toEqual({ name: 'Hari Fictional', contact: expect.stringContaining('…') });
+    await expect(service.finish({ requestToken }, FROM)).rejects.toMatchObject(GONE);
+    await expect(service.finishAsMember(await account({}), { requestToken })).rejects.toMatchObject(GONE);
+    expect((await http('POST', '/qr-join/member/finish', { requestToken }, hari.token)).body.status).toBe('WAITING');
+    expect(await one('SELECT person_id FROM user_accounts WHERE id=$1', [hari.id])).toEqual({ person_id: null });
+    await yes(f.sita, id);
+    expect((await http('POST', '/qr-join/member/finish', { requestToken }, hari.token))).toEqual({ status: 200, body: { status: 'JOINED' } });
     expect(await one('SELECT person_id, created_by_qr_at FROM user_accounts WHERE id=$1', [hari.id])).toEqual({ person_id: f.hari, created_by_qr_at: null });
     const status = await service.status(f.sita, id);
     expect(status.joined?.account).toEqual({ name: 'Hari Fictional', contact: expect.stringContaining('…') });
@@ -234,8 +374,8 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
 
   it('lets the inviter undo at once, ending the sign-in the code made', async () => {
     const f = await family();
-    const { token, id } = await show(f.sita, f.hari);
-    const session = await scan(token);
+    const code = await show(f.sita, f.hari); const { id } = code;
+    const session = await join(f.sita, code);
     const other = await family();
     await expect(service.undo(other.sita, id)).rejects.toMatchObject({ status: 404 });
     await expect(service.status(other.sita, id)).rejects.toMatchObject({ status: 404 });
@@ -244,7 +384,7 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     expect((await http('GET', '/profile/me', undefined, session.accessToken)).status).toBe(401);
     expect((await http('POST', '/auth/native/refresh', { refreshToken: session.refreshToken })).status).toBe(401);
     expect(await one('SELECT is_claimed, claimed_user_id FROM persons WHERE id=$1', [f.hari])).toEqual({ is_claimed: false, claimed_user_id: null });
-    expect(await one('SELECT person_id, created_by_qr_at FROM user_accounts WHERE id=$1', [session.user.id])).toEqual({ person_id: null, created_by_qr_at: null });
+    expect(await one('SELECT person_id, created_by_qr_at, is_active FROM user_accounts WHERE id=$1', [session.user.id])).toEqual({ person_id: null, created_by_qr_at: null, is_active: false });
     expect((await db.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND role='VERIFIED_MEMBER'", [session.user.id])).rows).toHaveLength(0);
     expect((await service.status(f.sita, id)).status).toBe('UNDONE');
     // The place can be shown again.
@@ -253,7 +393,7 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
 
   it('ends the inviter\'s own undo after ten minutes, and leaves a disputed join to an administrator', async () => {
     const late = await family();
-    const a = await show(late.sita, late.hari); await scan(a.token);
+    const a = await show(late.sita, late.hari); const lateSession = await join(late.sita, a);
     await db.query("UPDATE qr_join_codes SET used_at=NOW()-INTERVAL '11 minutes' WHERE id=$1", [a.id]);
     await expect(service.undo(late.sita, a.id)).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_UNDO_OVER' } });
     expect((await service.status(late.sita, a.id)).joined?.undoSecondsLeft).toBe(0);
@@ -264,23 +404,34 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     expect(await one('SELECT status FROM qr_join_codes WHERE id=$1', [a.id])).toEqual({ status: 'UNDONE' });
     expect((await db.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND role='VERIFIED_MEMBER'", [claim.claimant_user_id])).rows).toHaveLength(0);
 
+    // And ends the sign-in the code made, so nobody is left holding an account without a place.
+    expect((await http('GET', '/profile/me', undefined, lateSession.accessToken)).status).toBe(401);
+    expect((await http('POST', '/auth/native/refresh', { refreshToken: lateSession.refreshToken })).status).toBe(401);
+
     const disputed = await family();
-    const b = await show(disputed.sita, disputed.hari); await scan(b.token);
+    const b = await show(disputed.sita, disputed.hari); await join(disputed.sita, b);
     await db.query("UPDATE profile_claims SET status='DISPUTED' WHERE id=(SELECT claim_id FROM qr_join_codes WHERE id=$1)", [b.id]);
     await expect(service.undo(disputed.sita, b.id)).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_UNDER_REVIEW' } });
   });
 
-  it('does not exist while switched off, and is off by itself anywhere but development and tests', async () => {
+  it('lets nobody new in while switched off, and is off by itself anywhere but development and tests', async () => {
     const f = await family();
-    const { token } = await show(f.sita, f.hari);
+    const joinedCode = await show(f.sita, f.hari); const parent = await join(f.sita, joinedCode);
+    const g = await family(); const { token, id } = await show(g.sita, g.hari); const { requestToken } = await ask(token);
     expect((await http('GET', '/qr-join')).body).toEqual({ on: true });
-    for (const off of [() => { process.env.QR_JOIN_ENABLED = 'false'; }, () => { delete process.env.RELATIVE_INVITES_ENABLED; }]) {
-      off();
-      for (const [method, path] of [['GET', '/qr-join'], ['POST', '/qr-join/open'], ['POST', '/qr-join/accept'], ['POST', '/qr-join/codes'], ['GET', '/qr-join/me']]) {
-        expect((await http(method, path, method === 'POST' ? { token } : undefined, f.sita.token)).status).toBe(404);
-      }
-      delete process.env.QR_JOIN_ENABLED; process.env.RELATIVE_INVITES_ENABLED = 'true';
+    process.env.QR_JOIN_ENABLED = 'false';
+    for (const [method, path, body] of [['GET', '/qr-join'], ['POST', '/qr-join/open', { token }], ['POST', '/qr-join/ask', { token }], ['POST', '/qr-join/finish', { requestToken }],
+      ['POST', '/qr-join/member/open', { token }], ['POST', '/qr-join/member/ask', { token }], ['POST', '/qr-join/member/finish', { requestToken }],
+      ['POST', '/qr-join/codes', { personId: g.hari }], ['POST', `/qr-join/codes/${id}/answer`, { matches: true, matchNumber: '1234' }]] as Array<[string, string, unknown?]>) {
+      expect([path, (await http(method, path, body, g.sita.token)).status]).toEqual([path, 404]);
     }
+    // What was already joined can still be seen and undone, and a code on screen put away.
+    expect((await http('GET', '/qr-join/me', undefined, parent.accessToken)).body.needsEmail).toBe(true);
+    expect((await http('GET', '/qr-join/joins', undefined, f.sita.token)).body.joins).toHaveLength(1);
+    expect((await http('POST', `/qr-join/codes/${id}/cancel`, {}, g.sita.token)).body).toEqual({ status: 'CLOSED' });
+    expect((await http('POST', `/qr-join/codes/${joinedCode.id}/undo`, {}, f.sita.token)).body).toEqual({ undone: true });
+    expect((await http('GET', '/profile/me', undefined, parent.accessToken)).status).toBe(401);
+    delete process.env.QR_JOIN_ENABLED;
     const on = { RELATIVE_INVITES_ENABLED: 'true' };
     for (const NODE_ENV of ['development', 'test']) expect(qrJoinEnabled({ ...on, NODE_ENV })).toBe(true);
     for (const NODE_ENV of ['production', 'staging', undefined]) expect(qrJoinEnabled({ ...on, NODE_ENV })).toBe(false);
@@ -314,11 +465,11 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     for (let i = 0; i < 10; i++) {
       const elsewhere = await family();
       const code = await show(elsewhere.sita, elsewhere.hari);
-      const session = await scan(code.token);
+      const session = await join(elsewhere.sita, code);
       // Count these joins as the busy inviter's.
       await db.query('UPDATE qr_join_codes SET inviter_user_id=$1 WHERE id=$2 AND used_by=$3', [busy.sita.id, code.id, session.user.id]);
     }
-    await expect(scan(token)).rejects.toMatchObject(GONE);
+    await expect(ask(token)).rejects.toMatchObject(GONE);
 
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await http('POST', '/qr-join/open', { token: 'B'.repeat(43) })).status);
@@ -326,45 +477,184 @@ describe('QR-JOIN: a relative shows a code and the person beside them is in', ()
     expect(statuses.filter((s) => s === 404).length).toBeLessThanOrEqual(10);
   });
 
-  it('asks for the minimum age while one applies', async () => {
-    const config = app.get<AppConfig>(APP_CONFIG);
-    const minAge = config.minAge as { enforcementEnabled: boolean; years: number };
-    minAge.enforcementEnabled = true;
-    try {
-      const f = await family();
-      const { token } = await show(f.sita, f.hari);
-      expect((await service.preview({ token })).minimumAge).toBe(minAge.years);
-      await expect(scan(token)).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_AGE_NEEDED' } });
-      const session = await service.accept({ token, ofAge: true }, FROM);
-      expect((await one<{ at: Date | null }>('SELECT min_age_attested_at AS at FROM user_accounts WHERE id=$1', [session.user.id])).at).not.toBeNull();
-    } finally { minAge.enforcementEnabled = false; }
+  it('says what is true when the page is left: a used code stays used, and the join and its undo are found again', async () => {
+    const f = await family();
+    const code = await show(f.sita, f.hari);
+    const { requestToken } = await ask(code.token);
+    await yes(f.sita, code.id);
+    // The yes stands though the page was left before the other phone was done.
+    expect(await service.cancel(f.sita, code.id)).toEqual({ status: 'MATCHED' });
+    expect((await service.finish({ requestToken }, FROM)).status).toBe('JOINED');
+    expect((await http('POST', `/qr-join/codes/${code.id}/cancel`, {}, f.sita.token)).body).toMatchObject({ status: 'JOINED', joined: { undoSecondsLeft: expect.any(Number) } });
+    const { joins } = (await http('GET', '/qr-join/joins', undefined, f.sita.token)).body;
+    expect(joins).toEqual([expect.objectContaining({ id: code.id, mine: true, confirmed: false, canConfirm: false, email: null, deletionAt: null })]);
+    expect(joins[0].undoSecondsLeft).toBeGreaterThan(500);
+    expect((await http('POST', `/qr-join/codes/${joins[0].id}/undo`, {}, f.sita.token)).status).toBe(200);
+    expect((await after.recent(f.sita)).joins).toEqual([]);
+    const left = await family(); const open = await show(left.sita, left.hari);
+    expect(await service.cancel(left.sita, open.id)).toEqual({ status: 'CLOSED' });
+    // Nobody but close family sees a join.
+    const g = await family(); await join(g.sita, await show(g.sita, g.hari));
+    expect((await after.recent(f.sita)).joins).toEqual([]);
   });
 
-  it('lets such a member add a first email long after joining, and only the first', async () => {
+  it('is for adults: refuses anybody who may be under 18, and asks whenever the birth date is unknown', async () => {
+    const years = (n: number) => `${new Date().getFullYear() - n}-01-01`;
+    const teen = await family({ birth_date_ad: years(17) });
+    await expect(service.show(teen.sita, { personId: teen.hari })).rejects.toMatchObject({ response: { errorCode: 'RELATIVE_INVITE_NOT_POSSIBLE' } });
+    const adult = await family({ birth_date_ad: years(50) });
+    const known = await show(adult.sita, adult.hari);
+    expect((await service.preview({ token: known.token })).minimumAge).toBeNull();
+    await expect(service.ask({ token: known.token })).resolves.toHaveProperty('matchNumber');
     const f = await family();
-    const session = await scan((await show(f.sita, f.hari)).token);
-    await db.query("UPDATE user_sessions SET authenticated_at=NOW()-INTERVAL '1 day' WHERE user_id=$1", [session.user.id]);
-    const email = `parent-${randomUUID()}@example.test`;
-    const asked = await http('POST', '/auth/email/link/request', { email }, session.accessToken);
-    expect(asked.status).toBe(200);
+    const code = await show(f.sita, f.hari);
+    expect((await service.preview({ token: code.token })).minimumAge).toBe(18);
+    await expect(service.ask({ token: code.token })).rejects.toMatchObject({ response: { errorCode: 'QR_JOIN_AGE_NEEDED' } });
+    const session = await join(f.sita, code);
+    expect((await one<{ at: Date | null }>('SELECT min_age_attested_at AS at FROM user_accounts WHERE id=$1', [session.user.id])).at).not.toBeNull();
+    // A signed-in newcomer whose own date says 17.
+    const g = await family(); const own = await show(g.sita, g.hari);
+    const young = await account({ name: 'Hari Fictional' });
+    await db.query("UPDATE user_accounts SET unlinked_profile=jsonb_set(unlinked_profile,'{personalProfile,birthDate}',$2::jsonb) WHERE id=$1", [young.id, JSON.stringify({ calendar: 'AD', value: years(17) })]);
+    await expect(service.askAsMember(young, { token: own.token, ofAge: true })).rejects.toMatchObject({ status: 403, response: { code: 'MINOR_NOT_ALLOWED' } });
+  });
+
+  /** Asks for the email on this session, reads the captured code and sends it back. */
+  async function addEmail(email: string, token: string) {
+    const asked = await http('POST', '/auth/email/link/request', { email }, token);
+    if (asked.status !== 200) return asked;
+    return http('POST', '/auth/email/link/verify', { otpSessionId: asked.body.otpSessionId, code: await codeFor(email) }, token);
+  }
+  async function codeFor(email: string) {
     let code: string | undefined;
     for (let i = 0; i < 50 && !code; i++) { code = capture.takeCode(email); if (!code) await new Promise((r) => setTimeout(r, 20)); }
     await new Promise((r) => setTimeout(r, 100));
-    expect(await http('POST', '/auth/email/link/verify', { otpSessionId: asked.body.otpSessionId, code }, session.accessToken)).toMatchObject({ status: 200, body: { linked: true } });
-    expect((await http('GET', '/qr-join/me', undefined, session.accessToken)).body).toEqual({ needsEmail: false });
+    return code;
+  }
+  const signInWith = async (email: string) => {
+    const asked = await http('POST', '/auth/email/request', { email });
+    return http('POST', '/auth/email/native/verify', { otpSessionId: asked.body.otpSessionId, code: await codeFor(email), deviceInfo: { platform: 'android', deviceId: 'other', appVersion: '1.0.0' } });
+  };
+  const safetyNotices = async (action: string, userId: string) => (await db.query('SELECT 1 FROM audit_outbox WHERE action=$1 AND new_value->\'recipientIds\' ? $2', [action, userId])).rows.length;
+
+  it('adds a first email at once right after joining, and two days later when it is asked for long after', async () => {
+    const quick = await family();
+    const fresh = await join(quick.sita, await show(quick.sita, quick.hari));
+    expect((await addEmail(`quick-${randomUUID()}@example.test`, fresh.accessToken)).body).toEqual({ linked: true });
+    expect((await after.me({ id: fresh.user.id } as Account)).needsEmail).toBe(false);
+
+    const f = await family(); const code = await show(f.sita, f.hari);
+    const session = await join(f.sita, code);
+    const mohan = await person('Mohan'); await parentOf(f.hari, mohan); const mohanAccount = await account({ personId: mohan });
+    const later = () => db.query("UPDATE user_sessions SET authenticated_at=NOW()-INTERVAL '1 day' WHERE user_id=$1", [session.user.id]);
+    await later();
+    const email = `parent-${randomUUID()}@example.test`;
+    const waiting = await addEmail(email, session.accessToken);
+    expect(waiting).toEqual({ status: 200, body: { linked: false, waitingUntil: expect.any(String) } });
+    expect((Date.parse(waiting.body.waitingUntil) - Date.now()) / 3600000).toBeCloseTo(48, 0);
+    expect((await db.query('SELECT 1 FROM account_email_identities WHERE email=$1', [email])).rows).toHaveLength(0);
+    // The inviter and close family are told, and see it where they can stop it.
+    for (const who of [f.sita, mohanAccount]) {
+      expect(await safetyNotices('FAMILY_SAFETY_EMAIL', who.id)).toBe(1);
+      expect((await after.recent(who)).joins[0].email).toEqual({ id: expect.any(String), waitingUntil: waiting.body.waitingUntil });
+    }
+    expect(await safetyNotices('FAMILY_SAFETY_EMAIL', session.user.id)).toBe(0);
+    // Not a way in yet, and no second account either.
+    const accounts = async () => (await one<{ n: number }>('SELECT count(*)::int AS n FROM user_accounts')).n;
+    const before = await accounts();
+    const redis = app.get(RedisService); await redis.eval("return redis.call('FLUSHDB')", 0);
+    expect((await signInWith(email)).body).toMatchObject({ errorCode: 'EMAIL_STILL_WAITING' });
+    expect(await accounts()).toBe(before);
+    const { id } = (await after.me({ id: session.user.id } as Account)).emailWaiting!;
+    await expect(after.stopEmail((await family()).sita, id)).rejects.toMatchObject({ status: 404 });
+
+    // After two days it counts, by itself.
+    await db.query("UPDATE qr_first_emails SET requested_at=requested_at-INTERVAL '49 hours', effective_at=effective_at-INTERVAL '49 hours' WHERE id=$1", [id]);
+    await redis.eval("return redis.call('FLUSHDB')", 0);
+    const entered = await signInWith(email);
+    expect(entered.body.user).toMatchObject({ id: session.user.id, personId: f.hari });
+    expect((await http('GET', '/qr-join/me', undefined, session.accessToken)).body).toMatchObject({ needsEmail: false, emailWaiting: null });
+
+    // Still wrong? For seven days a close relative takes it back: that email's sign-ins end, the parent's phone stays in.
+    expect((await http('POST', `/qr-join/emails/${id}/stop`, {}, mohanAccount.token)).body).toEqual({ stopped: true });
+    expect((await http('GET', '/profile/me', undefined, entered.body.accessToken)).status).toBe(401);
+    expect((await http('GET', '/profile/me', undefined, session.accessToken)).status).toBe(200);
+    expect((await http('GET', '/qr-join/me', undefined, session.accessToken)).body.needsEmail).toBe(true);
+    expect(await one('SELECT status, email FROM qr_first_emails WHERE id=$1', [id])).toEqual({ status: 'REVERSED', email: null });
+  });
+
+  it('lets the account itself or the inviter stop a waiting email, and ends the family\'s say after seven days', async () => {
+    const f = await family(); const session = await join(f.sita, await show(f.sita, f.hari));
+    await db.query("UPDATE user_sessions SET authenticated_at=NOW()-INTERVAL '1 day' WHERE user_id=$1", [session.user.id]);
+    const waitingId = async () => (await after.me({ id: session.user.id } as Account)).emailWaiting?.id;
+    await app.get(RedisService).eval("return redis.call('FLUSHDB')", 0);
+    await addEmail(`one-${randomUUID()}@example.test`, session.accessToken);
+    expect((await http('POST', `/qr-join/emails/${await waitingId()}/stop`, {}, f.sita.token)).status).toBe(200);
+    expect(await waitingId()).toBeUndefined();
+    await addEmail(`two-${randomUUID()}@example.test`, session.accessToken);
+    expect((await http('POST', `/qr-join/emails/${await waitingId()}/stop`, {}, session.accessToken)).status).toBe(200);
+    await addEmail(`three-${randomUUID()}@example.test`, session.accessToken);
+    const id = (await waitingId())!;
+    await db.query("UPDATE qr_first_emails SET requested_at=requested_at-INTERVAL '8 days', effective_at=effective_at-INTERVAL '8 days' WHERE id=$1", [id]);
+    expect((await after.me({ id: session.user.id } as Account)).needsEmail).toBe(false);
+    await expect(after.stopEmail(f.sita, id)).rejects.toMatchObject({ response: { errorCode: 'QR_EMAIL_TOO_LATE' } });
     // With a way back in, the usual rule is back.
     expect((await http('POST', '/auth/email/link/request', { email: `again-${randomUUID()}@example.test` }, session.accessToken)).status).toBe(403);
   });
 
-  it('lets such a member delete the account, which has nowhere to send a code', async () => {
+  it('keeps the phone signed in when such an account asks to be deleted, tells the family, and lets it be kept', async () => {
     const f = await family();
-    const session = await scan((await show(f.sita, f.hari)).token);
-    const challenge = await http('POST', '/me/delete-challenge', {}, session.accessToken);
-    expect(challenge.body.confirmCode).toMatch(/^\d{6}$/);
-    const done = await http('POST', '/me/delete', { challengeId: challenge.body.challengeId, otp: challenge.body.confirmCode }, session.accessToken);
-    expect(done.status).toBeLessThan(300);
-    expect((await one<{ at: Date | null }>('SELECT deletion_effective_at AS at FROM user_accounts WHERE id=$1', [session.user.id])).at).not.toBeNull();
-    // Nobody else gets the code handed to them.
+    const session = await join(f.sita, await show(f.sita, f.hari));
+    const remove = async () => {
+      const challenge = await http('POST', '/me/delete-challenge', {}, session.accessToken);
+      expect(challenge.body.confirmCode).toMatch(/^\d{6}$/);
+      return http('POST', '/me/delete', { challengeId: challenge.body.challengeId, otp: challenge.body.confirmCode }, session.accessToken);
+    };
+    expect((await remove()).body).toMatchObject({ success: true, staySignedIn: true });
+    expect((await http('GET', '/qr-join/me', undefined, session.accessToken)).body.deletionAt).toEqual(expect.any(String));
+    expect(await safetyNotices('FAMILY_SAFETY_DELETION', f.sita.id)).toBe(1);
+    expect((await after.recent(f.sita)).joins[0].deletionAt).toEqual(expect.any(String));
+    expect((await http('POST', '/me/delete/keep', {}, session.accessToken)).body).toEqual({ kept: true });
+    expect((await one<{ at: Date | null }>('SELECT deletion_effective_at AS at FROM user_accounts WHERE id=$1', [session.user.id])).at).toBeNull();
+    // Nobody else gets the code handed to them, and everybody else is signed out as before.
     await expect(app.get(ProfileService).requestAccountDeletionChallenge(f.sita.id)).resolves.not.toHaveProperty('confirmCode');
+  });
+
+  it('closes the account when its join is undone, with any email added since', async () => {
+    const f = await family(); const code = await show(f.sita, f.hari); const session = await join(f.sita, code);
+    const email = `added-${randomUUID()}@example.test`;
+    await app.get(RedisService).eval("return redis.call('FLUSHDB')", 0);
+    expect((await addEmail(email, session.accessToken)).body).toEqual({ linked: true });
+    await service.undo(f.sita, code.id);
+    expect(await one('SELECT is_active FROM user_accounts WHERE id=$1', [session.user.id])).toEqual({ is_active: false });
+    expect((await db.query('SELECT 1 FROM account_email_identities WHERE email=$1', [email])).rows).toHaveLength(0);
+    expect((await db.query('SELECT 1 FROM qr_first_emails WHERE user_id=$1 AND email IS NOT NULL', [session.user.id])).rows).toHaveLength(0);
+  });
+
+  it('shows joins by code to a super administrator, who can undo them and then sees whom that account let in', async () => {
+    const admin = await account({ role: Role.SUPER_ADMIN });
+    const f = await family(); const code = await show(f.sita, f.hari);
+    const thief = await actorOf(await join(f.sita, code), f.sita);
+    await daysAgo(code.id, 8);
+    // After the first week the wrong account brings in a second one.
+    const gita = await person('Gita'); await parentOf(f.hari, gita);
+    const second = await show(thief, gita); const accomplice = await join(thief, second);
+    const listed = (await http('GET', '/admin/relative-invitations?status=JOINED', undefined, admin.token)).body.items;
+    expect(listed.find((item: any) => item.id === code.id)).toMatchObject({ way: 'QR', status: 'JOINED', relation: 'PARENT', canUndo: true, later: [], person: { id: f.hari }, inviter: { nameEn: 'Sita Fictional' } });
+    expect((await http('POST', `/admin/relative-invitations/${code.id}/undo`, { reason: 'Wrong person' }, admin.token)).body).toEqual({ id: code.id, undone: true });
+    const undone = (await http('GET', '/admin/relative-invitations?status=UNDONE', undefined, admin.token)).body.items.find((item: any) => item.id === code.id);
+    expect(undone.later).toEqual([{ kind: 'JOIN', at: expect.any(String), standing: true, person: { id: gita, nameNe: null, nameEn: 'Gita Fictional' } }]);
+    // The second account is left for a person to decide, and the other main admins are told.
+    expect((await http('GET', '/profile/me', undefined, accomplice.accessToken)).status).toBe(200);
+    const otherAdmin = await account({ role: Role.SUPER_ADMIN });
+    expect(await safetyNotices('FAMILY_SAFETY_LATER_JOINS', admin.id)).toBe(0);
+    const g = await family(); const again = await show(g.sita, g.hari); const bad = await actorOf(await join(g.sita, again), g.sita);
+    await daysAgo(again.id, 8);
+    const nima = await person('Nima'); await parentOf(g.hari, nima); await join(bad, await show(bad, nima));
+    await http('POST', `/admin/relative-invitations/${again.id}/undo`, { reason: 'Wrong person' }, admin.token);
+    expect(await safetyNotices('FAMILY_SAFETY_LATER_JOINS', otherAdmin.id)).toBe(1);
+    // Not by the one who showed the code.
+    expect((await http('POST', `/admin/relative-invitations/${second.id}/undo`, { reason: 'Wrong person too' }, admin.token)).status).toBe(200);
+    expect((await http('GET', '/profile/me', undefined, accomplice.accessToken)).status).toBe(401);
   });
 });

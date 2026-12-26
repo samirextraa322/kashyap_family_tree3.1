@@ -11,11 +11,12 @@ import { AdminRelativeInvitationsController, RelativeInvitationsController } fro
 import { RelativeInvitationsService } from './relative-invitations.service';
 import { QrJoinController, QrJoinMemberController } from './qr-join.controller';
 import { QrJoinService } from './qr-join.service';
+import { QrJoinedService } from './qr-joined.service';
 
 @Module({
   imports: [GenealogyModule, ProfileModule],
   controllers: [ClaimsController, MemberDisputesController, PersonInvitationsController, RelativeInvitationsController, AdminRelativeInvitationsController, QrJoinController, QrJoinMemberController],
-  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService, QrJoinService],
+  providers: [ClaimsService, MemberDisputesService, PersonInvitationsService, RelativeInvitationsService, QrJoinService, QrJoinedService],
   exports: [ClaimsService],
 })
 export class ClaimsModule {}

@@ -1,3 +1,5 @@
+import { laterThrough } from '../../database/repositories/later-joins';
+import { tellMainAdmins } from '../../database/repositories/safety-notices';
 import { highestRole } from '../auth';
 import { allowedFields, uuid } from '../../common/validation/request-fields';
 import { MediaStorageService } from '../../media/media-storage.service';
@@ -1142,7 +1144,14 @@ export class ClaimsService {
    * undoing a relative's invitation. The caller holds the claim row and has made the recusal checks.
    */
   async undoApprovedJoin(client: PoolClient, claim: ClaimRecord, actorId: string, notes: string): Promise<void> {
+    const held = (await client.query<{ since: Date; now: Date }>(
+      `SELECT COALESCE((SELECT used_at FROM qr_join_codes WHERE claim_id = $1), (SELECT decided_at FROM relative_invitations WHERE claim_id = $1 AND status = 'JOINED')) AS since,
+              CURRENT_TIMESTAMP AS now`, [claim.id])).rows[0];
     await undoApprovedJoin(client, claim, actorId, notes);
+    // Whom that account let in meanwhile stays joined until a main admin has looked: some of them may be right.
+    if (held?.since && (await laterThrough(client, claim.claimant_user_id, held.since, held.now)).length) {
+      await tellMainAdmins(client, this.auditOutboxRepo, { action: 'FAMILY_SAFETY_LATER_JOINS', entityType: 'PROFILE_CLAIM', entityId: claim.id, actorId });
+    }
   }
 
   async withdrawClaim(claimId: string, claimantUserId: string): Promise<ClaimDetailDto> {
