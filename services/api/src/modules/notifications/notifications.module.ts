@@ -6,6 +6,7 @@ import { NotificationInboxService } from './notification-inbox.service';
 import { NotificationsController } from './notifications.controller';
 import { NotificationFollowsService } from './notification-follows.service';
 import { GenealogyModule } from '../genealogy/genealogy.module';
+import { ChangeRequestsModule } from '../change-requests/change-requests.module';
 import { NotificationBroadcastsService } from './notification-broadcasts.service';
 import { NotificationBroadcastsController } from './notification-broadcasts.controller';
 import { PushTokensController } from './push-tokens.controller';
@@ -18,7 +19,7 @@ import { PushReceiptReportService } from './push-receipt-report.service';
 import { PUSH_NOTIFICATION_PROVIDER } from './push-provider.interface';
 
 @Module({
-  imports: [DatabaseModule, GenealogyModule, forwardRef(() => AuthModule)],
+  imports: [DatabaseModule, GenealogyModule, forwardRef(() => ChangeRequestsModule), forwardRef(() => AuthModule)],
   controllers: [NotificationsController, NotificationBroadcastsController, PushTokensController, PushReceiptReportController],
   providers: [NotificationDispatcherService, NotificationInboxService, NotificationFollowsService, NotificationBroadcastsService, PushTokensService,
     PushDeliveryService, PushBatchService, PushReceiptReportService, {provide:PUSH_NOTIFICATION_PROVIDER,useClass:FcmPushProvider}],

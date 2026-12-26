@@ -190,13 +190,14 @@ String friendlyEventDateTime(
   return '$datePart · $timePart$zoneSuffix';
 }
 
-/// A server instant in Nepal time. A value without a zone (a plain date) is
-/// shown as its recorded date only, never shifted.
+/// When something happened, on this phone's own clock, as the phone showed it
+/// then. A value without a zone (a plain date) is shown as its recorded date
+/// only, never shifted.
 String friendlyDateTime(Object? value, {required bool nepali}) {
   final parsed = value is String ? DateTime.tryParse(value) : null;
   if (parsed == null) return _unavailable(nepali);
   if (!parsed.isUtc) return friendlyDate(parsed, nepali: nepali);
-  return friendlyWall(nepalWallClock(parsed), nepali: nepali);
+  return friendlyWall(parsed.add(phoneOffsetAt(parsed)), nepali: nepali);
 }
 
 /// "5 minutes ago", "Yesterday", then the date, all judged in Nepal time.

@@ -199,7 +199,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('friendly time is in Nepal time and never ISO', () {
+  test('friendly time is never ISO', () {
     final now = DateTime.utc(2026, 12, 24, 12);
     String at(Duration age, {bool nepali = false}) => friendlyRelative(
         now.subtract(age).toIso8601String(),
@@ -209,6 +209,9 @@ void main() {
     expect(at(const Duration(minutes: 5), nepali: true), '५ मिनेट अघि');
     expect(at(const Duration(hours: 24)), 'Yesterday');
     expect(at(const Duration(days: 4)), '20 Dec 2026');
+    // What happened is told on the phone's clock; here a phone set to Nepal.
+    phoneOffsetAt = (_) => const Duration(hours: 5, minutes: 45);
+    addTearDown(resetPhoneOffset);
     expect(friendlyDateTime('2026-12-23T20:23:11.803Z', nepali: false),
         '24 Dec 2026, 2:08\u00A0AM');
     expect(friendlyDateTime('not a time', nepali: false), 'Time unavailable');

@@ -70,7 +70,8 @@ String? communityTypeLabel(Object? category, {required bool nepali}) {
 }
 
 /// One row that scrolls sideways. The chosen chip is red; none has an outline.
-class CommunityFilterChips extends StatelessWidget {
+/// A chosen one that is partly off the row comes fully into view.
+class CommunityFilterChips extends StatefulWidget {
   const CommunityFilterChips(
       {super.key, required this.selected, required this.onSelected});
 
@@ -78,14 +79,57 @@ class CommunityFilterChips extends StatelessWidget {
   final ValueChanged<CommunityFilter> onSelected;
 
   @override
+  State<CommunityFilterChips> createState() => _CommunityFilterChipsState();
+}
+
+class _CommunityFilterChipsState extends State<CommunityFilterChips> {
+  final _row = ScrollController();
+  final _chosen = GlobalKey();
+
+  CommunityFilter get selected => widget.selected;
+  ValueChanged<CommunityFilter> get onSelected => widget.onSelected;
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didUpdateWidget(CommunityFilterChips old) {
+    super.didUpdateWidget(old);
+    if (old.selected != selected) _reveal();
+  }
+
+  @override
+  void dispose() {
+    _row.dispose();
+    super.dispose();
+  }
+
+  /// Only this row moves, never the page under it.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final chip = _chosen.currentContext?.findRenderObject();
+        if (!mounted || chip == null || !_row.hasClients) return;
+        _row.position.ensureVisible(chip,
+            alignment: .5,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 200));
+      });
+
+  @override
   Widget build(BuildContext context) => SidewaysFade(
           child: SingleChildScrollView(
+        controller: _row,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         child: Row(children: [
           for (final (i, filter) in CommunityFilter.values.indexed) ...[
             if (i > 0) const SizedBox(width: 8),
-            _chip(context, filter),
+            KeyedSubtree(
+                key: filter == selected ? _chosen : null,
+                child: _chip(context, filter)),
           ],
         ]),
       ));

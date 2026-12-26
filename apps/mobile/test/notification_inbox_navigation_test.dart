@@ -108,7 +108,7 @@ void main() {
     await tester.tap(find.text('Official notices'));
     await tester.pumpAndSettle();
     expect(find.byType(OfficialNoticesScreen), findsOneWidget);
-    expect(paths, ['/genealogy/search', '/chat/conversations', '/notifications', '/profile/me', '/capabilities', '/life/birthdays/upcoming', '/calendar/events', '/genealogy/link-requests', '/chat/newly-joined', '/notifications', '/notifications/broadcasts']);
+    expect(paths, ['/genealogy/search', '/chat/conversations', '/notifications', '/profile/me', '/capabilities', '/life/birthdays/upcoming', '/calendar/events', '/change-requests/to-confirm', '/genealogy/link-requests', '/chat/newly-joined', '/notifications', '/notifications/broadcasts']);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

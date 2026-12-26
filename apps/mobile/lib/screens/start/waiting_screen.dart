@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../localization/bs_calendar_labels.dart';
 import '../../localization/launch_copy.dart';
+import '../../localization/record_labels.dart';
 import '../../services/bs_calendar.dart';
 import '../../services/calendar_time.dart';
 import '../../services/friendly_error.dart';
@@ -13,6 +14,8 @@ import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../access_invite_screen.dart' show inviteShareChannel;
 import '../calendar_events_screen.dart';
+import '../link_requests_screen.dart';
+import '../my_change_requests_screen.dart';
 import '../my_claims_screen.dart';
 import '../my_photo_screen.dart';
 import 'ask_to_be_added_screen.dart';
@@ -31,6 +34,10 @@ class WaitingScreen extends StatefulWidget {
 class _WaitingScreenState extends State<WaitingScreen> {
   late final int _session;
   List<WaitingItem>? _items;
+
+  /// What else this account asked that is still open; each is shown on its own
+  /// page. Null when the server could not say.
+  List<_Other>? _others;
   String? _error, _told;
   bool _busy = false;
 
@@ -46,9 +53,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
   Future<void> _load() async {
     try {
       final items = await widget.api.waitingToJoin();
+      final others = await _otherRequests({for (final item in items) item.id});
       if (_current) {
         setState(() {
           _items = items;
+          _others = others;
           _error = null;
         });
       }
@@ -58,6 +67,113 @@ class _WaitingScreenState extends State<WaitingScreen> {
             _error = friendlyError(error, nepali: context.usesNepali));
       }
     }
+  }
+
+  static const _openChanges = {
+    'SUBMITTED',
+    'PENDING',
+    'CORRECTION_REQUESTED',
+    'RESUBMITTED',
+    'ESCALATED',
+    'CONFLICT_DETECTED',
+    'ON_HOLD',
+  };
+
+  /// Additions and changes, connections and "this is me" that are not among the
+  /// [shown] cards. Somebody already in the tree has only these.
+  Future<List<_Other>?> _otherRequests(Set<String> shown) async {
+    try {
+      final account = widget.api.chatAccountId;
+      final changes = await widget.api
+          .requestJson('/change-requests', boundAccountId: account);
+      final links = await widget.api
+          .requestJson(linkRequestsPath, boundAccountId: account);
+      final claims = await widget.api
+          .requestJson('/claims/mine', boundAccountId: account);
+      final claimRows = claims is Map ? claims['items'] : claims;
+      return [
+        if (changes is List)
+          for (final row in changes.whereType<Map>())
+            if (row['requesterUserId'] == account &&
+                _openChanges.contains(row['status']) &&
+                !shown.contains(row['id']))
+              _Other.change(row),
+        if (links is Map && links['outgoing'] is List)
+          for (final raw in links['outgoing'] as List)
+            if (LinkRequest.parse(raw) case final link
+                when link.open && !shown.contains(link.id))
+              const _Other.link(),
+        if (claimRows is List)
+          for (final row in claimRows.whereType<Map>())
+            if (_openClaims.contains(row['status']) &&
+                !shown.contains(row['id']))
+              const _Other.claim(),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _openClaims = {
+    'PENDING_TIER1',
+    'PENDING_TIER2',
+    'CORRECTION_REQUESTED',
+    'RESUBMITTED',
+    'ESCALATED',
+  };
+
+  List<Widget> _otherRows(BuildContext context, List<_Other> others) {
+    final copy = context.launchText;
+    final links = others.where((other) => other.kind == 'LINK').length;
+    final claims = others.where((other) => other.kind == 'CLAIM').length;
+    Future<void> open(Widget page) async {
+      await _open(page);
+      if (_current) await _load();
+    }
+
+    String name(Map row) {
+      final proposed = row['proposedChanges'];
+      if (proposed is! Map) return '';
+      final ne = proposed['primaryNameNepali']?.toString().trim() ?? '';
+      final en = proposed['primaryNameEnglish']?.toString().trim() ?? '';
+      final first = context.usesNepali ? ne : en;
+      final said = first.isNotEmpty ? first : (context.usesNepali ? en : ne);
+      return said.isEmpty ? '' : ': $said';
+    }
+
+    return [
+      RowsCard(
+          title: copy(ne: 'अझै पर्खाइमा', en: 'Still waiting'),
+          children: [
+            for (final other in others)
+              if (other.row case final row?)
+                LinkRow(
+                    key: ValueKey('waiting-other-${row['id']}'),
+                    icon: Icons.edit_note,
+                    title: '${changeTypeLabel(context, row['type'])}${name(row)}',
+                    subtitle: changeStatusLabel(context, row['status']),
+                    onTap: () => open(MyChangeRequestsScreen(
+                        api: widget.api, initialId: '${row['id']}'))),
+            if (links > 0)
+              LinkRow(
+                  key: const Key('waiting-other-links'),
+                  icon: Icons.family_restroom_outlined,
+                  title: copy(ne: 'पारिवारिक सम्बन्ध', en: 'Family connections'),
+                  subtitle: copy(
+                      ne: '${context.bsNumber(links)} वटा अनुरोध पर्खाइमा',
+                      en: links == 1
+                          ? '1 request is waiting'
+                          : '$links requests are waiting'),
+                  onTap: () => open(LinkRequestsScreen(api: widget.api))),
+            if (claims > 0)
+              LinkRow(
+                  key: const Key('waiting-other-claims'),
+                  icon: Icons.person_search_outlined,
+                  title: copy(ne: '"यो म हुँ" अनुरोध', en: '“This is me”'),
+                  subtitle: copy(ne: 'पर्खाइमा', en: 'Waiting'),
+                  onTap: () => open(MyClaimsScreen(api: widget.api))),
+          ]),
+    ];
   }
 
   Future<void> _takeBack(WaitingItem item) async {
@@ -347,7 +463,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
                 child:
                     Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
           ],
-          if (items != null && items.isEmpty) ...[
+          if (items != null && items.isEmpty && (_others?.isEmpty ?? false)) ...[
             Text(
                 copy(
                     ne: 'अहिले कुनै अनुरोध पर्खाइमा छैन।',
@@ -361,6 +477,20 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     ne: 'थपिदिन अनुरोध गर्नुहोस्', en: 'Ask to be added'))),
           ],
           for (final item in items ?? const <WaitingItem>[]) _card(item),
+          if (_others case final others? when others.isNotEmpty)
+            ..._otherRows(context, others),
+          if (items != null && _others == null) ...[
+            Text(
+                copy(
+                    ne: 'तपाईंका अरू अनुरोध जाँच्न सकिएन।',
+                    en: 'Could not check your other requests.'),
+                key: const Key('waiting-others-failed'),
+                style: TextStyle(color: context.colors.muted)),
+            TextButton(
+                onPressed: _load,
+                child:
+                    Text(copy(ne: 'फेरि प्रयास गर्नुहोस्', en: 'Try again'))),
+          ],
           if (_told != null) Semantics(liveRegion: true, child: Text(_told!)),
           if (items != null && items.any((item) => item.open)) ...[
             const SizedBox(height: 8),
@@ -384,4 +514,18 @@ class _WaitingScreenState extends State<WaitingScreen> {
           ],
         ])));
   }
+}
+
+/// An open request that has its own page.
+class _Other {
+  const _Other.change(this.row) : kind = 'CHANGE';
+  const _Other.link()
+      : kind = 'LINK',
+        row = null;
+  const _Other.claim()
+      : kind = 'CLAIM',
+        row = null;
+
+  final String kind;
+  final Map? row;
 }

@@ -216,8 +216,9 @@ describe('RELATED integration (PostgreSQL/HTTP)', () => {
       expect('contactPhone' in denied.body).toBe(false);
     }
 
-    const signedOut = await request(server()).get(`/genealogy/people/${spouse}`).expect(200);
-    expect('contactPhone' in signedOut.body).toBe(false);
+    // Signed out, nobody opens a person at all.
+    const signedOut = await request(server()).get(`/genealogy/people/${spouse}`).expect(401);
+    expect(JSON.stringify(signedOut.body)).not.toContain('9801111111');
   });
 
   it('RELATED #3: tracks household headcount, clears on Declined, detects double count, enforces roster privacy', async () => {

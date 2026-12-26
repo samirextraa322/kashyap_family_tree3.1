@@ -105,6 +105,8 @@ export interface MyWaitingAdditionDto {
   waitingFor: AdditionWaitsFor;
   /** Relatives who can confirm it, closest first; only those the caller may see. */
   canConfirm: { personId: string; name: { ne?: string; en?: string } }[];
+  /** For one with an admin: relatives who could say yes if the member asks them now. */
+  canAsk?: { personId: string; name: { ne?: string; en?: string } }[];
 }
 
 export type AdditionConfirmStatus = 'CONFIRMED' | 'ALREADY_DONE' | 'NEEDS_ADMIN' | 'NOT_WAITING' | 'FAILED';

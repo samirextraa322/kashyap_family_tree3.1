@@ -352,8 +352,8 @@ class TreePerson extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final nameStyle = _nameStyle(context);
     final stacked = this.stacked || needsStack(context);
+    final nameStyle = _nameStyle(context);
     final align = stacked ? TextAlign.center : TextAlign.start;
     final words = Column(
       mainAxisSize: MainAxisSize.min,
@@ -362,7 +362,11 @@ class TreePerson extends StatelessWidget {
       children: [
         Text(name,
             textAlign: align,
-            maxLines: 2,
+            // The card grows with a long name and the layout measures it, so
+            // no two cards meet. With very large words two lines stay, or a
+            // family would no longer fit on the screen it opens on.
+            maxLines:
+                MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4,
             overflow: TextOverflow.ellipsis,
             style: nameStyle),
         for (final line in lines)

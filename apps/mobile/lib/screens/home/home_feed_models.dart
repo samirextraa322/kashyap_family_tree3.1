@@ -20,7 +20,7 @@ enum HomeFeedItemKind {
 }
 
 /// One waiting action shown in the fixed "Needs your reply" block at the top.
-enum NeedsReplyKind { eventInvite, proxyInvite, linkRequest, joinReply }
+enum NeedsReplyKind { eventInvite, proxyInvite, linkRequest, joinReply, addition }
 
 class NeedsReplyItem {
   const NeedsReplyItem({
@@ -60,6 +60,7 @@ class CultureArticle {
     this.contentEnglish,
     required this.provenance,
     this.publishedAt,
+    this.prepared = false,
     this.version = 1,
     this.hasPicture = false,
     this.pictureDescription,
@@ -73,6 +74,10 @@ class CultureArticle {
   final String? contentEnglish;
   final String provenance;
   final DateTime? publishedAt;
+
+  /// One of the short articles that came with the app: the day it was loaded
+  /// says nothing, so no date is shown.
+  final bool prepared;
 
   /// Which published wording this is; a new picture comes with a new one.
   final int version;
