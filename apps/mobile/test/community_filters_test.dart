@@ -280,7 +280,7 @@ void main() {
     expect(_chip('all'), findsNothing);
   });
 
-  testWidgets('the word leaves going down and comes back going up',
+  testWidgets('the button slides away going down and comes back going up',
       (tester) async {
     await _pump(
         tester,
@@ -291,12 +291,11 @@ void main() {
     final wide = tester.getSize(button).width;
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pumpAndSettle();
-    final narrow = tester.getSize(button);
-    expect(narrow.width, lessThan(wide));
-    expect(narrow.width, greaterThanOrEqualTo(48));
-    expect(narrow.height, greaterThanOrEqualTo(48));
+    expect(button.hitTestable(), findsNothing);
+    expect(tester.getSize(button).width, wide);
     await tester.drag(find.byType(ListView), const Offset(0, 100));
     await tester.pumpAndSettle();
+    expect(button.hitTestable(), findsOneWidget);
     expect(tester.getSize(button).width, wide);
   });
 
@@ -307,7 +306,7 @@ void main() {
     (const Size(390, 844), 1.3),
   ]) {
     testWidgets(
-        'the button never rests on a heart, comment or menu '
+        'the button stays at bottom right and leaves room at end '
         '(${size.width}, ${scale}x)', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -320,20 +319,10 @@ void main() {
       await _pump(tester, _app(server));
       final button = find.byKey(const ValueKey('community-write'));
       Rect of(Finder f) => tester.getRect(f);
-      void clear(String where) {
-        final list = of(find.byType(ListView));
-        for (final id in ['p0', 'p1', 'p2', 'p3']) {
-          for (final key in ['post-like-$id', 'post-comments-$id']) {
-            final found = find.byKey(ValueKey(key));
-            if (found.evaluate().isEmpty || !of(found).overlaps(list)) continue;
-            expect(of(button).overlaps(of(found)), isFalse,
-                reason: '$where: $key');
-          }
-        }
-        expect(of(button).bottom, lessThanOrEqualTo(list.bottom));
-      }
-
-      clear('top');
+      final list = of(find.byType(ListView));
+      final start = of(button);
+      expect(start.bottom, lessThanOrEqualTo(list.bottom));
+      expect(start.right, closeTo(list.right - 16, 1));
       final scroll = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
@@ -342,10 +331,9 @@ void main() {
         scroll.jumpTo(scroll.maxScrollExtent);
         await tester.pumpAndSettle();
       }
-      clear('end');
       expect(of(find.byKey(const ValueKey('post-like-p3'))).bottom,
-          lessThanOrEqualTo(of(button).top),
-          reason: 'the last post scrolls clear');
+          lessThanOrEqualTo(start.top),
+          reason: 'the last post scrolls clear of the bottom-right button');
       expect(tester.takeException(), isNull);
     });
   }

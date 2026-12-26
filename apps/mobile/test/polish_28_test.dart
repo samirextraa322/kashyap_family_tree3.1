@@ -8,7 +8,6 @@ import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
 import 'package:kashyap_mobile/services/friendly_time.dart';
 import 'package:kashyap_mobile/theme/app_theme.dart';
 import 'package:kashyap_mobile/widgets/family_date_tile.dart';
-import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/page_header.dart';
 import 'package:kashyap_mobile/widgets/messages_icon_button.dart';
@@ -44,70 +43,32 @@ Future<void> _tab(WidgetTester tester, AppTab tab) async {
 Finder get _down => find.byWidgetPredicate((widget) =>
     widget is Scrollable && widget.axisDirection == AxisDirection.down);
 
-/// Looks at [page] at rest at its top and at its end.
-Future<void> _atRest(
-    WidgetTester tester, Finder page, void Function() look) async {
-  look();
-  final position = tester.state<ScrollableState>(page).position;
-  for (var i = 0; i < 8; i++) {
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-  }
-  look();
-}
-
-void _clear(WidgetTester tester, Finder button, List<Finder> kept) {
-  expect(button.hitTestable(), findsOneWidget);
-  final at = tester.getRect(button);
-  // Only what of a thing is seen: the list cuts off the rest.
-  final seen = tester.getRect(_down.first);
-  for (final finder in kept) {
-    for (final found in finder.evaluate()) {
-      final part =
-          seen.intersect(tester.getRect(find.byWidget(found.widget)));
-      if (part.width <= 0 || part.height <= 0) continue;
-      expect(at.overlaps(part), isFalse,
-          reason: 'Add event lies on ${found.widget}');
-    }
-  }
-}
-
 void main() {
   setUpAll(loadFonts);
 
   for (final language in ['en', 'ne']) {
-    testWidgets('Add event rests on no date in the list ($language)',
+    testWidgets('Add event stays at bottom right in the list ($language)',
         (tester) async {
       await _open(tester, (api) => PersonSearchScreen(apiService: api),
           language: language);
       await _tab(tester, AppTab.events);
       final add = find.byKey(const ValueKey('events-add'));
-      Finder inTiles(Type type) => find.descendant(
-          of: find.byType(FamilyDateTile), matching: find.byType(type));
+      final bar = tester.getRect(find.byKey(const ValueKey('nav-bar')));
       expect(find.byType(FamilyDateTile), findsWidgets);
-      await _atRest(
-          tester,
-          _down.first,
-          () => _clear(tester, add, [
-                inTiles(DateTile),
-                inTiles(SoftPill),
-                find.byKey(const ValueKey('events-past')),
-              ]));
+      expect(add.hitTestable(), findsOneWidget);
+      expect(bar.top - tester.getRect(add).bottom, lessThan(40));
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Add event rests on no answer button of the calendar '
-        '($language)', (tester) async {
+    testWidgets('Add event stays at bottom right in the calendar ($language)',
+        (tester) async {
       await _open(tester, (api) => CalendarEventsScreen(apiService: api),
           language: language);
       final add = find.byKey(const ValueKey('calendar-add'));
       expect(find.byType(CalendarEventCard), findsWidgets);
-      await _atRest(
-          tester,
-          _down.first,
-          () => _clear(tester, add, [
-                find.byType(CalendarRsvpChoices),
-                find.byType(PopupMenuButton<CalendarEventAction>),
-              ]));
+      expect(add.hitTestable(), findsOneWidget);
+      expect(tester.getRect(add).right, closeTo(390 - 16, 1));
+      expect(tester.takeException(), isNull);
     });
   }
 

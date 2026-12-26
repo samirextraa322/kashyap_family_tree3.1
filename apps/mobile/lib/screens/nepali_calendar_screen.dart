@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import '../services/bs_calendar.dart';
+import '../services/family_dates.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
 import 'calendar_event_detail_screen.dart';
 import 'calendar_events_screen.dart';
 import 'calendar_session_guard.dart';
+import 'person_detail_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/page_action_button.dart';
 import '../widgets/look/app_icon.dart';
@@ -63,6 +65,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
   var _failed = false;
   var _events = <_AgendaEvent>[];
   var _eventDays = <String>{};
+  var _birthdaysByDay = <String, List<FamilyDateItem>>{};
   String? _loadedMonth;
   DateTime? _staleAt;
   late final AppLifecycleListener _onReturn;
@@ -109,6 +112,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     _request++;
     _events = [];
     _eventDays = {};
+    _birthdaysByDay = {};
     _loadedMonth = null;
     _staleAt = null;
     _loading = false;
@@ -188,6 +192,14 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       });
     }
     try {
+      final today = nepalTodayDate(nepalNow());
+      final lastCovered = today.add(const Duration(days: 30));
+      final loadBirthdays = loadMonth &&
+          !lastAd.isBefore(today) &&
+          !firstAd.isAfter(lastCovered);
+      final birthdayFuture = loadBirthdays
+          ? loadUpcomingBirthdays(widget.api, now: nepalNow())
+          : null;
       final results = await Future.wait([
         _period('BS', 'DAY', day.iso),
         _period('AD', 'DAY', _adIso(day.ad!)),
@@ -200,6 +212,8 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 'AD', 'MONTH', _adIso(DateTime.utc(lastAd.year, lastAd.month))),
         ],
       ]);
+      final birthdayResult =
+          birthdayFuture == null ? null : await birthdayFuture;
       if (!mounted || request != _request || !calendarSessionCurrent) return;
       final events = <String, _AgendaEvent>{};
       for (final result in results.take(2)) {
@@ -221,10 +235,23 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
           }
         }
       }
+      final birthdays = <String, List<FamilyDateItem>>{};
+      if (birthdayResult != null && birthdayResult.enabled) {
+        for (final item in birthdayResult.items) {
+          final bs = item.bsDay;
+          if (bs == null) continue;
+          (birthdays[bs.iso] ??= []).add(item);
+        }
+      }
       setState(() {
         _events = events.values.toList();
         if (loadMonth) {
           _eventDays = markers;
+          if (loadBirthdays) {
+            _birthdaysByDay = birthdays;
+          } else {
+            _birthdaysByDay = {};
+          }
           _loadedMonth = first.iso;
         }
         _loading = false;
@@ -380,6 +407,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
 
   Widget _agenda(BuildContext context) {
     final theme = Theme.of(context);
+    final dayBirthdays = _birthdaysByDay[_day.iso] ?? const <FamilyDateItem>[];
     return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -405,11 +433,26 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry')),
               )),
-            ] else if (_events.isEmpty)
+            ] else if (_events.isEmpty && dayBirthdays.isEmpty)
               Text(context.launchText(
                   ne: 'यस दिन कुनै पारिवारिक कार्यक्रम छैन।',
                   en: 'No family events for this day.'))
-            else
+            else ...[
+              for (final birthday in dayBirthdays)
+                _clear(ListTile(
+                  key: ValueKey('calendar-birthday-${birthday.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.cake_outlined,
+                      color: context.colors.accent),
+                  title: Text(birthday.displayTitle(context)),
+                  subtitle: Text(
+                    context.launchText(ne: 'जन्मदिन', en: 'Birthday'),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  trailing: const AppIcon(AppGlyph.next),
+                  onTap: () => _open(PersonDetailScreen(
+                      personId: birthday.id, apiService: widget.api)),
+                )),
               for (final event in _events)
                 _clear(ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -434,6 +477,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
                   onTap: () => _open(CalendarEventDetailScreen(
                       api: widget.api, eventId: event.id)),
                 )),
+            ],
           ],
         );
   }
@@ -514,6 +558,7 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
     final day = BsDay(_day.year, _day.month, number);
     final isToday = day.iso == today?.iso;
     final hasEvents = _eventDays.contains(day.iso);
+    final hasBirthdays = _birthdaysByDay[day.iso]?.isNotEmpty == true;
     return _clear(CalendarDay(
       key: ValueKey('bs-calendar-day-${day.iso}'),
       number: context.bsNumber(number),
@@ -522,13 +567,15 @@ class _NepaliCalendarScreenState extends State<NepaliCalendarScreen>
       otherKey: ValueKey('ad-day-${day.iso}'),
       selected: number == _day.day,
       today: isToday,
-      marked: hasEvents,
+      marked: hasEvents || hasBirthdays,
       label: [
         context.bsDate(day),
         MaterialLocalizations.of(context).formatFullDate(day.ad!),
         if (isToday) context.launchText(ne: 'आज', en: 'Today'),
         if (hasEvents)
           context.launchText(ne: 'कार्यक्रम छन्', en: 'Has family events'),
+        if (hasBirthdays)
+          context.launchText(ne: 'जन्मदिन छन्', en: 'Has birthdays'),
       ].join(', '),
       onTap: () => _select(day),
     ));

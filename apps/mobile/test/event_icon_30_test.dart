@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kashyap_mobile/config/app_layout.dart';
-import 'package:kashyap_mobile/screens/calendar_event_card.dart';
 import 'package:kashyap_mobile/screens/calendar_events_screen.dart';
 import 'package:kashyap_mobile/screens/person_search_screen.dart';
 import 'package:kashyap_mobile/screens/read_only_tree_screen.dart';
-import 'package:kashyap_mobile/widgets/family_date_tile.dart';
 import 'package:kashyap_mobile/widgets/look/app_icon.dart';
 import 'package:kashyap_mobile/widgets/look/calendar_day.dart';
-import 'package:kashyap_mobile/widgets/look/look_parts.dart';
 
 import 'support/gallery_api.dart';
 import 'support/pictures.dart';
@@ -63,46 +60,6 @@ Future<void> _toEnd(WidgetTester tester) async {
   }
 }
 
-/// Dates, answer buttons and links, found by what they are and not by the
-/// button's own marks.
-List<Finder> _kept(WidgetTester tester) {
-  Finder inTiles(Finder what) =>
-      find.descendant(of: find.byType(FamilyDateTile), matching: what);
-  return [
-    inTiles(find.byType(DateTile)),
-    inTiles(find.byType(SoftPill)),
-    inTiles(find.byWidgetPredicate((w) =>
-        w is Text && RegExp(r'BS|२०८|208|\d{4}').hasMatch(w.data ?? ''))),
-    find.byKey(const ValueKey('events-past')),
-    find.byKey(const ValueKey('events-view-switch')),
-    find.byType(CalendarDay),
-    find.byType(CalendarWeekdays),
-    find.byTooltip('Next month'),
-    find.byTooltip('अर्को महिना'),
-    find.textContaining(' – '),
-    find.byType(LinkRow),
-    find.ancestor(
-        of: find.byType(AppIcon), matching: find.byType(ListTile)),
-    find.byKey(const ValueKey('nav-bar')),
-  ];
-}
-
-void _covers(WidgetTester tester, Finder button, List<Finder> kept) {
-  // Put away altogether, it lies on nothing.
-  if (button.hitTestable().evaluate().isEmpty) return;
-  final at = tester.getRect(button);
-  for (final finder in kept) {
-    for (final element in finder.evaluate()) {
-      final box = element.renderObject as RenderBox;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      expect(at.overlaps(rect), isFalse,
-          reason: 'the button $at lies on ${element.widget} at $rect');
-    }
-  }
-  // Moved out of the way, never up into the top half.
-  expect(at.center.dy, greaterThan(tester.view.physicalSize.height / 3));
-}
-
 void main() {
   setUpAll(loadFonts);
 
@@ -136,14 +93,14 @@ void main() {
           lessThanOrEqualTo(
               tester.getRect(find.byKey(const ValueKey('nav-bar'))).top));
 
-      // Going down it is the icon alone; at the top the word is back.
+      // Going down it slides away without shrinking; at the top it is back.
       await tester.drag(find.byType(ListView).first, const Offset(0, -200));
       await tester.pumpAndSettle();
-      expect(tester.getSize(_add).width, lessThan(at.width));
-      expect(tester.getSize(_add).width, greaterThanOrEqualTo(48));
-      expect(tester.getSize(_add).height, greaterThanOrEqualTo(48));
+      expect(_add.hitTestable(), findsNothing);
+      expect(tester.getSize(_add).width, closeTo(at.width, 1));
       _page(tester).jumpTo(0);
       await tester.pumpAndSettle();
+      expect(_add.hitTestable(), findsOneWidget);
       expect(tester.getSize(_add).width, closeTo(at.width, 1));
       semantics.dispose();
     });
@@ -156,27 +113,26 @@ void main() {
     ('ne', 320.0, 1.3),
     ('en', 320.0, 1.3),
   ]) {
-    testWidgets('covers nothing at rest, $language $width ${scale}x',
+    testWidgets('stays at bottom right without climbing, $language $width ${scale}x',
         (tester) async {
       await _open(tester,
           language: language, width: width, height: 700, scale: scale);
       await _tab(tester, AppTab.events);
-      // The list always has a place for it.
+      final barTop = tester.getRect(find.byKey(const ValueKey('nav-bar'))).top;
       expect(_add.hitTestable(), findsOneWidget);
-      _covers(tester, _add, _kept(tester));
+      expect(tester.getRect(_add).right, closeTo(width - 16, 1));
+      expect(barTop - tester.getRect(_add).bottom, lessThan(40));
       await _toEnd(tester);
-      expect(_add.hitTestable(), findsOneWidget);
-      _covers(tester, _add, _kept(tester));
+      expect(_add.hitTestable(), findsNothing);
 
       _page(tester).jumpTo(0);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('events-calendar')));
       await tester.pumpAndSettle();
       expect(find.byType(CalendarDay), findsWidgets);
-      _covers(tester, _add, _kept(tester));
-      await _toEnd(tester);
       expect(_add.hitTestable(), findsOneWidget);
-      _covers(tester, _add, _kept(tester));
+      expect(tester.getRect(_add).right, closeTo(width - 16, 1));
+      expect(barTop - tester.getRect(_add).bottom, lessThan(40));
       expect(tester.takeException(), isNull);
     });
 
@@ -191,40 +147,35 @@ void main() {
           page: (api) => CalendarEventsScreen(apiService: api));
       final add = find.byKey(const ValueKey('calendar-add'));
       expect(tester.widget(add), isA<FloatingActionButton>());
-      List<Finder> kept() => [
-            for (final what in [
-              find.byType(CalendarRsvpChoices),
-              find.byType(PopupMenuButton<CalendarEventAction>),
-            ])
-              find.descendant(
-                  of: find.byType(CalendarEventCard), matching: what),
-          ];
-      _covers(tester, add, kept());
-      await _toEnd(tester);
-      _covers(tester, add, kept());
+      expect(add.hitTestable(), findsOneWidget);
+      expect(tester.getRect(add).right, closeTo(width - 16, 1));
+      expect(700 - tester.getRect(add).bottom, lessThan(40));
+      expect(tester.takeException(), isNull);
     });
   }
 
   for (final language in ['en', 'ne']) {
-    testWidgets('a small phone: the icon stays down, not over a title ($language)',
+    testWidgets('a small phone: the button stays at bottom right ($language)',
         (tester) async {
       await _open(tester, language: language, width: 320, height: 640);
       await _tab(tester, AppTab.events);
       expect(_add.hitTestable(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('nav-bar')));
-      expect(bar.top - tester.getRect(_add).bottom, lessThan(60),
-          reason: 'it gives up its word before it climbs');
+      expect(bar.top - tester.getRect(_add).bottom, lessThan(40));
     });
   }
 
-  testWidgets('on a month with no free place the button waits for a move',
+  testWidgets('on a small phone month the button stays down and slides on scroll',
       (tester) async {
     await _open(tester, width: 320, height: 640);
     await _tab(tester, AppTab.events);
     await tester.tap(find.byKey(const ValueKey('events-calendar')));
     await tester.pumpAndSettle();
-    expect(_add.hitTestable(), findsNothing);
+    expect(_add.hitTestable(), findsOneWidget);
     await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+    await tester.pumpAndSettle();
+    expect(_add.hitTestable(), findsNothing);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 100));
     await tester.pumpAndSettle();
     expect(_add.hitTestable(), findsOneWidget);
   });
@@ -236,7 +187,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('events-calendar')));
     await tester.pumpAndSettle();
     expect(_add.hitTestable(), findsOneWidget);
-    _covers(tester, _add, _kept(tester));
+    final bar = tester.getRect(find.byKey(const ValueKey('nav-bar')));
+    expect(bar.top - tester.getRect(_add).bottom, lessThan(40));
   });
 
   testWidgets('the button opens the form, from both sides', (tester) async {

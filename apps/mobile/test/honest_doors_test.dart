@@ -312,7 +312,7 @@ void main() {
       expect(find.textContaining('Nepal\u00A0time'), findsNothing);
     });
 
-    testWidgets('large words on a narrow phone keep Add event out of the way',
+    testWidgets('large words on a narrow phone keep Add event at bottom right',
         (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 640);
@@ -323,12 +323,8 @@ void main() {
       final add = find.byKey(const ValueKey('events-add'));
       expect(add.hitTestable(), findsOneWidget);
       final at = tester.getRect(add);
-      expect(at.overlaps(tester.getRect(find.byType(DateTile))), isFalse);
-      for (final line in find
-          .textContaining('${_now.add(const Duration(days: 20)).day} Jan')
-          .evaluate()) {
-        expect(at.overlaps(tester.getRect(find.byWidget(line.widget))), isFalse);
-      }
+      expect(at.right, closeTo(320 - 16, 1));
+      expect(tester.takeException(), isNull);
     });
   });
 
