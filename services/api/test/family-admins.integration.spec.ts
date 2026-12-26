@@ -46,6 +46,14 @@ describe('A family’s own admins', () => {
   const addition = (from: Who, name: string) => t.must(from, 'post', '/change-requests',
     { type: 'ADD_CHILD', targetPersonId: from.personId, reason: 'Adding my child', proposedChanges: { primaryNameEnglish: name } });
 
+  it('shows the owner everybody who can be made an admin or the next owner, kin or not, and nobody of another family', async () => {
+    const listed = await t.must(owner, 'get', '/genealogy/search?page=1&limit=50');
+    expect(listed.hasMore).toBe(false);
+    const joined = listed.items.filter((p: { isClaimed: boolean }) => p.isClaimed).map((p: { id: string }) => p.id);
+    expect(joined.sort()).toEqual([owner.personId, admin.personId, member.personId].sort());
+    expect(JSON.stringify(listed)).not.toContain('Zal');
+  });
+
   it('approves additions and corrections of their own family, and of no other', async () => {
     const asked = await addition(member, 'Kiran Madeup');
     expect(asked.status).toBe('PENDING');
