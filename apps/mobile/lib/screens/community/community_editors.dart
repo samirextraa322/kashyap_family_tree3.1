@@ -137,11 +137,11 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
         scrollable: true,
         title: Text(editing
             ? copy(ne: 'नसुरक्षित गरी फर्कने?', en: 'Leave without saving?')
-            : copy(ne: 'तस्बिर छोडेर फर्कने?', en: 'Leave the photo?')),
+            : copy(ne: 'फोटो छोडेर फर्कने?', en: 'Leave the photo?')),
         content: Text(editing
             ? copy(ne: 'तपाईंका परिवर्तन हराउनेछन्।', en: 'Your changes will be lost.')
             : copy(
-                ne: 'लेखेका शब्द राखिन्छन्। तस्बिर फेरि छान्नुपर्छ।',
+                ne: 'लेखेका शब्द राखिन्छन्। फोटो फेरि छान्नुपर्छ।',
                 en: 'Your words are kept. You will need to choose the photo again.')),
         actions: [
           TextButton(
@@ -199,7 +199,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
 
   Future<void> _pickPhoto() async {
     final tooBig = context.launchText(
-      ne: 'यो तस्बिर पठाउन मिलेन। ५ MB सम्मको अर्को तस्बिर छान्नुहोस्।',
+      ne: 'यो फोटो पठाउन मिलेन। ५ MB सम्मको अर्को फोटो छान्नुहोस्।',
       en: 'That photo cannot be sent. Choose one up to 5 MB.',
     );
     try {
@@ -260,11 +260,11 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
             children: [
               TextButton(
                 onPressed: _pickPhoto,
-                child: Text(copy(ne: 'अर्को तस्बिर', en: 'Change photo')),
+                child: Text(copy(ne: 'अर्को फोटो', en: 'Change photo')),
               ),
               TextButton(
                 onPressed: () => setState(() => _photo = null),
-                child: Text(copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove photo')),
+                child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo')),
               ),
             ],
           ),
@@ -276,7 +276,7 @@ class _CommunityPostEditorState extends State<CommunityPostEditor> {
               minimumSize: const Size.fromHeight(52),
             ),
             icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photo')),
+            label: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')),
           ),
         if (_photoError != null)
           Padding(
@@ -586,7 +586,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
           widget.escalate
               ? copy(ne: 'केन्द्रीय समीक्षा', en: 'Escalate to central')
               : widget.mediaChange
-                  ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
+                  ? copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove image')
                   : widget.review
                       ? copy(ne: 'समीक्षा', en: 'Review')
                       : copy(ne: 'अपिल', en: 'Appeal'),
@@ -643,7 +643,7 @@ class _CommunityReviewEditorState extends State<CommunityReviewEditor> {
                         en: 'Submit escalation',
                       )
                     : widget.mediaChange
-                        ? copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove image')
+                        ? copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove image')
                         : copy(ne: 'अपिल पठाउनुहोस्', en: 'Submit appeal'),
               ),
             ),
@@ -785,7 +785,7 @@ class _CommunityRevisionScreenState extends State<CommunityRevisionScreen> {
                         (m) => TextButton(
                           onPressed: () => _download(m as Map),
                           child: Text(
-                            copy(ne: 'संस्करण तस्बिर', en: 'Revision image'),
+                            copy(ne: 'संस्करण फोटो', en: 'Revision image'),
                           ),
                         ),
                       ),
@@ -1070,14 +1070,14 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
     final copy = context.launchText;
     return Scaffold(
       appBar: AppBar(
-        title: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add image')),
+        title: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add image')),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         children: [
           Text(
             copy(
-              ne: '५ MB सम्मको तस्बिर छान्नुहोस्।',
+              ne: '५ MB सम्मको फोटो छान्नुहोस्।',
               en: 'Choose a photo up to 5 MB.',
             ),
           ),
@@ -1087,8 +1087,8 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
             onPressed: _busy || _body != null ? null : _pick,
             child: Text(
               _file == null
-                  ? copy(ne: 'तस्बिर छान्नुहोस्', en: 'Choose image')
-                  : copy(ne: 'तस्बिर चयन गरियो', en: 'Image selected'),
+                  ? copy(ne: 'फोटो छान्नुहोस्', en: 'Choose image')
+                  : copy(ne: 'फोटो चयन गरियो', en: 'Image selected'),
             ),
           ),
           if (_reviewed) TextField(
@@ -1098,7 +1098,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: copy(
-                ne: 'तस्बिर परिवर्तन कारण',
+                ne: 'फोटो परिवर्तन कारण',
                 en: 'Image change reason',
               ),
             ),
@@ -1117,7 +1117,7 @@ class _CommunityImageEditorState extends State<CommunityImageEditor> {
                           ne: 'जाँचका लागि पठाउनुहोस्',
                           en: 'Submit image for review',
                         )
-                      : copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photo')
+                      : copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')
                   : copy(ne: 'पुनः अपलोड गर्नुहोस्', en: 'Retry image upload'),
             ),
           ),

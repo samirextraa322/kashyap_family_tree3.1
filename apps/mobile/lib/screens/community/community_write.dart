@@ -43,7 +43,7 @@ Future<CommunityWrite?> chooseWhatToWrite(BuildContext context,
               ),
             CommunityWrite.photo => (
                 AppGlyph.photo,
-                copy(ne: 'तस्बिर', en: 'Photo')
+                copy(ne: 'फोटो', en: 'Photo')
               ),
             CommunityWrite.memory => (
                 AppGlyph.heart,

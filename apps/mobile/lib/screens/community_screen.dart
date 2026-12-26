@@ -775,11 +775,11 @@ class _CommunityScreenState extends State<CommunityScreen>
     final photo = outgoing.photo;
     final status = !failed
         ? (wordsSent && photo != null
-            ? copy(ne: 'तस्बिर पठाउँदै…', en: 'Sending photo…')
+            ? copy(ne: 'फोटो पठाउँदै…', en: 'Sending photo…')
             : copy(ne: 'पठाउँदै…', en: 'Sending…'))
         : (wordsSent
             ? copy(
-                ne: 'पोस्ट भयो, तर तस्बिर गएन।',
+                ne: 'पोस्ट भयो, तर फोटो गएन।',
                 en: 'Your words are posted, but the photo was not sent.',
               )
             : copy(ne: 'पोस्ट पठाउन सकिएन।', en: 'Your post was not sent.'));
@@ -843,7 +843,7 @@ class _CommunityScreenState extends State<CommunityScreen>
                   onPressed: () => setState(() => _outgoing.remove(outgoing)),
                   child: Text(
                     wordsSent
-                        ? copy(ne: 'तस्बिर छोड्नुहोस्', en: 'Leave out photo')
+                        ? copy(ne: 'फोटो छोड्नुहोस्', en: 'Leave out photo')
                         : copy(ne: 'हटाउनुहोस्', en: 'Discard'),
                   ),
                 ),
@@ -951,7 +951,7 @@ class _CommunityScreenState extends State<CommunityScreen>
     return showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(copy(ne: 'तस्बिर हटाउने?', en: 'Remove the photo?')),
+        title: Text(copy(ne: 'फोटो हटाउने?', en: 'Remove the photo?')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),

@@ -166,7 +166,7 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
           const SizedBox(height: 4),
           Text(
             copy(
-                ne: 'यो तस्बिर पाउने जोसुकैले यहाँका नाम र फोटो देख्छन्।',
+                ne: 'यो फोटो पाउने जोसुकैले यहाँका नाम र फोटो देख्छन्।',
                 en: 'Anyone who gets this picture can see these names and photos.'),
             style: theme.textTheme.bodySmall,
           ),
@@ -196,7 +196,7 @@ class _TreePictureSheetState extends State<_TreePictureSheet> {
             const SizedBox(height: 12),
             Text(
               copy(
-                  ne: 'तस्बिर पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
+                  ne: 'फोटो पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।',
                   en: 'Could not share the picture. Please try again.'),
               key: const ValueKey('tree-picture-failed'),
               textAlign: TextAlign.center,

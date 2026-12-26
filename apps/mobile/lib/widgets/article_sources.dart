@@ -58,9 +58,9 @@ class _ArticleSourcesState extends State<ArticleSources> {
 
   /// The two labels the prepared articles give their photo's lines.
   String _label(BuildContext context, String name) => switch (name) {
-        'Picture' => context.launchText(ne: 'तस्बिर', en: 'Picture'),
+        'Picture' => context.launchText(ne: 'फोटो', en: 'Picture'),
         'Picture licence' =>
-          context.launchText(ne: 'तस्बिरको अनुमतिपत्र', en: 'Picture licence'),
+          context.launchText(ne: 'फोटोको अनुमतिपत्र', en: 'Picture licence'),
         _ => name,
       };
 
