@@ -1,3 +1,4 @@
+import { closeQrAccount } from '../../database/repositories/end-sessions';
 import { clearAfterSeparation } from '../../database/repositories/separate-account';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -21,6 +22,7 @@ export interface JoiningAccount {
   is_suspended: boolean;
   deleted_at: Date | null;
   is_phone_verified: boolean;
+  created_by_qr_at?: Date | null;
   phone_number: string | null;
   unlinked_profile: unknown;
   min_age_attested_at: Date | null;
@@ -144,12 +146,25 @@ export async function undoApprovedJoin(
           UNION SELECT $5::uuid WHERE $5::uuid IS NOT NULL
           UNION SELECT issuer_user_id FROM person_link_invitations WHERE target_person_id = $2 AND consumed_by = $1
           UNION SELECT inviter_user_id FROM relative_invitations WHERE claim_id = $4 AND status = 'JOINED'
+          UNION SELECT inviter_user_id FROM qr_join_codes WHERE claim_id = $4 AND status = 'USED'
           UNION SELECT parent_account_id FROM link_requests WHERE created_person_id = $2 AND child_account_id = $1 AND status = 'committed')
         AND NOT EXISTS (SELECT 1 FROM user_accounts u WHERE u.id = $1 AND u.person_id IS NOT NULL)`,
     [claim.claimant_user_id, claim.target_person_id, claim.tier2_reviewed_by ?? null, claim.id, claim.reviewed_by ?? null],
   );
   await client.query(
     `UPDATE relative_invitations SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'JOINED'`,
+    [claim.id, actorId],
+  );
+  const madeByCode = (await client.query("SELECT 1 FROM qr_join_codes WHERE claim_id = $1 AND used_by = $2 AND status = 'USED' AND new_account",
+    [claim.id, claim.claimant_user_id])).rows.length > 0;
+  // A join by QR code that is undone also loses "seen in person": the account proved nothing else.
+  await client.query(
+    `UPDATE user_accounts SET created_by_qr_at = NULL WHERE id = $1
+       AND EXISTS (SELECT 1 FROM qr_join_codes q WHERE q.claim_id = $2 AND q.used_by = $1 AND q.status = 'USED')`,
+    [claim.claimant_user_id, claim.id],
+  );
+  await client.query(
+    `UPDATE qr_join_codes SET status = 'UNDONE', undone_by = $2, undone_at = CURRENT_TIMESTAMP WHERE claim_id = $1 AND status = 'USED'`,
     [claim.id, actorId],
   );
 
@@ -161,6 +176,8 @@ export async function undoApprovedJoin(
   await clearAfterSeparation(client, {
     accountId: claim.claimant_user_id, personId: claim.target_person_id, since: options.since ?? claim.created_at, samePerson: options.samePerson,
   });
+  // Whichever way it was undone. Somebody who already had an account keeps it.
+  if (madeByCode) await closeQrAccount(client, claim.claimant_user_id);
 }
 
 /** When the account's personal details were finished, for the joining-time measure. */

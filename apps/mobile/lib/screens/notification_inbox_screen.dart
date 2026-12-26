@@ -63,7 +63,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       // Taken back or answered: the line says so, and there is no page to open.
       if(notice['settled']==true){}
       // A family admin decides on the admin website; this app has no page for it.
-      else if(notice['action']=='FAMILY_ADD_FOR_ADMIN'||notice['action']=='JOIN_CLAIM_FOR_ADMIN'){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.launchText(ne:'यसको निर्णय एडमिन वेबसाइट खोलेर गर्नुहोस्।',en:'Open the admin website to decide this.'))));}
+      else if(notice['action']=='FAMILY_ADD_FOR_ADMIN'||notice['action']=='JOIN_CLAIM_FOR_ADMIN'||notice['action']=='FAMILY_SAFETY_LATER_JOINS'){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(context.launchText(ne:'यसको निर्णय एडमिन वेबसाइट खोलेर गर्नुहोस्।',en:'Open the admin website to decide this.'))));}
       else if('${notice['action']}'.startsWith('CULTURE_ARTICLE_')){await Navigator.push(context,MaterialPageRoute(builder:(_)=>OurRootsScreen(api:widget.apiService,learnFirst:true)));}
       else if(remembered is String){await Navigator.push(context,MaterialPageRoute(builder:(_)=>PersonDetailScreen(apiService:widget.apiService,personId:remembered)));}
       else if(target=='/community'&&notice['postId'] is String){await openCommunityPost(context,widget.apiService,notice['postId'] as String);}

@@ -63,6 +63,8 @@ const PUBLISHED_SELECT = `SELECT d.id, d.slug, r.revision AS version, r.title_ne
   LEFT JOIN media_assets a ON a.id = r.picture_asset_id AND a.quarantine_status = 'CLEAN'
     AND a.retention_status IN ('ACTIVE','LEGAL_HOLD')`;
 
+const TOO_NEW = 'You joined a short time ago. You can check texts after 7 days, or when another relative says they know you';
+
 @Injectable()
 export class CulturalContentService {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditOutboxRepository) {}
@@ -318,7 +320,7 @@ export class CulturalContentService {
   private async checkRefusal(c: PoolClient, d: DocumentRow, r: RevisionRow, u: AuthenticatedUser): Promise<string | null> {
     const writers = await this.writers(c, d.id);
     const people = await standings(c, [u.id, r.author_id]);
-    const nobody: Standing = { ready: false, roles: [] };
+    const nobody: Standing = { ready: false, onTrial: false, roles: [] };
     const me = people.get(u.id) ?? nobody;
     const writer = people.get(r.author_id) ?? nobody;
     if (writers.includes(u.id)) return 'You wrote this, so someone else must check it';
@@ -326,6 +328,7 @@ export class CulturalContentService {
       return 'Only an admin, a culture historian or the person chosen for this story can check it';
     }
     if (!me.ready) return 'Your account must be active, with a verified phone or email';
+    if (me.onTrial) return TOO_NEW;
     if (d.family_topic) {
       if (!isWriter(me.roles) && !belongsTo(await familyPlace(c, u.id), d)) return 'Only somebody of the same branch or gotra can be chosen for this';
       return writer.ready && isMemberRole(writer.roles) ? null : 'The person who wrote this is no longer an active member. Send it back.';
@@ -348,7 +351,7 @@ export class CulturalContentService {
       const d = await this.document(c, id, u, version);
       const account = (await c.query<{ id: string }>(`SELECT id FROM user_accounts WHERE ${byPerson ? 'person_id' : 'id'}=$1`, [chosen])).rows[0];
       const standing = account && (await standings(c, [account.id])).get(account.id);
-      if (!account || !standing?.ready || !isMemberRole(standing.roles)) throw new BadRequestException(unsuitable);
+      if (!account || !standing?.ready || standing.onTrial || !isMemberRole(standing.roles)) throw new BadRequestException(unsuitable);
       const pending = await this.pending(c, id);
       if (!pending) throw new ConflictException('There is nothing waiting to be checked');
       if ((await this.writers(c, id)).includes(account.id)) throw new ForbiddenException('The writer cannot check their own story');
@@ -393,7 +396,7 @@ export class CulturalContentService {
       } else if (action === 'RETURN') {
         requireState(...WAITING);
         const me = (await standings(c, [u.id])).get(u.id);
-        if (!me?.ready || !(isWriter(me.roles) || (d.designated_approver_id === u.id && isMemberRole(me.roles)))) {
+        if (!me?.ready || me.onTrial || !(isWriter(me.roles) || (d.designated_approver_id === u.id && isMemberRole(me.roles)))) {
           throw new ForbiddenException('You cannot send this story back');
         }
         await c.query("UPDATE cultural_revisions SET state='DRAFT',reviewer_id=NULL,reviewed_at=NULL,approved_by=NULL,approved_at=NULL WHERE document_id=$1 AND revision=$2", at);
@@ -480,7 +483,7 @@ export class CulturalContentService {
           edit: writer && !waiting && !d.family_topic,
           send: writer && !d.family_topic && latest.state === 'DRAFT' && CATEGORIES.includes(latest.category),
           approve: waiting && !refusal,
-          sendBack: waiting && !!me?.ready && (isWriter(me.roles) || (d.designated_approver_id === u.id && isMemberRole(me.roles))),
+          sendBack: waiting && !!me?.ready && !me.onTrial && (isWriter(me.roles) || (d.designated_approver_id === u.id && isMemberRole(me.roles))),
           takeDown: writer && !!d.published_revision,
           chooseChecker: !!me && isAdmin(me.roles) && ['DRAFT', 'REVIEW'].includes(latest.state),
         },

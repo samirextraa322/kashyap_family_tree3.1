@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHmac, randomInt, randomUUID } from 'crypto';
+import type { PoolClient } from 'pg';
 import { AnalyticsEventName } from '@kashyap/contracts';
 import { AnalyticsService } from '../../analytics';
 import { APP_CONFIG, AppConfig } from '../../../platform/config/app-config';
@@ -18,6 +19,7 @@ import { DatabaseService } from '../../../database/database.service';
 import { UserRepository, UserAccountRecord } from '../../../database/repositories/user.repository';
 import { SessionRepository } from '../../../database/repositories/session.repository';
 import { AuditOutboxRepository } from '../../../database/repositories/audit-outbox.repository';
+import { applyDueFirstEmails, noteFirstEmail, noWayBackSql } from '../../../database/repositories/qr-first-email';
 import { AccessInvitesService } from '../access-invites/access-invites.service';
 import { AuthService } from '../auth.service';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
@@ -81,15 +83,27 @@ export class EmailAuthService {
   }
 
   private async freshOwner(owner: AuthenticatedUser): Promise<void> {
-    if (!(await this.isFreshOwner(owner))) {
+    if (!(await this.isFreshOwner(owner)) && !(await this.hasNoWayBack(owner.id))) {
       throw new ForbiddenException('Sign in again before linking an email');
     }
+  }
+
+  /**
+   * QR-JOIN: an account made by a QR code, with no email or phone yet. It has nothing to sign in again with,
+   * so its first email may be asked for from any live session. Asked long after the sign-in it waits two days and
+   * the family is told, whatever app sent it. Never true once it has one.
+   */
+  private async hasNoWayBack(accountId: string, tx?: PoolClient): Promise<boolean> {
+    const sql = `SELECT 1 WHERE ${noWayBackSql('$1::uuid')}`;
+    return ((tx ? await tx.query(sql, [accountId]) : await this.db.query(sql, [accountId])).rows.length) > 0;
   }
 
   async request(emailInput: string, ip: string, owner?: AuthenticatedUser) {
     if (!this.redis.isReady()) throw new ServiceUnavailableException('Email authentication is unavailable');
     if (owner) await this.freshOwner(owner);
     const email = normalizeEmail(emailInput);
+    // A first email whose two days are over counts from now on, for the check below too.
+    await applyDueFirstEmails(this.db, this.audit, { email });
     const id = randomUUID();
     const response = { otpSessionId: id, expiresInSeconds: 300, cooldownSeconds: 60,
       message: 'If delivery is available, a verification code will arrive shortly.' };
@@ -224,28 +238,48 @@ export class EmailAuthService {
       }
     }
     let user: UserAccountRecord;
+    let waitingUntil: Date | undefined;
+    if (!owner) await applyDueFirstEmails(this.db, this.audit, { email: result });
     try {
       user = await this.db.transaction(async tx => {
         // Serialize identity creation/linking without allowing email matches to merge accounts.
         await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [result]);
         const existing = await tx.query('SELECT user_id FROM account_email_identities WHERE email=$1', [result]);
         let accountId = existing.rows[0]?.user_id;
+        // Somebody's first email that still waits: it is nobody's sign-in yet, and must not start a second account.
+        const waiting = (await tx.query<{ user_id: string }>("SELECT user_id FROM qr_first_emails WHERE email=$1 AND status='WAITING'", [result])).rows[0];
+        if (waiting && !owner) {
+          throw new ForbiddenException({ errorCode: 'EMAIL_STILL_WAITING', message: 'This email is not ready yet. It takes two days after it was added.' });
+        }
         if (owner) {
           const lockedSession = await tx.query('SELECT * FROM user_sessions WHERE id=$1 FOR UPDATE', [owner.sessionId]);
           const current = lockedSession.rows[0];
           if (!current || current.user_id !== owner.id || current.revoked_at ||
-              new Date(current.expires_at).getTime() <= Date.now() || !current.authenticated_at ||
-              Date.now() - new Date(current.authenticated_at).getTime() > 300000) {
+              new Date(current.expires_at).getTime() <= Date.now()) {
             throw new ForbiddenException('Sign in again before linking an email');
           }
           await tx.query('SELECT id FROM user_accounts WHERE id=$1 FOR UPDATE', [owner.id]);
+          const fresh = !!current.authenticated_at && Date.now() - new Date(current.authenticated_at).getTime() <= 300000;
+          const first = await this.hasNoWayBack(owner.id, tx);
+          if (!fresh && !first) {
+            throw new ForbiddenException('Sign in again before linking an email');
+          }
           const account = await this.users.findById(owner.id, tx);
           if (!account || !account.is_active || account.is_suspended) throw new ForbiddenException('Account unavailable');
           const linked = await tx.query('SELECT email FROM account_email_identities WHERE user_id=$1', [owner.id]);
-          if ((accountId && accountId !== owner.id) || (linked.rows[0] && linked.rows[0].email !== result)) {
+          if ((accountId && accountId !== owner.id) || (waiting && waiting.user_id !== owner.id) || (linked.rows[0] && linked.rows[0].email !== result)) {
             throw new ForbiddenException('This email cannot be linked. Sign in using an existing method.');
           }
           accountId = owner.id;
+          if (first) {
+            const effective = await noteFirstEmail(tx, this.audit, owner.id, result, fresh);
+            if (!fresh) {
+              waitingUntil = effective;
+              await this.audit.recordAuditIntent({ action: 'EMAIL_IDENTITY_WAITING', entityType: 'user_accounts', entityId: owner.id, actorId: owner.id,
+                newValue: { challengeId: dto.otpSessionId }, ipAddress: ip }, tx);
+              return account as UserAccountRecord;
+            }
+          }
         }
         if (!accountId) {
           const created = await tx.query('INSERT INTO user_accounts (phone_number) VALUES (NULL) RETURNING id');
@@ -283,7 +317,7 @@ export class EmailAuthService {
     }
     if (owner) {
       this.analytics?.record(AnalyticsEventName.OTP_VERIFIED, user.id, { channel: 'email', attempt_no: attemptNo });
-      return { linked: true };
+      return waitingUntil ? { linked: false, waitingUntil: waitingUntil.toISOString() } : { linked: true };
     }
     const session = await this.auth.createVerifiedSession(user, { otpSessionId: dto.otpSessionId, code: dto.code, deviceInfo: dto.deviceInfo },
       ip, agent, dto.otpSessionId);

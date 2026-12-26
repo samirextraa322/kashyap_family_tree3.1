@@ -145,7 +145,7 @@ export default function FamilyInvitationsPage() {
       <PageHeader
         eyebrow="Family records"
         title="Family invitations"
-        description="Members invite a parent, child, spouse, brother or sister with a link. The member who sent it must confirm who opened it before anyone joins. If the wrong person joined, undo it here."
+        description="Members bring in a close relative with a link, or with a QR code shown on their phone. The member must say yes before anyone joins. If the wrong person joined, undo it here."
       />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
         {FILTERS.map((filter) => (
@@ -173,7 +173,7 @@ export default function FamilyInvitationsPage() {
                       <Badge variant={item.status === 'JOINED' ? 'success' : item.status === 'WAITING' ? 'warning' : 'neutral'}>{STATUS[item.status]}</Badge>
                     </p>
                     <p className="break-words text-slate-600">
-                      Invited by {nameOf(item.inviter)} as their {RELATION[item.relation]} on {formatDateTimeNepal(item.createdAt)}
+                      Invited by {nameOf(item.inviter)}{item.relation && ` as their ${RELATION[item.relation]}`}{item.way === 'QR' && ' with a QR code'} on {formatDateTimeNepal(item.createdAt)}
                     </p>
                     {item.account && (
                       <p className="break-words text-slate-600">
@@ -183,6 +183,23 @@ export default function FamilyInvitationsPage() {
                     )}
                     {item.status === 'JOINED' && item.decidedAt && (
                       <p className="break-words text-slate-600">Confirmed by {nameOf(item.inviter)} on {formatDateTimeNepal(item.decidedAt)}</p>
+                    )}
+                    {item.later.length > 0 && (
+                      <div className="rounded-lg border border-slate-200 p-3">
+                        <p className="font-medium">{item.undoneAt ? 'Please check what came later through this account' : 'What came later through this account'}</p>
+                        <p className="text-slate-600">Undoing this join does not undo these.</p>
+                        <ul className="mt-1 list-disc space-y-1 pl-5">
+                          {item.later.map((later) => (
+                            <li key={`${later.kind}-${later.person?.id}-${later.at}`} className="break-words">
+                              {later.kind === 'ADDITION' && 'Confirmed a relative added to '}
+                              {later.person
+                                ? <Link className="underline" href={`/people/${later.person.id}`}>{nameOf(later.person)}</Link>
+                                : 'Somebody no longer in the tree'}
+                              {later.kind === 'JOIN' && ' joined'} on {formatDateTimeNepal(later.at)}{!later.standing && ' (already undone)'}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                     {item.undoneAt && <p className="text-slate-600">Undone on {formatDateTimeNepal(item.undoneAt)}</p>}
                   </div>

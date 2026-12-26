@@ -61,8 +61,11 @@ export type RelativeInvitationState =
   'OPEN' | 'WAITING' | 'JOINED' | 'DECLINED' | 'CANCELLED' | 'REPLACED' | 'WITHDRAWN' | 'UNDONE' | 'EXPIRED';
 export interface AdminRelativeInvitationDto {
   id: string;
+  /** By a link, or by a QR code shown to the person beside them. */
+  way: 'LINK' | 'QR';
   status: RelativeInvitationState;
-  relation: CloseRelation;
+  /** Null for a QR code whose two people are no longer close family. */
+  relation: CloseRelation | null;
   person: PersonNamesDto & { id: string };
   inviter: PersonNamesDto & { userId: string };
   account: { userId: string; name: string | null; contact: string | null } | null;
@@ -71,5 +74,15 @@ export interface AdminRelativeInvitationDto {
   decidedAt: string | null;
   undoneAt: string | null;
   canUndo: boolean;
+  /** After an undo: whom that account brought in, and whose additions it confirmed, while it was joined. */
+  later: AdminLaterThroughDto[];
+}
+export interface AdminLaterThroughDto {
+  /** JOIN: brought in by that account. ADDITION: somebody was added to this person because the account said yes. */
+  kind: 'JOIN' | 'ADDITION';
+  person: (PersonNamesDto & { id: string }) | null;
+  at: string;
+  /** False once that join was undone too. */
+  standing: boolean;
 }
 export interface AdminRelativeInvitationPageDto { items: AdminRelativeInvitationDto[]; nextCursor: string | null; }

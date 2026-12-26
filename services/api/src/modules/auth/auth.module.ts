@@ -13,6 +13,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { SessionIssuer } from './session-issuer';
 import { JwtStrategy } from './guards/jwt.strategy';
 import { OtpIngressGuard } from './guards/otp-ingress.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -78,6 +79,7 @@ const isProd = process.env.NODE_ENV === 'production';
     SessionManagementService,
     MembersService,
     AuthService,
+    { provide: SessionIssuer, useExisting: AuthService },
     OtpIngressGuard,
     MfaService,
     JwtStrategy,
@@ -94,6 +96,7 @@ const isProd = process.env.NODE_ENV === 'production';
   exports: [
     EmailProvider,
     AuthService,
+    SessionIssuer,
     MfaService,
     JwtStrategy,
     JwtModule,

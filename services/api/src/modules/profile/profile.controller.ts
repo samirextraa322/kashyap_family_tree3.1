@@ -1,5 +1,5 @@
 import { PolicyAcknowledgementService } from './policy-acknowledgement.service';
-import { Header } from '@nestjs/common';
+import { HttpCode, Header } from '@nestjs/common';
 import { allowedFields } from '../../common/validation/request-fields';
 import {
   Controller,
@@ -170,7 +170,7 @@ export class ProfileController {
   @UseGuards(JwtAuthGuard)
   async requestDeleteChallenge(
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string }> {
+  ): Promise<{ challengeId: string; expiresAt: string; cooldownSeconds: number; otp?: string; confirmCode?: string }> {
     return this.profileService.requestAccountDeletionChallenge(user.id);
   }
 
@@ -181,6 +181,13 @@ export class ProfileController {
     @Body() body: { challengeId?: string; otp?: string; password?: string },
   ): Promise<DeleteAccountResponseDto> {
     return this.profileService.deleteAccount(user.id, body);
+  }
+
+  @Post('delete/keep')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  async keepAccount(@CurrentUser() user: AuthenticatedUser): Promise<{ kept: true }> {
+    return this.profileService.keepAccount(user.id);
   }
 
   @Post('retention/review')

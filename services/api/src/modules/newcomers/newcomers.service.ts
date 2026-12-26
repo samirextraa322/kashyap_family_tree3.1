@@ -126,7 +126,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('ask-to-be-added:' || $1, 0))", [userId]);
       const user = (await tx.query(
         `SELECT u.person_id, u.unlinked_profile,
-                (u.is_phone_verified OR EXISTS (SELECT 1 FROM account_email_identities e
+                (u.is_phone_verified OR u.created_by_qr_at IS NOT NULL OR EXISTS (SELECT 1 FROM account_email_identities e
                   WHERE e.user_id = u.id AND e.verified_at IS NOT NULL)) AS verified
            FROM user_accounts u WHERE u.id = $1 AND u.is_active = TRUE AND u.is_suspended = FALSE AND u.deleted_at IS NULL
             FOR SHARE OF u`, [userId])).rows[0];
@@ -610,7 +610,7 @@ export class NewcomersService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async assertUsableAccount(tx: PoolClient, user: JoiningAccount | undefined): Promise<void> {
-    const verified = user?.is_phone_verified || (user && (await tx.query(
+    const verified = user?.is_phone_verified || user?.created_by_qr_at || (user && (await tx.query(
       'SELECT 1 FROM account_email_identities WHERE user_id = $1 AND verified_at IS NOT NULL', [user.id])).rowCount);
     if (!user?.is_active || user.is_suspended || user.deleted_at || !verified) throw new ConflictException('Their account is not active');
     assertAccountCanJoin(user);

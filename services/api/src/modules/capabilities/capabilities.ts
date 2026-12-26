@@ -5,6 +5,7 @@
 import { createHash } from 'crypto';
 import { chatInlineAttachmentsEnabled } from '../../platform/config/chat-attachments';
 import { communityReactionConfig, CommunityReactionType } from '../../platform/config/community-reactions';
+import { qrJoinEnabled } from '../../platform/config/qr-join';
 import { relativeInvitesEnabled } from '../../platform/config/relative-invites';
 import { BS_CALENDAR_DATASET_VERSION } from '@kashyap/localization';
 
@@ -21,6 +22,8 @@ export interface Capabilities {
   familyCodes: boolean;
   /** INVITE-LINK: members invite a close relative by a link; newcomers may ask as a spouse, brother or sister. */
   relativeInvites: boolean;
+  /** QR-JOIN: a close relative can show a QR code that lets the person beside them in. */
+  qrJoin: boolean;
   /** Signing in needs an invite, so the app offers members the "allow by email" page. */
   accessInvitesEnforced: boolean;
   bsConversionApproved: boolean;
@@ -66,6 +69,7 @@ export function capabilities(
     chatVoiceMessages: true,
     familyCodes: (env.ACCESS_INVITE_HASH_KEY ?? '').trim().length >= 32,
     relativeInvites: relativeInvitesEnabled(env),
+    qrJoin: qrJoinEnabled(env),
     accessInvitesEnforced: env.AUTH_ACCESS_INVITES_ENFORCED === 'true',
     bsConversionApproved,
     communityReactionType: communityReactionConfig(env).type,

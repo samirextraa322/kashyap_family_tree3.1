@@ -591,6 +591,8 @@ export class AuthService {
 
   async createVerifiedSession(
     user: UserAccountRecord, dto: VerifyOtpDto, clientIp: string, userAgent: string, operationId: string,
+    /** QR-JOIN: the sign-in commits or fails with the caller's own transaction. */
+    within?: PoolClient,
   ): Promise<AuthSessionDto> {
     if (user.is_suspended || !user.is_active || user.deleted_at) {
       throw new ForbiddenException({
@@ -599,8 +601,10 @@ export class AuthService {
         messageNepali: 'यो खाता उपलब्ध छैन।',
       });
     }
-    // Retrieve database roles
-    let roleRecords = await this.userRepo.getUserRoles(user.id);
+    // Retrieve database roles (the caller's transaction sees the ones it just gave)
+    let roleRecords = within
+      ? (await within.query<{ role: Role; branch_id: string | null }>('SELECT role, branch_id FROM user_roles WHERE user_id = $1 ORDER BY created_at', [user.id])).rows
+      : await this.userRepo.getUserRoles(user.id);
     if (roleRecords.length === 0) {
       const defaultRole = await this.userRepo.assignRole(user.id, Role.REGISTERED_USER);
       roleRecords = [defaultRole];
@@ -618,7 +622,7 @@ export class AuthService {
     let loginAuditId: string;
     let deletion = 'none' as 'none' | 'cancelled' | 'due';
     try {
-      session = await this.db.transaction(async tx => {
+      const open = async (tx: PoolClient) => {
         deletion = await this.cancelPendingDeletion(user.id, tx);
         if (deletion === 'due') throw new ForbiddenException({
           errorCode: ErrorCode.ACCOUNT_DELETED,
@@ -642,9 +646,10 @@ export class AuthService {
         }, tx);
         loginAuditId = intent.id;
         return created;
-      });
+      };
+      session = within ? await open(within) : await this.db.transaction(open);
     } catch (error) {
-      if (error instanceof ForbiddenException) throw error;
+      if (within || error instanceof ForbiddenException) throw error;
       // The challenge is already consumed. Never return credentials for a
       // session whose durable audit/commit could not be confirmed.
       throw new ServiceUnavailableException({
@@ -656,11 +661,14 @@ export class AuthService {
 
     // Delivery can be retried from durable evidence without undoing a committed
     // login. Do not drain unrelated backlog or expose downstream error details.
-    try {
-      await this.auditOutboxRepo.processOutboxEntry(loginAuditId!, this.auditRepo);
-    } catch {
-      this.logger.warn('Login audit delivery deferred; durable evidence retained');
-      await this.auditOutboxRepo.markFailed(loginAuditId!, 'LOGIN_AUDIT_DELIVERY_FAILED').catch(() => {});
+    // Inside a caller's transaction nothing is committed yet: the scheduled worker delivers it.
+    if (!within) {
+      try {
+        await this.auditOutboxRepo.processOutboxEntry(loginAuditId!, this.auditRepo);
+      } catch {
+        this.logger.warn('Login audit delivery deferred; durable evidence retained');
+        await this.auditOutboxRepo.markFailed(loginAuditId!, 'LOGIN_AUDIT_DELIVERY_FAILED').catch(() => {});
+      }
     }
 
     // 8. Access Token Issuance bound to persistent session sid (AUTH-FR-005)

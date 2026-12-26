@@ -17,6 +17,8 @@ void main() {
     final store = MemorySessionStore();
     final api = GenealogyApiService(sessionStore: store, chatOutboxStore: MemoryChatOutboxStore(),
       client: MockClient((request) async {
+        // The first page also asks whether joining by QR code is on.
+        if (request.url.path == '/qr-join') return http.Response('', 404);
         requests.add(request.url.path);
         final body = jsonDecode(request.body);
         // Checked after: the sixth digit sends the request from inside typing.

@@ -17,6 +17,9 @@ import 'policy_acknowledgements_screen.dart';
 import 'profile_privacy_screen.dart';
 import 'sign_in_screen.dart';
 import '../widgets/look/look_parts.dart';
+import '../services/friendly_time.dart';
+import '../services/phone_guard.dart';
+import '../services/qr_join.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen(
@@ -41,13 +44,27 @@ class SettingsScreen extends StatelessWidget {
     final failure = copy(
         ne: 'यो फोनमा साइन आउट भयो, तर हाम्रो सर्भरसम्म पुग्न सकिएन।',
         en: 'You are signed out here, but we could not reach our server.');
+    // Somebody who joined by a code and has no email cannot come back.
+    var noWayBack = false;
+    try {
+      noWayBack = (await api.qrOwnAccount().timeout(const Duration(seconds: 4)))
+          .needsEmail;
+    } catch (_) {
+      // Unreachable: the usual question is asked.
+    }
+    if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: Text(copy(ne: 'साइन आउट गर्ने?', en: 'Log out?')),
-        content: Text(copy(
-            ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
-            en: 'You will need to sign in again to use the app.')),
+        content: Text(noWayBack
+            ? copy(
+                ne: 'तपाईंको खातामा इमेल छैन। साइन आउट गरेपछि यो खातामा फर्कन सकिँदैन। पहिले इमेल जोड्नुहोस्।',
+                en: 'Your account has no email. If you log out you cannot get back into it. Add an email first.')
+            : copy(
+                ne: 'फेरि प्रयोग गर्न साइन इन गर्नुपर्नेछ।',
+                en: 'You will need to sign in again to use the app.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -157,20 +174,7 @@ class SettingsScreen extends StatelessWidget {
           ]),
           RowsCard(title: copy(ne: 'खाता', en: 'Account'), children: [
             if (api.chatAccountId != null) ...[
-              LinkRow(
-                glyph: AppGlyph.mail,
-                title: copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (screenContext) => SignInScreen(
-                      apiService: api,
-                      linkEmail: true,
-                      onSignedIn: () => Navigator.pop(screenContext),
-                    ),
-                  ),
-                ),
-              ),
+              _EmailRow(api: api),
               LinkRow(
                 icon: Icons.password_outlined,
                 title: copy(ne: 'पासवर्ड', en: 'Password'),
@@ -209,6 +213,140 @@ class SettingsScreen extends StatelessWidget {
 
 /// "Extra sign-in check" means nothing to most members: it is offered to
 /// admins, and to anyone who already set it up.
+/// "Link email", said more plainly to somebody who joined by a code and has no
+/// other way back in.
+class _EmailRow extends StatefulWidget {
+  const _EmailRow({required this.api});
+  final GenealogyApiService api;
+
+  @override
+  State<_EmailRow> createState() => _EmailRowState();
+}
+
+class _EmailRowState extends State<_EmailRow> {
+  QrOwnAccount _own = const QrOwnAccount();
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  Future<void> _ask() async {
+    var own = const QrOwnAccount();
+    try {
+      own = await widget.api.qrOwnAccount();
+    } catch (_) {
+      // The plain row still works.
+    }
+    if (mounted) setState(() => _own = own);
+  }
+
+  String _day(DateTime at) =>
+      friendlyDateTime(at.toIso8601String(), nepali: context.usesNepali);
+
+  Future<void> _link() async {
+    // The first email decides who can get into this account from now on.
+    if (_own.needsEmail && !await unlockPhone(context)) return;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (screenContext) => SignInScreen(
+          apiService: widget.api,
+          linkEmail: true,
+          onSignedIn: () => Navigator.pop(screenContext),
+        ),
+      ),
+    );
+    if (mounted && _own.needsEmail) await _ask();
+  }
+
+  Future<void> _sure(
+      {required String title,
+      required String text,
+      required String yes,
+      required Future<void> Function() run}) async {
+    final copy = context.launchText;
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = copy(
+        ne: 'पूरा भएन। फेरि प्रयास गर्नुहोस्।',
+        en: 'That did not go through. Try again.');
+    final sure = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+                scrollable: true,
+                title: Text(title),
+                content: Text(text),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: Text(copy(ne: 'पछाडि', en: 'Back'))),
+                  FilledButton(
+                      key: const Key('settings-account-yes'),
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: Text(yes)),
+                ]));
+    if (sure != true || !mounted) return;
+    try {
+      await run();
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
+    }
+    if (mounted) await _ask();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = context.launchText;
+    final waits = _own.waitingEmailId, ready = _own.emailReady;
+    final goes = _own.deletionAt;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (goes != null)
+        LinkRow(
+          key: const Key('settings-keep-account'),
+          icon: Icons.undo,
+          title: copy(
+              ne: 'खाता ${_day(goes)} मा हट्छ। राख्न यहाँ थिच्नुहोस्',
+              en: 'Your account will be deleted on ${_day(goes)}. Tap here to keep it'),
+          onTap: () => _sure(
+              title: copy(ne: 'खाता राख्ने?', en: 'Keep your account?'),
+              text: copy(
+                  ne: 'खाता हटाउने अनुरोध रद्द हुन्छ।',
+                  en: 'The request to delete it is taken back.'),
+              yes: copy(ne: 'राख्नुहोस्', en: 'Keep it'),
+              run: widget.api.keepAccount),
+        ),
+      if (waits != null && ready != null)
+        LinkRow(
+          key: const Key('settings-email-waiting'),
+          glyph: AppGlyph.mail,
+          title: copy(
+              ne: 'तपाईंको इमेल ${_day(ready)} मा जोडिन्छ। रोक्न यहाँ थिच्नुहोस्',
+              en: 'Your email will be added on ${_day(ready)}. Tap here to stop it'),
+          onTap: () => _sure(
+              title: copy(ne: 'यो इमेल रोक्ने?', en: 'Stop this email?'),
+              text: copy(
+                  ne: 'त्यसपछि अर्को इमेल जोड्न सकिन्छ।',
+                  en: 'You can then add another one.'),
+              yes: copy(ne: 'रोक्नुहोस्', en: 'Stop it'),
+              run: () => widget.api.stopQrEmail(waits)),
+        )
+      else
+        LinkRow(
+          key: const Key('settings-email'),
+          glyph: AppGlyph.mail,
+          title: _own.needsEmail
+              ? copy(
+                  ne: 'फेरि भित्र आउन इमेल जोड्नुहोस्',
+                  en: 'Add an email so you can always get back in')
+              : copy(ne: 'इमेल जोड्नुहोस्', en: 'Link email'),
+          onTap: _link,
+        ),
+    ]);
+  }
+}
+
 class _ExtraCheckRow extends StatefulWidget {
   const _ExtraCheckRow({super.key, required this.api});
 

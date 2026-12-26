@@ -1,3 +1,4 @@
+import { assertNotOnTrial } from '../../../database/repositories/qr-trial';
 import {
   BadRequestException,
   ConflictException,
@@ -119,6 +120,7 @@ export class AccessInvitesService {
         if (!acct || !acct.is_active || acct.is_suspended || acct.deleted_at) {
           throw new ForbiddenException('Active account required');
         }
+        await assertNotOnTrial(tx, actor.id);
         let issuerPersonId: string | null = acct.person_id;
         if (!admin && !issuerPersonId) {
           throw new ForbiddenException('A linked member account is required to issue invites');

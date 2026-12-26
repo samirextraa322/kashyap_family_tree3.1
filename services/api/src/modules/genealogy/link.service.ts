@@ -1,3 +1,4 @@
+import { assertNotOnTrial } from '../../database/repositories/qr-trial';
 import {
   BadRequestException,
   ConflictException,
@@ -142,7 +143,7 @@ export interface AccountEligibilityRow {
   id: string;
   person_id: string | null;
   is_phone_verified: boolean;
-  has_verified_email: boolean;
+  has_verified_contact: boolean;
   is_active: boolean;
   is_suspended: boolean;
   deleted_at: Date | null;
@@ -404,7 +405,7 @@ export class LinkService {
     const res = await tx.query<AccountEligibilityRow>(
       `SELECT u.id, u.person_id, u.is_phone_verified, u.is_active, u.is_suspended, u.deleted_at,
               u.unlinked_profile, u.min_age_attested_at, u.created_at,
-              EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL) AS has_verified_email
+              (u.created_by_qr_at IS NOT NULL OR EXISTS(SELECT 1 FROM account_email_identities e WHERE e.user_id = u.id AND e.verified_at IS NOT NULL)) AS has_verified_contact
        FROM user_accounts u
        WHERE u.id = $1${lock}`,
       [accountId],
@@ -448,7 +449,7 @@ export class LinkService {
       });
     }
 
-    if (!account.is_phone_verified && !account.has_verified_email) {
+    if (!account.is_phone_verified && !account.has_verified_contact) {
       if (side === 'caller') {
         throw new ForbiddenException({
           statusCode: 403,
@@ -1339,6 +1340,7 @@ export class LinkService {
       const callerAccount = await this.loadAccount(tx, actor.id);
       const callerPerson = callerAccount?.person_id ? await this.loadPerson(tx, callerAccount.person_id) : null;
       await this.assertAccountEligibleForSide(tx, callerAccount, callerPerson, 'caller');
+      await assertNotOnTrial(tx, actor.id);
 
       if (row.status !== 'proposed' && row.status !== 'half_accepted') {
         throw new ConflictException({
@@ -1635,7 +1637,7 @@ export class LinkService {
       parentAccount.is_suspended ||
       parentAccount.deleted_at ||
       parentAccount.person_id !== parentPerson.id ||
-      (!parentAccount.is_phone_verified && !parentAccount.has_verified_email)
+      (!parentAccount.is_phone_verified && !parentAccount.has_verified_contact)
     ) {
       return failReview('PARENT_LINK_INVALID');
     }
@@ -1654,7 +1656,7 @@ export class LinkService {
       !childAccount.is_active ||
       childAccount.is_suspended ||
       childAccount.deleted_at ||
-      (!childAccount.is_phone_verified && !childAccount.has_verified_email)
+      (!childAccount.is_phone_verified && !childAccount.has_verified_contact)
     ) {
       return failReview('CHILD_INELIGIBLE');
     }

@@ -4,6 +4,7 @@ import '../localization/launch_copy.dart';
 import '../screens/link_request_create_screen.dart';
 import '../screens/link_requests_screen.dart' show linkRequestSentMessage;
 import '../screens/start/ask_to_be_added_screen.dart';
+import '../screens/start/qr_scan_screen.dart';
 import '../screens/start/waiting_screen.dart';
 import '../services/bs_calendar.dart';
 import '../services/family_dates.dart';
@@ -50,6 +51,9 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   /// Whether the question was already put off or answered; null while read.
   bool? _later;
 
+  /// A relative's QR code can give this account its place.
+  bool _qr = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,8 +64,9 @@ class _NewcomerHomeState extends State<NewcomerHome> {
   Future<void> _readLater() async {
     final later = await widget.api.lastSeen.get(newcomerLaterKey);
     // The question's height depends on what the server takes.
-    await widget.api.capabilities();
+    final offered = await widget.api.capabilities();
     if (mounted) {
+      _qr = offered.qrJoin;
       // Somebody who came by a join link is never asked about one.
       setState(() => _later =
           later?.value == true || widget.api.joinInvitation.serial > 0);
@@ -190,6 +195,21 @@ class _NewcomerHomeState extends State<NewcomerHome> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
+          if (_qr)
+            RowsCard(children: [
+              LinkRow(
+                  key: const Key('newcomer-scan-qr'),
+                  icon: Icons.qr_code_scanner,
+                  title: copy(
+                      ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
+                      en: 'Scan a family member’s code'),
+                  subtitle: copy(
+                      ne: 'आफन्त छेउमै हुनुहुन्छ भने',
+                      en: 'When your relative is beside you'),
+                  // Home is told by the API service once the place is given.
+                  onTap: () => _open(
+                      QrScanScreen(api: widget.api, onJoined: () {}))),
+            ]),
           if (_movedAt case final moved?)
             SoftCard(
                 key: const Key('newcomer-moved'),

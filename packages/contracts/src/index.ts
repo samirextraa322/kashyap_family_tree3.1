@@ -12,6 +12,7 @@ export * from './application-settings.js';
 export * from './branch-administration.js';
 export * from './genealogy-import.js';
 export * from './person-invitations.js';
+export * from './qr-join.js';
 export * from './analytics.js';
 export * from './capability-cohorts.js';
 export * from './life.js';

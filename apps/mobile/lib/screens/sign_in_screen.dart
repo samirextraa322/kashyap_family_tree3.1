@@ -12,6 +12,7 @@ import '../localization/launch_copy.dart';
 import '../widgets/language_menu.dart';
 import '../widgets/look/page_header.dart' show pageBars;
 import 'help_screen.dart';
+import 'start/qr_scan_screen.dart';
 
 enum _SignInStep { password, codeRequest, codeVerify, choosePassword }
 
@@ -98,6 +99,25 @@ class _SignInScreenState extends State<SignInScreen>
     _step = _usePasswordMode ? _SignInStep.password : _SignInStep.codeRequest;
     WidgetsBinding.instance.addObserver(this);
     _restore();
+    _askQr();
+  }
+
+  /// Whether the server lets a phone join by a relative's code.
+  bool _qrOffered = false;
+
+  Future<void> _askQr() async {
+    if (widget.linkEmail) return;
+    final on = await widget.apiService.qrSignInOffered();
+    if (on && mounted) setState(() => _qrOffered = true);
+  }
+
+  void _openQrScan() {
+    final signedIn = widget.onSignedIn;
+    Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => QrScanScreen(
+                api: widget.apiService, onJoined: () => signedIn())));
   }
 
   /// Closing the app to read the email comes back to the same step.
@@ -211,6 +231,28 @@ class _SignInScreenState extends State<SignInScreen>
     _remember();
   }
 
+  /// The first email of somebody who joined by a code waits two days.
+  Future<void> _tellEmailWaits(DateTime ready) {
+    final copy = context.launchText;
+    final day = friendlyDateTime(ready.toIso8601String(), nepali: context.usesNepali);
+    return showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+                scrollable: true,
+                title: Text(copy(
+                    ne: 'इमेल दुई दिनपछि जोडिन्छ',
+                    en: 'Your email will be added in two days')),
+                content: Text(copy(
+                    ne: '$day देखि यो इमेलबाट साइन इन गर्न सकिन्छ। अरू कसैले तपाईंको फोनबाट यसो नगरोस् भनेर परिवारलाई पनि खबर गरिएको छ। त्यतिन्जेल यो फोनमा साइन आउट नगर्नुहोस्।',
+                    en: 'You can sign in with it from $day. Your family has been told too, so that nobody else can do this with your phone. Until then, do not log out on this phone.')),
+                actions: [
+                  FilledButton(
+                      key: const Key('email-waits-ok'),
+                      onPressed: () => Navigator.pop(dialog),
+                      child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
+                ]));
+  }
+
   void _finishSignIn() {
     if (_email && !widget.linkEmail) {
       unawaited(widget.apiService
@@ -281,8 +323,10 @@ class _SignInScreenState extends State<SignInScreen>
         }
       } else {
         if (widget.linkEmail) {
-          await widget.apiService
+          final ready = await widget.apiService
               .verifyEmailLink(_otpSessionId!, _code.text.trim());
+          if (!mounted) return;
+          if (ready != null) await _tellEmailWaits(ready);
           if (!mounted) return;
           _finishSignIn();
           return;
@@ -330,7 +374,7 @@ class _SignInScreenState extends State<SignInScreen>
         final verifying = !resend &&
             _step == _SignInStep.codeVerify &&
             _otpSessionId != null;
-        if (verifying && (status == 400 || status == 401)) _wrongCodes++;
+        if (verifying && code != 'EMAIL_STILL_WAITING' && (status == 400 || status == 401)) _wrongCodes++;
         setState(() {
           final copy = context.launchText;
           _error = switch (status) {
@@ -339,6 +383,9 @@ class _SignInScreenState extends State<SignInScreen>
                 when isConnectionProblem(error) ||
                     (!resend && (status ?? 0) >= 500) =>
               friendlyError(error, nepali: context.usesNepali),
+            _ when code == 'EMAIL_STILL_WAITING' => copy(
+                ne: 'यो इमेल अझै तयार छैन। जोडेको दुई दिनपछि यसबाट साइन इन गर्न सकिन्छ।',
+                en: 'This email is not ready yet. You can sign in with it two days after it was added.'),
             401 when _step == _SignInStep.password => copy(
                 ne: 'इमेल वा पासवर्ड मिलेन। पहिलो पटक हो वा पासवर्ड छैन? "पासवर्ड बिर्सनुभयो?" थिच्नुहोस्।',
                 en: 'Email or password is not right. First time here, or no password yet? Tap "Forgot password?"'),
@@ -1191,6 +1238,21 @@ class _SignInScreenState extends State<SignInScreen>
                             ),
                           ),
                         if (showWelcomeChrome) ...[
+                          if (_qrOffered) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              key: const Key('sign-in-scan-qr'),
+                              style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(56)),
+                              onPressed: _busy ? null : _openQrScan,
+                              icon: const Icon(Icons.qr_code_scanner),
+                              label: Text(
+                                  copy(
+                                      ne: 'परिवारको कोड स्क्यान गर्नुहोस्',
+                                      en: 'Scan a family member’s code'),
+                                  textAlign: TextAlign.center),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           _buildInlineLanguageRow(context),
                           TextButton(

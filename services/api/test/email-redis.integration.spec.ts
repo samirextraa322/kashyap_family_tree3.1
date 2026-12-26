@@ -10,8 +10,8 @@ describe('Email challenge lifecycle with real Redis', () => {
   const userId = randomUUID();
   const account = { id: userId, is_active: true, is_suspended: false, deleted_at: null };
   const tx = { query: jest.fn(async (sql: string) =>
-    ({ rows: sql.startsWith('SELECT user_id') ? [{ user_id: userId }] : [] })) };
-  const db = { transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx) };
+    ({ rows: sql.startsWith('SELECT user_id FROM account_email_identities') ? [{ user_id: userId }] : [] })) };
+  const db = { query: async () => ({ rows: [] }), transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx) };
   const audit = { recordAuditIntent: jest.fn(async () => ({ id: randomUUID() })) };
   const auth = { createVerifiedSession: jest.fn(async () => ({ user: { id: userId }, accessToken: 'synthetic' })) };
   const service = new EmailAuthService(redis, db as any, { findById: async () => account } as any,
