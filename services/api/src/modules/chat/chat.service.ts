@@ -1,3 +1,5 @@
+import { administeredFamilies } from '../../common/authority/may-administer';
+import { reportedInFamiliesSql } from '../../database/repositories/families';
 import { sharesFamilySql, noSharedFamilySql } from '../../database/repositories/families';
 import { assertReportQuota } from '../../common/abuse/report-quota';
 import { ChatMediaService } from './chat-media.service';
@@ -1068,18 +1070,20 @@ export class ChatService {
  }
  async reviewReports(user:AuthenticatedUser){
   member(user);
-  if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
+  const families=administeredFamilies(user),central=canModerate(user);
+  if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   // Only the explicitly reported record is disclosed, never surrounding history.
   return (await this.db.query(`SELECT r.id,r.reason,r.status,r.created_at AS "createdAt",r.resolved_at AS "resolvedAt",
    EXISTS(SELECT 1 FROM chat_message_attachments link JOIN media_assets a ON a.id=link.asset_id WHERE link.message_id=m.id AND m.deleted_at IS NULL AND a.quarantine_status='CLEAN' AND a.retention_status='ACTIVE') AS "hasAttachment",
    CASE WHEN m.deleted_at IS NULL THEN m.message_text ELSE '' END AS content,m.deleted_at IS NOT NULL AS "isDeleted"
    FROM chat_message_reports r JOIN chat_messages m ON m.id=r.message_id
-   WHERE ${sharesFamilySql('$1::uuid','m.sender_id')}
-   ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id])).rows;
+   WHERE ${sharesFamilySql('$1::uuid','m.sender_id')} AND ($2 OR ${reportedInFamiliesSql('m.sender_id','$3')})
+   ORDER BY r.created_at DESC,r.id LIMIT 100`,[user.id,central,families])).rows;
  }
  async resolveReport(reportId:string,user:AuthenticatedUser,body:any){
   member(user);uuid(reportId,'report');allowedFields(body,['decision','note']);
-  if(!canModerate(user))throw new ForbiddenException('Central moderation authority required');
+  const families=administeredFamilies(user),central=canModerate(user);
+  if(!central&&!families.length)throw new ForbiddenException('Central moderation authority required');
   if(!['DISMISSED','REMOVED'].includes(body.decision))throw new BadRequestException('Choose DISMISSED or REMOVED');
   const note=textField(body.note,'Moderation note',1000);
   return this.db.transaction(async client=>{
@@ -1088,6 +1092,8 @@ export class ChatService {
    if(report.status!=='OPEN')throw new ConflictException('Report already resolved');
    if(report.reporter_id===user.id)throw new ForbiddenException('Another moderator must review your report');
    const message=(await client.query('SELECT sender_id FROM chat_messages WHERE id=$1 FOR UPDATE',[report.message_id])).rows[0];
+   // A family admin decides about their own family's messages; any other report does not exist for them.
+   if(!central&&!(await client.query(`SELECT 1 FROM chat_messages m WHERE m.id=$1 AND ${reportedInFamiliesSql('m.sender_id','$2')}`,[report.message_id,families])).rows.length)throw new NotFoundException('Report not found');
    if(message.sender_id===user.id)throw new ForbiddenException('Another moderator must review your message');
    if(body.decision==='REMOVED'){
     await client.query('UPDATE chat_messages SET deleted_at=coalesce(deleted_at,NOW()) WHERE id=$1',[report.message_id]);

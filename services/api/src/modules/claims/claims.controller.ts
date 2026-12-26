@@ -31,7 +31,7 @@ import { CurrentUser, AuthenticatedUser } from '../auth/decorators/current-user.
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 
-import { Roles } from '../auth/decorators/roles.decorator';
+import { FamilyAdmins, Roles } from '../auth/decorators/roles.decorator';
 
 @Controller('claims')
 export class ClaimsController {
@@ -139,6 +139,7 @@ export class ClaimsController {
   @Post(':id/tier2-review')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
+  @FamilyAdmins()
   async tier2Review(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -162,6 +163,7 @@ export class ClaimsController {
   @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
+  @FamilyAdmins()
   async listDisputes(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<ClaimDisputeDetailDto[]> {
     return this.claimsService.listClaimDisputes(id, user);
   }
@@ -169,6 +171,7 @@ export class ClaimsController {
   @Post('disputes/:disputeId/resolve')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
+  @FamilyAdmins()
   async resolveDispute(
     @Param('disputeId') disputeId: string,
     @CurrentUser() user: AuthenticatedUser,

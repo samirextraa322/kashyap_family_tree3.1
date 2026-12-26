@@ -1,3 +1,4 @@
+import { administeredFamilies, administersFamilyBranch } from '../../common/authority/may-administer';
 import { laterThrough } from '../../database/repositories/later-joins';
 import { tellMainAdmins } from '../../database/repositories/safety-notices';
 import { inFamilySql } from '../../database/repositories/families';
@@ -718,12 +719,11 @@ export class ClaimsService {
     actor: AuthenticatedUser,
     dto: Tier2ReviewClaimDto,
   ): Promise<{ claim: ClaimDetailDto; alreadyApproved: boolean }> {
-    if (!actor.roles.includes(Role.SUPER_ADMIN)) {
-      throw new ForbiddenException({
-        errorCode: ErrorCode.FORBIDDEN,
-        message: 'Tier 2 final approval requires Super Admin authority',
-      });
-    }
+    const finalRefused = () => new ForbiddenException({
+      errorCode: ErrorCode.FORBIDDEN,
+      message: 'Tier 2 final approval requires Super Admin authority',
+    });
+    if (!actor.roles.includes(Role.SUPER_ADMIN) && !administeredFamilies(actor).length) throw finalRefused();
 
     let linkedMetrics: { claimantUserId: string; daysSinceProfile: number } | null = null;
     const result = await this.db.transaction(async (client) => {
@@ -741,6 +741,7 @@ export class ClaimsService {
       }
 
       await this.validateFamilyRecusal(client, actor, claim);
+      await this.assertTopAuthority(client, actor, claim.target_person_id, finalRefused);
 
       if (claim.tier1_reviewed_by && claim.tier1_reviewed_by === actor.id) {
         throw new ForbiddenException({
@@ -825,7 +826,7 @@ export class ClaimsService {
             entityType: 'PROFILE_CLAIM',
             entityId: claimId,
             actorId: actor.id,
-            actorRole: Role.SUPER_ADMIN,
+            actorRole: highestRole(actor.roles, Role.SUPER_ADMIN),
             oldValue: { status: claim.status, is_claimed: targetPerson.is_claimed },
             newValue: {
               status: 'APPROVED',
@@ -878,7 +879,7 @@ export class ClaimsService {
             entityType: 'PROFILE_CLAIM',
             entityId: claimId,
             actorId: actor.id,
-            actorRole: Role.SUPER_ADMIN,
+            actorRole: highestRole(actor.roles, Role.SUPER_ADMIN),
             oldValue: { status: claim.status },
             newValue: { status: 'REJECTED', notes: dto.notes },
           },
@@ -911,7 +912,7 @@ export class ClaimsService {
 
         await this.auditOutboxRepo.recordAuditIntent(
           {action: 'CLAIM_TIER2_CORRECTION_REQUIRED', entityType: 'PROFILE_CLAIM', entityId: claimId,
-            actorId: actor.id, actorRole: Role.SUPER_ADMIN,
+            actorId: actor.id, actorRole: highestRole(actor.roles, Role.SUPER_ADMIN),
             oldValue: {status: claim.status, version: claim.version},
             newValue: {status: 'CORRECTION_REQUESTED', version: updatedClaim.version, notes: dto.notes}},
           client,
@@ -1024,11 +1025,12 @@ export class ClaimsService {
 
   async listClaimDisputes(claimId: string, actor: AuthenticatedUser): Promise<ClaimDisputeDetailDto[]> {
     // Dispute identity/reason is private adjudication material, not branch queue metadata.
-    if (!actor?.roles?.includes(Role.SUPER_ADMIN)) {
-      throw new ForbiddenException('Only Super Admin can inspect claim disputes');
-    }
+    const refused = () => new ForbiddenException('Only Super Admin can inspect claim disputes');
+    if (!actor?.roles?.includes(Role.SUPER_ADMIN) && !(actor && administeredFamilies(actor).length)) throw refused();
     uuid(claimId, 'claim ID');
-    if (!await this.claimRepo.findById(claimId)) throw new NotFoundException('Claim record not found');
+    const claim = await this.claimRepo.findById(claimId);
+    if (!claim) throw new NotFoundException('Claim record not found');
+    await this.assertTopAuthority(this.db as unknown as PoolClient, actor, claim.target_person_id, refused);
     const records = await this.claimRepo.findDisputesByClaimId(claimId);
     return records.map(record => ({
       id: record.id, claimId: record.claim_id, disputantUserId: record.disputant_user_id,
@@ -1044,9 +1046,8 @@ export class ClaimsService {
     actor: AuthenticatedUser,
     dto: ResolveClaimDisputeDto,
   ): Promise<ClaimDisputeDetailDto> {
-    if (!actor.roles.includes(Role.SUPER_ADMIN)) {
-      throw new ForbiddenException('Only Super Admin can resolve claim disputes');
-    }
+    const refused = () => new ForbiddenException('Only Super Admin can resolve claim disputes');
+    if (!actor.roles.includes(Role.SUPER_ADMIN) && !administeredFamilies(actor).length) throw refused();
 
     allowedFields(dto, ['decision', 'notes']);
     if (!['DISMISSED', 'RESOLVED'].includes(dto.decision) || typeof dto.notes !== 'string' ||
@@ -1078,6 +1079,7 @@ export class ClaimsService {
 
       // Check authorization and family recusal BEFORE returning any idempotent response
       await this.validateFamilyRecusal(client, actor, claim);
+      await this.assertTopAuthority(client, actor, claim.target_person_id, refused);
 
       // Whoever approved the claim does not also judge the complaint against that approval.
       if (dispute.status !== DisputeStatus.RESOLVED && dispute.status !== DisputeStatus.DISMISSED &&
@@ -1134,7 +1136,7 @@ export class ClaimsService {
           entityType: 'CLAIM_DISPUTE',
           entityId: disputeId,
           actorId: actor.id,
-          actorRole: Role.SUPER_ADMIN,
+          actorRole: highestRole(actor.roles, Role.SUPER_ADMIN),
           oldValue: { disputeStatus: dispute.status, claimStatus: claim.status },
           newValue: { disputeStatus: newDisputeStatus, resolutionNotes: notes },
         },
@@ -1455,8 +1457,10 @@ export class ClaimsService {
     }
 
     const rawEvidence = canViewEvidence ? await this.claimRepo.findEvidenceByClaimId(claim.id, client) : [];
+    // What was added to a dispute is for whoever decides it: the Super Admin, or the record's own family admins.
+    const topViewer = !!viewer && (viewer.roles?.includes(Role.SUPER_ADMIN) || administersFamilyBranch(viewer, person?.branch_id));
     const evidenceAttachments = rawEvidence.filter(e => !e.dispute_id ||
-      (viewer?.roles?.includes(Role.SUPER_ADMIN) && viewer.id !== claim.claimant_user_id)).map((e) => ({
+      (topViewer && viewer!.id !== claim.claimant_user_id)).map((e) => ({
       id: e.id,
       mediaAssetId: e.media_asset_id,
       mediaUrl: this.generatePresignedUrl(e.media_asset_id, viewer?.id || claim.claimant_user_id),
@@ -1524,7 +1528,7 @@ export class ClaimsService {
   ): Promise<ClaimDetailDto['reviewBlock']> {
     const final = claim.status === ClaimStatus.PENDING_TIER2;
     if (!final && claim.status !== ClaimStatus.PENDING_TIER1 && claim.status !== ClaimStatus.RESUBMITTED) return undefined;
-    const isSuper = viewer.roles?.includes(Role.SUPER_ADMIN);
+    const isSuper = viewer.roles?.includes(Role.SUPER_ADMIN) || administersFamilyBranch(viewer, branchId as string);
     const isReviewer = isSuper || viewer.roles?.some(r => r === Role.BRANCH_ADMIN || r === Role.BRANCH_VERIFIER);
     if (!isReviewer) return undefined;
     if (claim.claimant_user_id === viewer.id) return 'OWN_CLAIM';
@@ -1537,6 +1541,13 @@ export class ClaimsService {
       throw error;
     }
     return final && claim.tier1_reviewed_by === viewer.id ? 'FIRST_REVIEWER' : undefined;
+  }
+
+  /** The last word on a claim: the Super Admin, or an owner or admin of the record's own family. */
+  private async assertTopAuthority(client: PoolClient, actor: AuthenticatedUser, targetPersonId: string, refused: () => Error): Promise<void> {
+    if (actor.roles.includes(Role.SUPER_ADMIN)) return;
+    const branch = (await client.query('SELECT branch_id FROM persons WHERE id = $1', [targetPersonId])).rows[0]?.branch_id;
+    if (!administersFamilyBranch(actor, branch)) throw refused();
   }
 
   private hasBranchAuthority(actor: AuthenticatedUser, branchId: unknown): boolean {
