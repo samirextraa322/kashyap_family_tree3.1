@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  Input,
   ErrorState,
   PageContainer,
   PageHeader,
@@ -40,6 +41,8 @@ const personDisplayName = (
   person: { primaryNameNepali?: string; primaryNameEnglish?: string } | undefined,
   fallback: string,
 ) => person?.primaryNameNepali || person?.primaryNameEnglish || fallback;
+
+const PAGE_SIZE = 15;
 
 type MatchStrength = 'strong' | 'possible' | 'weak';
 
@@ -379,7 +382,7 @@ export default function DuplicatesPage() {
   tokenRef.current = token;
 
   const [candidates, setCandidates] = useState<DuplicateCandidateDto[]>([]);
-  const [, setTotal] = useState(0);
+  const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>(DuplicateCandidateStatus.DETECTED);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -397,7 +400,7 @@ export default function DuplicatesPage() {
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
 
-  const [dismissReason] = useState('');
+  const [dismissReason, setDismissReason] = useState('');
   const [dismissing, setDismissing] = useState(false);
   // Only a tap scrolls the details into view; the first item is selected on load without moving the page.
   const [tapped, setTapped] = useState<string | null>(null);
@@ -436,6 +439,7 @@ export default function DuplicatesPage() {
     setFieldChoices({});
     setDateChoice(null);
     setJustificationReason('');
+    setDismissReason('');
     setMergeError(null);
   }, []);
 
@@ -452,6 +456,7 @@ export default function DuplicatesPage() {
       setFieldChoices({});
       setDateChoice(null);
       setJustificationReason('');
+    setDismissReason('');
       setComparison(null);
 
       try {
@@ -502,6 +507,7 @@ export default function DuplicatesPage() {
     setFieldChoices({});
     setDateChoice(null);
     setJustificationReason('');
+    setDismissReason('');
     setMergeError(null);
 
     try {
@@ -509,7 +515,7 @@ export default function DuplicatesPage() {
         {
           status: (statusFilter as DuplicateCandidateStatus) || undefined,
           page,
-          limit: 15,
+          limit: PAGE_SIZE,
         },
         activeToken,
       );
@@ -526,6 +532,8 @@ export default function DuplicatesPage() {
       const sorted = [...res.items].sort((a, b) => rank[matchStrength(a)] - rank[matchStrength(b)]);
       setCandidates(sorted);
       setTotal(typeof res.total === 'number' ? res.total : sorted.length);
+      // The last pair of the last page was just decided.
+      if (sorted.length === 0 && page > 1) setPage(page - 1);
       if (sorted.length > 0) {
         void selectCandidate(sorted[0], { allowDuringMerge: options?.allowDuringMerge });
       } else {
@@ -993,7 +1001,7 @@ export default function DuplicatesPage() {
           <Card className="overflow-hidden">
             <CardHeader className="flex flex-wrap items-center justify-between gap-2 py-4">
               <div>
-                <CardTitle className="text-sm">Pairs to check ({candidates.length})</CardTitle>
+                <CardTitle className="text-sm">Pairs to check ({total})</CardTitle>
                 <p className="mt-0.5 text-xs text-[#6B5F54]">Strongest matches first</p>
               </div>
               <Badge variant="success">Never combined by itself</Badge>
@@ -1009,6 +1017,27 @@ export default function DuplicatesPage() {
                 </div>
               )}
             </div>
+            {total > PAGE_SIZE && (
+              <nav
+                aria-label="Pages of pairs"
+                className="flex items-center justify-between gap-2 border-t border-[#EDE3CF] p-3"
+              >
+                <Button variant="outline" size="sm" disabled={page === 1 || merging || dismissing} onClick={() => setPage(page - 1)}>
+                  Previous
+                </Button>
+                <span className="text-xs text-[#6B5F54]">
+                  Page {page} of {Math.ceil(total / PAGE_SIZE)}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page * PAGE_SIZE >= total || merging || dismissing}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next
+                </Button>
+              </nav>
+            )}
           </Card>
 
           {/* Right comparison workspace (p8 style side-by-side cards) */}
@@ -1506,6 +1535,14 @@ export default function DuplicatesPage() {
                           </div>
 
                           <div className="space-y-1">
+                            <Input
+                              aria-label="Why they are different people (optional)"
+                              placeholder="Why different? (optional)"
+                              maxLength={300}
+                              value={dismissReason}
+                              disabled={actionsDisabled}
+                              onChange={(e) => setDismissReason(e.target.value)}
+                            />
                             <Button
                               type="button"
                               variant="secondary"

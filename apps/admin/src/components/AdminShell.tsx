@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Copy,
   FileCheck2,
+  Flag,
   GitBranch,
   HardDrive,
   HeartHandshake,
@@ -97,6 +98,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Community', href: '/community', icon: Home },
       { label: 'Messages', href: '/chat', icon: MessageSquare },
+      { label: 'Event reports', href: '/reports', icon: Flag, countKey: 'reports' },
       { label: 'Notices', href: '/broadcasts', icon: Megaphone },
       { label: 'Calendar', href: '/calendar', icon: Calendar },
       { label: 'Culture stories', href: '/cultural', icon: BookOpen },

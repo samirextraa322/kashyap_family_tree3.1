@@ -46,14 +46,28 @@ describe('Admin dashboard: what needs attention (PostgreSQL)', () => {
       `INSERT INTO person_removal_requests (requester_relationship, requester_name, requester_contact, subject_description)
        VALUES ('self', 'Fictional Person', 'fictional@example.test', 'A fictional description')`);
 
+    // One open report on an event of each branch, and one already handled.
+    const host = await one("INSERT INTO user_accounts (phone_number) VALUES ('+9779811111111') RETURNING id");
+    for (const [branchId, status] of [[mine, 'OPEN'], [other, 'OPEN'], [other, 'DISMISSED']]) {
+      const event = await one(
+        `INSERT INTO calendar_events (title, event_type, date_bs, host_user_id, audience_scope, branch_id)
+         VALUES ('Fictional gathering', 'FAMILY_GATHERING', '2090-01-01', $1, 'FAMILY', $2) RETURNING id`, [host, branchId]);
+      await db.query(
+        `INSERT INTO content_reports (target_type, target_id, event_id, reporter_user_id, reason, status, reviewed_at)
+         VALUES ('EVENT', $1, $1, $2, 'A fictional reason', $3, CASE WHEN $3='OPEN' THEN NULL ELSE now() END)`, [event, host, status]);
+    }
+
     const all = await counts(actor(Role.SUPER_ADMIN));
     expect(Object.keys(all).sort()).toEqual(
-      ['changes', 'claims', 'comments', 'disputes', 'duplicates', 'locations', 'marriages', 'messages', 'posts', 'removals']);
-    expect(all).toMatchObject({ claims: 2, removals: 1, disputes: 0 });
+      ['changes', 'claims', 'comments', 'disputes', 'duplicates', 'locations', 'marriages', 'messages', 'posts', 'removals', 'reports']);
+    expect(all).toMatchObject({ claims: 2, removals: 1, disputes: 0, reports: 2 });
 
     const verifier = await counts(actor(Role.BRANCH_VERIFIER, mine));
     expect(Object.keys(verifier).sort()).toEqual(['changes', 'claims', 'duplicates', 'marriages']);
     expect(verifier.claims).toBe(1);
+
+    const branchAdmin = await counts(actor(Role.BRANCH_ADMIN, mine));
+    expect(branchAdmin.reports).toBe(1);
 
     const central = await counts(actor(Role.CENTRAL_ADMIN));
     expect(central.removals).toBe(1);

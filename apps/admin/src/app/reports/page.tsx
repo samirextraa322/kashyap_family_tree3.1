@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { ApiClient } from '../../lib/api-client';
 import { formatDateTimeNepal } from '../../lib/format';
+import { useAsk } from '../../components/confirm';
 import {
   Alert,
   Badge,
@@ -33,6 +34,7 @@ interface ContentReportItem {
 
 export default function ContentReportsPage() {
   const router = useRouter();
+  const ask = useAsk();
   const { user, accessToken, isLoading, reconnecting } = useAuth();
   const [status, setStatus] = useState<'OPEN' | 'ALL'>('OPEN');
   const [items, setItems] = useState<ContentReportItem[] | null>(null);
@@ -81,8 +83,18 @@ export default function ContentReportsPage() {
     };
   }, [isLoading, accessToken, load]);
 
-  async function resolve(id: string, decision: 'DISMISSED' | 'ACTIONED') {
-    if (!accessToken) return;
+  async function resolve(item: ContentReportItem, decision: 'DISMISSED' | 'ACTIONED') {
+    if (!accessToken || busyId) return;
+    const { id } = item;
+    if (decision === 'ACTIONED' && item.targetType === 'EVENT_PHOTO') {
+      const sure = await ask({
+        title: 'Remove this photo?',
+        message: `The family will no longer see it in “${item.eventTitle}”.`,
+        confirmLabel: 'Yes, remove',
+        danger: true,
+      });
+      if (sure === null) return;
+    }
     setBusyId(id);
     setError('');
     setNotice('');
@@ -172,12 +184,17 @@ export default function ContentReportsPage() {
                       {item.reviewNotes ? ` · ${item.reviewNotes}` : ''}
                     </p>
                   )}
+                  {item.status === 'OPEN' && item.targetType === 'EVENT' && (
+                    <p className="text-xs text-slate-600">
+                      “Mark handled” only closes this report. The event stays as it is; change or cancel it in Calendar.
+                    </p>
+                  )}
                   {item.status === 'OPEN' && (
                     <div className="flex flex-wrap gap-2 pt-1">
                       <Button
                         size="sm"
                         disabled={busyId === item.id}
-                        onClick={() => void resolve(item.id, 'ACTIONED')}
+                        onClick={() => void resolve(item, 'ACTIONED')}
                       >
                         {item.targetType === 'EVENT_PHOTO' ? 'Remove photo' : 'Mark handled'}
                       </Button>
@@ -185,7 +202,7 @@ export default function ContentReportsPage() {
                         variant="secondary"
                         size="sm"
                         disabled={busyId === item.id}
-                        onClick={() => void resolve(item.id, 'DISMISSED')}
+                        onClick={() => void resolve(item, 'DISMISSED')}
                       >
                         Dismiss
                       </Button>

@@ -481,7 +481,6 @@ export default function BroadcastsPage() {
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                setPreview(null);
                 setRequestId('');
               }}
             />
@@ -494,7 +493,6 @@ export default function BroadcastsPage() {
               value={body}
               onChange={(e) => {
                 setBody(e.target.value);
-                setPreview(null);
                 setRequestId('');
               }}
               className="min-h-32"
