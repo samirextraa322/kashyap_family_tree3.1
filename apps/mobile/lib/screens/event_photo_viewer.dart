@@ -97,13 +97,13 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
       builder: (dialogContext) => AlertDialog(
         title: Text(
           dialogContext.launchText(
-            ne: 'तस्बिर हटाउने हो?',
+            ne: 'फोटो हटाउने हो?',
             en: 'Remove this photo?',
           ),
         ),
         content: Text(
           dialogContext.launchText(
-            ne: 'यो तस्बिर कार्यक्रमबाट हटाइनेछ।',
+            ne: 'यो फोटो कार्यक्रमबाट हटाइनेछ।',
             en: 'This photo will be removed from the event.',
           ),
         ),
@@ -164,7 +164,7 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
     }
     final reason = await askContentReportReason(
       context,
-      titleNe: 'तस्बिर रिपोर्ट गर्नुहोस्',
+      titleNe: 'फोटो रिपोर्ट गर्नुहोस्',
       titleEn: 'Report photo',
       hintNe: 'के समस्या भयो छोटकरीमा लेख्नुहोस्। यो जिम्मेवार समीक्षकलाई पठाइनेछ।',
       hintEn: 'Briefly explain the problem. A moderator will review it.',
@@ -225,14 +225,14 @@ class _EventPhotoViewerState extends State<EventPhotoViewer> {
           if (photo != null)
             IconButton(
               key: const ValueKey('event-photo-report'),
-              tooltip: copy(ne: 'तस्बिर रिपोर्ट गर्नुहोस्', en: 'Report photo'),
+              tooltip: copy(ne: 'फोटो रिपोर्ट गर्नुहोस्', en: 'Report photo'),
               onPressed: _busy ? null : _reportPhoto,
               icon: const Icon(Icons.flag_outlined, color: Colors.white),
             ),
           if (canRemove)
             IconButton(
               key: const ValueKey('event-photo-delete'),
-              tooltip: copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove photo'),
+              tooltip: copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo'),
               onPressed: _busy ? null : _confirmAndDelete,
               icon: const Icon(Icons.delete_outline, color: Colors.white),
             ),

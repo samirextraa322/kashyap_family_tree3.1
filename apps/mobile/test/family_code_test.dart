@@ -123,7 +123,7 @@ void main() {
       final sent = server.to('/genealogy/family-codes/redeem').single;
       expect(jsonDecode(sent.body), {'code': 'abcd 2345'});
       expect(find.byType(LinkRequestCreateScreen), findsOneWidget);
-      expect(find.textContaining('Code accepted'), findsOneWidget);
+      expect(find.textContaining('Family code accepted'), findsOneWidget);
     });
 
     testWidgets('paste takes the code out of the whole message',
@@ -150,7 +150,7 @@ void main() {
       expect(server.to('/genealogy/family-codes/redeem'), isEmpty);
       await tester.enterText(find.byKey(input), code);
       await press(tester, 'family-code-use');
-      expect(find.textContaining('This code did not work'), findsOneWidget);
+      expect(find.textContaining('This family code did not work'), findsOneWidget);
       expect(find.textContaining('Raw'), findsNothing);
       expect(find.byType(LinkRequestCreateScreen), findsNothing);
     });
@@ -233,7 +233,7 @@ void main() {
       await tester.enterText(find.byKey(input), code);
       await press(tester, 'family-code-use');
       expect(find.byKey(const Key('link-person-Hari Test')), findsOneWidget);
-      expect(find.textContaining('Code accepted'), findsOneWidget);
+      expect(find.textContaining('Family code accepted'), findsOneWidget);
     });
 
     testWidgets('a member of another tree can connect with a code',

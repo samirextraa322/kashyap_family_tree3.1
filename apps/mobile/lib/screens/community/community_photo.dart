@@ -126,7 +126,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
             ? Semantics(
                 button: true,
                 label: copy(
-                  ne: 'तस्बिर। ठूलो पारेर हेर्न थिच्नुहोस्',
+                  ne: 'फोटो। ठूलो पारेर हेर्न थिच्नुहोस्',
                   en: 'Photo. Tap to see it full screen',
                 ),
                 child: InkWell(
@@ -171,7 +171,7 @@ class _CommunityPostPhotoState extends State<CommunityPostPhoto> {
                             children: [
                               Text(
                                 copy(
-                                  ne: 'तस्बिर अहिले देखाउन सकिएन।',
+                                  ne: 'फोटो अहिले देखाउन सकिएन।',
                                   en: 'The photo is not ready yet.',
                                 ),
                                 textAlign: TextAlign.center,

@@ -385,7 +385,7 @@ class _EventCardPreviewSheetState extends State<EventCardPreviewSheet> {
     final isFallback = status == _ShareStatus.imageFallback;
     final message = isFallback
         ? copy(
-            ne: 'तस्बिर तयार भएन। सन्देश मात्र पठाउन खोलियो।',
+            ne: 'फोटो तयार भएन। सन्देश मात्र पठाउन खोलियो।',
             en: 'Could not share the picture. Opened as text instead.',
           )
         : copy(

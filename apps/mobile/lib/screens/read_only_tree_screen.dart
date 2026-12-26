@@ -845,7 +845,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           item(
               const ValueKey('tree-share'),
               const AppIcon(AppGlyph.share),
-              copy(ne: 'तस्बिर पठाउनुहोस्', en: 'Share a picture'),
+              copy(ne: 'फोटो पठाउनुहोस्', en: 'Share a picture'),
               _sharePicture),
         // The phone side that writes the file is Android only.
         if (defaultTargetPlatform == TargetPlatform.android)

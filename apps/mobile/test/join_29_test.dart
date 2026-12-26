@@ -208,9 +208,9 @@ void main() {
   group('2: nothing found before a family code', () {
     testWidgets('says why, and offers the three ways', (tester) async {
       await show(tester, search(server().api()));
-      expect(find.text('Relatives show only after a family code.'),
+      expect(find.textContaining('Relatives show only after a family code.'),
           findsOneWidget);
-      expect(find.text('Enter family code'), findsOneWidget);
+      expect(key('family-code-input'), findsOneWidget);
       expect(find.text('Ask a relative for it'), findsOneWidget);
       expect(find.text('I am not listed, add me'), findsOneWidget);
       expect(find.textContaining('Try another spelling'), findsNothing);
@@ -271,12 +271,15 @@ void main() {
             who: 'ADMIN',
             asked: {'fatherName': 'Hari Test', 'motherName': 'Gita Test'})
       ]);
-      await show(tester, WaitingScreen(api: s.api()));
+      await show(
+          tester,
+          WaitingScreen(
+              api: s.api(), now: () => DateTime.utc(2026, 12, 21)));
       expect(find.textContaining('Father: Hari Test'), findsOneWidget);
       expect(find.textContaining('Who can say yes: A family admin'),
           findsOneWidget);
       expect(find.textContaining('nobody answers in 2 days'), findsOneWidget);
-      expect(find.textContaining('Meanwhile'), findsOneWidget);
+      expect(find.text('Meanwhile'), findsOneWidget);
       expect(key('waiting-remind'), findsNothing);
     });
 

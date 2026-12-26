@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../localization/bs_calendar_labels.dart';
 import '../../localization/launch_copy.dart';
 import '../../services/bs_calendar.dart';
+import '../../services/calendar_time.dart';
 import '../../services/friendly_error.dart';
 import '../../services/friendly_time.dart';
 import '../../services/genealogy_api_service.dart';
@@ -11,14 +12,17 @@ import '../../theme/app_theme.dart';
 import '../../widgets/look/look_parts.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../access_invite_screen.dart' show inviteShareChannel;
+import '../calendar_events_screen.dart';
 import '../my_claims_screen.dart';
+import '../my_photo_screen.dart';
 import 'ask_to_be_added_screen.dart';
 
 /// The one place that says what was asked, who can answer, since when, and what
 /// can be done now. Refusals name nobody.
 class WaitingScreen extends StatefulWidget {
-  const WaitingScreen({super.key, required this.api});
+  const WaitingScreen({super.key, required this.api, this.now});
   final GenealogyApiService api;
+  final DateTime Function()? now;
 
   @override
   State<WaitingScreen> createState() => _WaitingScreenState();
@@ -138,13 +142,17 @@ class _WaitingScreenState extends State<WaitingScreen> {
     try {
       await inviteShareChannel.invokeMethod<Object?>('shareText', {
         'text': text,
-        'chooserTitle': copy(ne: 'आफन्तलाई भन्नुहोस्', en: 'Tell them'),
+        'chooserTitle':
+            copy(ne: 'आफन्तलाई पठाउनुहोस्', en: 'Send to a relative'),
       });
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: text));
       if (_current) setState(() => _told = copied);
     }
   }
+
+  Future<void> _open(Widget page) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
   Future<void> _ask([WaitingItem? change]) async {
     await Navigator.push(
@@ -155,11 +163,12 @@ class _WaitingScreenState extends State<WaitingScreen> {
     if (_current) await _load();
   }
 
+  /// Both calendars, for the day it was in Nepal.
   String _day(DateTime since) {
     final bs = BsDay.today(since);
-    return bs != null
-        ? context.bsDayMonth(bs)
-        : friendlyDate(since.toLocal(), nepali: context.usesNepali);
+    final ad =
+        friendlyDayMonth(nepalWallClock(since), nepali: context.usesNepali);
+    return bs == null ? ad : '${context.bsDayMonth(bs)} · $ad';
   }
 
   Widget _card(WaitingItem item) {
@@ -211,10 +220,14 @@ class _WaitingScreenState extends State<WaitingScreen> {
           : copy(
               ne: 'हो भनेपछि तपाईं परिवारमा जोडिनुहुन्छ र वंशावली खुल्छ।',
               en: 'When they say yes, you are joined and the family tree opens for you.'),
+      // Once the days are over, only the server says whether anybody was told.
       if (item.adminAfterDays case final days? when !item.adminToo)
-        copy(
-            ne: '${context.bsNumber(days)} दिनसम्म जवाफ नआए परिवारका व्यवस्थापकलाई खबर जान्छ।',
-            en: 'If nobody answers in $days days, the family admins are told.'),
+        (widget.now?.call() ?? DateTime.now()).difference(item.since) <
+                Duration(days: days)
+            ? copy(
+                ne: '${context.bsNumber(days)} दिनसम्म जवाफ नआए परिवारका व्यवस्थापकलाई खबर जान्छ।',
+                en: 'If nobody answers in $days days, the family admins are told.')
+            : copy(ne: 'अहिलेसम्म जवाफ आएको छैन।', en: 'No answer yet.'),
     ].join(' ');
     final left = item.remindLeft;
     final canRemind = left != null &&
@@ -243,20 +256,13 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     ],
                     const SizedBox(height: 8),
                     Text(next, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 8),
-                    Text(
-                        copy(
-                            ne: 'त्यतिन्जेल पात्रो हेर्न र आफ्नो फोटो राख्न सकिन्छ।',
-                            en: 'Meanwhile you can look at the calendar and add your photo.'),
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(color: context.colors.muted)),
                   ],
                   if (item.adminToo) ...[
                     const SizedBox(height: 8),
                     Text(
                         copy(
-                            ne: 'केही दिनसम्म जवाफ नआएकाले परिवारका व्यवस्थापकलाई पनि खबर गरिएको छ।',
-                            en: 'No answer for some days, so the family admin has been told too.'),
+                            ne: 'परिवारका व्यवस्थापकहरूलाई खबर गरिएको छ।',
+                            en: 'The family admins have been told.'),
                         style: theme.textTheme.bodyMedium),
                   ],
                   const SizedBox(height: 8),
@@ -285,8 +291,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
                       OutlinedButton(
                           key: const Key('waiting-tell'),
                           onPressed: _tell,
-                          child:
-                              Text(copy(ne: 'उहाँलाई भन्नुहोस्', en: 'Tell them'))),
+                          child: Text(
+                              copy(
+                                  ne: 'आफैँ सन्देश पठाउनुहोस्',
+                                  en: 'Send them a message yourself'),
+                              textAlign: TextAlign.center)),
                     if (item.kind == 'ADD_ME')
                       TextButton(
                           key: const Key('waiting-change'),
@@ -353,6 +362,26 @@ class _WaitingScreenState extends State<WaitingScreen> {
           ],
           for (final item in items ?? const <WaitingItem>[]) _card(item),
           if (_told != null) Semantics(liveRegion: true, child: Text(_told!)),
+          if (items != null && items.any((item) => item.open)) ...[
+            const SizedBox(height: 8),
+            RowsCard(
+                title: copy(ne: 'त्यतिन्जेल', en: 'Meanwhile'),
+                children: [
+                  LinkRow(
+                      key: const Key('waiting-calendar'),
+                      icon: Icons.calendar_month_outlined,
+                      title: copy(
+                          ne: 'पात्रो हेर्नुहोस्', en: 'Look at the calendar'),
+                      onTap: () => _open(
+                          CalendarEventsScreen(apiService: widget.api))),
+                  LinkRow(
+                      key: const Key('waiting-photo'),
+                      icon: Icons.add_a_photo_outlined,
+                      title:
+                          copy(ne: 'आफ्नो फोटो राख्नुहोस्', en: 'Add your photo'),
+                      onTap: () => _open(MyPhotoScreen(api: widget.api))),
+                ]),
+          ],
         ])));
   }
 }

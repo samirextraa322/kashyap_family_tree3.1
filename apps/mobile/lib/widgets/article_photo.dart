@@ -155,7 +155,7 @@ class _ArticlePictureState extends _LoadsPicture<ArticlePicture> {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           children: [
-            Text(copy(ne: 'तस्बिर अहिले आएन।', en: 'The picture did not load.'),
+            Text(copy(ne: 'फोटो अहिले आएन।', en: 'The picture did not load.'),
                 style: small),
             TextButton(
                 onPressed: load,
@@ -184,7 +184,7 @@ class _ArticlePictureState extends _LoadsPicture<ArticlePicture> {
             child: Semantics(
               image: true,
               label: description.isEmpty
-                  ? copy(ne: 'लेखको तस्बिर', en: 'The article’s picture')
+                  ? copy(ne: 'लेखको फोटो', en: 'The article’s picture')
                   : description,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
@@ -210,7 +210,7 @@ class _ArticlePictureState extends _LoadsPicture<ArticlePicture> {
         }),
         if (credit.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(copy(ne: 'तस्बिर: $credit', en: 'Photo: $credit'),
+          Text(copy(ne: 'फोटो: $credit', en: 'Photo: $credit'),
               style: small?.copyWith(color: context.colors.muted)),
         ],
       ]),

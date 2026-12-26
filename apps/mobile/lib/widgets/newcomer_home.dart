@@ -149,8 +149,8 @@ class _NewcomerHomeState extends State<NewcomerHome> {
                     ne: 'परिवारले बोलाउनुभएको हो?',
                     en: 'Did your family invite you?'),
                 subtitle: copy(
-                    ne: 'लिङ्क वा कोड यहाँ हाल्नुहोस्',
-                    en: 'Put in the link or code here'),
+                    ne: 'लिङ्क वा पारिवारिक कोड यहाँ हाल्नुहोस्',
+                    en: 'Put in the link or family code here'),
                 onTap: () => _open(Builder(
                     builder: (page) => Scaffold(
                         appBar: AppBar(),

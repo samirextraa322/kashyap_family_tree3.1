@@ -13,7 +13,7 @@ import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
 import 'look/app_icon.dart';
 
-/// The "Photos" / "तस्बिर" section on an event detail page.
+/// The "Photos" / "फोटो" section on an event detail page.
 class EventPhotosSection extends StatefulWidget {
   const EventPhotosSection({
     super.key,
@@ -333,16 +333,16 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
     final notes = <String>[
       if (added < batch.length && batch.length > 1)
         nepali
-            ? '${_digits(batch.length)} मध्ये ${_digits(added)} तस्बिर थपियो।'
+            ? '${_digits(batch.length)} मध्ये ${_digits(added)} फोटो थपियो।'
             : '$added of ${batch.length} photos added.',
       if (unreadable > 0)
         nepali
-            ? '५ एमबी सम्मको PNG, JPEG वा WebP तस्बिर छान्नुहोस्।'
+            ? '५ एमबी सम्मको PNG, JPEG वा WebP फोटो छान्नुहोस्।'
             : 'Choose PNG, JPEG or WebP up to 5 MB.',
       if (stopped != null) friendlyError(stopped, nepali: nepali),
       if (chosen.length > batch.length)
         nepali
-            ? 'एक पटकमा ${_digits(batch.length)} वटा तस्बिर मात्र थप्न सकिन्छ।'
+            ? 'एक पटकमा ${_digits(batch.length)} वटा फोटो मात्र थप्न सकिन्छ।'
             : 'You can add ${batch.length} photos at a time.',
     ];
     setState(() {
@@ -405,7 +405,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
             runSpacing: 4,
             children: [
               Text(
-                copy(ne: 'तस्बिर', en: 'Photos'),
+                copy(ne: 'फोटो', en: 'Photos'),
                 style: theme.textTheme.titleMedium,
               ),
               if (widget.canAdd)
@@ -421,7 +421,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
                     size: 20,
                     color: context.colors.accent,
                   ),
-                  label: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photos')),
+                  label: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add photos')),
                 ),
             ],
           ),
@@ -436,7 +436,7 @@ class _EventPhotosSectionState extends State<EventPhotosSection> {
           if (isEmpty)
             Text(
               copy(
-                ne: 'यस दिनको पहिलो तस्बिर थप्नुहोस्।',
+                ne: 'यस दिनको पहिलो फोटो थप्नुहोस्।',
                 en: 'Add the first photo of this day.',
               ),
               style: theme.textTheme.bodySmall,
@@ -599,7 +599,7 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
         color: context.colors.stone,
         child: Center(
           child: Semantics(
-            label: copy(ne: 'तस्बिर तयार हुँदैछ', en: 'Photo processing'),
+            label: copy(ne: 'फोटो तयार हुँदैछ', en: 'Photo processing'),
             child: Icon(
               Icons.hourglass_empty_rounded,
               size: 22,
@@ -638,7 +638,7 @@ class _EventPhotoTileState extends State<_EventPhotoTile> {
 
     return Semantics(
       button: true,
-      label: copy(ne: 'तस्बिर खोल्नुहोस्', en: 'Open photo'),
+      label: copy(ne: 'फोटो खोल्नुहोस्', en: 'Open photo'),
       child: Material(
         color: context.colors.stone,
         borderRadius: BorderRadius.circular(12),

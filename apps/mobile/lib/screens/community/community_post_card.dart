@@ -121,12 +121,12 @@ class CommunityPostCard extends StatelessWidget {
       if (post['reel'] == null && post['media'] == null && mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.addImage,
-          child: Text(copy(ne: 'तस्बिर थप्नुहोस्', en: 'Add photo')),
+          child: Text(copy(ne: 'फोटो थप्नुहोस्', en: 'Add photo')),
         ),
       if (post['media'] != null && mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.removeImage,
-          child: Text(copy(ne: 'तस्बिर हटाउनुहोस्', en: 'Remove photo')),
+          child: Text(copy(ne: 'फोटो हटाउनुहोस्', en: 'Remove photo')),
         ),
       if (mine && PostAudience.of(post['audience']) != null)
         PopupMenuItem(
@@ -146,19 +146,19 @@ class CommunityPostCard extends StatelessWidget {
       if (post['media'] != null && !mine)
         PopupMenuItem(
           value: CommunityPostMenuAction.downloadImage,
-          child: Text(copy(ne: 'तस्बिर फोनमा राख्नुहोस्', en: 'Save photo')),
+          child: Text(copy(ne: 'फोटो फोनमा राख्नुहोस्', en: 'Save photo')),
         ),
       if (post['media'] != null && history)
         PopupMenuItem(
           value: CommunityPostMenuAction.originalImage,
-          child: Text(copy(ne: 'मूल तस्बिर', en: 'Original image')),
+          child: Text(copy(ne: 'मूल फोटो', en: 'Original image')),
         ),
       if (mine && checksPosts && post['media'] != null)
         PopupMenuItem(
           value: CommunityPostMenuAction.retryImage,
           child: Text(
             copy(
-              ne: 'तस्बिर प्रशोधन पुनः प्रयास',
+              ne: 'फोटो प्रशोधन पुनः प्रयास',
               en: 'Retry image processing',
             ),
           ),

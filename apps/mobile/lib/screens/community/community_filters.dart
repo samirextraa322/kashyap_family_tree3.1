@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/look/sideways_fade.dart';
 
 /// The chips over the news. Each asks the server for its own categories.
 enum CommunityFilter {
@@ -77,7 +78,8 @@ class CommunityFilterChips extends StatelessWidget {
   final ValueChanged<CommunityFilter> onSelected;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
+  Widget build(BuildContext context) => SidewaysFade(
+          child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         child: Row(children: [
@@ -86,7 +88,7 @@ class CommunityFilterChips extends StatelessWidget {
             _chip(context, filter),
           ],
         ]),
-      );
+      ));
 
   Widget _chip(BuildContext context, CommunityFilter filter) {
     final chosen = filter == selected;

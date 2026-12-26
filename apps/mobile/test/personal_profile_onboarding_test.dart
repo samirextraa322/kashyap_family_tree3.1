@@ -288,7 +288,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsOneWidget);
     await capture(tester, 'first-run-family-discovery');
-    await tester.tap(find.textContaining('Use invitation code'));
+    await tester.tap(find.textContaining('Use the admin’s code'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('person-invitation-token')), findsOneWidget);
     await capture(tester, 'first-run-family-invitation');
@@ -334,7 +334,7 @@ void main() {
         AppTab.home);
     await tester.tap(find.text('Tree'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Use invitation code'));
+    await tester.tap(find.textContaining('Use the admin’s code'));
     await tester.pumpAndSettle();
     expect(redeems, 0);
     await tester.enterText(
@@ -346,7 +346,7 @@ void main() {
     expect(redeems, 1);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.textContaining('Use invitation code'), findsNothing);
+    expect(find.textContaining('Use the admin’s code'), findsNothing);
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Find my family'), findsNothing);

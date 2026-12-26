@@ -162,7 +162,9 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
   }
 
   /// The account has used no family code, so its searches show no relatives.
-  bool _needsCode = false;
+  /// Null until the server has said.
+  bool? _needsCode;
+  bool _codeAccepted = false;
 
   Future<void> _loadNeedsCode() async {
     if (!_canFindFamily) return;
@@ -749,7 +751,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                       _performSearch('');
                     })));
     final searchResultWidgets = <Widget>[
-      if (discovery && !hasQuery)
+      if (discovery && !hasQuery && _needsCode != true)
         HeritageEmpty(
             icon: Icons.person_search_outlined,
             message: context.launchText(
@@ -773,18 +775,11 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                 child: Text(context.launchText(
                     ne: 'फेरि प्रयास गर्नुहोस्', en: 'Retry search')))),
       if (searching && !_isLoading && _error == null) ...[
-        if (_results.isEmpty && discovery && _needsCode)
-          NoFamilyYet(
-              api: widget.apiService,
-              onCodeAccepted: () {
-                _loadNeedsCode();
-                _performSearch(_searchController.text);
-              },
-              onAddMe: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<bool>(
-                      builder: (_) =>
-                          AskToBeAddedScreen(api: widget.apiService))))
+        // The top of the page has said why.
+        if (_results.isEmpty && discovery && _needsCode == true)
+          HeritageEmpty(
+              message: context.launchText(
+                  ne: 'अहिले देखाउने कोही छैन।', en: 'Nobody to show yet.'))
         else if (_results.isEmpty)
           HeritageEmpty(
               message: context.launchText(
@@ -800,7 +795,7 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                           onRedeemed: () => _askForLink(codeAccepted: true))
                       : null),
         // Several matches and none of them is them.
-        if (discovery && _results.isNotEmpty)
+        if (discovery && _results.isNotEmpty && _needsCode != true)
           Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: _askToBeAddedButton()),
@@ -966,11 +961,38 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
             HeritageHeading(
               context.launchText(ne: 'परिवार खोज्नुहोस्', en: 'Find my family'),
               icon: Icons.account_tree_outlined,
-              subtitle: context.launchText(
-                ne: 'आफ्नो नाम खोज्नुहोस्। भेटिएपछि "यो म हुँ" भन्नुहोस्। परिवारले पक्का गरेपछि तपाईं जोडिनुहुन्छ।',
-                en: 'Search for your name. When you find yourself, say “this is me”. You join once your family confirms it.',
-              ),
+              subtitle: switch (_needsCode) {
+                null => null,
+                true => NoFamilyYet.why(context),
+                false => context.launchText(
+                    ne: 'आफ्नो नाम खोज्नुहोस्। भेटिएपछि "यो म हुँ" भन्नुहोस्। परिवारले पक्का गरेपछि तपाईं जोडिनुहुन्छ।',
+                    en: 'Search for your name. When you find yourself, say “this is me”. You join once your family confirms it.',
+                  ),
+              },
             ),
+            if (_codeAccepted)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Semantics(
+                      liveRegion: true,
+                      child: Text(context.launchText(
+                          ne: 'पारिवारिक कोड मिल्यो।',
+                          en: 'Family code accepted.')))),
+            if (_needsCode == true)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: NoFamilyYet(
+                      api: widget.apiService,
+                      onCodeAccepted: () {
+                        setState(() => _codeAccepted = true);
+                        _loadNeedsCode();
+                        _performSearch(_searchController.text);
+                      },
+                      onAddMe: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<bool>(
+                              builder: (_) => AskToBeAddedScreen(
+                                  api: widget.apiService))))),
             WhenCodeWaits(
                 api: widget.apiService,
                 child: OutlinedButton.icon(
@@ -978,8 +1000,8 @@ class _PersonSearchScreenState extends State<PersonSearchScreen>
                   onPressed: _acceptFamilyInvitation,
                   icon: const Icon(Icons.link),
                   label: Text(context.launchText(
-                      ne: 'निमन्त्रणा कोड प्रयोग गर्नुहोस्',
-                      en: 'Use invitation code')),
+                      ne: 'व्यवस्थापकको कोड प्रयोग गर्नुहोस्',
+                      en: 'Use the admin’s code')),
                 )),
             TextButton(
               onPressed: _openWaiting,

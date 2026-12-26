@@ -37,7 +37,7 @@ void main() {
 
   for (final (locale, line, picture) in [
     ('en', 'Sources (4)', 'Picture'),
-    ('ne', 'स्रोत (४)', 'तस्बिर'),
+    ('ne', 'स्रोत (४)', 'फोटो'),
   ]) {
     testWidgets('one line opens to names that can be tapped ($locale)',
         (tester) async {

@@ -185,7 +185,7 @@ class _PastPhotosState extends State<_PastPhotos> {
       padding: const EdgeInsets.only(left: 76, bottom: 8),
       child: Semantics(
         button: true,
-        label: context.launchText(ne: 'तस्बिर', en: 'Photos'),
+        label: context.launchText(ne: 'फोटो', en: 'Photos'),
         child: InkWell(
           onTap: widget.onTap,
           child: Wrap(spacing: 8, runSpacing: 8, children: [

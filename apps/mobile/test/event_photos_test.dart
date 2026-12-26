@@ -391,17 +391,17 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(
-        find.text(locale == 'ne' ? 'तस्बिर' : 'Photos'),
+        find.text(locale == 'ne' ? 'फोटो' : 'Photos'),
         findsOneWidget,
       );
       expect(
-        find.text(locale == 'ne' ? 'तस्बिर थप्नुहोस्' : 'Add photos'),
+        find.text(locale == 'ne' ? 'फोटो थप्नुहोस्' : 'Add photos'),
         findsOneWidget,
       );
       expect(
         find.text(
           locale == 'ne'
-              ? 'यस दिनको पहिलो तस्बिर थप्नुहोस्।'
+              ? 'यस दिनको पहिलो फोटो थप्नुहोस्।'
               : 'Add the first photo of this day.',
         ),
         findsOneWidget,

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../localization/bs_calendar_labels.dart';
+import 'bs_calendar.dart';
 import 'calendar_time.dart';
 
 const _enMonths = [
@@ -10,6 +12,11 @@ const _neMonths = [
   'जनवरी', 'फेब्रुअरी', 'मार्च', 'अप्रिल', 'मे', 'जुन', //
   'जुलाई', 'अगस्ट', 'सेप्टेम्बर', 'अक्टोबर', 'नोभेम्बर', 'डिसेम्बर',
 ];
+
+/// "20 Dec", where the year is clear.
+String friendlyDayMonth(DateTime wall, {required bool nepali}) => localDigits(
+    '${wall.day} ${(nepali ? _neMonths : _enMonths)[wall.month - 1]}',
+    nepali: nepali);
 
 /// The small English day in a BS month: the first of a month names it.
 String adCellDay(DateTime day) =>
@@ -71,7 +78,8 @@ bool isOutsideNepalTimeZone({DateTime? reference, Duration? deviceOffset}) {
   return offset != const Duration(minutes: 345);
 }
 
-/// A timed event's start on this phone's own clock, "Sun 3 Jan, 4:15 AM".
+/// A timed event's start on this phone's own clock, "Sun 3 Jan, 4:15 AM". When
+/// that is another day than in Nepal, the BS date of it comes first.
 /// Null on a phone set to Nepal time, and for anything without a clock time.
 String? phoneTimeText(Object? startsAt,
     {required bool nepali, bool allDay = false}) {
@@ -82,16 +90,39 @@ String? phoneTimeText(Object? startsAt,
   final wall = instant.add(offset);
   final day = '${(nepali ? _neWeekdays : _enWeekdays)[wall.weekday - 1]} '
       '${wall.day} ${(nepali ? _neMonths : _enMonths)[wall.month - 1]}';
-  return '${localDigits(day, nepali: nepali)}, '
+  final bs = wall.day == nepalWallClock(instant).day
+      ? null
+      : BsDay.fromAd(DateTime.utc(wall.year, wall.month, wall.day));
+  final other = bs == null
+      ? ''
+      : '${bs.day} ${bsMonthNameIn(bs.month, nepali: nepali)} · ';
+  return '${localDigits('$other$day', nepali: nepali)}, '
       '${friendlyClock(wall, nepali: nepali)}';
 }
 
-/// "Your time: Sun 3 Jan, 4:15 AM", the second line under an event's time.
+/// "UTC+3": which clock "your time" is. A country or city is never guessed
+/// from it, since many places share an offset.
+String? phoneZoneText(Object? startsAt, {required bool nepali}) {
+  final instant = startsAt is String ? DateTime.tryParse(startsAt) : null;
+  if (instant == null) return null;
+  final minutes = phoneOffsetAt(instant.toUtc()).inMinutes;
+  final rest = minutes.abs() % 60;
+  return localDigits(
+      'UTC${minutes < 0 ? '-' : '+'}${minutes.abs() ~/ 60}'
+      '${rest == 0 ? '' : ':${rest.toString().padLeft(2, '0')}'}',
+      nepali: nepali);
+}
+
+/// "Your time (UTC+3): Sun 3 Jan, 4:15 AM", the second line under an event's
+/// time. [mine] says it is the sender's, in a message others read.
 String? yourTimeLine(Object? startsAt,
-    {required bool nepali, bool allDay = false}) {
+    {required bool nepali, bool allDay = false, bool mine = false}) {
   final time = phoneTimeText(startsAt, nepali: nepali, allDay: allDay);
   if (time == null) return null;
-  return nepali ? 'तपाईंको समय: $time' : 'Your time: $time';
+  final whose = mine
+      ? (nepali ? 'मेरो समय' : 'My time')
+      : (nepali ? 'तपाईंको समय' : 'Your time');
+  return '$whose (${phoneZoneText(startsAt, nepali: nepali)}): $time';
 }
 
 /// Strictly parses a Gregorian YYYY-MM-DD calendar date without rollover.
