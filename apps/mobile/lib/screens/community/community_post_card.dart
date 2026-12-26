@@ -11,7 +11,7 @@ import '../../services/post_audience.dart';
 import '../../widgets/look/app_icon.dart';
 import 'community_audience.dart';
 import 'community_filters.dart';
-import 'community_write.dart';
+import '../../widgets/look/page_action_button.dart';
 import 'community_format.dart';
 import 'community_photo.dart';
 
@@ -284,7 +284,7 @@ class CommunityPostCard extends StatelessWidget {
                 ),
                 if (menuItems.isNotEmpty)
                   MetaData(
-                    metaData: communityKeepClear,
+                    metaData: keepClearOfPageButton,
                     child: PopupMenuButton<CommunityPostMenuAction>(
                     key: ValueKey('post-menu-${post['id']}'),
                     enabled: !busy,
@@ -482,7 +482,7 @@ class CommunityPostCard extends StatelessWidget {
                       en: 'Like, $likesText',
                     ),
                     child: MetaData(
-                      metaData: communityKeepClear,
+                      metaData: keepClearOfPageButton,
                       child: TextButton.icon(
                       key: ValueKey('post-like-${post['id']}'),
                       style: _quietButton(
@@ -514,7 +514,7 @@ class CommunityPostCard extends StatelessWidget {
                         en: 'Comments, $commentsText',
                       ),
                       child: MetaData(
-                      metaData: communityKeepClear,
+                      metaData: keepClearOfPageButton,
                       child: TextButton.icon(
                         key: ValueKey('post-comments-${post['id']}'),
                         style: _quietButton(context.colors.muted),

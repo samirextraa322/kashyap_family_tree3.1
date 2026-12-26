@@ -9,6 +9,7 @@ import '../services/event_names.dart';
 import '../services/friendly_time.dart';
 import '../theme/app_theme.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/page_action_button.dart';
 
 /// Who can see an event, in words. Unknown values are never shown as codes.
 String calendarAudienceText(BuildContext context, Object? scope) {
@@ -172,7 +173,7 @@ class CalendarEventCard extends StatelessWidget {
                   ),
                 ),
                 if (manage)
-                  PopupMenuButton<CalendarEventAction>(
+                  _clear(PopupMenuButton<CalendarEventAction>(
                     key: ValueKey('event-actions-${event['id']}'),
                     tooltip:
                         copy(ne: 'कार्यक्रमका विकल्प', en: 'Event actions'),
@@ -187,7 +188,7 @@ class CalendarEventCard extends StatelessWidget {
                           enabled: !blocked,
                           child: Text(labels['cancel']!)),
                     ],
-                  ),
+                  )),
               ]),
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -196,7 +197,7 @@ class CalendarEventCard extends StatelessWidget {
                   children: [
                     const SizedBox(height: 4),
                     _line(AppIcon(AppGlyph.clock, size: 18, color: context.colors.accent),
-                        Column(
+                        _clear(Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(calendarEventDateLine(context, event)),
@@ -207,7 +208,7 @@ class CalendarEventCard extends StatelessWidget {
                                 Text(mine,
                                     key: ValueKey('your-time-${event['id']}'),
                                     style: theme.textTheme.bodySmall),
-                            ])),
+                            ]))),
                     if (location is String && location.isNotEmpty)
                       _line(AppIcon(AppGlyph.pin, size: 18, color: context.colors.accent),
                           Text('${labels['location']}: $location')),
@@ -247,10 +248,10 @@ class CalendarEventCard extends StatelessWidget {
                           style: theme.textTheme.bodySmall),
                     if (showReplies && !private && !over) ...[
                       const SizedBox(height: 8),
-                      CalendarRsvpChoices(
+                      _clear(CalendarRsvpChoices(
                           keyPrefix: 'rsvp-${event['id']}',
                           selected: event['myRsvp'],
-                          onSelected: cancelled ? null : onRsvp),
+                          onSelected: cancelled ? null : onRsvp)),
                     ],
                     if (!private && counts is Map)
                       Padding(
@@ -271,6 +272,9 @@ class CalendarEventCard extends StatelessWidget {
       ),
     );
   }
+
+  static Widget _clear(Widget child) =>
+      MetaData(metaData: keepClearOfPageButton, child: child);
 
   Widget _line(Widget icon, Widget child) => Padding(
         padding: const EdgeInsets.only(bottom: 6),

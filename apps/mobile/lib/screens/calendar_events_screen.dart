@@ -17,10 +17,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_event_detail_screen.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/calendar_labels.dart';
-import '../theme/app_theme.dart';
 import '../widgets/event_party_size.dart';
 import '../widgets/family_date_picker.dart';
 import '../widgets/look/app_icon.dart';
+import '../widgets/look/page_action_button.dart';
 import '../widgets/nepal_day.dart';
 import '../widgets/stale_notice.dart';
 
@@ -172,6 +172,16 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
   }
 
   String? _createdId;
+
+  final _scroll = ScrollController();
+  final _page = GlobalKey();
+  final _addButton = GlobalKey<PageActionButtonState>();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// What the member just saved, offered for sharing. Null for private events.
   Map<String, dynamic>? _justSaved;
@@ -1410,35 +1420,34 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
           ),
         ],
       ),
-      // The button stands above the list, so it never lies on an event.
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: Tooltip(
-              message: pending
+      // The same button as on the Events tab.
+      floatingActionButton: !calendarSessionCurrent
+          ? null
+          : PageActionButton(
+              key: _addButton,
+              glyph: AppGlyph.eventAdd,
+              buttonKey: const ValueKey('calendar-add'),
+              heroTag: 'calendar-add',
+              stepsAside: true,
+              scroll: _scroll,
+              page: _page,
+              label: pending
                   ? copy(
                       ne: 'बाँकी सिर्जना पुनः प्रयास',
                       en: 'Retry pending creation')
                   : labels['create']!,
-              child: OutlinedButton.icon(
-                key: const ValueKey('calendar-add'),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: context.colors.accent),
-                onPressed: !calendarSessionCurrent ? null : _create,
-                icon: AppIcon(AppGlyph.plus,
-                    size: 22, color: context.colors.accent),
-                label: Text(
-                    pending
-                        ? copy(ne: 'पुनः प्रयास', en: 'Retry')
-                        : labels['create']!,
-                    textAlign: TextAlign.center),
-              ),
-            ),
-          ),
-        ),
-        Expanded(child: !calendarSessionCurrent
+              onPressed: _create),
+      body: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          _addButton.currentState?.settle();
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            _addButton.currentState?.scrolled(notification);
+            return false;
+          },
+          child: KeyedSubtree(key: _page, child: !calendarSessionCurrent
           ? Center(child: Text(calendarSessionChangedMessage(nepali: usesNepali)))
           : _loading && _events.isEmpty
               ? const Center(child: CircularProgressIndicator())
@@ -1471,18 +1480,26 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                             Padding(
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 16),
-                              child: StaleNotice(
-                                retryKey: 'calendar-events',
-                                savedAt: _staleAt!,
-                                onRetry: _loadEvents,
-                              ),
+                              child: MetaData(
+                                  metaData: keepClearOfPageButton,
+                                  child: StaleNotice(
+                                    retryKey: 'calendar-events',
+                                    savedAt: _staleAt!,
+                                    onRetry: _loadEvents,
+                                  )),
                             ),
                           Expanded(
                             child: ListView.builder(
+                        controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: _events.isEmpty ? 1 : _events.length,
-                        padding: EdgeInsets.fromLTRB(12, 12, 12,
-                            24 + MediaQuery.paddingOf(context).bottom),
+                        padding: EdgeInsets.fromLTRB(
+                            12,
+                            12,
+                            12,
+                            24 +
+                                pageButtonRoom +
+                                MediaQuery.paddingOf(context).bottom),
                         itemBuilder: (context, index) {
                           if (_events.isEmpty) {
                             return Padding(
@@ -1516,7 +1533,8 @@ class _CalendarEventsScreenState extends State<CalendarEventsScreen> with Calend
                         ],
                       ),
                     )),
-      ]),
+        ),
+      ),
     );
   }
 }

@@ -476,13 +476,13 @@ const List<HelpGroup> helpGroups = [
         questionNe: 'कार्यक्रम कसरी थप्ने वा जवाफ दिने?',
         stepsEn: [
           'Open “Events” at the bottom of the app.',
-          'To add one, tap “Add event”, fill in the details, and tap “Save”.',
+          'To add one, tap “Add event” at the bottom right (a calendar with a plus), fill in the details, and tap “Save”.',
           'To answer an event, tap “Going”, “Maybe”, or “Can’t go”.',
           'You can change your answer before the event day ends.',
         ],
         stepsNe: [
           'तलको “कार्यक्रम” ट्याब खोल्नुहोस्।',
-          'नयाँ थप्न “कार्यक्रम थप्नुहोस्” थिचेर विवरण भरी “सुरक्षित गर्नुहोस्” थिच्नुहोस्।',
+          'नयाँ थप्न तल दायाँतिरको “कार्यक्रम थप्नुहोस्” (+ भएको पात्रो) थिचेर विवरण भरी “सुरक्षित गर्नुहोस्” थिच्नुहोस्।',
           'जवाफ दिन “जानेछु”, “सायद” वा “जान सक्दिन” थिच्नुहोस्।',
           'कार्यक्रमको दिन नसकिएसम्म जवाफ बदल्न सक्नुहुन्छ।',
         ],
