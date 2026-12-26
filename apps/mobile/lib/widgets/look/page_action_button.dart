@@ -27,9 +27,9 @@ class PageActionButton extends StatefulWidget {
       required this.heroTag,
       this.stepsAside = false});
 
-  /// On a page full of dates there may be no free place near the bottom. Then
-  /// the button first gives up its word, and failing that is put away until the
-  /// page is moved, sooner than climbing into the top half.
+  /// On a page full of dates and answers the button gives up its word before it
+  /// climbs, and is put away until the page is moved sooner than climbing into
+  /// the top half.
   final bool stepsAside;
 
   final AppGlyph glyph;
@@ -115,17 +115,17 @@ class PageActionButtonState extends State<PageActionButton> {
           if (hit == null) break;
           lift = home.bottom - hit.top + 8;
         }
+        if (widget.stepsAside && lift > .5 && !_small && !_narrow) {
+          // Alone the icon is narrower and may need no other place: look again.
+          setState(() => _narrow = true);
+          return;
+        }
         final whole = page.findRenderObject();
         if (widget.stepsAside &&
             whole is RenderBox &&
             whole.hasSize &&
             home.center.dy - lift <
                 whole.localToGlobal(whole.size.center(Offset.zero)).dy) {
-          if (!_small && !_narrow) {
-            // Alone the icon is narrower: look again.
-            setState(() => _narrow = true);
-            return;
-          }
           aside = true;
           lift = 0;
         }

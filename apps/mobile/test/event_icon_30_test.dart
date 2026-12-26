@@ -205,6 +205,18 @@ void main() {
     });
   }
 
+  for (final language in ['en', 'ne']) {
+    testWidgets('a small phone: the icon stays down, not over a title ($language)',
+        (tester) async {
+      await _open(tester, language: language, width: 320, height: 640);
+      await _tab(tester, AppTab.events);
+      expect(_add.hitTestable(), findsOneWidget);
+      final bar = tester.getRect(find.byKey(const ValueKey('nav-bar')));
+      expect(bar.top - tester.getRect(_add).bottom, lessThan(60),
+          reason: 'it gives up its word before it climbs');
+    });
+  }
+
   testWidgets('on a month with no free place the button waits for a move',
       (tester) async {
     await _open(tester, width: 320, height: 640);
