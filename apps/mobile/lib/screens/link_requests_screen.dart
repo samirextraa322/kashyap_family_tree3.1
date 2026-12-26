@@ -15,6 +15,8 @@ import '../widgets/look/quiet_loading.dart';
 import '../widgets/connected_sheet.dart';
 import '../widgets/own_profile_avatar.dart';
 import '../widgets/person_avatar.dart';
+import '../widgets/qr_joins_card.dart';
+import 'qr_show_screen.dart' show trialWords;
 
 /// Asks for spouse, brother and sister requests too; the server sends them only
 /// to an app that knows them.
@@ -135,6 +137,7 @@ String linkRequestFailure(BuildContext context, Object error) {
     'MINOR_NOT_ALLOWED' => copy(
         ne: 'यो काम १८ वर्षदेखि मात्र गर्न सकिन्छ।',
         en: 'This is available from age 18.'),
+    'QR_TRIAL' => trialWords(context),
     'DOB_REQUIRED' => copy(
         ne: 'दुवै जनाको जन्म मिति चाहिन्छ। आफ्नो प्रोफाइल जाँच्नुहोस्।',
         en: 'A date of birth is needed for both people. Check your profile.'),
@@ -1039,6 +1042,7 @@ class _LinkRequestsScreenState extends State<LinkRequestsScreen> {
                     padding: pageInsets(context, const EdgeInsets.fromLTRB(24, 12, 24, 24)),
                     children: [
               if (_loaded && _personId != null) JoinReplies(api: widget.api),
+              if (_loaded && _personId != null) QrJoinsCard(api: widget.api),
               if (_loaded && _personId == null)
                 Padding(
                     padding: const EdgeInsets.only(bottom: 12),

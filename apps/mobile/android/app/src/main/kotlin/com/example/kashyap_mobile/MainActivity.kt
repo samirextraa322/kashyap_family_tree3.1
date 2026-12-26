@@ -55,6 +55,7 @@ class MainActivity : FlutterActivity() {
     private var voice: VoiceAudio? = null
     private var familyBook: FamilyBookChannel? = null
     private var joinLink: JoinLinkChannel? = null
+    private var phoneGuard: PhoneGuardChannel? = null
 
     private fun playReel(bytes: ByteArray, result: MethodChannel.Result) {
         if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024 || reelDialog != null) {
@@ -321,6 +322,7 @@ class MainActivity : FlutterActivity() {
         voiceChannel.setMethodCallHandler(voiceAudio::handle)
         familyBook = FamilyBookChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         joinLink = JoinLinkChannel(flutterEngine.dartExecutor.binaryMessenger, intent)
+        phoneGuard = PhoneGuardChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kashyap/appearance")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setNightMode") {
@@ -490,6 +492,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (familyBook?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (phoneGuard?.onActivityResult(requestCode, resultCode) == true) return
         if (requestCode != 4402 && requestCode != 4403) return
         val result = pending ?: return
         pending = null

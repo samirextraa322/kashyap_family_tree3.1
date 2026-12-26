@@ -25,14 +25,107 @@ class QrCodeIssued {
 /// How the shown code stands.
 class QrCodeStanding {
   const QrCodeStanding(this.status,
-      {this.account, this.contact, this.undoLeft = Duration.zero});
+      {this.matchNumber,
+      this.account,
+      this.contact,
+      this.undoLeft = Duration.zero});
 
-  /// OPEN, EXPIRED, CLOSED, JOINED or UNDONE.
+  factory QrCodeStanding.parse(Object? raw) {
+    if (raw is! Map || raw['status'] is! String) {
+      throw const FormatException('Malformed code state');
+    }
+    final waiting = raw['waiting'], joined = raw['joined'];
+    final account = waiting is Map
+        ? waiting['account']
+        : joined is Map
+            ? joined['account']
+            : null;
+    return QrCodeStanding(raw['status'] as String,
+        matchNumber: waiting is Map ? waiting['matchNumber'] as String? : null,
+        account: account is Map ? account['name'] as String? : null,
+        contact: account is Map ? account['contact'] as String? : null,
+        undoLeft: Duration(
+            seconds: joined is Map && joined['undoSecondsLeft'] is int
+                ? joined['undoSecondsLeft'] as int
+                : 0));
+  }
+
+  /// OPEN, WAITING, MATCHED, EXPIRED, CLOSED, REFUSED, JOINED or UNDONE.
   final String status;
 
-  /// Who joined, when it was an account that already had a name.
+  /// While a phone waits: the number that must be on that phone too.
+  final String? matchNumber;
+
+  /// Who asks or joined, when it is an account that already had a name.
   final String? account, contact;
   final Duration undoLeft;
+}
+
+/// This phone asked to join. [secret] lets only this phone finish; it is kept
+/// in memory and never shown.
+class QrRequest {
+  const QrRequest(this.secret, this.matchNumber, this.lasts);
+
+  factory QrRequest.parse(Object? raw) {
+    if (raw is! Map ||
+        raw['requestToken'] is! String ||
+        raw['matchNumber'] is! String ||
+        raw['expiresInSeconds'] is! int) {
+      throw const FormatException('Malformed request');
+    }
+    return QrRequest(raw['requestToken'] as String,
+        raw['matchNumber'] as String,
+        Duration(seconds: raw['expiresInSeconds'] as int));
+  }
+
+  final String secret, matchNumber;
+  final Duration lasts;
+}
+
+/// What somebody who joined by a code should know about their own account.
+class QrOwnAccount {
+  const QrOwnAccount(
+      {this.needsEmail = false,
+      this.waitingEmailId,
+      this.emailReady,
+      this.deletionAt});
+
+  /// Nothing to sign in again with yet.
+  final bool needsEmail;
+  final String? waitingEmailId;
+  final DateTime? emailReady, deletionAt;
+}
+
+/// Somebody in the close family who joined by a code lately.
+class QrRecentJoin {
+  QrRecentJoin._(Map raw)
+      : id = raw['id'] as String,
+        personId = (raw['person'] as Map)['id'] as String,
+        _person = raw['person'],
+        _inviter = raw['inviter'],
+        mine = raw['mine'] == true,
+        canConfirm = raw['canConfirm'] == true,
+        undoLeft = Duration(seconds: raw['undoSecondsLeft'] as int),
+        emailId = raw['email'] is Map ? raw['email']['id'] as String : null,
+        emailReady = raw['email'] is Map
+            ? DateTime.tryParse('${raw['email']['waitingUntil']}')
+            : null,
+        deletionAt = DateTime.tryParse('${raw['deletionAt']}');
+
+  final String id, personId;
+  final Object? _person, _inviter;
+
+  /// This member showed the code.
+  final bool mine;
+  final bool canConfirm;
+  final Duration undoLeft;
+
+  /// A first email the family can still stop; [emailReady] while it waits.
+  final String? emailId;
+  final DateTime? emailReady, deletionAt;
+
+  String person(bool nepali) => _name(_person, nepali);
+  String inviter(bool nepali) => _name(_inviter, nepali);
 }
 
 /// Whose place a scanned code is for, and who is showing it.
@@ -76,34 +169,60 @@ extension QrJoinApi on GenealogyApiService {
         Duration(seconds: raw['expiresInSeconds'] as int));
   }
 
-  Future<QrCodeStanding> qrCodeStanding(String id) async {
-    final raw = await requestJson('$_path/codes/${Uri.encodeComponent(id)}');
-    if (raw is! Map || raw['status'] is! String) {
-      throw const FormatException('Malformed code state');
-    }
-    final joined = raw['joined'];
-    final account = joined is Map ? joined['account'] : null;
-    return QrCodeStanding(raw['status'] as String,
-        account: account is Map ? account['name'] as String? : null,
-        contact: account is Map ? account['contact'] as String? : null,
-        undoLeft: Duration(
-            seconds: joined is Map && joined['undoSecondsLeft'] is int
-                ? joined['undoSecondsLeft'] as int
-                : 0));
-  }
+  Future<QrCodeStanding> qrCodeStanding(String id) async => QrCodeStanding.parse(
+      await requestJson('$_path/codes/${Uri.encodeComponent(id)}'));
 
-  Future<void> cancelQrCode(String id) => requestJson(
-      '$_path/codes/${Uri.encodeComponent(id)}/cancel',
-      method: 'POST');
+  /// "Yes, it matches", or no. Nothing joins without a yes.
+  Future<QrCodeStanding> answerQrCode(String id, String number,
+          {required bool matches}) async =>
+      QrCodeStanding.parse(await requestJson(
+          '$_path/codes/${Uri.encodeComponent(id)}/answer',
+          method: 'POST',
+          data: {'matches': matches, 'matchNumber': number}));
+
+  /// Says how it really stands: somebody may just have joined.
+  Future<QrCodeStanding> cancelQrCode(String id) async =>
+      QrCodeStanding.parse(await requestJson(
+          '$_path/codes/${Uri.encodeComponent(id)}/cancel',
+          method: 'POST'));
 
   Future<void> undoQrJoin(String id) =>
       requestJson('$_path/codes/${Uri.encodeComponent(id)}/undo',
           method: 'POST');
 
-  /// True only for an account made by a code, which has no way to sign in again.
-  Future<bool> needsEmail() async {
-    if (authToken == null || !(await capabilities()).qrJoin) return false;
+  /// The member's own account, as far as joining by a code goes. Asked also
+  /// while joining by a code is switched off: the account is still there.
+  Future<QrOwnAccount> qrOwnAccount() async {
+    if (authToken == null) return const QrOwnAccount();
     final raw = await requestJson('$_path/me');
-    return raw is Map && raw['needsEmail'] == true;
+    if (raw is! Map) return const QrOwnAccount();
+    final waiting = raw['emailWaiting'];
+    return QrOwnAccount(
+        needsEmail: raw['needsEmail'] == true,
+        waitingEmailId: waiting is Map ? waiting['id'] as String? : null,
+        emailReady:
+            waiting is Map ? DateTime.tryParse('${waiting['until']}') : null,
+        deletionAt: DateTime.tryParse('${raw['deletionAt']}'));
   }
+
+  /// Close family who joined by a code lately.
+  Future<List<QrRecentJoin>> recentQrJoins() async {
+    final raw = await requestJson('$_path/joins');
+    if (raw is! Map || raw['joins'] is! List) return const [];
+    return [
+      for (final join in raw['joins'] as List)
+        if (join is Map) QrRecentJoin._(join)
+    ];
+  }
+
+  Future<void> confirmQrJoin(String id) =>
+      requestJson('$_path/joins/${Uri.encodeComponent(id)}/confirm',
+          method: 'POST');
+
+  Future<void> stopQrEmail(String id) =>
+      requestJson('$_path/emails/${Uri.encodeComponent(id)}/stop',
+          method: 'POST');
+
+  /// Takes back asking for this account to be deleted.
+  Future<void> keepAccount() => requestJson('/me/delete/keep', method: 'POST');
 }

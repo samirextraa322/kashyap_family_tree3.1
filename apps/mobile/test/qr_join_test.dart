@@ -3,9 +3,12 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kashyap_mobile/screens/account_deletion_screen.dart';
+import 'package:kashyap_mobile/screens/link_requests_screen.dart';
 import 'package:kashyap_mobile/screens/qr_show_screen.dart';
 import 'package:kashyap_mobile/screens/settings_screen.dart';
 import 'package:kashyap_mobile/screens/sign_in_screen.dart';
@@ -32,6 +35,13 @@ class Server {
   final bool signedIn;
   String status = 'OPEN';
   int? minimumAge;
+
+  /// What the relative answered, as the asking phone hears it.
+  bool letIn = false;
+  Map<String, Object?>? account;
+  Object? emailWaiting;
+  String? deletionAt;
+  List<Map<String, Object?>> joins = [];
   http.Response? Function(http.Request request)? override;
   final requests = <http.Request>[];
   final store = MemorySessionStore();
@@ -54,18 +64,46 @@ class Server {
                   ? jsonResponse({'on': true})
                   : jsonResponse({'message': 'Not found'}, 404);
             case '/qr-join/me':
-              return jsonResponse({'needsEmail': needsEmail});
+              return jsonResponse({
+                'needsEmail': needsEmail,
+                'emailWaiting': emailWaiting,
+                'deletionAt': deletionAt,
+                'trialUntil': null
+              });
+            case '/qr-join/joins':
+              return jsonResponse({'joins': joins});
+            case '/link-requests' || '/me/link-requests':
+              return jsonResponse([]);
+            case '/me/delete/keep':
+              deletionAt = null;
+              return jsonResponse({'kept': true}, 201);
             case '/qr-join/codes':
               return jsonResponse(
                   {'id': 'code', 'link': link, 'expiresInSeconds': 300}, 201);
             case '/qr-join/codes/code':
               return jsonResponse({
                 'status': status,
+                if (status == 'WAITING')
+                  'waiting': {
+                    'matchNumber': '472',
+                    'account': account,
+                    'secondsLeft': 200
+                  },
                 if (status == 'JOINED')
                   'joined': {'account': null, 'undoSecondsLeft': 600},
               });
+            case '/qr-join/codes/code/answer':
+              status = jsonDecode(request.body)['matches'] == true
+                  ? 'MATCHED'
+                  : 'REFUSED';
+              return jsonResponse({'status': status}, 201);
             case '/qr-join/codes/code/cancel':
-              return jsonResponse({'status': 'CLOSED'});
+              return status == 'JOINED'
+                  ? jsonResponse({
+                      'status': status,
+                      'joined': {'account': null, 'undoSecondsLeft': 600}
+                    })
+                  : jsonResponse({'status': 'CLOSED'});
             case '/qr-join/codes/code/undo':
               return jsonResponse({'status': 'UNDONE'});
             case '/qr-join/open' || '/qr-join/member/open':
@@ -74,12 +112,24 @@ class Server {
                 'inviter': hari,
                 'minimumAge': minimumAge
               });
-            case '/qr-join/accept':
-              return jsonResponse(
-                  {'accessToken': 'access-qr', 'refreshToken': 'refresh-qr'},
-                  201);
-            case '/qr-join/member/accept':
-              return jsonResponse({'status': 'JOINED'}, 201);
+            case '/qr-join/ask' || '/qr-join/member/ask':
+              return jsonResponse({
+                'requestToken': 'request-secret',
+                'matchNumber': '472',
+                'expiresInSeconds': 200
+              }, 201);
+            case '/qr-join/finish' || '/qr-join/member/finish':
+              if (!letIn) {
+                return jsonResponse({'status': 'WAITING', 'secondsLeft': 190});
+              }
+              return jsonResponse({
+                'status': 'JOINED',
+                if (request.url.path == '/qr-join/finish')
+                  'session': {
+                    'accessToken': 'access-qr',
+                    'refreshToken': 'refresh-qr'
+                  }
+              }, 201);
           }
           return jsonResponse({'message': 'Raw server text'}, 404);
         }));
@@ -219,6 +269,24 @@ void main() {
         await settle(tester);
         await picture(tester, '2-show-end-$tag');
 
+        // Somebody scanned it: nothing joins until this member says yes.
+        server
+          ..status = 'WAITING'
+          ..account = {'name': person, 'contact': 's***@example.test'};
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        expect(find.byKey(const Key('qr-picture')), findsNothing);
+        expect(find.text(ne ? '४७२' : '472'), findsOneWidget);
+        expect(find.textContaining('s***@example.test'), findsOneWidget);
+        await picture(tester, '2b-match-$tag');
+        await tester.drag(find.byType(ListView), const Offset(0, -600));
+        await settle(tester);
+        await picture(tester, '2b-match-end-$tag');
+        await press(tester, 'qr-match-yes');
+        expect(jsonDecode(server.to('/qr-join/codes/code/answer').single.body),
+            {'matches': true, 'matchNumber': '472'});
+        expect(find.byKey(const Key('qr-undo')), findsNothing);
+
         server.status = 'JOINED';
         await tester.pump(const Duration(seconds: 3));
         await settle(tester);
@@ -254,12 +322,23 @@ void main() {
         await picture(tester, '7-question-$tag');
         // Not before they say they are old enough.
         await press(tester, 'qr-yes');
-        expect(server.to('/qr-join/accept'), isEmpty);
+        expect(server.to('/qr-join/ask'), isEmpty);
         await press(tester, 'qr-age');
         await press(tester, 'qr-yes');
-        final body = jsonDecode(server.to('/qr-join/accept').single.body);
+        final body = jsonDecode(server.to('/qr-join/ask').single.body);
         expect(body['token'], secret);
         expect(body['ofAge'], true);
+        // Only asked: not in before the relative says the numbers match.
+        expect(server.api.authToken, isNull);
+        expect(find.text(ne ? '४७२' : '472'), findsOneWidget);
+        await picture(tester, '7b-number-$tag');
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(server.to('/qr-join/finish'), isNotEmpty);
+        expect(server.api.authToken, isNull);
+        server.letIn = true;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
         expect(server.api.authToken, 'access-qr');
         expect(server.store.value, contains('refresh-qr'));
         await picture(tester, '8-in-$tag');
@@ -326,8 +405,12 @@ void main() {
     await show(tester, scan(server, text: link));
     await press(tester, 'qr-start');
     await press(tester, 'qr-yes');
-    expect(server.to('/qr-join/member/accept'), hasLength(1));
-    expect(server.to('/qr-join/accept'), isEmpty);
+    expect(server.api.joinedByCode.value, 0);
+    server.letIn = true;
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(server.to('/qr-join/member/ask'), hasLength(1));
+    expect(server.to('/qr-join/ask'), isEmpty);
     expect(server.api.authToken, startsWith('x.'));
     expect(server.api.joinedByCode.value, 1);
     expect(find.text('You are in the family'), findsOneWidget);
@@ -448,4 +531,213 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  Widget shown(Server server) => QrShowScreen(
+      api: server.api, personId: 'sita', name: 'Sita Fictional');
+
+  testWidgets('a different number: nobody joins', (tester) async {
+    final server = Server(signedIn: true)..status = 'WAITING';
+    await show(tester, shown(server));
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    await press(tester, 'qr-match-no');
+    expect(jsonDecode(server.to('/qr-join/codes/code/answer').single.body),
+        {'matches': false, 'matchNumber': '472'});
+    expect(find.text('Nobody joined'), findsOneWidget);
+    expect(find.byKey(const Key('qr-again')), findsOneWidget);
+  });
+
+  testWidgets('a join just before "New code" is shown, not thrown away',
+      (tester) async {
+    final server = Server(signedIn: true);
+    await show(tester, shown(server));
+    server.status = 'JOINED';
+    await press(tester, 'qr-new');
+    expect(server.to('/qr-join/codes'), hasLength(1));
+    expect(find.byKey(const Key('qr-undo')), findsOneWidget);
+  });
+
+  testWidgets('a join just before the phone is put away is shown again',
+      (tester) async {
+    final server = Server(signedIn: true);
+    await show(tester, shown(server));
+    server.status = 'JOINED';
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(find.byKey(const Key('qr-undo')), findsOneWidget);
+  });
+
+  testWidgets('only the page with the code is kept out of screenshots',
+      (tester) async {
+    final said = <Object?>[];
+    const guard = MethodChannel('kashyap/guard');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(guard,
+        (call) async {
+      if (call.method == 'hideScreen') said.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(guard, null));
+    final server = Server(signedIn: true);
+    await show(tester, shown(server));
+    expect(said, [true]);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+    expect(said, [true, false]);
+  });
+
+  testWidgets('in the first week the reason is said plainly', (tester) async {
+    final server = Server(signedIn: true)
+      ..override = (r) => r.url.path == '/qr-join/codes'
+          ? jsonResponse({'errorCode': 'QR_TRIAL', 'message': 'Raw'}, 403)
+          : null;
+    await show(tester, shown(server));
+    expect(find.textContaining('after 7 days'), findsOneWidget);
+    expect(find.textContaining('Raw'), findsNothing);
+  });
+
+  Map<String, Object?> join(
+          {bool mine = false,
+          int undo = 0,
+          bool canConfirm = false,
+          Object? email,
+          String? deletionAt}) =>
+      {
+        'id': 'code',
+        'person': {'id': 'sita', ...sita},
+        'inviter': hari,
+        'mine': mine,
+        'joinedAt': '2030-01-01T00:00:00.000Z',
+        'undoSecondsLeft': undo,
+        'confirmed': false,
+        'canConfirm': canConfirm,
+        'email': email,
+        'deletionAt': deletionAt,
+      };
+
+  for (final look in looks) {
+    for (final width in [320.0, 390.0]) {
+      final tag = '${look.name}-${width.toInt()}';
+      final ne = look.language == 'ne';
+      testWidgets('recent joins on Family connections ($tag)', (tester) async {
+        // Also while joining by a code is switched off.
+        final server = Server(on: false, signedIn: true)
+          ..override = (r) => r.url.path == '/me'
+              ? jsonResponse({'personId': 'hari'})
+              : null
+          ..joins = [join(mine: true, undo: 500)];
+        await show(tester, LinkRequestsScreen(api: server.api),
+            language: look.language, dark: look.dark, width: width);
+        expect(find.byKey(const Key('qr-undo-code')), findsOneWidget);
+        await picture(tester, '12-recent-mine-$tag');
+        server.joins = [];
+        await press(tester, 'qr-undo-code');
+        await press(tester, 'qr-joins-yes');
+        expect(server.to('/qr-join/codes/code/undo'), hasLength(1));
+        expect(find.text(ne ? 'हटाइयो।' : 'Undone.'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        server.joins = [
+          join(
+              canConfirm: true,
+              email: {'id': 'mail', 'waitingUntil': '2030-01-03T00:00:00.000Z'},
+              deletionAt: '2030-02-01T00:00:00.000Z')
+        ];
+        await show(tester, LinkRequestsScreen(api: server.api),
+            language: look.language, dark: look.dark, width: width);
+        expect(find.byKey(const Key('qr-undo-code')), findsNothing);
+        expect(find.byKey(const Key('qr-wrong-code')), findsOneWidget);
+        await picture(tester, '13-recent-family-$tag');
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await settle(tester);
+        await picture(tester, '13-recent-family-end-$tag');
+        server.override = (r) => r.url.path == '/me'
+            ? jsonResponse({'personId': 'hari'})
+            : r.method == 'POST'
+                ? jsonResponse({}, 201)
+                : null;
+        await press(tester, 'qr-know-code');
+        await press(tester, 'qr-joins-yes');
+        expect(server.to('/qr-join/joins/code/confirm'), hasLength(1));
+        await press(tester, 'qr-stop-email-code');
+        await press(tester, 'qr-joins-yes');
+        expect(server.to('/qr-join/emails/mail/stop'), hasLength(1));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('an account with no way back can still be kept ($tag)',
+          (tester) async {
+        final server = Server(on: false, signedIn: true, needsEmail: true);
+        await show(tester, AccountDeletionScreen(api: server.api),
+            language: look.language, dark: look.dark, width: width);
+        expect(find.textContaining(ne ? '३० दिन पर्खन्छ' : 'waits 30 days'),
+            findsOneWidget);
+        await picture(tester, '14-delete-$tag');
+        await tester.pumpWidget(const SizedBox());
+        server.deletionAt = '2030-02-01T00:00:00.000Z';
+        await show(tester, AccountDeletionScreen(api: server.api),
+            language: look.language, dark: look.dark, width: width);
+        await picture(tester, '15-delete-waiting-$tag');
+        await press(tester, 'deletion-keep');
+        expect(server.to('/me/delete/keep'), hasLength(1));
+        expect(find.byKey(const Key('deletion-waiting')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('settings: an email that waits can be stopped ($tag)',
+          (tester) async {
+        final server = Server(on: false, signedIn: true, needsEmail: true)
+          ..emailWaiting = {'id': 'mail', 'until': '2030-01-03T00:00:00.000Z'}
+          ..deletionAt = '2030-02-01T00:00:00.000Z';
+        await show(tester,
+            SettingsScreen(api: server.api, onSignOut: () async {}),
+            language: look.language, dark: look.dark, width: width);
+        final row = find.byKey(const Key('settings-email-waiting'));
+        await tester.scrollUntilVisible(row, 300,
+            scrollable: find.byType(Scrollable).first);
+        await settle(tester);
+        await picture(tester, '16-settings-waiting-$tag');
+        await press(tester, 'settings-email-waiting');
+        await press(tester, 'settings-account-yes');
+        expect(server.to('/qr-join/emails/mail/stop'), hasLength(1));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('the phone lock is asked before a first email', (tester) async {
+    var answer = 'no';
+    var asked = 0;
+    const guard = MethodChannel('kashyap/guard');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(guard,
+        (call) async {
+      if (call.method != 'unlock') return null;
+      asked++;
+      return answer;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(guard, null));
+    final server = Server(signedIn: true, needsEmail: true);
+    await show(
+        tester, SettingsScreen(api: server.api, onSignOut: () async {}));
+    final row = find.byKey(const Key('settings-email'));
+    await tester.scrollUntilVisible(row, 300,
+        scrollable: find.byType(Scrollable).first);
+    await press(tester, 'settings-email');
+    expect(asked, 1);
+    expect(find.byType(SignInScreen), findsNothing);
+    answer = 'yes';
+    await press(tester, 'settings-email');
+    expect(asked, 2);
+    expect(find.byType(SignInScreen), findsOneWidget);
+  });
 }

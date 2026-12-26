@@ -6,16 +6,30 @@ import '../localization/launch_copy.dart';
 import '../services/friendly_error.dart';
 import '../services/friendly_time.dart';
 import '../services/genealogy_api_service.dart';
+import '../services/phone_guard.dart';
 import '../services/qr_join.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
 import '../widgets/look/quiet_loading.dart';
 import '../widgets/qr_picture.dart';
 
-enum _Step { making, showing, over, joined, undone, failed }
+enum _Step {
+  making,
+  showing,
+  matching,
+  joining,
+  refused,
+  over,
+  joined,
+  undone,
+  failed
+}
 
-/// The code a member shows the relative sitting beside them. It renews twice,
-/// then ends; it closes when the page is left or the app is put away.
+/// The code a member shows the relative sitting beside them. Whoever scans it
+/// only asks: both phones show one number, and nobody joins before this member
+/// says it matches. The code renews twice, then ends; it closes when the page
+/// is left or the app is put away. A join made meanwhile is found again under
+/// Family connections.
 class QrShowScreen extends StatefulWidget {
   const QrShowScreen(
       {super.key,
@@ -56,6 +70,7 @@ class _QrShowScreenState extends State<QrShowScreen>
     super.initState();
     _session = widget.api.pushSessionGeneration;
     WidgetsBinding.instance.addObserver(this);
+    unawaited(hideScreen(true));
     WidgetsBinding.instance.addPostFrameCallback((_) => _make());
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
@@ -64,26 +79,66 @@ class _QrShowScreenState extends State<QrShowScreen>
   void dispose() {
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(hideScreen(false));
     _made++; // A code still being made is taken back when it arrives.
     _close();
     super.dispose();
   }
 
-  /// Takes back the code on screen. Its five minutes end it anyway.
+  /// Takes back the code on screen, as the page is left. Its five minutes end
+  /// it anyway.
   void _close() {
     final code = _code;
     _code = null;
     if (code == null || widget.api.pushSessionGeneration != _session) return;
-    unawaited(widget.api.cancelQrCode(code.id).catchError((Object _) {}));
+    if (_step != _Step.showing && _step != _Step.matching) return;
+    unawaited(_cancel(code.id));
+  }
+
+  Future<QrCodeStanding?> _cancel(String id) async {
+    try {
+      return await widget.api.cancelQrCode(id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Takes back the code and believes the server: when somebody joined just
+  /// before, that is shown, with its undo, and true is answered.
+  Future<bool> _takeBack() async {
+    final code = _code;
+    if (code == null) return false;
+    final standing = await _cancel(code.id);
+    if (!_current || _code != code) return true;
+    if (standing != null &&
+        (standing.status == 'JOINED' || standing.status == 'MATCHED')) {
+      _use(standing);
+      return true;
+    }
+    _code = null;
+    return false;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.paused) return;
-    if (_step != _Step.showing && _step != _Step.making) return;
-    _made++;
-    _close();
-    if (_current) setState(() => _step = _Step.over);
+    if (_step == _Step.making) {
+      _made++;
+      if (_current) setState(() => _step = _Step.over);
+    } else if (_step == _Step.showing) {
+      setState(() => _step = _Step.over);
+      unawaited(_takeBack());
+    }
+  }
+
+  Future<void> _again() async {
+    if (_busy) return;
+    _renewed = 0;
+    setState(() => _busy = true);
+    final found = await _takeBack();
+    if (!_current) return;
+    setState(() => _busy = false);
+    if (!found) await _make();
   }
 
   Future<void> _make() async {
@@ -97,8 +152,7 @@ class _QrShowScreenState extends State<QrShowScreen>
       final code = await widget.api.showQrCode(widget.personId);
       if (!_current || mine != _made) {
         if (widget.api.pushSessionGeneration == _session) {
-          unawaited(
-              widget.api.cancelQrCode(code.id).catchError((Object _) {}));
+          unawaited(_cancel(code.id));
         }
         return;
       }
@@ -123,6 +177,7 @@ class _QrShowScreenState extends State<QrShowScreen>
     return switch (error is ApiRequestException ? error.errorCode : null) {
       'RELATIVE_INVITE_ALREADY_JOINED' => copy(
           ne: '$name पहिल्यै जोडिइसक्नुभयो।', en: '$name has already joined.'),
+      'QR_TRIAL' => trialWords(context),
       'QR_CODE_DAILY_LIMIT' => copy(
           ne: 'आज धेरै कोड देखाइसकियो। भोलि फेरि प्रयास गर्नुहोस्।',
           en: 'Too many codes were shown today. Try again tomorrow.'),
@@ -146,15 +201,39 @@ class _QrShowScreenState extends State<QrShowScreen>
       setState(() {});
       return;
     }
-    if (_step != _Step.showing) return;
+    final waits = _step == _Step.matching || _step == _Step.joining;
+    if (_step != _Step.showing && !waits) return;
     final over = !_now().isBefore(_ends!);
     setState(() {});
-    if (over || _ticks % 3 == 0) await _ask(over);
+    if (over || _ticks % (_step == _Step.joining ? 1 : 2) == 0) await _ask(over);
+  }
+
+  /// Shows what the server says about the code on screen.
+  void _use(QrCodeStanding standing) {
+    setState(() {
+      switch (standing.status) {
+        case 'JOINED':
+          _standing = standing;
+          _undoEnds = _now().add(standing.undoLeft);
+          _step = _Step.joined;
+        case 'WAITING' when standing.matchNumber != null:
+          _standing = standing;
+          _step = _Step.matching;
+        case 'MATCHED':
+          _step = _Step.joining;
+        case 'REFUSED':
+          _step = _Step.refused;
+        case 'OPEN':
+          _step = _Step.showing;
+        default:
+          _step = _Step.over;
+      }
+    });
   }
 
   /// Asks whether somebody scanned it; after its time, renews or ends.
   Future<void> _ask(bool over) async {
-    if (_asking) return;
+    if (_asking || _busy) return;
     final code = _code;
     if (code == null) return;
     _asking = true;
@@ -165,23 +244,42 @@ class _QrShowScreenState extends State<QrShowScreen>
       // A weak signal: the code stays, and is asked about again.
     }
     _asking = false;
-    if (!_current || _code != code) return;
-    if (standing?.status == 'JOINED') {
-      setState(() {
-        _standing = standing;
-        _undoEnds = _now().add(standing!.undoLeft);
-        _step = _Step.joined;
-      });
-    } else if (standing != null && (over || standing.status != 'OPEN')) {
-      // Never renewed without an answer: somebody may have just joined, and
-      // this is where the undo is.
-      _close();
-      if (_renewed < QrShowScreen.renewals) {
-        _renewed++;
-        await _make();
-      } else {
-        setState(() => _step = _Step.over);
-      }
+    if (!_current || _code != code || _busy || standing == null) return;
+    final was = _step;
+    // Never renewed without an answer: somebody may have just joined, and
+    // this is where the undo is.
+    final ended = standing.status == 'EXPIRED' ||
+        standing.status == 'CLOSED' ||
+        (over && standing.status == 'OPEN');
+    if (!ended) return _use(standing);
+    _code = null;
+    if (was == _Step.showing && _renewed < QrShowScreen.renewals) {
+      _renewed++;
+      await _make();
+    } else {
+      setState(() => _step = _Step.over);
+    }
+  }
+
+  /// The two numbers were looked at.
+  Future<void> _answer(bool matches) async {
+    final code = _code, number = _standing?.matchNumber;
+    if (_busy || code == null || number == null) return;
+    final failed = context.launchText(
+        ne: 'पठाउन सकिएन। फेरि थिच्नुहोस्।',
+        en: 'That did not go through. Tap again.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final standing =
+          await widget.api.answerQrCode(code.id, number, matches: matches);
+      if (_current && _code == code) _use(standing);
+    } catch (_) {
+      if (_current) setState(() => _error = failed);
+    } finally {
+      if (_current) setState(() => _busy = false);
     }
   }
 
@@ -324,18 +422,14 @@ class _QrShowScreenState extends State<QrShowScreen>
                   const SizedBox(height: 6),
                   Text(
                       copy(
-                          ne: 'यसको फोटो कसैलाई नपठाउनुहोस्। $nameको फोनमा एप खोलेर “परिवारको कोड स्क्यान गर्नुहोस्” थिच्नुहोस्। स्क्यान गर्नासाथ सिधै जोडिनुहुन्छ।',
-                          en: 'Do not send a picture of it to anyone. On the phone of $name, open the app and tap “Scan a family member’s code”. Scanning it joins them straight away.'),
+                          ne: '$nameको फोनमा एप खोलेर “परिवारको कोड स्क्यान गर्नुहोस्” थिच्नुहोस्। त्यसपछि दुवै फोनमा एउटै अंक देखिन्छ। तपाईंले “मिल्छ” भनेपछि मात्र उहाँ जोडिनुहुन्छ।',
+                          en: 'On the phone of $name, open the app and tap “Scan a family member’s code”. Both phones then show the same number. They join only after you say it matches.'),
                       style: theme.bodyMedium),
                 ])),
           ])),
           const SizedBox(height: 16),
           _secondary('qr-new', copy(ne: 'नयाँ कोड बनाउनुहोस्', en: 'Make a new code'),
-              () {
-            _renewed = 0;
-            _close();
-            _make();
-          }),
+              _busy ? null : _again),
           const SizedBox(height: 4),
           TextButton(
               key: const Key('qr-another-way'),
@@ -345,6 +439,73 @@ class _QrShowScreenState extends State<QrShowScreen>
                       ne: 'अर्को तरिकाले निम्तो दिनुहोस्',
                       en: 'Invite another way'),
                   textAlign: TextAlign.center)),
+        ];
+      case _Step.matching:
+        final standing = _standing!;
+        final who = [standing.account, standing.contact]
+            .whereType<String>()
+            .join(', ');
+        return [
+          const SizedBox(height: 8),
+          say(
+              copy(
+                  ne: '$nameको फोनमा पनि यही अंक छ?',
+                  en: 'Does the phone of $name show this same number?'),
+              theme.headlineSmall),
+          const SizedBox(height: 16),
+          MatchNumber(standing.matchNumber!),
+          const SizedBox(height: 16),
+          say(
+              copy(
+                  ne: 'उहाँको फोन आफ्नै आँखाले हेर्नुहोस्। अंक फरक छ वा उहाँको फोनमा अंक नै छैन भने “मिल्दैन” थिच्नुहोस्: अरू कसैले कोड स्क्यान गरेको हुन सक्छ।',
+                  en: 'Look at their phone yourself. If the number is different, or their phone shows none, tap “No”: somebody else may have scanned the code.'),
+              theme.bodyLarge),
+          if (who.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            say(
+                copy(ne: 'जोडिन खोज्ने खाता: $who', en: 'The account that asks: $who'),
+                theme.titleMedium),
+          ],
+          const SizedBox(height: 24),
+          if (_error != null) ...[
+            Semantics(
+                liveRegion: true,
+                child: say(_error!,
+                    TextStyle(color: Theme.of(context).colorScheme.error))),
+            const SizedBox(height: 12),
+          ],
+          _primary('qr-match-yes', copy(ne: 'हो, मिल्छ', en: 'Yes, it matches'),
+              _busy ? null : () => _answer(true)),
+          const SizedBox(height: 12),
+          _secondary('qr-match-no', copy(ne: 'मिल्दैन', en: 'No, it does not match'),
+              _busy ? null : () => _answer(false)),
+        ];
+      case _Step.joining:
+        return [
+          const SizedBox(height: 120, child: LoadingPerson()),
+          Semantics(
+              liveRegion: true,
+              child: say(copy(ne: '$nameलाई जोड्दै…', en: 'Joining $name…'),
+                  theme.titleLarge)),
+        ];
+      case _Step.refused:
+        return [
+          const SizedBox(height: 24),
+          icon(Icons.shield_outlined),
+          const SizedBox(height: 16),
+          Semantics(
+              liveRegion: true,
+              child: say(copy(ne: 'कोही जोडिएन', en: 'Nobody joined'),
+                  theme.headlineSmall)),
+          const SizedBox(height: 8),
+          say(
+              copy(
+                  ne: 'त्यो कोड अब चल्दैन। $name छेउमै हुनुहुन्छ भने नयाँ कोड देखाउनुहोस्।',
+                  en: 'That code does not work any more. If $name is beside you, show a new one.'),
+              theme.bodyLarge),
+          const SizedBox(height: 24),
+          _primary('qr-again', copy(ne: 'नयाँ कोड देखाउनुहोस्', en: 'Show a new code'),
+              _busy ? null : _again),
         ];
       case _Step.joined:
         final standing = _standing!;
@@ -394,6 +555,12 @@ class _QrShowScreenState extends State<QrShowScreen>
                     en: 'You can undo it here for ${(left / 60).ceil()} more minutes.'),
                 theme.bodySmall),
           ],
+          const SizedBox(height: 12),
+          say(
+              copy(
+                  ne: 'पछि हेर्न वा गलत भए भन्न “पारिवारिक सम्बन्ध” पृष्ठ खोल्नुहोस्।',
+                  en: 'To see this again, or to say it is wrong, open “Family connections”.'),
+              theme.bodySmall),
         ];
       case _Step.undone:
         return [
@@ -426,10 +593,7 @@ class _QrShowScreenState extends State<QrShowScreen>
                   theme.titleLarge)),
           const SizedBox(height: 24),
           _primary('qr-again', copy(ne: 'नयाँ कोड देखाउनुहोस्', en: 'Show a new code'),
-              () {
-            _renewed = 0;
-            _make();
-          }),
+              _busy ? null : _again),
         ];
     }
   }
@@ -447,3 +611,38 @@ class _QrShowScreenState extends State<QrShowScreen>
                 children: _body(context))));
   }
 }
+
+/// The number on both phones, large enough to compare across a table.
+class MatchNumber extends StatelessWidget {
+  const MatchNumber(this.number, {super.key});
+  final String number;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = localDigits(number, nepali: context.usesNepali);
+    return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+            color: context.colors.softPeach,
+            borderRadius: BorderRadius.circular(24)),
+        // Read out one digit at a time.
+        child: Semantics(
+            label: shown.split('').join(' '),
+            excludeSemantics: true,
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(children: [
+                  Text(shown,
+                      key: const Key('qr-match-number'),
+                      style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 8,
+                          color: context.colors.text)),
+                ]))));
+  }
+}
+
+/// Why somebody who has just joined by a code cannot do this yet.
+String trialWords(BuildContext context) => context.launchText(
+    ne: 'तपाईं भर्खरै जोडिनुभएको हो। यो काम ७ दिनपछि, वा अर्को आफन्तले “उहाँलाई चिन्छु” भनेपछि गर्न मिल्छ।',
+    en: 'You joined a short time ago. You can do this after 7 days, or once another relative says they know you.');

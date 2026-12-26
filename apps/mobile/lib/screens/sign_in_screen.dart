@@ -229,6 +229,28 @@ class _SignInScreenState extends State<SignInScreen>
     _remember();
   }
 
+  /// The first email of somebody who joined by a code waits two days.
+  Future<void> _tellEmailWaits(DateTime ready) {
+    final copy = context.launchText;
+    final day = friendlyDateTime(ready.toIso8601String(), nepali: context.usesNepali);
+    return showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+                scrollable: true,
+                title: Text(copy(
+                    ne: 'इमेल दुई दिनपछि जोडिन्छ',
+                    en: 'Your email will be added in two days')),
+                content: Text(copy(
+                    ne: '$day देखि यो इमेलबाट साइन इन गर्न सकिन्छ। अरू कसैले तपाईंको फोनबाट यसो नगरोस् भनेर परिवारलाई पनि खबर गरिएको छ। त्यतिन्जेल यो फोनमा साइन आउट नगर्नुहोस्।',
+                    en: 'You can sign in with it from $day. Your family has been told too, so that nobody else can do this with your phone. Until then, do not log out on this phone.')),
+                actions: [
+                  FilledButton(
+                      key: const Key('email-waits-ok'),
+                      onPressed: () => Navigator.pop(dialog),
+                      child: Text(copy(ne: 'ठीक छ', en: 'OK'))),
+                ]));
+  }
+
   void _finishSignIn() {
     _password.clear();
     _newPassword.clear();
@@ -294,8 +316,10 @@ class _SignInScreenState extends State<SignInScreen>
         }
       } else {
         if (widget.linkEmail) {
-          await widget.apiService
+          final ready = await widget.apiService
               .verifyEmailLink(_otpSessionId!, _code.text.trim());
+          if (!mounted) return;
+          if (ready != null) await _tellEmailWaits(ready);
           if (!mounted) return;
           _finishSignIn();
           return;
@@ -343,7 +367,7 @@ class _SignInScreenState extends State<SignInScreen>
         final verifying = !resend &&
             _step == _SignInStep.codeVerify &&
             _otpSessionId != null;
-        if (verifying && (status == 400 || status == 401)) _wrongCodes++;
+        if (verifying && code != 'EMAIL_STILL_WAITING' && (status == 400 || status == 401)) _wrongCodes++;
         setState(() {
           final copy = context.launchText;
           _error = switch (status) {
@@ -352,6 +376,9 @@ class _SignInScreenState extends State<SignInScreen>
                 when isConnectionProblem(error) ||
                     (!resend && (status ?? 0) >= 500) =>
               friendlyError(error, nepali: context.usesNepali),
+            _ when code == 'EMAIL_STILL_WAITING' => copy(
+                ne: 'यो इमेल अझै तयार छैन। जोडेको दुई दिनपछि यसबाट साइन इन गर्न सकिन्छ।',
+                en: 'This email is not ready yet. You can sign in with it two days after it was added.'),
             401 when _step == _SignInStep.password => copy(
                 ne: 'इमेल वा पासवर्ड मिलेन। पहिलो पटक हो वा पासवर्ड छैन? "पासवर्ड बिर्सनुभयो?" थिच्नुहोस्।',
                 en: 'Email or password is not right. First time here, or no password yet? Tap "Forgot password?"'),

@@ -19,6 +19,7 @@ import 'last_seen.dart';
 import 'photo_disk_cache.dart';
 import 'join_invitation.dart';
 import 'sign_in_draft.dart';
+import 'qr_join.dart';
 
 class ApiRequestException implements Exception {
   const ApiRequestException(this.statusCode, this.message,
@@ -575,7 +576,8 @@ class GenealogyApiService {
   }
 
   /// Deletion is confirmed only by a valid response for this exact session.
-  Future<void> deleteOwnAccount({required String challengeId, required String otp}) async {
+  /// False when this phone stays signed in, because the account could not sign in again to cancel.
+  Future<bool> deleteOwnAccount({required String challengeId, required String otp}) async {
     final generation = _sessionGeneration;
     final result = await requestJson('/me/delete', method: 'POST',
       data: {'challengeId': challengeId, 'otp': otp});
@@ -584,6 +586,7 @@ class GenealogyApiService {
         result['deletedAt'] is! String || DateTime.tryParse(result['deletedAt'] as String) == null) {
       throw const FormatException('Deletion outcome unconfirmed');
     }
+    if (result['staySignedIn'] == true) return false;
     unawaited(joinInvitation.forget());
     unawaited(articleDrafts.clear());
     unawaited(familyDraft.clear());
@@ -593,6 +596,7 @@ class GenealogyApiService {
       throw StateError('Session changed');
     }
     onAccountDeleted?.call();
+    return true;
   }
 
   Future<void> logoutAll() async {
@@ -680,9 +684,11 @@ class GenealogyApiService {
     return json.decode(response.body) as Map<String, dynamic>;
   }
 
-  Future<void> verifyEmailLink(String otpSessionId, String code) async {
-    await requestJson('/auth/email/link/verify', method: 'POST',
+  /// Null once the email is added; else the day from which it counts.
+  Future<DateTime?> verifyEmailLink(String otpSessionId, String code) async {
+    final said = await requestJson('/auth/email/link/verify', method: 'POST',
       data: {'otpSessionId': otpSessionId, 'code': code}, boundAccountId: chatAccountId);
+    return said is Map ? DateTime.tryParse('${said['waitingUntil']}') : null;
   }
 
   Future<String> verifyOtp(String otpSessionId, String code, {String? platform, bool email = false}) async {
@@ -723,27 +729,38 @@ class GenealogyApiService {
     return _decodeJson(response);
   }
 
-  /// "Yes, this is me." Signed out, this signs the phone in; signed in, it joins that account.
-  Future<void> acceptQrCode(String token, {bool ofAge = false, String? platform}) async {
+  /// "Yes, this is me." Only asks: the relative must say the numbers match.
+  Future<QrRequest> askQrCode(String token, {bool ofAge = false}) async {
+    final signedIn = authToken != null;
+    final response = await _send('POST', Uri.parse('$baseUrl/qr-join/${signedIn ? 'member/ask' : 'ask'}'),
+      body: json.encode({'token': token, if (ofAge) 'ofAge': true}), authenticated: signedIn);
+    return QrRequest.parse(_decodeJson(response));
+  }
+
+  /// Whether the relative said yes. If so this signs the phone in, or joins the account that is signed in.
+  Future<bool> finishQrCode(String secret, {String? platform}) async {
     if (authToken != null) {
-      await requestJson('/qr-join/member/accept', method: 'POST', data: {'token': token, if (ofAge) 'ofAge': true});
+      final said = await requestJson('/qr-join/member/finish', method: 'POST', data: {'requestToken': secret});
+      if (said is! Map || said['status'] != 'JOINED') return false;
       await lastSeen.clear();
       joinedByCode.value++;
-      return;
+      return true;
     }
-    final generation = _advanceSessionGeneration();
-    final response = await _send('POST', Uri.parse('$baseUrl/qr-join/accept'), authenticated: false, body: json.encode({
-      'token': token,
-      if (ofAge) 'ofAge': true,
+    final before = _sessionGeneration;
+    final response = await _send('POST', Uri.parse('$baseUrl/qr-join/finish'), authenticated: false, body: json.encode({
+      'requestToken': secret,
       'deviceInfo': {
         'deviceId': 'mobile-${DateTime.now().microsecondsSinceEpoch}',
         'platform': platform ?? 'android',
         'appVersion': '1.0.0',
       },
     }));
-    if (generation != _sessionGeneration) { throw StateError('Session changed during sign-in'); }
-    final data = _decodeJson(response);
-    await _acceptSession(data as Map<String, dynamic>, replacement: true);
+    if (before != _sessionGeneration) { throw StateError('Session changed during sign-in'); }
+    final said = _decodeJson(response);
+    if (said is! Map || said['status'] != 'JOINED') return false;
+    _advanceSessionGeneration();
+    await _acceptSession(said['session'] as Map<String, dynamic>, replacement: true);
+    return true;
   }
 
   /// Goes up when this signed-in account was given its place by a code.

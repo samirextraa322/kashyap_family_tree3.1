@@ -115,6 +115,7 @@ class _InviteSheetState extends State<_InviteSheet> {
     return switch (code) {
       'RELATIVE_INVITE_ALREADY_JOINED' => copy(
           ne: '$name पहिल्यै जोडिइसक्नुभयो।', en: '$name has already joined.'),
+      'QR_TRIAL' => trialWords(context),
       'RELATIVE_INVITE_LIMIT' => copy(
           ne: 'तपाईंका धेरै निम्ता खुला छन्। पहिले एउटा रद्द गर्नुहोस्।',
           en: 'You have too many open invitations. Cancel one first.'),

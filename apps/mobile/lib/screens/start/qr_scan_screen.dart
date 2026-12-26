@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../localization/launch_copy.dart';
@@ -10,6 +12,7 @@ import '../../widgets/heritage.dart';
 import '../../widgets/look/arch_frame.dart';
 import '../../widgets/look/quiet_loading.dart';
 import '../../widgets/qr_camera.dart';
+import '../qr_show_screen.dart' show MatchNumber;
 
 enum _Step {
   intro,
@@ -18,6 +21,7 @@ enum _Step {
   noCamera,
   opening,
   asking,
+  waiting,
   wrongCode,
   gone,
   alreadyIn,
@@ -30,7 +34,8 @@ typedef QrCameraBuilder = Widget Function(
     ValueChanged<String> onText, ValueChanged<QrCameraProblem> onProblem);
 
 /// The newcomer's side: read the code on a relative's phone, see who invites
-/// and whose place it is, and say yes. No email or password is asked.
+/// and whose place it is, and say yes. Then show the relative the number on
+/// this screen: they let the phone in. No email or password is asked.
 class QrScanScreen extends StatefulWidget {
   const QrScanScreen(
       {super.key, required this.api, required this.onJoined, this.camera});
@@ -56,6 +61,9 @@ class _QrScanScreenState extends State<QrScanScreen> {
   QrPreview? _preview;
   bool _busy = false, _ofAge = false;
   String? _error;
+  QrRequest? _request;
+  DateTime? _ends;
+  Timer? _timer;
 
   /// Signed out, a yes starts a new session here; only other changes of the
   /// session end this page.
@@ -66,6 +74,12 @@ class _QrScanScreenState extends State<QrScanScreen> {
   void initState() {
     super.initState();
     _session = widget.api.pushSessionGeneration;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   void _show(_Step step) {
@@ -112,10 +126,16 @@ class _QrScanScreenState extends State<QrScanScreen> {
       _error = null;
     });
     try {
-      await widget.api.acceptQrCode(_token!, ofAge: _ofAge);
+      final request = await widget.api.askQrCode(_token!, ofAge: _ofAge);
       _token = null;
       if (!mounted) return;
-      setState(() => _step = _Step.joined);
+      setState(() {
+        _request = request;
+        _ends = DateTime.now().add(request.lasts);
+        _step = _Step.waiting;
+      });
+      _timer?.cancel();
+      _timer = Timer.periodic(const Duration(seconds: 2), (_) => _look());
     } catch (error) {
       if (!mounted) return;
       final next = _refused(error);
@@ -133,6 +153,35 @@ class _QrScanScreenState extends State<QrScanScreen> {
       _busy = false;
       if (mounted) setState(() {});
     }
+  }
+
+  /// Whether the relative has said the numbers match.
+  Future<void> _look() async {
+    final request = _request;
+    if (_busy || !_current || request == null || _step != _Step.waiting) return;
+    // Set while the answer is on its way: it may sign this phone in.
+    setState(() => _busy = true);
+    try {
+      if (await widget.api.finishQrCode(request.secret) && mounted) {
+        _stop(_Step.joined);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final next = _refused(error);
+      // A weak signal is tried again until the code's time is over.
+      if (next != _Step.failed || !DateTime.now().isBefore(_ends!)) {
+        _stop(next == _Step.failed ? _Step.gone : next);
+      }
+    } finally {
+      _busy = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _stop(_Step step) {
+    _timer?.cancel();
+    _request = null;
+    if (mounted) setState(() => _step = step);
   }
 
   void _finish() {
@@ -259,8 +308,8 @@ class _QrScanScreenState extends State<QrScanScreen> {
             Icons.timer_off_outlined,
             copy(ne: 'यो कोड अब चल्दैन', en: 'This code does not work any more'),
             copy(
-                ne: 'आफन्तलाई नयाँ कोड देखाउन भन्नुहोस्।',
-                en: 'Ask your relative to show a new one.'),
+                ne: 'तपाईं अझै भित्र आउनुभएको छैन। आफन्तलाई नयाँ कोड देखाउन भन्नुहोस्। उहाँको फोनले “जोडिनुभयो” भन्यो भने पहिले त्यहाँ “हटाउनुहोस्” थिच्न भन्नुहोस्।',
+                en: 'You are not in yet. Ask your relative to show a new one. If their phone says you joined, ask them to tap “undo” first.'),
             [scan]);
       case _Step.alreadyIn:
         return _message(
@@ -285,8 +334,8 @@ class _QrScanScreenState extends State<QrScanScreen> {
             Icons.wifi_off,
             copy(ne: 'पूरा हुन सकेन', en: 'That did not go through'),
             copy(
-                ne: 'इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्। आफन्तको फोनले “जोडिनुभयो” भन्यो तर यहाँ खुलेन भने, त्यहाँ “हटाउनुहोस्” थिचेर नयाँ कोड देखाउन भन्नुहोस्।',
-                en: 'Check your internet and try again. If your relative’s phone says you joined but nothing opened here, ask them to tap “undo” and show a new code.'),
+                ne: 'इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।',
+                en: 'Check your internet and try again.'),
             [
               if (_token != null)
                 _primary('qr-retry',
@@ -300,13 +349,37 @@ class _QrScanScreenState extends State<QrScanScreen> {
         return const [SizedBox(height: 200, child: LoadingPerson())];
       case _Step.asking:
         return _question();
+      case _Step.waiting:
+        final inviter = _preview!.inviter(context.usesNepali);
+        return [
+          Text(
+              copy(
+                  ne: '$inviterलाई यो अंक देखाउनुहोस्',
+                  en: 'Show this number to $inviter'),
+              textAlign: TextAlign.center,
+              style: theme.headlineSmall),
+          const SizedBox(height: 16),
+          MatchNumber(_request!.matchNumber),
+          const SizedBox(height: 16),
+          Text(
+              copy(
+                  ne: 'उहाँको फोनमा पनि यही अंक हुनुपर्छ। उहाँले “हो, मिल्छ” थिचेपछि तपाईं भित्र आउनुहुन्छ।',
+                  en: 'The same number must be on their phone. When they tap “Yes, it matches”, you are in.'),
+              textAlign: TextAlign.center,
+              style: theme.bodyLarge),
+          const SizedBox(height: 16),
+          const SizedBox(height: 96, child: LoadingPerson()),
+          const SizedBox(height: 16),
+          _secondary('qr-stop-waiting', copy(ne: 'रोक्नुहोस्', en: 'Stop'),
+              () => _stop(_Step.intro)),
+        ];
       case _Step.joined:
         return _message(
             Icons.check_circle_outline,
             copy(ne: 'तपाईं परिवारमा जोडिनुभयो', en: 'You are in the family'),
             copy(
-                ne: 'पछि पनि भित्र आउन सकिने गरी सेटिङमा गएर इमेल जोड्नुहोस्।',
-                en: 'Add an email in Settings so you can always get back in.'),
+                ne: 'फोन हराए पनि फेरि भित्र आउन अहिले नै सेटिङमा गएर इमेल जोड्नुहोस्। पछि जोड्दा दुई दिन लाग्छ।',
+                en: 'Add an email in Settings now, so you can get back in if you lose this phone. Added later, it takes two days.'),
             [
               _primary(
                   'qr-enter', copy(ne: 'खोल्नुहोस्', en: 'Open'), _finish)
