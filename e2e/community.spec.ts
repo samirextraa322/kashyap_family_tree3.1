@@ -24,7 +24,7 @@ test('Community publication, likes, comments and reports persist through authent
   const createDialog=page.getByRole('dialog',{name:'New post'});
   await createDialog.getByLabel('Title',{exact:true}).fill(title);
   await createDialog.getByLabel('Message',{exact:true}).fill('Fictional family gathering discussion for browser acceptance.');
-  const branchResponse=await page.request.get(`${API}/genealogy/branches`);expect(branchResponse.ok()).toBeTruthy();
+  const branchResponse=await page.request.get(`${API}/genealogy/branches`,{headers:await headers(page)});expect(branchResponse.ok()).toBeTruthy();
   const branch=(await branchResponse.json()).find((b:any)=>b.code==='KASKI');
   await createDialog.getByLabel('Audience').selectOption(branch.id);
   await createDialog.getByLabel('Category').selectOption('ASSISTANCE');

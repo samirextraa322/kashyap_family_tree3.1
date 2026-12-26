@@ -33,9 +33,10 @@ describe('Household consent, independent review and map disclosure (real Postgre
  });
  afterAll(async()=>{if(app)await app.close();if(iso)await iso.drop();});
  it('does not accept a query flag as map authorization and requires authenticated editing',async()=>{
-  await request(app.getHttpServer()).get('/map/households?isVerified=true').expect(400);
+  await request(app.getHttpServer()).get('/map/households').expect(401);
+  await request(app.getHttpServer()).get('/map/households?isVerified=true').set('Authorization',auth(outsider)).expect(400);
   await request(app.getHttpServer()).put('/map/mine').send(base).expect(401);
-  expect((await request(app.getHttpServer()).get('/map/households').expect(200)).body.data).toEqual([]);
+  expect((await request(app.getHttpServer()).get('/map/households').set('Authorization',auth(outsider)).expect(200)).body.data).toEqual([]);
  });
  it('rounds coordinates before persistence, denies identity spoofing and hides pending proposals',async()=>{
   await request(app.getHttpServer()).put('/map/mine').set('Authorization',auth(owners[0])).send({...base,ownerUserId:admin.id}).expect(400);
@@ -53,7 +54,8 @@ describe('Household consent, independent review and map disclosure (real Postgre
  });
  it('publishes only fixed district cells after three households opt in, without person IDs',async()=>{
   for(const owner of owners.slice(1)){const h=await map.save(owner,base);await map.review(h.id,admin,{version:h.version,decision:'APPROVE',reason:'Independent review'});}
-  const data=(await request(app.getHttpServer()).get('/map/clusters').expect(200)).body.data;
+  await request(app.getHttpServer()).get('/map/clusters').expect(401);
+  const data=(await request(app.getHttpServer()).get('/map/clusters').set('Authorization',auth(outsider)).expect(200)).body.data;
   expect(data).toHaveLength(1);expect(data[0]).toMatchObject({approxLatitude:28,approxLongitude:84,totalHouseholds:3,precision:'DISTRICT'});
   expect(JSON.stringify(data)).not.toContain(owners[0].personId);expect(JSON.stringify(data)).not.toContain('Fictional household');
   // Bounding a fraction of the original point cannot recover an address or single-household count.

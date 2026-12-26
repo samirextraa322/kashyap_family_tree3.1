@@ -31,9 +31,9 @@ export class BootstrapService implements OnModuleInit {
       }
     }
 
-    // 1. Seed Core Reference Branches (needed for foreign keys and branch lookups)
+    // 1. The first family's reference branches, only where they are asked for (see shouldSeedReferenceBranches).
     try {
-      await this.seedReferenceBranches();
+      if (await this.shouldSeedReferenceBranches()) await this.seedReferenceBranches();
     } catch (err) {
       this.logger.error(`Reference branch seeding failed: ${err.message}`, err.stack);
       throw err;
@@ -62,6 +62,21 @@ export class BootstrapService implements OnModuleInit {
       this.logger.error(`Admin bootstrap failed: ${err.message}`, err.stack);
       throw err;
     }
+  }
+
+  /**
+   * These five branches belong to one family, so a server makes them only when told to with
+   * SEED_REFERENCE_BRANCHES=true, or for the fictional accounts and empty databases of development and tests.
+   * Branches that are already there are never touched.
+   */
+  private async shouldSeedReferenceBranches(): Promise<boolean> {
+    if (process.env.SEED_REFERENCE_BRANCHES === 'true') return true;
+    if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') return false;
+    if (process.env.SEED_ADMINS === 'true') return true;
+    const used = await this.dbClient.query<{ used: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM branches) OR EXISTS (SELECT 1 FROM persons) AS used',
+    );
+    return !used.rows[0]?.used;
   }
 
   async seedReferenceBranches(): Promise<Record<string, string>> {

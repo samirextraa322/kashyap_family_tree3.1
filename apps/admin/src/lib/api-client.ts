@@ -37,7 +37,7 @@ import {
   IssuePersonInvitationDto,
   PersonInvitationReceiptDto,
 } from '@kashyap/contracts';
-import { apiFetch } from './session';
+import { apiFetch, signedInToken } from './session';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
 
@@ -296,7 +296,8 @@ export class ApiClient {
   }
 
   static async listBranches(): Promise<Array<{ id: string; nameNepali: string; nameEnglish: string; code: string }>> {
-    const res = await apiFetch(`${API_BASE}/genealogy/branches`);
+    const token = await signedInToken();
+    const res = await apiFetch(`${API_BASE}/genealogy/branches`, { headers: this.getHeaders(token) });
     const data = await res.json();
     if (!res.ok) throw new Error('Failed to load branches');
     return data;

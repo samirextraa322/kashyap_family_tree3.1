@@ -121,7 +121,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-          [childId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
+          [childId, parts[0] || 'अज्ञात', parts.slice(1).join(' '), changes.primaryNameNepali],
         );
       }
       if (changes.primaryNameEnglish) {
@@ -129,7 +129,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-          [childId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
+          [childId, parts[0] || 'Unknown', parts.slice(1).join(' '), changes.primaryNameEnglish],
         );
       }
     }
@@ -188,7 +188,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-          [parentId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
+          [parentId, parts[0] || 'अज्ञात', parts.slice(1).join(' '), changes.primaryNameNepali],
         );
       }
       if (changes.primaryNameEnglish) {
@@ -196,7 +196,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-          [parentId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
+          [parentId, parts[0] || 'Unknown', parts.slice(1).join(' '), changes.primaryNameEnglish],
         );
       }
     }
@@ -252,7 +252,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'ne', $2, $3, $4, TRUE)`,
-          [spouseId, parts[0] || 'अज्ञात', parts.slice(1).join(' ') || 'अधिकारी', changes.primaryNameNepali],
+          [spouseId, parts[0] || 'अज्ञात', parts.slice(1).join(' '), changes.primaryNameNepali],
         );
       }
       if (changes.primaryNameEnglish) {
@@ -260,7 +260,7 @@ export async function applyAddition(
         await client.query(
           `INSERT INTO person_names (person_id, language, first_name, last_name, full_name, is_primary)
            VALUES ($1, 'en', $2, $3, $4, TRUE)`,
-          [spouseId, parts[0] || 'Unknown', parts.slice(1).join(' ') || 'Adhikari', changes.primaryNameEnglish],
+          [spouseId, parts[0] || 'Unknown', parts.slice(1).join(' '), changes.primaryNameEnglish],
         );
       }
     }

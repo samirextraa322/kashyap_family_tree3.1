@@ -120,7 +120,7 @@ describe('FAMILY-ADD fixes (PostgreSQL)', () => {
     const claims = f.moduleRef.get(ClaimsService, { strict: false });
     const profile = f.moduleRef.get(ProfileService, { strict: false });
     const userId = await f.account(null, Role.REGISTERED_USER);
-    const dead = await f.person('Late Elder', { living: 'DECEASED' });
+    const dead = await f.person('Late Elder', { living: 'DECEASED', visibility: 'PUBLIC' });
     const claim = (targetPersonId: string) => claims.submitClaim(userId, {
       targetPersonId, relationshipDescription: 'Fictional', statementOfTruth: true,
     });

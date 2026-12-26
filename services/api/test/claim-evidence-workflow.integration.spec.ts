@@ -17,7 +17,7 @@ describe('Private claim upload, attachment, replay and reviewer access (PostgreS
  const png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMQCdYVCdZlgFAAD9oCUV/9UZEAAAAASUVORK5CYII=';
  const auth=(u=a)=>({Authorization:`Bearer ${u.token}`});
  const uploadBody={mimeType:'image/png',dataBase64:png,documentType:'family_photo',evidenceNoticeAccepted:true};
- async function target(){return(await db.query("INSERT INTO persons(gender,living_status,generation) VALUES('MALE','LIVING',3) RETURNING id")).rows[0].id;}
+ async function target(){return(await db.query("INSERT INTO persons(gender,living_status,generation,profile_visibility) VALUES('MALE','LIVING',3,'PUBLIC') RETURNING id")).rows[0].id;}
  beforeAll(async()=>{
   iso=await createDisposableDatabase('claim_evidence');await assertDatabaseIsolation(iso.client,iso.dbName);
   const module=await Test.createTestingModule({imports:[AppModule]}).compile();app=module.createNestApplication();await app.init();db=module.get(DatabaseService);audit=module.get(AuditOutboxRepository);claims=module.get(ClaimsService);await assertDatabaseIsolation(db,iso.dbName);

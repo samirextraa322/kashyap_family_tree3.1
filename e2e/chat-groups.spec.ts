@@ -6,7 +6,7 @@ import { Client } from '../services/api/node_modules/pg';
 test('private group creation, admin promotion, settings, removal and transfer persist in the portal',async({page,browser})=>{
  test.setTimeout(120000);
  await login(page);const adminHeaders=await headers(page);
- const branch=(await (await page.request.get(`${API}/genealogy/branches`)).json()).find((b:any)=>b.code==='KASKI');
+ const branch=(await (await page.request.get(`${API}/genealogy/branches`,{headers:adminHeaders})).json()).find((b:any)=>b.code==='KASKI');
  const label=`GroupFlow${randomUUID().replace(/-/g,'').slice(0,10)}`;
  const database=process.env.DB_NAME;
  expect(database).toMatch(/^kashyap_(test|iso)_[a-z0-9_]+$/);

@@ -28,6 +28,7 @@ import { KinshipPathService } from './kinship-path.service';
 import { PersonPhotoService } from './person-photo.service';
 import { FamilySuggestionsIpThrottleGuard } from './family-suggestions-throttle.guard';
 import { ViewerContext } from './privacy/privacy-engine.service';
+import { viewerOf } from './viewer-of';
 import {
   PersonDetailDto,
   PersonSummaryDto,
@@ -54,7 +55,6 @@ import {
   FamilySuggestionsResponseDto,
 } from '@kashyap/contracts';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { BranchGuard } from '../auth/guards/branch.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -98,20 +98,7 @@ export class GenealogyController {
   ) {}
 
   private extractViewer(user?: AuthenticatedUser): ViewerContext | undefined {
-    if (!user) return undefined;
-    const branchIds = user.branchIds || (user.roleAssignments?.map((r) => r.branchId).filter(Boolean) as string[]) || [];
-    return {
-      userId: user.id,
-      personId: user.personId,
-      roles: user.roles as Role[],
-      roleAssignments: user.roleAssignments,
-      branchId: branchIds[0] || undefined,
-      branchIds,
-      isVerifiedMember:
-        user.roles.includes(Role.VERIFIED_MEMBER) ||
-        user.roles.includes(Role.SUPER_ADMIN) ||
-        user.roles.includes(Role.BRANCH_ADMIN),
-    };
+    return viewerOf(user);
   }
 
   private extractActor(user: AuthenticatedUser, req?: any): ActorContext {
@@ -170,7 +157,8 @@ export class GenealogyController {
   }
 
   @Get('search')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Bilingual trigram search for persons (SRCH-FR-001..008)' })
   @ApiResponse({ status: 200, description: 'Search results with privacy masking' })
   async searchPersons(
@@ -203,8 +191,9 @@ export class GenealogyController {
   }
 
   @Get('people/:id')
-  @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Get complete Person profile with relatives (Public read / privacy filtered)' })
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get complete Person profile with relatives (privacy filtered)' })
   @ApiResponse({ status: 200, description: 'Person details' })
   async getPerson(
     @Param('id') id: string,
@@ -241,7 +230,8 @@ export class GenealogyController {
   }
 
   @Get('people/:id/tree')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Get hierarchical genealogy family tree from root Person (GEN-FR-009..010)' })
   @ApiResponse({ status: 200, description: 'Hierarchical tree structure' })
   async getTree(
@@ -292,9 +282,13 @@ export class GenealogyController {
   }
 
   @Get('branches')
-  @ApiOperation({ summary: 'List all registered Kashyap Adhikari branches (Public read)' })
-  async listBranches() {
-    return this.genealogyService.listBranches();
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List family branches (signed in; empty until the account is in the family)' })
+  async listBranches(@CurrentUser() user: AuthenticatedUser) {
+    // An account that only signed in has no page that needs another family's branch names or home places.
+    const inFamily = !!user.personId || user.roles.some((r) => r !== Role.GUEST && r !== Role.REGISTERED_USER);
+    return inFamily ? this.genealogyService.listBranches() : [];
   }
 
   @Post('duplicates/evaluate')

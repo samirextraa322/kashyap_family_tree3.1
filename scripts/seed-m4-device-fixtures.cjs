@@ -30,7 +30,7 @@ async function main() {
   try {
     assert.equal((await db.query('SELECT current_database() AS name')).rows[0].name, expected);
     const admin = await login('+9779800000001');
-    const branch = (await api('/genealogy/branches')).find(b => b.code === 'KASKI');
+    const branch = (await api('/genealogy/branches', admin.accessToken)).find(b => b.code === 'KASKI');
     assert(branch);
     const tag = `Device${Date.now().toString().slice(-6)}`;
     async function person(label, generation, year) {

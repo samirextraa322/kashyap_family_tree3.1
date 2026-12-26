@@ -38,7 +38,6 @@ import {
   Role,
 } from '@kashyap/contracts';
 
-const DEFAULT_LAST_NAME_NE = 'अधिकारी';
 
 const genderWord = (gender: Gender | undefined, male: string, female: string, neutral: string) =>
   gender === Gender.MALE ? male : gender === Gender.FEMALE ? female : neutral;
@@ -114,9 +113,9 @@ export default function PersonProfilePage() {
 
       const form = {
         firstNameNepali: neName?.firstName || data.primaryNameNepali,
-        lastNameNepali: neName?.lastName || DEFAULT_LAST_NAME_NE,
-        firstNameEnglish: enName?.firstName || data.primaryNameEnglish || '',
-        lastNameEnglish: enName?.lastName || 'Adhikari',
+        lastNameNepali: neName?.lastName || '',
+        firstNameEnglish: enName?.firstName || '',
+        lastNameEnglish: enName?.lastName || '',
         gender: data.gender,
         livingStatus: data.livingStatus,
         birthDateBs: data.birthDateBs || '',
@@ -741,11 +740,10 @@ export default function PersonProfilePage() {
                 onChange={(e) => setEditForm({ ...editForm, firstNameNepali: e.target.value })}
               />
             </Field>
-            <Field label="Last name in Nepali" htmlFor="edit-last-ne" required>
+            <Field label="Last name in Nepali" htmlFor="edit-last-ne">
               <Input
                 id="edit-last-ne"
                 lang="ne"
-                required
                 value={editForm.lastNameNepali}
                 onChange={(e) => setEditForm({ ...editForm, lastNameNepali: e.target.value })}
               />

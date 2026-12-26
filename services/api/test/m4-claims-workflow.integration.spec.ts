@@ -47,7 +47,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     testBranchId = bRes.rows[0].id;
 
     const p1Res = await db.query(
-      'INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ($1, $2, $3, $4, 1) RETURNING id',
+      "INSERT INTO persons (gender, living_status, branch_id, generation, version, profile_visibility) VALUES ($1, $2, $3, $4, 1, 'PUBLIC') RETURNING id",
       ['MALE', 'LIVING', testBranchId, 4],
     );
     person1Id = p1Res.rows[0].id;
@@ -62,7 +62,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     );
 
     const p2Res = await db.query(
-      'INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ($1, $2, $3, $4, 1) RETURNING id',
+      "INSERT INTO persons (gender, living_status, branch_id, generation, version, profile_visibility) VALUES ($1, $2, $3, $4, 1, 'PUBLIC') RETURNING id",
       ['FEMALE', 'LIVING', testBranchId, 4],
     );
     person2Id = p2Res.rows[0].id;
@@ -360,7 +360,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
     // Submit another claim to test escalation
     const suffix = Math.floor(100000 + Math.random() * 900000);
     const pRes = await db.query(
-      'INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ($1, $2, $3, $4, 1) RETURNING id',
+      "INSERT INTO persons (gender, living_status, branch_id, generation, version, profile_visibility) VALUES ($1, $2, $3, $4, 1, 'PUBLIC') RETURNING id",
       ['FEMALE', 'LIVING', testBranchId, 4],
     );
     const newPersonId = pRes.rows[0].id;
@@ -421,7 +421,7 @@ describe('Milestone 4: Governed Claims & Two-Tier Verification Integration', () 
       'INSERT INTO user_accounts (phone_number, is_phone_verified, unlinked_profile) VALUES ($1, TRUE, $2) RETURNING id',
       ['+97798' + Math.floor(10000000 + Math.random() * 90000000), extra]);
     const person = () => insert(
-      "INSERT INTO persons (gender, living_status, branch_id, generation, version) VALUES ('MALE', 'LIVING', $1, 4, 1) RETURNING id",
+      "INSERT INTO persons (gender, living_status, branch_id, generation, version, profile_visibility) VALUES ('MALE', 'LIVING', $1, 4, 1, 'PUBLIC') RETURNING id",
       [testBranchId]);
     const claimant = await account(JSON.stringify({ personalProfile: { fullName: 'Fictional Asking Member' } }));
     await db.query('INSERT INTO account_email_identities (email, user_id) VALUES ($1, $2)', ['asking.member@example.test', claimant]);

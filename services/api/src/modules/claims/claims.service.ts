@@ -43,6 +43,7 @@ import { UserRepository } from '../../database/repositories/user.repository';
 import { AuditOutboxRepository } from '../../database/repositories/audit-outbox.repository';
 import * as crypto from 'crypto';
 import { joinAccountToPerson, undoApprovedJoin } from './person-join';
+import { LinkService } from '../genealogy';
 
 export interface OwnClaimSummary {
   id: string; targetPersonId: string; status: ClaimStatus;
@@ -62,6 +63,7 @@ export class ClaimsService {
     @Optional() private readonly storage: MediaStorageService = new MediaStorageService(),
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly analytics?: AnalyticsService,
+    private readonly links?: LinkService,
   ) {}
 
   private generatePresignedUrl(mediaAssetId: string, claimantUserId?: string): string {
@@ -244,10 +246,12 @@ export class ClaimsService {
       // 2. Lock and check target person
       const personRes = await client.query('SELECT * FROM persons WHERE id = $1 FOR UPDATE', [dto.targetPersonId]);
       const person = personRes.rows[0];
-      if (!person) {
+      // Only somebody the claimant could find may be claimed, and this answer names the person and branch.
+      // Anyone else answers like an unknown id, whether that record is taken, or of somebody who has died.
+      if (!person || !(await this.links?.canSeePerson(client, claimantUserId, person.id, { asSearched: true }))) {
         throw new NotFoundException({
           errorCode: ErrorCode.PERSON_NOT_FOUND,
-          message: `Target person record not found: ${dto.targetPersonId}`,
+          message: 'Target person record not found',
         });
       }
       if (person.is_claimed || person.claimed_user_id) {

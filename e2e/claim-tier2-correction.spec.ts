@@ -15,7 +15,7 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
   try {
     await login(page);
     const adminHeaders = await headers(page);
-    const branches = await checked(await api.get(`${API}/genealogy/branches`));
+    const branches = await checked(await api.get(`${API}/genealogy/branches`, { headers: adminHeaders }));
     const branch = branches.find((item: any) => item.code === 'KASKI');
     expect(branch).toBeTruthy();
     const name = `Fictional correction ${randomUUID()}`;
@@ -23,6 +23,8 @@ test('tier 2 correction returns to the claimant and resubmission requires indepe
       headers: adminHeaders, data: {
         names: [{ language: 'en', firstName: name, lastName: 'Adhikari', fullName: `${name} Adhikari`, isPrimary: true }],
         gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id,
+        // Open to everyone, so that the fictional claimant, who is no relative, can find and claim them.
+        profileVisibility: 'PUBLIC',
         justificationReason: 'Isolated fictional correction acceptance fixture', allowDuplicateOverride: true,
       },
     }));

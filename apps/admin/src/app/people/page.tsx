@@ -38,7 +38,6 @@ import {
   PrivacyVisibility,
 } from '@kashyap/contracts';
 
-const DEFAULT_LAST_NAME_NE = 'अधिकारी';
 
 export default function PeoplePage() {
   const { accessToken, isLoading: sessionLoading } = useAuth();
@@ -63,9 +62,9 @@ export default function PeoplePage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [addForm, setAddForm] = useState({
     firstNameNepali: '',
-    lastNameNepali: DEFAULT_LAST_NAME_NE,
+    lastNameNepali: '',
     firstNameEnglish: '',
-    lastNameEnglish: 'Adhikari',
+    lastNameEnglish: '',
     gender: Gender.MALE,
     livingStatus: LivingStatus.LIVING,
     branchId: '',
@@ -188,9 +187,9 @@ export default function PeoplePage() {
   const resetAddForm = () => {
     setAddForm({
       firstNameNepali: '',
-      lastNameNepali: DEFAULT_LAST_NAME_NE,
+      lastNameNepali: '',
       firstNameEnglish: '',
-      lastNameEnglish: 'Adhikari',
+      lastNameEnglish: '',
       gender: Gender.MALE,
       livingStatus: LivingStatus.LIVING,
       branchId: branches[0]?.id || '',
@@ -769,11 +768,10 @@ export default function PeoplePage() {
                 onChange={(e) => setAddForm({ ...addForm, firstNameNepali: e.target.value })}
               />
             </Field>
-            <Field label="Last name in Nepali" htmlFor="add-last-ne" required>
+            <Field label="Last name in Nepali" htmlFor="add-last-ne">
               <Input
                 id="add-last-ne"
                 lang="ne"
-                required
                 value={addForm.lastNameNepali}
                 onChange={(e) => setAddForm({ ...addForm, lastNameNepali: e.target.value })}
               />

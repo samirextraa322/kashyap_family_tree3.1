@@ -27,7 +27,7 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
     const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
     expect(token).toBeTruthy();
 
-    const branchesRes = await page.request.get(`${API_BASE}/genealogy/branches`);
+    const branchesRes = await page.request.get(`${API_BASE}/genealogy/branches`, { headers: { Authorization: `Bearer ${token}` } });
     expect(branchesRes.ok()).toBeTruthy();
     const branches = await branchesRes.json();
     const branchId = branches[0]?.id || 'b-kaski';
@@ -78,7 +78,9 @@ test.describe('End-to-End Genealogy, Tree & Duplicate Governance Flow (Milestone
 
     // 4. Fill form with matching name to deterministically trigger duplicate warning
     await page.fill('#add-first-ne', anchorNameNe);
+    await page.fill('#add-last-ne', 'अधिकारी');
     await page.fill('input[placeholder*="Ram Prasad"]', anchorNameEn);
+    await page.fill('#add-last-en', 'Adhikari');
     await page.fill('#add-justification', 'पुष्टि गरिएको नयाँ व्यक्ति - शाखा दर्ता');
 
     // Wait for live duplicate evaluation and assert warning box unconditionally appears

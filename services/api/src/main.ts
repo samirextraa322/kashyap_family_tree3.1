@@ -5,6 +5,7 @@ import { cookieOriginMiddleware } from './security/cookie-origin.middleware';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { loadAppConfig } from './platform/config/app-config';
+import { apiDocsEnabled } from './platform/config/api-docs';
 import { processRole } from './platform/runtime/process-role';
 import { applyHttpSecurity } from './platform/security/http-security';
 
@@ -65,6 +66,7 @@ async function bootstrap() {
   );
 
   // OpenAPI Documentation per ADR-007
+  const docs = apiDocsEnabled(appConfig.nodeEnv);
   const config = new DocumentBuilder()
     .setTitle('Nepali Bansawali API')
     .setDescription('Official REST API specification for Nepali Bansawali Platform')
@@ -72,11 +74,10 @@ async function bootstrap() {
     .addBearerAuth()
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  if (docs) SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
 
   const port = appConfig.port;
   await app.listen(port);
-  logger.log(`🚀 Nepali Bansawali API running on port ${port} (role=${appConfig.role}; Swagger docs at /api/docs)`);
+  logger.log(`🚀 Nepali Bansawali API running on port ${port} (role=${appConfig.role}${docs ? '; Swagger docs at /api/docs' : ''})`);
 }
 bootstrap();

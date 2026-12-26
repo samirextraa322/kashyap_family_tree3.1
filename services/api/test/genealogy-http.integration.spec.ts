@@ -1036,12 +1036,13 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       expect(res.body.claimedByUserId).toBe(selfUserId);
     });
 
-    it.each(['guest', 'verified member', 'admin of another branch'])('2-3, 5. a living child marked open to everyone is not there for a %s', async (who) => {
-      const token = { guest: undefined, 'verified member': verifiedMemberToken, 'admin of another branch': branchAdmin2Token }[who];
-      const read = (id: string) => {
-        const req = request(app.getHttpServer()).get(`/genealogy/people/${id}`);
-        return token ? req.set('Authorization', `Bearer ${token}`) : req;
-      };
+    it('2. somebody who has not signed in reads nobody', async () => {
+      await request(app.getHttpServer()).get(`/genealogy/people/${minorPersonId}`).expect(401);
+    });
+
+    it.each(['verified member', 'admin of another branch'])('3, 5. a living child marked open to everyone is not there for a %s', async (who) => {
+      const token = who === 'verified member' ? verifiedMemberToken : branchAdmin2Token;
+      const read = (id: string) => request(app.getHttpServer()).get(`/genealogy/people/${id}`).set('Authorization', `Bearer ${token}`);
       const hidden = await read(minorPersonId).expect(404);
       const unknown = await read('00000000-0000-4000-8000-000000000000').expect(404);
       expect(hidden.body).toEqual(unknown.body);
@@ -1145,7 +1146,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       for (const suffix of ['', '/tree']) {
         await request(app.getHttpServer()).get(`/genealogy/people/${unverifiedParent}${suffix}`)
           .set('Authorization', `Bearer ${memberToken}`).expect(404);
-        await request(app.getHttpServer()).get(`/genealogy/people/${parent}${suffix}`).expect(404);
+        await request(app.getHttpServer()).get(`/genealogy/people/${parent}${suffix}`).expect(401);
       }
       await db.query("UPDATE spouse_links SET confidence = 'UNVERIFIED' WHERE person_id = ANY($1) AND spouse_id = ANY($1)", [[self, spouse]]);
       await request(app.getHttpServer()).get(`/genealogy/people/${spouse}`)
@@ -1167,7 +1168,21 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
     const activeIds: string[] = [];
     const archivedIds: string[] = [];
 
+    let lookerToken: string;
+    // A signed-in account that is nobody's relative sees only what is open to everyone.
+    const look = (path: string) => request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${lookerToken}`);
+
     beforeAll(async () => {
+      const looker = await userRepo.findOrCreateByPhone('+9779849999070');
+      await userRepo.assignRole(looker.id, Role.REGISTERED_USER, null);
+      const lookerSession = await sessionRepo.createSession({
+        userId: looker.id, refreshTokenHash: 'hash_looker_' + Date.now(), devicePlatform: 'WEB',
+        ipAddress: '127.0.0.1', userAgent: 'test-runner', expiresAt: new Date(Date.now() + 86400000),
+      });
+      lookerToken = jwtService.sign(
+        { sub: looker.id, sid: lookerSession.id, phoneNumber: looker.phone_number, tokenType: 'access' },
+        { secret: getJwtSecret(), issuer: JWT_ISSUER, audience: JWT_AUDIENCE, algorithm: JWT_ALGORITHM, expiresIn: '15m' },
+      );
       // Clean up any stale search test records to guarantee test isolation
       await db.query("DELETE FROM persons WHERE id IN (SELECT person_id FROM person_names WHERE full_name LIKE '%पेजिनेसन%')");
 
@@ -1213,10 +1228,9 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       }
     });
 
-    it('should accurately calculate total (5 visible), paginate without gaps/overlap, and exclude archived records for guest viewer', async () => {
+    it('should accurately calculate total (5 visible), paginate without gaps/overlap, and exclude archived records for an account outside the family', async () => {
       // Page 1: limit 2
-      const page1Res = await request(app.getHttpServer())
-        .get(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=1&limit=2`)
+      const page1Res = await look(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=1&limit=2`)
         .expect(200);
 
       expect(page1Res.body.page).toBe(1);
@@ -1226,8 +1240,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       expect(page1Res.body.hasMore).toBe(true);
 
       // Page 2: limit 2
-      const page2Res = await request(app.getHttpServer())
-        .get(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=2&limit=2`)
+      const page2Res = await look(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=2&limit=2`)
         .expect(200);
 
       expect(page2Res.body.page).toBe(2);
@@ -1237,8 +1250,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
       expect(page2Res.body.hasMore).toBe(true);
 
       // Page 3: limit 2 (final page)
-      const page3Res = await request(app.getHttpServer())
-        .get(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=3&limit=2`)
+      const page3Res = await look(`/genealogy/search?query=${encodeURIComponent(searchPrefix)}&page=3&limit=2`)
         .expect(200);
 
       expect(page3Res.body.page).toBe(3);
@@ -1263,8 +1275,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
     });
 
     it('should return empty result with total=0 and hasMore=false when query matches no records', async () => {
-      const res = await request(app.getHttpServer())
-        .get('/genealogy/search?query=नभएकोनाम_शून्यनतिजा_९९९९९९&page=1&limit=10')
+      const res = await look('/genealogy/search?query=नभएकोनाम_शून्यनतिजा_९९९९९९&page=1&limit=10')
         .expect(200);
 
       expect(res.body.total).toBe(0);
@@ -1319,8 +1330,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
 
       try {
         // Page 1: limit 2
-        const p1Res = await request(app.getHttpServer())
-          .get(`/genealogy/search?query=${encodeURIComponent(engPrefix)}&page=1&limit=2`)
+        const p1Res = await look(`/genealogy/search?query=${encodeURIComponent(engPrefix)}&page=1&limit=2`)
           .expect(200);
 
         expect(p1Res.body.page).toBe(1);
@@ -1330,8 +1340,7 @@ describe('Genealogy HTTP API & Atomic Audit Enforcement (Real Nest AppModule / P
         expect(p1Res.body.hasMore).toBe(true);
 
         // Page 2: limit 2
-        const p2Res = await request(app.getHttpServer())
-          .get(`/genealogy/search?query=${encodeURIComponent(engPrefix)}&page=2&limit=2`)
+        const p2Res = await look(`/genealogy/search?query=${encodeURIComponent(engPrefix)}&page=2&limit=2`)
           .expect(200);
 
         expect(p2Res.body.page).toBe(2);

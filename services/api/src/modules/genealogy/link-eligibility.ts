@@ -228,10 +228,10 @@ export function splitFullNameParts(fullName: string): {
   const normalized = fullName.trim().replace(/\s+/g, ' ');
   const tokens = normalized.split(' ').filter(Boolean);
   if (tokens.length === 0) {
-    return { firstName: 'Unknown', middleName: null, lastName: 'Unknown', fullName: 'Unknown' };
+    return { firstName: 'Unknown', middleName: null, lastName: '', fullName: 'Unknown' };
   }
   if (tokens.length === 1) {
-    return { firstName: tokens[0], middleName: null, lastName: tokens[0], fullName: normalized };
+    return { firstName: tokens[0], middleName: null, lastName: '', fullName: normalized };
   }
   if (tokens.length === 2) {
     return { firstName: tokens[0], middleName: null, lastName: tokens[1], fullName: normalized };

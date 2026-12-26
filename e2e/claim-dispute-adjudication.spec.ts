@@ -19,12 +19,14 @@ test('Super Admin inspects and adjudicates disputes while non-adjudicators canno
     const verifier = await verifierContext.newPage();
     await login(verifier, '9800000002');
     const verifierHeaders = await headers(verifier);
-    const branch = (await checked(await api.get(`${API}/genealogy/branches`))).find((item: any) => item.code === 'KASKI');
+    const branch = (await checked(await api.get(`${API}/genealogy/branches`, { headers: verifierHeaders }))).find((item: any) => item.code === 'KASKI');
     expect(branch).toBeTruthy();
     const name = `Fictional disputed identity ${randomUUID()}`;
     const person = await checked(await api.post(`${API}/genealogy/people`, { headers: await headers(page), data: {
       names: [{ language: 'en', firstName: name, lastName: 'Adhikari', fullName: `${name} Adhikari`, isPrimary: true }],
       gender: 'MALE', livingStatus: 'LIVING', generation: 3, branchId: branch.id,
+      // Open to everyone, so that the fictional claimant, who is no relative, can find and claim them.
+      profileVisibility: 'PUBLIC',
       justificationReason: 'Isolated synthetic dispute adjudication acceptance', allowDuplicateOverride: true,
     } }));
     const phoneNumber = `984${randomInt(1000000, 9999999)}`;
