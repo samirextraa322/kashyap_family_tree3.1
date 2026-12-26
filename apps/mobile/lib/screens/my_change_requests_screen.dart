@@ -43,6 +43,20 @@ bool _existingRelative(Map proposal, Object? type) => _parentProposal(type)
     : _spouseProposal(type)
         ? proposal['spousePersonId'] != null || proposal['spouseId'] != null
         : proposal['childPersonId'] != null;
+String? _existingRelativeId(Map item) {
+  final proposed = item['proposedChanges'];
+  if (proposed is! Map || !_namedRelativeProposal(item['type'])) return null;
+  final keys = _parentProposal(item['type'])
+      ? const ['parentPersonId', 'parentId']
+      : _spouseProposal(item['type'])
+          ? const ['spousePersonId', 'spouseId']
+          : const ['childPersonId'];
+  for (final key in keys) {
+    final value = proposed[key];
+    if (value is String && value.isNotEmpty) return value;
+  }
+  return null;
+}
 bool _supportedParentShape(Map row) {
   if (!_parentProposal(row['type'])) return true;
   final proposal = row['proposedChanges'] as Map;
@@ -192,8 +206,10 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
   /// Best effort: a person the member can no longer see stays unnamed.
   Future<void> _loadNames(int epoch) async {
     final ids = {
-      for (final item in [..._items, if (_selected != null) _selected!])
+      for (final item in [..._items, if (_selected != null) _selected!]) ...[
         if (item['targetPersonId'] case final String id) id,
+        if (_existingRelativeId(item) case final String id) id,
+      ],
     };
     for (final id in ids) {
       try {
@@ -423,7 +439,12 @@ class _MyChangeRequestsScreenState extends State<MyChangeRequestsScreen> {
 
     final nepali = text('primaryNameNepali');
     final english = text('primaryNameEnglish');
-    return context.usesNepali ? nepali ?? english : english ?? nepali;
+    final typed = context.usesNepali ? nepali ?? english : english ?? nepali;
+    if (typed != null) return typed;
+    final relativeId = _existingRelativeId(item);
+    return relativeId == null
+        ? null
+        : _names[relativeId]?.displayName(context.usesNepali);
   }
 
   String _title(BuildContext context, Map item) {

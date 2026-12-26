@@ -25,6 +25,7 @@ import 'cultural_content_screen.dart';
 import 'home/home_feed_cards.dart' show HomeCultureArticleSheet;
 import 'home/home_feed_models.dart' show CultureArticle;
 import 'our_roots_editor.dart';
+import 'person_search_screen.dart';
 import 'read_only_tree_screen.dart';
 import 'write_article_screen.dart';
 
@@ -424,10 +425,34 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
             ],
             if (vansha != null)
               ..._myVansha(context, vansha)
-            else if (roots != null)
+            else if (roots != null) ...[
               _words(copy(
                   ne: 'वंशवृक्षमा जोडिएपछि तपाईंको शाखा, गोत्र (चलेको भए) र परिवारले लेखेका कुरा यहाँ देखिन्छन्।',
-                  en: 'Once you are in the family tree, your branch, gotra (if your family uses one) and what your family wrote appear here.'))
+                  en: 'Once you are in the family tree, your branch, gotra (if your family uses one) and what your family wrote appear here.')),
+              const SizedBox(height: 16),
+              Center(
+                child: FilledButton(
+                  key: const Key('roots-find-place'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => PersonSearchScreen(
+                        apiService: widget.api,
+                        findFamilyOnOpen: true,
+                        canFindFamily: true,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    copy(
+                      ne: 'वंशवृक्षमा मेरो ठाउँ खोज्नुहोस्',
+                      en: 'Find my place in the tree',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ]
             else if (_error != null) ...[
               _words(friendlyError(_error!, nepali: context.usesNepali)),
               Center(
@@ -883,7 +908,17 @@ class _OurRootsScreenState extends State<OurRootsScreen> {
         for (final article in articles.take(_learnRows))
           LinkRow(
             key: ValueKey('roots-learn-${article.id}'),
-            leading: ArticleThumbnail.of(widget.api, article),
+            leading: ArticleThumbnail.of(widget.api, article) ??
+                ExcludeSemantics(
+                  child: SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: Center(
+                      child: Icon(Icons.menu_book_outlined,
+                          size: 24, color: context.colors.muted),
+                    ),
+                  ),
+                ),
             title: article.title(nepali: nepali),
             subtitle: !times
                 ? null

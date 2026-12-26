@@ -222,7 +222,7 @@ void main() {
       expect(yourTimeLine('2026-12-20T19:00:00Z', nepali: false),
           'Your time (UTC+3): 5 Poush · Sun 20 Dec, 10:00\u00A0PM');
       expect(yourTimeLine('2026-12-20T19:00:00Z', nepali: true),
-          'तपाईंको समय (UTC+३): ५ पुस · आइत २० डिसेम्बर, राति\u00A0१०:००');
+          'तपाईंको स्थानीय समय: ५ पुस · आइत २० डिसेम्बर, राति\u00A0१०:००');
       // The same day: the date above already says it.
       expect(yourTimeLine('2026-12-20T10:00:00Z', nepali: false),
           'Your time (UTC+3): Sun 20 Dec, 1:00\u00A0PM');

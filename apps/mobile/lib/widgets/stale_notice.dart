@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../localization/launch_copy.dart';
+import '../services/friendly_time.dart';
 import '../services/refresh_coordinator.dart';
 import '../theme/app_theme.dart';
 
@@ -99,12 +100,12 @@ class _StaleNoticeState extends State<StaleNotice> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final words = MaterialLocalizations.of(context);
+    final nepali = context.usesNepali;
     final at = widget.savedAt.toLocal();
-    final time = words.formatTimeOfDay(TimeOfDay.fromDateTime(at));
+    final time = friendlyClock(at, nepali: nepali);
     final when = DateUtils.isSameDay(at, DateTime.now())
         ? time
-        : '${words.formatShortMonthDay(at)}, $time';
+        : '${friendlyDayMonth(at, nepali: nepali)}, $time';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(

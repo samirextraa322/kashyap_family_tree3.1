@@ -251,6 +251,17 @@ export class GenealogyImportPromotionService {
 
       // Serialise with every other graph writer, then re-validate the exact snapshot we write into.
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('kashyap_lineage_graph'))");
+      // Lock every existing record this batch maps onto BEFORE reading it: a claim approved meanwhile (claims do not
+      // take the graph lock) must either be seen by the report or wait until the links are written.
+      const existingTargetIds = Array.from(
+        new Set([
+          ...(await this.imports.loadDecisions(tx, batchId)).filter((d) => d.decision === 'SAME').map((d) => d.target_person_id),
+          ...((batch.payload as GenealogyImportPayload).persons ?? []).map((p) => p.targetPersonId),
+        ].filter((v): v is string => Boolean(v)).map((v) => v.toLowerCase())),
+      );
+      if (existingTargetIds.length > 0) {
+        await tx.query('SELECT id FROM persons WHERE id = ANY($1::uuid[]) FOR SHARE', [existingTargetIds]);
+      }
       const { report, sameTargets } = await this.imports.buildReportDetailed(tx, batchId, batch);
       if (!report.validationPassed) {
         throw new ConflictException('Batch validation is stale or failed; run a new dry run and review again');
@@ -266,17 +277,6 @@ export class GenealogyImportPromotionService {
         if (!isOrdinarySpouseUnion(u)) {
           throw new ConflictException('Batch contains union claims that cannot be promoted yet');
         }
-      }
-
-      // Lock any mapped/SAME existing target rows so claim status cannot race against promotion.
-      const existingTargetIds = Array.from(
-        new Set([
-          ...Array.from(sameTargets.values()),
-          ...payload.persons.map((p) => p.targetPersonId?.toLowerCase()).filter((v): v is string => Boolean(v)),
-        ]),
-      );
-      if (existingTargetIds.length > 0) {
-        await tx.query('SELECT id FROM persons WHERE id = ANY($1::uuid[]) FOR SHARE', [existingTargetIds]);
       }
 
       const personIds = new Map<string, string>();

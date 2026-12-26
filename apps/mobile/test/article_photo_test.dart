@@ -59,8 +59,13 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('article-thumb-learn-dashain')),
           findsNothing);
-      expect(tester.getTopLeft(find.text('Dashain')).dx,
-          lessThan(tester.getTopLeft(find.text('What is a gotra?')).dx));
+      if (page is OurRootsScreen) {
+        expect(tester.getTopLeft(find.text('Dashain')).dx,
+            tester.getTopLeft(find.text('What is a gotra?')).dx);
+      } else {
+        expect(tester.getTopLeft(find.text('Dashain')).dx,
+            lessThan(tester.getTopLeft(find.text('What is a gotra?')).dx));
+      }
     }
     // Lists never fetch the large one, and nothing is fetched twice.
     expect(api.picturesAsked,

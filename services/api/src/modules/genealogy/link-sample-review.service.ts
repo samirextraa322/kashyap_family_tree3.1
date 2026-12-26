@@ -13,6 +13,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { assertReviewerIndependence } from './reviewer-independence';
 import {
   DecideLinkSampleResponseDto,
   LinkRequestRelation,
@@ -186,74 +187,6 @@ export class LinkSampleReviewService {
         errorCode: 'BRANCH_REVIEW_AUTHORITY_REQUIRED',
         message: 'Branch verifier or admin authority for the parent branch is required',
       });
-    }
-  }
-
-  /**
-   * 07 §2 Reviewer independence rule:
-   * A reviewer who is either party, proposed/accepted the request, or is within verified kinship distance <= 1
-   * of either party cannot view review details or decide the sample (403 with a neutral code).
-   */
-  private async assertReviewerIndependence(
-    tx: Queryable,
-    actor: AuthenticatedUser,
-    linkReq: LinkRequestWithRoleRow,
-    poolClient?: PoolClient,
-  ): Promise<void> {
-    const childAccountId = linkReq.child_account_id ?? linkReq.linked_child_account_id ?? null;
-    if (
-      actor.id === linkReq.parent_account_id ||
-      actor.id === childAccountId ||
-      actor.id === linkReq.proposer_account_id ||
-      actor.id === linkReq.decided_by
-    ) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        errorCode: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        message: 'Reviewer independence rules prevent reviewing this link sample',
-      });
-    }
-
-    const accountRes = await tx.query<{ person_id: string | null }>(
-      'SELECT person_id FROM user_accounts WHERE id = $1',
-      [actor.id],
-    );
-    const reviewerPersonId = accountRes.rows[0]?.person_id ?? null;
-    if (!reviewerPersonId) {
-      return;
-    }
-
-    const childPersonId = linkReq.created_person_id ?? linkReq.child_person_id;
-    if (reviewerPersonId === linkReq.parent_person_id || (childPersonId && reviewerPersonId === childPersonId)) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        errorCode: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        message: 'Reviewer independence rules prevent reviewing this link sample',
-      });
-    }
-
-    const distParent = await this.kinship.distance(reviewerPersonId, linkReq.parent_person_id, 1, poolClient);
-    if (distParent !== null && distParent <= 1) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        errorCode: 'REVIEWER_INDEPENDENCE_VIOLATION',
-        message: 'Reviewer independence rules prevent reviewing this link sample',
-      });
-    }
-
-    if (childPersonId) {
-      const distChild = await this.kinship.distance(reviewerPersonId, childPersonId, 1, poolClient);
-      if (distChild !== null && distChild <= 1) {
-        throw new ForbiddenException({
-          statusCode: 403,
-          code: 'REVIEWER_INDEPENDENCE_VIOLATION',
-          errorCode: 'REVIEWER_INDEPENDENCE_VIOLATION',
-          message: 'Reviewer independence rules prevent reviewing this link sample',
-        });
-      }
     }
   }
 
@@ -458,7 +391,7 @@ export class LinkSampleReviewService {
         });
       }
 
-      await this.assertReviewerIndependence(tx, actor, linkReq, tx);
+      await assertReviewerIndependence(tx, this.kinship, actor.id, linkReq, tx);
 
       const childPersonId = linkReq.created_person_id ?? linkReq.child_person_id;
       if (!childPersonId) {
@@ -666,7 +599,7 @@ export class LinkSampleReviewService {
         });
       }
 
-      await this.assertReviewerIndependence(tx, actor, linkReq, tx);
+      await assertReviewerIndependence(tx, this.kinship, actor.id, linkReq, tx);
 
       if (sampleRow.status !== 'pending' && sampleRow.status !== 'escalated') {
         throw new ConflictException({

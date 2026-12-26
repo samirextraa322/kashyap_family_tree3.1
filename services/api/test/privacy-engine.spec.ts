@@ -195,6 +195,16 @@ describe('PrivacyEngineService (Direct Unit Tests & Edge Cases)', () => {
       expect(filtered.birthPlace).toBe('पोखरा'); // Admin facts visible
     });
 
+    it('hides a child\'s biography and any marriage date with a child in it from other members', () => {
+      const member = { userId: 'user-member', roles: [Role.VERIFIED_MEMBER], isVerifiedMember: true };
+      const child = service.filterPersonDetail({ ...baseMinor, biography: 'Fictional story' } as any, member);
+      expect(child.biography).toBeUndefined();
+      const adult = { ...baseMinor, id: 'p-adult-2', birthYearBs: 2030, birthDateBs: '2030-02-15', isMinorProtected: false, privacy: {},
+        spouses: [{ id: 'l1', spousePersonId: 'p-minor-2', status: 'CURRENT', marriageDateBs: '2082-01-01',
+          person: { id: 'p-minor-2', livingStatus: LivingStatus.LIVING, isMinorProtected: true, birthYearBs: 2075 } }] };
+      expect(service.filterPersonDetail(adult as any, member).spouses?.[0].marriageDateBs).toBeUndefined();
+    });
+
     it('should mask all sensitive facts when viewed by Guest', () => {
       const guestViewer = {
         roles: [],

@@ -10,6 +10,9 @@ interface AuthContextType {
   user: AuthSessionDto['user'] | null;
   accessToken: string | null;
   isLoading: boolean;
+  reconnecting: boolean;
+  /** The server ended a session that was open here, so the sign-in page can say why. */
+  expired: boolean;
   login: (session: AuthSessionDto) => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -25,21 +28,83 @@ const TOKEN_TIMESTAMP_KEY = 'kashyap_token_refreshed_at';
 const AUTH_CHANNEL_NAME = 'kashyap_auth_channel';
 const REFRESH_LOCK_NAME = 'kashyap_auth_refresh';
 const SIGNED_OUT_KEY = 'kashyap_admin_signed_out';
+const OUTBOX_GENERATION_KEY = 'kashyap_chat_outbox_generation';
 // The access token lasts 15 minutes; renew it a little before that while the tab is being looked at.
 const RENEW_AFTER_MS = 12 * 60 * 1000;
+const PEER_TOKEN_WAIT_MS = 250;
+const RECONNECT_DELAYS_MS = [2_000, 5_000, 10_000, 15_000] as const;
+
+type TokenReply = {
+  accessToken: string;
+  user: AuthSessionDto['user'] | null;
+  refreshedAt: number;
+};
+
+function clearLegacyToken() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+}
+
+function readSavedUser(): AuthSessionDto['user'] | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && typeof parsed.id === 'string' && Array.isArray(parsed.roles)
+      ? (parsed as AuthSessionDto['user'])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasSavedIdentity(): boolean {
+  try {
+    return Boolean(localStorage.getItem(USER_KEY)) && !localStorage.getItem(SIGNED_OUT_KEY);
+  } catch {
+    return false;
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthSessionDto['user'] | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [expired, setExpired] = useState(false);
   const userRef = useRef(user);
   userRef.current = user;
+  const accessTokenRef = useRef(accessToken);
+  accessTokenRef.current = accessToken;
+  const reconnectingRef = useRef(reconnecting);
+  reconnectingRef.current = reconnecting;
+  const mountedRef = useRef(true);
+  const signedOutRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Pages keep the token they started with while the account and its roles are unchanged, so a
   // renewal never clears what someone is typing. apiFetch always sends the newest one.
   const adopt = useCallback((token: string, next: AuthSessionDto['user'] | null, quiet: boolean) => {
     rememberToken(token, next?.id);
-    if (quiet && next && JSON.stringify(userRef.current) === JSON.stringify(next)) return;
+    if (
+      quiet &&
+      accessTokenRef.current &&
+      !reconnectingRef.current &&
+      next &&
+      JSON.stringify(userRef.current) === JSON.stringify(next)
+    ) {
+      return;
+    }
+    reconnectingRef.current = false;
+    setReconnecting(false);
+    accessTokenRef.current = token;
     setAccessToken(token);
     if (next) setUser(next);
   }, []);
@@ -50,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const api = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:3000';
     apiFetch(`${api}/auth/mfa/status`, { headers: { Authorization: `Bearer ${accessToken}` }, credentials: 'include', cache: 'no-store', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(status => { if (!controller.signal.aborted && status?.required && !status.verified && window.location.pathname !== '/mfa') window.location.href = `/mfa?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; })
+      .then(status => { if (!controller.signal.aborted && status?.required && !status.verified && !['/mfa', '/login'].includes(window.location.pathname)) window.location.href = `/mfa?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; })
       .catch(() => {});
     return () => controller.abort();
   }, [accessToken]);
@@ -58,43 +123,134 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // In-flight refresh promise ref to coordinate concurrent refresh attempts within the same tab
   const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const lastRefreshedAtRef = useRef<number>(0);
+  const tokenWaitersRef = useRef<Set<(reply: TokenReply) => void>>(new Set());
+
+  const notifyTokenWaiters = useCallback((reply: TokenReply) => {
+    Array.from(tokenWaitersRef.current).forEach((waiter) => {
+      waiter(reply);
+    });
+  }, []);
+
+  const requestTokenFromPeers = useCallback((minRefreshedAt: number): Promise<TokenReply | null> => {
+    const channel = broadcastChannelRef.current;
+    if (!channel) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (reply: TokenReply | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        tokenWaitersRef.current.delete(onReply);
+        resolve(reply);
+      };
+      const onReply = (reply: TokenReply) => {
+        if (reply.refreshedAt >= minRefreshedAt) {
+          finish(reply);
+        }
+      };
+      const timer = setTimeout(() => finish(null), PEER_TOKEN_WAIT_MS);
+      tokenWaitersRef.current.add(onReply);
+      try {
+        channel.postMessage({
+          type: 'REQUEST_TOKEN',
+          minRefreshedAt,
+          generation: localStorage.getItem(OUTBOX_GENERATION_KEY),
+        });
+      } catch {
+        finish(null);
+      }
+    });
+  }, []);
 
   // Cross-tab broadcast channel listener for token rotation & session invalidation
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    clearLegacyToken();
 
     if ('BroadcastChannel' in window) {
       try {
         const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
         broadcastChannelRef.current = channel;
         channel.onmessage = (event) => {
-          if (event.data?.type === 'TOKEN_REFRESHED' && event.data.accessToken && !localStorage.getItem(SIGNED_OUT_KEY) && localStorage.getItem(TOKEN_KEY)===event.data.accessToken) {
-            adopt(event.data.accessToken, event.data.user ?? null, true);
-          } else if (event.data?.type === 'SESSION_EXPIRED') {
+          const data = event.data;
+          if (!data?.type) return;
+          if (data.type === 'SESSION_EXPIRED') {
+            signedOutRef.current = true;
+            reconnectingRef.current = false;
+            setReconnecting(false);
+            accessTokenRef.current = null;
+            rememberToken(null);
+            lastRefreshedAtRef.current = 0;
             setAccessToken(null);
             setUser(null);
-            if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            if (window.location.pathname !== '/login') {
               window.location.href = '/login';
             }
+            return;
+          }
+          if (localStorage.getItem(SIGNED_OUT_KEY)) return;
+          if (data.generation !== localStorage.getItem(OUTBOX_GENERATION_KEY)) return;
+
+          if (data.type === 'REQUEST_TOKEN') {
+            const current = latestToken();
+            const minRefreshedAt = typeof data.minRefreshedAt === 'number' ? data.minRefreshedAt : 0;
+            if (current && lastRefreshedAtRef.current >= minRefreshedAt) {
+              channel.postMessage({
+                type: 'TOKEN_RESPONSE',
+                accessToken: current,
+                user: userRef.current,
+                refreshedAt: lastRefreshedAtRef.current,
+                generation: localStorage.getItem(OUTBOX_GENERATION_KEY),
+              });
+            }
+            return;
+          }
+
+          if (
+            (data.type === 'TOKEN_REFRESHED' || data.type === 'TOKEN_RESPONSE') &&
+            typeof data.accessToken === 'string' &&
+            data.accessToken
+          ) {
+            const refreshedAt = typeof data.refreshedAt === 'number' ? data.refreshedAt : Date.now();
+            if (refreshedAt > lastRefreshedAtRef.current) {
+              lastRefreshedAtRef.current = refreshedAt;
+            }
+            const nextUser = data.user ?? null;
+            if (data.type === 'TOKEN_REFRESHED') {
+              adopt(data.accessToken, nextUser, true);
+            }
+            notifyTokenWaiters({ accessToken: data.accessToken, user: nextUser, refreshedAt });
           }
         };
       } catch {}
     }
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === TOKEN_KEY) {
-        if (e.newValue) {
-          const stored = localStorage.getItem(USER_KEY);
-          adopt(e.newValue, stored ? JSON.parse(stored) : null, true);
-          return;
-        }
+      if (e.key === SIGNED_OUT_KEY && e.newValue) {
+        signedOutRef.current = true;
+        reconnectingRef.current = false;
+        setReconnecting(false);
+        accessTokenRef.current = null;
         rememberToken(null);
+        lastRefreshedAtRef.current = 0;
         setAccessToken(null);
-        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        setUser(null);
+        if (window.location.pathname !== '/login') {
           window.location.href = '/login';
         }
       } else if (e.key === USER_KEY) {
-        setUser(e.newValue ? JSON.parse(e.newValue) : null);
+        if (!e.newValue) {
+          reconnectingRef.current = false;
+          setReconnecting(false);
+          setUser(null);
+          return;
+        }
+        try {
+          setUser(JSON.parse(e.newValue));
+        } catch {
+          setUser(null);
+        }
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -106,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         broadcastChannelRef.current = null;
       }
     };
-  }, [adopt]);
+  }, [adopt, notifyTokenWaiters]);
 
   const refreshSession = useCallback(async (quiet = false): Promise<string | null> => {
     if (refreshPromiseRef.current) {
@@ -115,16 +271,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const executeRefresh = async (): Promise<string | null> => {
       const performNetworkRefresh = async (): Promise<string | null> => {
-        if(localStorage.getItem(SIGNED_OUT_KEY))return null;
-        const generation=localStorage.getItem('kashyap_chat_outbox_generation');
+        if (localStorage.getItem(SIGNED_OUT_KEY) || signedOutRef.current) return null;
+        const generation = localStorage.getItem(OUTBOX_GENERATION_KEY);
+        const refreshedBefore = lastRefreshedAtRef.current;
         try {
           const session = await ApiClient.refreshToken();
-          if(localStorage.getItem('kashyap_chat_outbox_generation')!==generation)return null;
+          if (
+            localStorage.getItem(SIGNED_OUT_KEY) ||
+            signedOutRef.current ||
+            localStorage.getItem(OUTBOX_GENERATION_KEY) !== generation
+          ) {
+            return null;
+          }
+          const refreshedAt = Date.now();
+          lastRefreshedAtRef.current = refreshedAt;
           adopt(session.accessToken, session.user, quiet);
           try {
+            localStorage.removeItem(TOKEN_KEY);
             localStorage.setItem(USER_KEY, JSON.stringify(session.user));
-            localStorage.setItem(TOKEN_KEY, session.accessToken);
-            localStorage.setItem(TOKEN_TIMESTAMP_KEY, Date.now().toString());
+            localStorage.setItem(TOKEN_TIMESTAMP_KEY, refreshedAt.toString());
           } catch {}
 
           if (broadcastChannelRef.current) {
@@ -132,16 +297,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               type: 'TOKEN_REFRESHED',
               accessToken: session.accessToken,
               user: session.user,
+              refreshedAt,
+              generation,
             });
           }
           return session.accessToken;
         } catch (error) {
-          if(localStorage.getItem('kashyap_chat_outbox_generation')!==generation)return null;
+          if (
+            localStorage.getItem(OUTBOX_GENERATION_KEY) !== generation ||
+            localStorage.getItem(SIGNED_OUT_KEY) ||
+            signedOutRef.current
+          ) {
+            return null;
+          }
+          // Another tab may have provided a fresh token while this request was in flight.
+          if (lastRefreshedAtRef.current > refreshedBefore && latestToken()) {
+            return latestToken();
+          }
           // A transient refresh outage keeps encrypted intent and the saved local
           // identity. Only the API can authorize actions; revoked sessions purge it.
-          if(!(error instanceof SessionRefreshError)||![401,403].includes(error.status))return null;
+          if (!(error instanceof SessionRefreshError) || ![401, 403].includes(error.status)) {
+            const saved = readSavedUser();
+            if (saved && !localStorage.getItem(SIGNED_OUT_KEY) && !signedOutRef.current && mountedRef.current) {
+              if (!userRef.current) setUser(saved);
+              if (!accessTokenRef.current) {
+                rememberToken(null);
+                setAccessToken(null);
+              }
+              reconnectingRef.current = true;
+              setReconnecting(true);
+            }
+            return null;
+          }
+          signedOutRef.current = true;
+          reconnectingRef.current = false;
+          setReconnecting(false);
+          accessTokenRef.current = null;
           const hadSession = Boolean(localStorage.getItem(USER_KEY));
+          setExpired(hadSession);
           rememberToken(null);
+          lastRefreshedAtRef.current = 0;
           setAccessToken(null);
           setUser(null);
           try {
@@ -165,13 +360,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined' && 'locks' in navigator && navigator.locks) {
         const waitStartedAt = Date.now();
         return await navigator.locks.request(REFRESH_LOCK_NAME, async () => {
-          const storedToken = localStorage.getItem(TOKEN_KEY);
+          if (localStorage.getItem(SIGNED_OUT_KEY)) return null;
           const lastRefresh = Number(localStorage.getItem(TOKEN_TIMESTAMP_KEY) || '0');
-          // If another concurrent tab refreshed the token while we were waiting for the lock, reuse that fresh token
-          if (storedToken && lastRefresh >= waitStartedAt) {
-            const storedUser = localStorage.getItem(USER_KEY);
-            adopt(storedToken, storedUser ? JSON.parse(storedUser) : null, quiet);
-            return storedToken;
+          // If another tab refreshed while we waited for the lock, reuse its in-memory
+          // token via BroadcastChannel rather than sending the rotated cookie again.
+          if (lastRefresh >= waitStartedAt) {
+            const current = latestToken();
+            const reused =
+              current && lastRefreshedAtRef.current >= waitStartedAt
+                ? { accessToken: current, user: userRef.current, refreshedAt: lastRefreshedAtRef.current }
+                : await requestTokenFromPeers(waitStartedAt);
+            if (reused) {
+              lastRefreshedAtRef.current = Math.max(lastRefreshedAtRef.current, reused.refreshedAt);
+              adopt(reused.accessToken, reused.user, quiet);
+              return reused.accessToken;
+            }
           }
           return await performNetworkRefresh();
         });
@@ -185,7 +388,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return refreshPromiseRef.current;
-  }, [adopt]);
+  }, [adopt, requestTokenFromPeers]);
 
   useEffect(() => {
     setRenewer(() => refreshSession(true));
@@ -205,9 +408,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [accessToken]);
 
-  // Expose refreshSession on window for automated multi-tab E2E testing
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (!reconnecting) return;
+    let stopped = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const schedule = () => {
+      clearTimer();
+      if (stopped || signedOutRef.current || !hasSavedIdentity()) return;
+      const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)];
+      timer = setTimeout(() => {
+        timer = null;
+        void runAttempt();
+      }, delay);
+    };
+
+    const runAttempt = async () => {
+      if (stopped || signedOutRef.current || !hasSavedIdentity()) return;
+      if (refreshPromiseRef.current) return;
+      clearTimer();
+      attempt += 1;
+      const token = await refreshSession();
+      if (stopped || signedOutRef.current || token || !reconnectingRef.current || !hasSavedIdentity()) return;
+      schedule();
+    };
+
+    const onOnline = () => {
+      if (!stopped && !signedOutRef.current && hasSavedIdentity()) void runAttempt();
+    };
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !stopped &&
+        !signedOutRef.current &&
+        hasSavedIdentity()
+      ) {
+        void runAttempt();
+      }
+    };
+
+    schedule();
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      clearTimer();
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [reconnecting, refreshSession]);
+
+  // Expose refreshSession on window for automated multi-tab E2E testing. Never in a real build:
+  // it would hand any script on the page a fresh access token.
+  useEffect(() => {
+    if (typeof window !== 'undefined' && (process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_E2E_HOOKS === 'true')) {
       (window as any).__kashyap_refreshSession = refreshSession;
     }
   }, [refreshSession]);
@@ -218,16 +480,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function initSession() {
       try {
-        // Refreshing replaces the saved token, so pages must not start work with the old one.
+        clearLegacyToken();
+        // Refreshing restores the access token into memory from the HttpOnly cookie.
         const newAccessToken = await refreshSession();
-        if (!newAccessToken && isMounted) {
-          // A temporary outage keeps the saved session; a revoked one has already been removed.
-          const storedToken = localStorage.getItem(TOKEN_KEY);
-          const storedUser = localStorage.getItem(USER_KEY);
-          const restored = Boolean(storedToken && storedUser && !localStorage.getItem(SIGNED_OUT_KEY));
-          if (restored) rememberToken(storedToken, JSON.parse(storedUser!).id);
-          setAccessToken(restored ? storedToken : null);
-          setUser(restored ? JSON.parse(storedUser!) : null);
+        if (!newAccessToken && isMounted && !reconnectingRef.current && !latestToken()) {
+          rememberToken(null);
+          lastRefreshedAtRef.current = 0;
+          accessTokenRef.current = null;
+          setAccessToken(null);
+          setUser(null);
         }
       } catch {
         // Storage or network error
@@ -246,15 +507,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshSession]);
 
   const login = useCallback((session: AuthSessionDto) => {
+    const refreshedAt = Date.now();
+    const generation = crypto.randomUUID();
+    signedOutRef.current = false;
+    reconnectingRef.current = false;
+    setReconnecting(false);
+    setExpired(false);
+    lastRefreshedAtRef.current = refreshedAt;
+    accessTokenRef.current = session.accessToken;
     rememberToken(session.accessToken, session.user.id);
     setAccessToken(session.accessToken);
     setUser(session.user);
     try {
+      localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(SIGNED_OUT_KEY);
-      localStorage.setItem('kashyap_chat_outbox_generation',crypto.randomUUID());
-      localStorage.setItem(TOKEN_KEY, session.accessToken);
+      localStorage.setItem(OUTBOX_GENERATION_KEY, generation);
       localStorage.setItem(USER_KEY, JSON.stringify(session.user));
-      localStorage.setItem(TOKEN_TIMESTAMP_KEY, Date.now().toString());
+      localStorage.setItem(TOKEN_TIMESTAMP_KEY, refreshedAt.toString());
     } catch {}
 
     if (broadcastChannelRef.current) {
@@ -262,13 +531,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         type: 'TOKEN_REFRESHED',
         accessToken: session.accessToken,
         user: session.user,
+        refreshedAt,
+        generation,
       });
     }
   }, []);
 
   const logout = useCallback(async () => {
     const token = latestToken() || accessToken || undefined;
+    signedOutRef.current = true;
+    reconnectingRef.current = false;
+    setReconnecting(false);
+    accessTokenRef.current = null;
     rememberToken(null);
+    lastRefreshedAtRef.current = 0;
     // Keep route guards from offering a login form until cleanup/navigation finishes.
     setIsLoading(true);
     setAccessToken(null);
@@ -308,6 +584,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         accessToken,
         isLoading,
+        reconnecting,
+        expired,
         login,
         logout,
         refreshSession,

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Role, ErrorCode } from '@kashyap/contracts';
 import { PersonRepository } from '../../../database/repositories/person.repository';
+import { isMainAdmin, mayAdminister, NO_BRANCH_MESSAGE, NO_BRANCH_MESSAGE_NE } from '../../../common/authority/may-administer';
 
 @Injectable()
 export class BranchGuard implements CanActivate {
@@ -42,16 +43,17 @@ export class BranchGuard implements CanActivate {
       }
 
       const authoritativeBranchId = primaryPerson.branch_id;
-      if (!authoritativeBranchId) {
+      if (!authoritativeBranchId && !isMainAdmin(user)) {
         throw new BadRequestException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
-          message: 'Target person record has no branch assignment.',
+          message: NO_BRANCH_MESSAGE,
+          messageNepali: NO_BRANCH_MESSAGE_NE,
         });
       }
 
       // Authoritative Branch: Supplied body/query branchId must never override database; reject mismatches
       const suppliedBranchId = request.body?.branchId || request.query?.branchId;
-      if (suppliedBranchId && suppliedBranchId !== authoritativeBranchId) {
+      if (authoritativeBranchId && suppliedBranchId && suppliedBranchId !== authoritativeBranchId) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
           message: `Branch mismatch: Supplied branchId (${suppliedBranchId}) does not match authoritative branch (${authoritativeBranchId}) of target record.`,
@@ -60,7 +62,7 @@ export class BranchGuard implements CanActivate {
       }
 
       // Check caller authority for target record's authoritative branch
-      if (!this.checkBranchAuthority(user, authoritativeBranchId)) {
+      if (!mayAdminister(user, authoritativeBranchId)) {
         throw new ForbiddenException({
           errorCode: ErrorCode.BRANCH_MISMATCH,
           message: `Branch mismatch: You do not possess administrative authority for branch ${authoritativeBranchId} (BR-GOV-005).`,
@@ -69,9 +71,10 @@ export class BranchGuard implements CanActivate {
       }
 
       // Cross-Branch Check: Parent mutation (GEN-002)
-      if (request.body?.parentId) {
-        const parentId = request.body.parentId;
-        const parentPerson = await this.personRepo.findById(parentId);
+      const parentId = request.body?.parentId || request.params?.parentId;
+      if (parentId) {
+        // A link to an archived relative is still theirs to guard when it is being removed.
+        const parentPerson = await this.personRepo.findById(parentId, Boolean(request.params?.parentId));
         if (!parentPerson) {
           throw new NotFoundException({
             errorCode: ErrorCode.PERSON_NOT_FOUND,
@@ -80,7 +83,7 @@ export class BranchGuard implements CanActivate {
         }
 
         const parentBranchId = parentPerson.branch_id;
-        if (!parentBranchId || !this.checkBranchAuthority(user, parentBranchId)) {
+        if (!mayAdminister(user, parentBranchId)) {
           throw new ForbiddenException({
             errorCode: ErrorCode.BRANCH_MISMATCH,
             message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentBranchId} (GEN-002).`,
@@ -90,9 +93,9 @@ export class BranchGuard implements CanActivate {
       }
 
       // Cross-Branch Check: Spouse mutation (GEN-002)
-      if (request.body?.spouseId) {
-        const spouseId = request.body.spouseId;
-        const spousePerson = await this.personRepo.findById(spouseId);
+      const spouseId = request.body?.spouseId || request.params?.spouseId;
+      if (spouseId) {
+        const spousePerson = await this.personRepo.findById(spouseId, Boolean(request.params?.spouseId));
         if (!spousePerson) {
           throw new NotFoundException({
             errorCode: ErrorCode.PERSON_NOT_FOUND,
@@ -101,7 +104,7 @@ export class BranchGuard implements CanActivate {
         }
 
         const spouseBranchId = spousePerson.branch_id;
-        if (!spouseBranchId || !this.checkBranchAuthority(user, spouseBranchId)) {
+        if (!mayAdminister(user, spouseBranchId)) {
           throw new ForbiddenException({
             errorCode: ErrorCode.BRANCH_MISMATCH,
             message: `Cross-branch relationship mismatch: Caller lacks administrative authority for spouse branch ${spouseBranchId} (GEN-002).`,
@@ -122,7 +125,7 @@ export class BranchGuard implements CanActivate {
       });
     }
 
-    if (!this.checkBranchAuthority(user, targetBranchId)) {
+    if (!mayAdminister(user, targetBranchId)) {
       throw new ForbiddenException({
         errorCode: ErrorCode.BRANCH_MISMATCH,
         message: `Branch mismatch: You do not possess administrative authority for branch ${targetBranchId} (BR-GOV-005).`,
@@ -142,7 +145,7 @@ export class BranchGuard implements CanActivate {
               message: `Parent person with id ${pId} not found.`,
             });
           }
-          if (parentPerson.branch_id && !this.checkBranchAuthority(user, parentPerson.branch_id)) {
+          if (!mayAdminister(user, parentPerson.branch_id)) {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
               message: `Cross-branch relationship mismatch: Caller lacks administrative authority for parent branch ${parentPerson.branch_id} (GEN-002).`,
@@ -165,7 +168,7 @@ export class BranchGuard implements CanActivate {
               message: `Spouse person with id ${sId} not found.`,
             });
           }
-          if (spousePerson.branch_id && !this.checkBranchAuthority(user, spousePerson.branch_id)) {
+          if (!mayAdminister(user, spousePerson.branch_id)) {
             throw new ForbiddenException({
               errorCode: ErrorCode.BRANCH_MISMATCH,
               message: `Cross-branch relationship mismatch: Caller lacks administrative authority for spouse branch ${spousePerson.branch_id} (GEN-002).`,
@@ -177,24 +180,5 @@ export class BranchGuard implements CanActivate {
     }
 
     return true;
-  }
-
-  private checkBranchAuthority(user: any, branchId: string): boolean {
-    if (user.roles?.includes(Role.SUPER_ADMIN) || user.roles?.includes(Role.CENTRAL_ADMIN)) return true;
-    const roleAssignments = user.roleAssignments || [];
-    if (roleAssignments.length > 0) {
-      return roleAssignments.some(
-        (ra: { role: Role; branchId: string | null }) =>
-          ra.branchId === branchId &&
-          (ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER),
-      );
-    }
-    if (
-      (user.roles?.includes(Role.BRANCH_ADMIN) || user.roles?.includes(Role.BRANCH_VERIFIER)) &&
-      user.branchIds?.includes(branchId)
-    ) {
-      return true;
-    }
-    return false;
   }
 }

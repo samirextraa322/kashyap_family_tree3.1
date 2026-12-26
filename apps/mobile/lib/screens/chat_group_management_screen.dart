@@ -9,6 +9,7 @@ import '../models/person.dart';
 import '../localization/chat_group_labels.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/person_finder.dart';
 import '../widgets/pull_to_refresh.dart';
@@ -318,12 +319,14 @@ class _ChatGroupManagementState extends State<ChatGroupManagementScreen> {
               TextField(
                 controller: _title,
                 maxLength: 150,
+                buildCounter: localizedCounter,
                 decoration: InputDecoration(labelText: labels['title']),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _description,
                 maxLength: 1000,
+                buildCounter: localizedCounter,
                 decoration: InputDecoration(labelText: labels['description']),
               ),
               const SizedBox(height: 12),

@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { mayAdminister } from '../../common/authority/may-administer';
 import { ErrorCode, Role } from '@kashyap/contracts';
 import { DatabaseService } from '../../database/database.service';
 import { PersonRepository } from '../../database/repositories/person.repository';
@@ -79,11 +80,7 @@ export class MemorialService {
       if (m.requester_user_id === reviewer.id) {
         throw new ForbiddenException({ errorCode: ErrorCode.SELF_ELEVATION_PROHIBITED, message: 'The submitter cannot verify their own Tithi' });
       }
-      const isSuper = reviewer.roles.includes(Role.SUPER_ADMIN);
-      const hasBranch = (reviewer.roleAssignments || []).some(
-        (ra) => (ra.role === Role.BRANCH_ADMIN || ra.role === Role.BRANCH_VERIFIER) && ra.branchId === m.branch_id,
-      );
-      if (!isSuper && !hasBranch) {
+      if (!mayAdminister({ ...reviewer, roleAssignments: reviewer.roleAssignments ?? [] }, m.branch_id)) {
         throw new ForbiddenException({ errorCode: ErrorCode.BRANCH_MISMATCH, message: 'You do not have reviewer authority for this branch' });
       }
       if (!m.death_tithi_text) {

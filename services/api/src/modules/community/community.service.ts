@@ -213,7 +213,7 @@ export class CommunityService {
          AND ${inAudienceSql('p', { me: '$1', near: '$16', moderatesAll: '$6', moderatedBranches: '$7' })}
          AND (p.author_user_id = $1 OR $6 OR p.branch_id = ANY($7::uuid[]) OR NOT ${hiddenForReporterSql('p', '$1')})
          AND ($17::uuid IS NULL OR p.id = $17)
-         AND (CASE WHEN $5 THEN (p.status = 'PENDING' OR (p.status = 'PUBLISHED' AND EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN'))) AND ($6 OR p.branch_id = ANY($7::uuid[]))
+         AND (CASE WHEN $5 THEN (p.status = 'PENDING' OR (p.status = 'PUBLISHED' AND p.author_user_id <> $1 AND EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id = p.id AND r.status = 'OPEN'))) AND ($6 OR p.branch_id = ANY($7::uuid[]))
               ELSE p.status = 'PUBLISHED' OR p.author_user_id = $1 OR ($6 OR p.branch_id = ANY($7::uuid[])) END)
          AND ($5 OR $6 OR p.branch_id = ANY($7::uuid[]) OR ${notBlockedSql('$1', 'p.author_user_id')})
          AND (CASE WHEN $9 THEN EXISTS (
@@ -282,7 +282,8 @@ export class CommunityService {
       changesAreReviewed: row.author_user_id === user.id ? row.status !== 'PUBLISHED' || !this.autoPublishes(row.category) || !!row.reel_info : undefined,
       version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
       likesCount: row.reaction_count || 0, isLiked: !!row.is_liked, commentsCount: row.comment_count || 0,
-      reportsCount: canModerate(user, row.branch_id) ? row.report_count || 0 : undefined,
+      // Not to the author, who would learn that somebody reported them.
+      reportsCount: canModerate(user, row.branch_id) && row.author_user_id !== user.id ? row.report_count || 0 : undefined,
       canViewReports: canModerate(user,row.branch_id) && row.author_user_id!==user.id,
       escalated: canModerate(user, row.branch_id) && row.author_user_id !== user.id ? !!row.escalated : undefined,
       canEscalate: canModerate(user,row.branch_id) && row.author_user_id!==user.id && (row.status==='PENDING' || row.report_count>0) && !row.escalated,
@@ -708,6 +709,9 @@ export class CommunityService {
       const post = await this.visiblePost(id, user, client);
       if (!canModerate(user, post.branch_id) || post.author_user_id === user.id) throw new ForbiddenException('An independent authorized moderator is required');
       if (post.version !== body.version) throw new ConflictException('Post changed; reload before reviewing');
+      if ((await client.query("SELECT 1 FROM community_reports WHERE post_id=$1 AND reporter_user_id=$2 AND status='OPEN'", [id, user.id])).rows.length) {
+        throw new ForbiddenException('You reported this post, so another moderator or a Super Admin has to decide it.');
+      }
       const escalated=(await client.query("SELECT sequence FROM community_escalations WHERE post_id=$1 AND status='OPEN'",[id])).rows.length>0;
       if(escalated&&!globalAdmin(user)) throw new ForbiddenException('An escalated case requires independent central review');
       const appeal=(await client.query(`SELECT a.id,d.reviewer_user_id FROM community_post_appeals a

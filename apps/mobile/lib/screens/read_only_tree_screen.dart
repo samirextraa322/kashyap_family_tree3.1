@@ -1253,6 +1253,9 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   /// The tree is drawn light for the moment its picture is taken.
   bool _drawLight = false;
 
+  /// Interactive buttons stay out of the exported picture in both modes.
+  bool _forPicture = false;
+
   Future<void> _sharePicture() async {
     final drawn = _pictureKey.currentContext?.findRenderObject();
     final root = _treeRoot;
@@ -1265,16 +1268,15 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
     _picturing = true;
     try {
       // The picture leaves the phone, so it is light whatever the app's mode,
-      // and leaves out people nobody has confirmed.
+      // and leaves out people nobody has confirmed and folded-branch buttons.
       final dark = Theme.of(context).brightness == Brightness.dark;
-      if (dark || _waiting.all.isNotEmpty) {
-        setState(() {
-          _drawLight = dark;
-          _showWaiting = false;
-        });
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || _expired) return;
-      }
+      setState(() {
+        _drawLight = dark;
+        _showWaiting = false;
+        _forPicture = true;
+      });
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _expired) return;
       final size = drawn.size;
       final image = await drawn.toImage(
           pixelRatio: math.min(2.0, 2400 / size.longestSide));
@@ -1282,6 +1284,7 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
         setState(() {
           _drawLight = false;
           _showWaiting = true;
+          _forPicture = false;
         });
       }
       if (!mounted || _expired) {
@@ -1292,10 +1295,11 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
           tree: image, treeSize: size, name: _nodeName(context, root));
     } finally {
       _picturing = false;
-      if (mounted && (_drawLight || !_showWaiting)) {
+      if (mounted && (_drawLight || !_showWaiting || _forPicture)) {
         setState(() {
           _drawLight = false;
           _showWaiting = true;
+          _forPicture = false;
         });
       }
     }
@@ -1674,14 +1678,16 @@ class _ReadOnlyTreeScreenState extends State<ReadOnlyTreeScreen>
   List<Widget> _foldedUp(BuildContext context, TreeNode node,
           [int cutUp = 0]) =>
       [
-        if (_direction != 'Descendants' &&
+        if (!_forPicture &&
+            _direction != 'Descendants' &&
             (node.hiddenAncestors ?? 0) + cutUp > 0)
           _more(context, node, (node.hiddenAncestors ?? 0) + cutUp, up: true),
       ];
 
   List<Widget> _foldedDown(BuildContext context, TreeNode node, int cutDown) =>
       [
-        if (_direction != 'Ancestors' &&
+        if (!_forPicture &&
+            _direction != 'Ancestors' &&
             (node.hiddenChildren ?? 0) + cutDown > 0)
           _more(context, node, (node.hiddenChildren ?? 0) + cutDown, up: false),
       ];

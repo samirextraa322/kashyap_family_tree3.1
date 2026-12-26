@@ -23,7 +23,7 @@ import {
 import { APP_CONFIG, AppConfig } from '../../platform/config/app-config';
 import { ApplicationSettingsService } from '../application-settings';
 import { readPersonalProfile, validatePersonalProfile } from './profile-onboarding';
-import { MINOR_LOCK_REASON, MINOR_MAX_SCOPE, MinorPrivacyField, Queryable, isMinor, loadAccountBirthDate, minorVisibilityLocked, scopeExceeds, todayInNepal, turnedAdultSince } from './minor-policy';
+import { MINOR_LOCK_REASON, MINOR_MAX_SCOPE, MinorPrivacyField, Queryable, isMinor, loadAccountBirthDate, minorVisibilityLocked, scopeExceeds, selfReportedAdBirthDate, todayInNepal, turnedAdultSince } from './minor-policy';
 import { DatabaseService } from '../../database/database.service';
 import { PersonRecord, PersonRepository } from '../../database/repositories/person.repository';
 import { BranchRepository } from '../../database/repositories/branch.repository';
@@ -293,6 +293,18 @@ export class ProfileService implements OnModuleInit, OnModuleDestroy {
       if (user.person_id) throw new ConflictException('Linked genealogy details require the governed correction workflow');
       const current = typeof user.unlinked_profile === 'string' ? JSON.parse(user.unlinked_profile) : (user.unlinked_profile || {});
       const previousProfile = readPersonalProfile(current.personalProfile);
+      // A date that says under 18 cannot be replaced, by the same person, with one that says adult.
+      const today = todayInNepal();
+      if (isMinor(selfReportedAdBirthDate(previousProfile?.birthDate), today) === true &&
+          isMinor(selfReportedAdBirthDate(profile.birthDate), today) !== true) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'MINOR_BIRTH_DATE_LOCKED',
+          errorCode: 'MINOR_BIRTH_DATE_LOCKED',
+          message: 'The date of birth you saved says you are under 18, so it cannot be changed here. If it was a mistake, ask a family admin: they can record your correct date when they add you to the family tree.',
+          messageNepali: 'तपाईंले राख्नुभएको जन्ममिति अनुसार तपाईं १८ वर्षभन्दा कम हुनुहुन्छ, त्यसैले यहाँबाट बदल्न मिल्दैन। गल्ती भएको भए परिवारका एडमिनलाई भन्नुहोस्: तपाईंलाई वंशावलीमा थप्दा उहाँले सही मिति राख्न सक्नुहुन्छ।',
+        });
+      }
       // An app that does not ask (or a resave of the other details) keeps the earlier answer.
       if (profile.gender === undefined && previousProfile?.gender) profile.gender = previousProfile.gender;
       if (JSON.stringify(previousProfile) !== JSON.stringify(profile)) {

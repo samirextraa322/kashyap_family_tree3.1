@@ -10,6 +10,7 @@ import { GenealogyService } from '../genealogy/genealogy.service';
 import { PersonPhotoService, type ViewerContext } from '../genealogy';
 import { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { HIDDEN_NAME, memberNames, type MemberName } from '../../common/names/member-names';
+import { isLivingMinor, type MinorFacts } from '../../common/privacy/known-minor';
 import { allowedFields, textField, uuid } from '../../common/validation/request-fields';
 import { branchAccess, canModerate, globalAdmin, member } from '../auth/membership.policy';
 import { directParticipantsEligible, eligibleDirectConversationIds } from './direct-chat-safety';
@@ -519,10 +520,14 @@ export class ChatService {
    CASE WHEN m.deleted_at IS NULL THEN m.event_id ELSE NULL END AS "_eventId",
    CASE WHEN m.deleted_at IS NULL THEN m.reply_to_message_id ELSE NULL END AS "_replyToMessageId",
    CASE WHEN m.deleted_at IS NULL THEN m.question_id ELSE NULL END AS "_questionId",
-   ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id AND p.left_at IS NULL AND p.removed_at IS NULL AND p.last_read_sequence>=m.sequence AND m.sequence>p.history_from_sequence) AS "readByUserIds",
+   ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id AND p.left_at IS NULL AND p.removed_at IS NULL AND p.last_read_sequence>=m.sequence AND m.sequence>p.history_from_sequence
+    AND NOT EXISTS(SELECT 1 FROM chat_conversations dc JOIN chat_blocks b ON (b.blocker_id=viewer.user_id AND b.blocked_id=p.user_id) OR (b.blocked_id=viewer.user_id AND b.blocker_id=p.user_id)
+      WHERE dc.id=m.conversation_id AND dc.conversation_type='DIRECT')) AS "readByUserIds",
    ARRAY(SELECT p.user_id FROM chat_participants p WHERE p.conversation_id=m.conversation_id
     AND p.left_at IS NULL AND p.removed_at IS NULL AND m.sequence>p.history_from_sequence
-    AND (p.last_read_sequence>=m.sequence OR EXISTS(SELECT 1 FROM chat_message_deliveries receipt WHERE receipt.message_id=m.id AND receipt.user_id=p.user_id))) AS "deliveredToUserIds"
+    AND (p.last_read_sequence>=m.sequence OR EXISTS(SELECT 1 FROM chat_message_deliveries receipt WHERE receipt.message_id=m.id AND receipt.user_id=p.user_id))
+    AND NOT EXISTS(SELECT 1 FROM chat_conversations dc JOIN chat_blocks b ON (b.blocker_id=viewer.user_id AND b.blocked_id=p.user_id) OR (b.blocked_id=viewer.user_id AND b.blocker_id=p.user_id)
+      WHERE dc.id=m.conversation_id AND dc.conversation_type='DIRECT')) AS "deliveredToUserIds"
    FROM chat_messages m JOIN chat_participants viewer ON viewer.conversation_id=m.conversation_id AND viewer.user_id=`;
   let ordered:ChatMessageQueryRow[];
   if(around>0){
@@ -665,6 +670,12 @@ export class ChatService {
   return (await client.query(`SELECT 1 FROM chat_blocks b WHERE
    (b.blocker_id=$2 AND b.blocked_id IN (SELECT user_id FROM chat_participants WHERE conversation_id=$1)) OR
    (b.blocked_id=$2 AND b.blocker_id IN (SELECT user_id FROM chat_participants WHERE conversation_id=$1))`,[id,userId])).rows.length>0;
+ }
+ /** Whether this member's typing is passed on: not in a closed group, and not across a block. Takes no lock. */
+ async mayShowTyping(id:string,user:AuthenticatedUser):Promise<boolean>{
+  const conv=await this.access(id,user);
+  if(conv.closed_at)return false;
+  return conv.conversation_type!=='DIRECT'||!await this.db.transaction(client=>this.directBlocked(id,user.id,client));
  }
  /** Same gate as sending: current participant, eligible direct pair and no block. */
  async assertCanPost(id:string,user:AuthenticatedUser,client:PoolClient){
@@ -821,13 +832,19 @@ export class ChatService {
   return this.db.transaction(async client=>{
    const target=(await client.query('SELECT id FROM user_accounts WHERE id=$1 AND deleted_at IS NULL FOR SHARE',[targetId])).rows[0];
    if(!target)throw new NotFoundException('Member not found');
+   // The same locks, in the same order, as opening a direct chat or starting a call in it.
+   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`chat:${[user.id,targetId].sort().join(':')}`]);
    const direct=(await client.query<{id:string}>(
     `SELECT c.id FROM chat_conversations c
      JOIN chat_participants a ON a.conversation_id=c.id AND a.user_id=$1
      JOIN chat_participants b ON b.conversation_id=c.id AND b.user_id=$2
-     WHERE c.conversation_type='DIRECT'`,[user.id,targetId])).rows;
+     WHERE c.conversation_type='DIRECT' ORDER BY c.id FOR UPDATE OF c`,[user.id,targetId])).rows;
    for(const conv of direct)await this.media.revoke(client,conv.id);
    await client.query('INSERT INTO chat_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[user.id,targetId]);
+   return direct;
+  }).then(async direct=>{
+   // Open sockets and calls look again at once, as they do for a block made inside the chat.
+   for(const conv of direct)await this.events?.publish(conv.id,'membership');
    return {success:true};
   });
  }
@@ -926,17 +943,17 @@ export class ChatService {
    muted_forever,muted_until,(muted_forever=TRUE OR (muted_until IS NOT NULL AND muted_until>clock_timestamp())) AS is_muted
    FROM chat_participants WHERE conversation_id=$1 AND user_id=$2`,[id,user.id])).rows[0];
   const role=myState.group_role;
-  const members=(await this.db.query(`SELECT p.user_id AS "userId",p.group_role AS role,
-   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND
-    (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES') OR u.id=$2) THEN COALESCE(n.full_name,'Member') ELSE 'Member' END AS name,
-   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES') OR u.id=$2) THEN
-    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='ne' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameNepali",
-   CASE WHEN person.is_archived=FALSE AND person.is_minor_protected=FALSE AND (person.profile_visibility IN ('PUBLIC','VERIFIED_COMMUNITY','RELATIVES') OR u.id=$2) THEN
-    (SELECT full_name FROM person_names WHERE person_id=person.id AND language='en' ORDER BY is_primary DESC,id LIMIT 1) END AS "nameEnglish"
+  const rows=(await this.db.query<MinorFacts&{userId:string;role:string}>(`SELECT p.user_id AS "userId",p.group_role AS role,
+   person.living_status,person.is_minor_protected,person.birth_date_ad,person.birth_date_bs,person.birth_year_bs
    FROM chat_participants p JOIN user_accounts u ON u.id=p.user_id LEFT JOIN persons person ON person.id=u.person_id
-   LEFT JOIN LATERAL(SELECT full_name FROM person_names WHERE person_id=person.id ORDER BY is_primary DESC,id LIMIT 1)n ON TRUE
    WHERE p.conversation_id=$1 AND p.left_at IS NULL AND p.removed_at IS NULL
-   ORDER BY CASE p.group_role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,p.user_id LIMIT 200`,[id,user.id])).rows;
+   ORDER BY CASE p.group_role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END,p.user_id LIMIT 200`,[id])).rows;
+  // The same names as everywhere else in chat; a member under 18 is shown by name to nobody but themself.
+  const names=await memberNames(this.db,rows.map(r=>r.userId),user.id);
+  const members=rows.map(r=>{
+   const found=r.userId!==user.id&&isLivingMinor(r)?HIDDEN_NAME:names.get(r.userId)??HIDDEN_NAME;
+   return {userId:r.userId,role:r.role,name:found.name??'Member',nameNepali:found.nepali,nameEnglish:found.english};
+  });
   const count=(await this.db.query('SELECT count(*)::int AS count FROM chat_participants WHERE conversation_id=$1 AND left_at IS NULL AND removed_at IS NULL',[id])).rows[0].count;
   return {id:row.id,type:row.conversation_type,eventId:row.event_id??null,title:row.title,description:row.description,version:row.version,
    myRole:role,lastReadSequence:myState.last_read_sequence,...formatMuteState(myState),canManage:row.is_group&&['OWNER','ADMIN'].includes(role),isOwner:row.is_group&&role==='OWNER',members,memberCount:count};

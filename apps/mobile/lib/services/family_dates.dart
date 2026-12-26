@@ -4,6 +4,7 @@ import '../localization/bs_calendar_labels.dart';
 import '../localization/launch_copy.dart';
 import 'bs_calendar.dart';
 import 'calendar_time.dart';
+import 'friendly_error.dart';
 import 'friendly_time.dart';
 import 'genealogy_api_service.dart';
 
@@ -432,6 +433,47 @@ List<FamilyDateItem> mergeAndSortFamilyDates(
     return a.id.compareTo(b.id);
   });
   return combined;
+}
+
+/// Loads upcoming birthdays from the same source Home uses.
+/// Disabled, unsupported, or failing servers return empty items with no error.
+/// When offline, reuses a saved copy only if it is less than a day old.
+Future<({List<FamilyDateItem> items, bool enabled})> loadUpcomingBirthdays(
+  GenealogyApiService api, {
+  int days = 30,
+  DateTime? now,
+}) async {
+  final birthdayPath = '/life/birthdays/upcoming?days=$days';
+  try {
+    final raw = await api.requestJson(
+      birthdayPath,
+      boundAccountId: api.chatAccountId,
+    );
+    final parsed = parseUpcomingBirthdays(raw, days: days, now: now);
+    if (!parsed.enabled) {
+      await api.lastSeen.remove(birthdayPath);
+    }
+    return parsed;
+  } catch (error) {
+    if (const {403, 404}.contains(failureStatus(error))) {
+      await api.lastSeen.remove(birthdayPath);
+      return (items: const <FamilyDateItem>[], enabled: false);
+    }
+    final saved = await api.lastSeen.get(birthdayPath);
+    final checkNow = (now ?? DateTime.now()).toUtc();
+    if (saved == null) {
+      return (items: const <FamilyDateItem>[], enabled: false);
+    }
+    if (!_isFreshBirthdayCopy(saved.at, checkNow)) {
+      await api.lastSeen.remove(birthdayPath);
+      return (items: const <FamilyDateItem>[], enabled: false);
+    }
+    try {
+      return parseUpcomingBirthdays(saved.value, days: days, now: now);
+    } on FormatException {
+      return (items: const <FamilyDateItem>[], enabled: false);
+    }
+  }
 }
 
 /// Shared loader used by both Home and the Events tab. Birthdays cover the

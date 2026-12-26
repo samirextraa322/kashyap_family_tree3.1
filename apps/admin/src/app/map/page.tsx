@@ -77,7 +77,7 @@ export default function HouseholdMapPage() {
   );
 
   const load = useCallback(async () => {
-    if (isLoading) return;
+    if (isLoading || !accessToken) return;
     setLoading(true);
     try {
       const q = new URLSearchParams({
@@ -122,6 +122,7 @@ export default function HouseholdMapPage() {
   }, []);
 
   async function action(work: () => Promise<void>) {
+    if (!accessToken) return;
     setBusy(true);
     setError('');
     try {

@@ -424,6 +424,8 @@ export class CalendarService {
     const e=(await client.query('SELECT * FROM calendar_events WHERE id=$1 FOR UPDATE',[uuid(eventId)])).rows[0];
     if(!e)throw new NotFoundException('Calendar event not found');
     await this.actor(actor.id,client);
+    // An admin who may not see this event gets the same answer as for one that does not exist.
+    if(e.host_user_id!==actor.id&&!await this.canViewEvent(e,actor,client))throw new NotFoundException('Calendar event not found');
     if(!await this.manageable(e,actor.id,client))throw new ForbiddenException({errorCode:ErrorCode.FORBIDDEN,message:'Only the host or scoped administrator may edit this event'});
     if(version!==undefined&&(!Number.isInteger(version)||version!==e.version))throw new ConflictException('Event changed; reload before editing');
     if(e.lifecycle_state==='CANCELLED')throw new ConflictException('Cancelled events cannot be changed');return e;

@@ -69,12 +69,15 @@ export class ChatBreakGlassService {
     });
   }
 
-  async list(status?: string, actorId?: string) {
+  async list(actor: AuthenticatedUser, status?: string) {
     if (status !== undefined && !STATUSES.includes(status as BreakGlassStatus)) throw new BadRequestException('Unknown status');
     const rows = (await this.db.query<Row>(
-      `SELECT * FROM chat_break_glass_requests r WHERE EXISTS (SELECT 1 FROM chat_participants cp
-          WHERE cp.conversation_id = r.conversation_id AND ${sharesFamilySql('$1::uuid', 'cp.user_id')})
-        ORDER BY created_at DESC, id LIMIT 200`, [actorId ?? null])).rows;
+      // A member of the conversation is not told that anyone asked to read it.
+      `SELECT * FROM chat_break_glass_requests r WHERE NOT EXISTS
+         (SELECT 1 FROM chat_participants p WHERE p.conversation_id = r.conversation_id AND p.user_id = $1::uuid)
+          AND EXISTS (SELECT 1 FROM chat_participants cp
+            WHERE cp.conversation_id = r.conversation_id AND ${sharesFamilySql('$1::uuid', 'cp.user_id')})
+        ORDER BY created_at DESC, id LIMIT 200`, [actor.id])).rows;
     const now = new Date();
     const items = rows.map((r) => this.toDto(r, now)).filter((d) => status === undefined || d.status === status);
     return { items };
@@ -125,6 +128,8 @@ export class ChatBreakGlassService {
       if (!mayRead(actor.id, { requestedBy: req.requested_by, approvedBy: req.approved_by })) {
         throw new ForbiddenException({ code: 'BREAK_GLASS_NOT_PARTY', message: 'Only the requester or the approver may read under this request' });
       }
+      // Checked again: the reader may have joined the conversation since it was approved.
+      await this.assertNotParticipant(client, req.conversation_id, actor.id);
       const status = effectiveStatus(this.state(req), new Date());
       if (!canTransition(status, 'read')) {
         if (status === 'expired' && req.status === 'approved') {

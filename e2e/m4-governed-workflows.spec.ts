@@ -1,5 +1,6 @@
 import { test, expect, request as requestFactory, APIRequestContext, APIResponse, Page } from '@playwright/test';
 import { randomUUID, randomInt } from 'node:crypto';
+import { currentToken, trackTokens } from './helpers/auth';
 
 const API_BASE = process.env.API_BASE || 'http://127.0.0.1:3000';
 const ADMIN_BASE = `http://127.0.0.1:${process.env.ADMIN_PORT || '3002'}`;
@@ -11,6 +12,7 @@ async function checkedJson(response: APIResponse) {
 }
 
 async function loginAdmin(page: Page, phone = '9800000001') {
+  trackTokens(page);
   await checkedJson(await page.request.post(`${API_BASE}/auth/test-clear-cooldown`, { data: { phoneNumber: phone } }));
   await page.goto(`${ADMIN_BASE}/login`);
   await page.locator('input[type="tel"]').fill(phone);
@@ -25,9 +27,7 @@ async function loginAdmin(page: Page, phone = '9800000001') {
 }
 
 async function browserToken(page: Page) {
-  const token = await page.evaluate(() => localStorage.getItem('kashyap_admin_access_token'));
-  expect(token).toBeTruthy();
-  return token!;
+  return currentToken(page);
 }
 
 async function memberSession(api: APIRequestContext) {

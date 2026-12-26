@@ -259,4 +259,15 @@ void main() {
             'परिवारमा सम्झनाको दिन आउँदै छ / A family remembrance is coming up'),
         PushKind.remembrance);
   });
+
+  testWidgets('remember switch uses theme active colours instead of muted track',
+      (tester) async {
+    final server = _Server()..remember = true;
+    await _pump(tester, server.api());
+    final tile =
+        tester.widget<SwitchListTile>(find.byKey(const Key('shraddha-remember')));
+    expect(tile.value, isTrue);
+    expect(tile.activeThumbColor, isNull);
+    expect(tile.activeTrackColor, isNull);
+  });
 }

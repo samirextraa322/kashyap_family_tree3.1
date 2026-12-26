@@ -60,7 +60,7 @@ function TreeCanvasContent() {
       setLoading(false);
       return;
     }
-    if (sessionLoading) return;
+    if (sessionLoading || !token) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -86,6 +86,7 @@ function TreeCanvasContent() {
     setSearchQuery(q);
     const seq = ++searchSeqRef.current;
     if (q.trim().length >= 2) {
+      if (!token) return;
       try {
         const res = await ApiClient.searchPersons({ query: q.trim(), limit: 6 }, token || undefined);
         if (searchSeqRef.current !== seq) return;
