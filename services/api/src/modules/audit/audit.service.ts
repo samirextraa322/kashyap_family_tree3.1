@@ -1,5 +1,6 @@
 import { hiddenIds } from '../auth';
-import { inFamilySql, requestFamilySql, sharesFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
+import { administeredFamilies } from '../../common/authority/may-administer';
+import { inFamilySql, reportedInFamiliesSql, requestFamilySql, sharesFamilySql, FIRST_FAMILY_ID } from '../../database/repositories/families';
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AttentionDto, AttentionKey, Role } from '@kashyap/contracts';
 import { canModerate } from '../auth';
@@ -82,7 +83,9 @@ export class AuditService {
   const branchesOf=(...roles:Role[])=>user.roleAssignments.filter(a=>roles.includes(a.role)&&a.branchId).map(a=>a.branchId as string);
   const superAdmin=user.roles.includes(Role.SUPER_ADMIN),central=this.central(user);
   const reviewer=branchesOf(Role.BRANCH_ADMIN,Role.BRANCH_VERIFIER),branchAdmin=branchesOf(Role.BRANCH_ADMIN);
-  const moderatorAll=canModerate(user,undefined),moderator=branchesOf(Role.BRANCH_ADMIN,Role.COMMUNITY_MODERATOR);
+  const moderatorAll=canModerate(user,undefined),own=administeredFamilies(user);
+  // A post for a whole family has no branch; its family's admins answer for it.
+  const moderator=[...branchesOf(Role.BRANCH_ADMIN,Role.COMMUNITY_MODERATOR),...own];
   const items:AttentionDto['items']=[];
   // Every query takes $1 = sees all branches, $2 = the branches otherwise in reach and $3 = the viewer.
   const add=async(key:AttentionKey,all:boolean,branches:string[],sql:string)=>{
@@ -99,13 +102,13 @@ export class AuditService {
   await add('duplicates',central,reviewer,`FROM duplicate_candidates d JOIN persons a ON a.id=d.person_a_id JOIN persons b ON b.id=d.person_b_id
     WHERE d.status IN('DETECTED','UNDER_REVIEW') AND ($1 OR (a.branch_id=ANY($2::uuid[]) AND b.branch_id=ANY($2::uuid[]))) AND ${mine('a.family_id')}`);
   await add('marriages',central,reviewer,`${WAITING_MARRIAGES_SQL} AND NOT ${disputedMarriageSql('m.a_id','m.b_id')} AND ${personFamily('m.a_id')}`);
-  await add('disputes',superAdmin,[],`FROM profile_claims WHERE status='DISPUTED' AND ($1 OR id=ANY($2::uuid[])) AND ${personFamily('target_person_id')}`);
-  await add('posts',moderatorAll,moderator,`FROM community_posts p WHERE p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[]))
+  await add('disputes',superAdmin,own,`FROM profile_claims WHERE status='DISPUTED' AND ($1 OR (SELECT family_id FROM persons WHERE id=target_person_id)=ANY($2::uuid[])) AND ${personFamily('target_person_id')}`);
+  await add('posts',moderatorAll,moderator,`FROM community_posts p WHERE p.deleted_at IS NULL AND ($1 OR COALESCE(p.branch_id,p.family_id)=ANY($2::uuid[]))
     AND (p.status='PENDING' OR EXISTS(SELECT 1 FROM community_reports r WHERE r.post_id=p.id AND r.status='OPEN')) AND ${mine('p.family_id')}`);
   await add('comments',moderatorAll,moderator,`FROM (SELECT DISTINCT r.comment_id FROM community_comment_reports r
     JOIN community_comments c ON c.id=r.comment_id JOIN community_posts p ON p.id=c.post_id
-    WHERE r.status='OPEN' AND p.deleted_at IS NULL AND ($1 OR p.branch_id=ANY($2::uuid[])) AND ${mine('p.family_id')}) reported`);
-  await add('messages',moderatorAll,[],`FROM chat_message_reports WHERE status='OPEN' AND ($1 OR id=ANY($2::uuid[]))
+    WHERE r.status='OPEN' AND p.deleted_at IS NULL AND ($1 OR COALESCE(p.branch_id,p.family_id)=ANY($2::uuid[])) AND ${mine('p.family_id')}) reported`);
+  await add('messages',moderatorAll,own,`FROM chat_message_reports WHERE status='OPEN' AND ($1 OR ${reportedInFamiliesSql('(SELECT sender_id FROM chat_messages WHERE id=message_id)','$2')})
     AND ${sharesFamilySql('$3::uuid','(SELECT sender_id FROM chat_messages WHERE id=message_id)')}`);
   await add('removals',central,[],`FROM person_removal_requests WHERE status IN('received','first_approved') AND ($1 OR id=ANY($2::uuid[]))
     AND ${mine(`COALESCE((SELECT family_id FROM persons WHERE id=person_id),'${FIRST_FAMILY_ID}'::uuid)`)}`);

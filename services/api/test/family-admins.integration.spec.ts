@@ -108,6 +108,8 @@ describe('A family’s own admins', () => {
     expect((await row('SELECT status FROM community_posts WHERE id=$1', [post.id]))).toEqual({ status: 'PENDING' });
     const moderate = async (by: Who, decision = 'PUBLISHED') => t.call(by, 'post', `/community/posts/${post.id}/moderate`,
       { decision, notes: 'Family check', version: (await row('SELECT version FROM community_posts WHERE id=$1', [post.id])).version });
+    const waiting = async (by: Who) => (await t.must(by, 'get', '/audit/attention')).items.find((i: { key: string }) => i.key === 'posts')?.count ?? 0;
+    expect([await waiting(admin), await waiting(other)]).toEqual([1, 0]);
     expect((await moderate(other)).status).toBe(404);
     expect((await moderate(chief)).status).toBe(404);
     expect((await t.call(member, 'get', '/community/posts?queue=true')).status).toBe(403);
