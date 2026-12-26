@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -72,8 +71,8 @@ class Server {
               });
             case '/qr-join/joins':
               return jsonResponse({'joins': joins});
-            case '/link-requests' || '/me/link-requests':
-              return jsonResponse([]);
+            case '/genealogy/link-requests':
+              return jsonResponse({'incoming': [], 'outgoing': []});
             case '/me/delete/keep':
               deletionAt = null;
               return jsonResponse({'kept': true}, 201);
@@ -552,6 +551,8 @@ void main() {
     final server = Server(signedIn: true);
     await show(tester, shown(server));
     server.status = 'JOINED';
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump();
     await press(tester, 'qr-new');
     expect(server.to('/qr-join/codes'), hasLength(1));
     expect(find.byKey(const Key('qr-undo')), findsOneWidget);
@@ -631,10 +632,10 @@ void main() {
       testWidgets('recent joins on Family connections ($tag)', (tester) async {
         // Also while joining by a code is switched off.
         final server = Server(on: false, signedIn: true)
-          ..override = (r) => r.url.path == '/me'
+          ..joins = [join(mine: true, undo: 500)]
+          ..override = (r) => r.url.path == '/profile/me'
               ? jsonResponse({'personId': 'hari'})
-              : null
-          ..joins = [join(mine: true, undo: 500)];
+              : null;
         await show(tester, LinkRequestsScreen(api: server.api),
             language: look.language, dark: look.dark, width: width);
         expect(find.byKey(const Key('qr-undo-code')), findsOneWidget);
@@ -660,7 +661,7 @@ void main() {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await settle(tester);
         await picture(tester, '13-recent-family-end-$tag');
-        server.override = (r) => r.url.path == '/me'
+        server.override = (r) => r.url.path == '/profile/me'
             ? jsonResponse({'personId': 'hari'})
             : r.method == 'POST'
                 ? jsonResponse({}, 201)

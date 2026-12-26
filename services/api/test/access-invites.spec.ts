@@ -71,7 +71,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
         return { rows: [] };
       }),
     };
-    const db = { transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(memberTx)) };
+    const db = { query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(memberTx)) };
     const audit = { recordAuditIntent: jest.fn() };
     const minorPolicy = { assertNotMinor: jest.fn().mockResolvedValue(undefined) };
     const service = new AccessInvitesService(db as never, audit as never, makeConfig(), minorPolicy as unknown as MinorPolicyService);
@@ -133,7 +133,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
       const invites = { destinationAllowed: jest.fn().mockResolvedValue(false) };
       const auth = new EmailAuthService(
         redis as never,
-        {} as never,
+        { query: jest.fn(async () => ({ rows: [] })) } as never,
         {} as never,
         {} as never,
         audit as never,
@@ -204,7 +204,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
         return { rows: [] };
       }),
     };
-    const db = { transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)) };
+    const db = { query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)) };
     const audit = { recordAuditIntent: jest.fn() };
     const importer = new AccessInviteImportService(db as never, audit as never, makeConfig(true));
 
@@ -266,7 +266,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
           return { rows: [] };
         }),
       };
-      const db = { transaction: jest.fn(async (fn: (c: unknown) => Promise<unknown>) => fn(verifyTx)) };
+      const db = { query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn(async (fn: (c: unknown) => Promise<unknown>) => fn(verifyTx)) };
       const mockInvites = {
         destinationAllowed: jest.fn().mockResolvedValue(true),
         consume: jest.fn(),
@@ -314,7 +314,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
   it('rejects an unlinked non-admin issuer and allows a linked member', async () => {
     const unlinked = makeUser({ roles: [Role.REGISTERED_USER], roleAssignments: [{ role: Role.REGISTERED_USER, branchId: null }], personId: undefined });
     const service = new AccessInvitesService(
-      { transaction: jest.fn() } as never,
+      { query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn() } as never,
       {} as never,
       makeConfig(true),
       { assertNotMinor: jest.fn().mockResolvedValue(undefined) } as unknown as MinorPolicyService,
@@ -352,7 +352,7 @@ describe('E1-3 Access invites unit tests (IAM-09)', () => {
       }),
     };
     const service = new AccessInvitesService(
-      { transaction: jest.fn(async (fn: (c: unknown) => Promise<unknown>) => fn(tx)) } as never,
+      { query: jest.fn(async () => ({ rows: [] })), transaction: jest.fn(async (fn: (c: unknown) => Promise<unknown>) => fn(tx)) } as never,
       { recordAuditIntent: jest.fn() } as never,
       makeConfig(true),
       minorPolicy as unknown as MinorPolicyService,

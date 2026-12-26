@@ -252,7 +252,15 @@ class _QrShowScreenState extends State<QrShowScreen>
         standing.status == 'CLOSED' ||
         (over && standing.status == 'OPEN');
     if (!ended) return _use(standing);
-    _code = null;
+    if (standing.status == 'OPEN') {
+      // This phone's clock says it is over; the server may still have it open.
+      _asking = true;
+      final found = await _takeBack();
+      _asking = false;
+      if (found || !_current) return;
+    } else {
+      _code = null;
+    }
     if (was == _Step.showing && _renewed < QrShowScreen.renewals) {
       _renewed++;
       await _make();
