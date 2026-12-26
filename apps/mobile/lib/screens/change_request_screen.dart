@@ -44,7 +44,13 @@ class ChangeRequestScreen extends StatefulWidget {
     this.recordedBirth,
     this.recordedName,
     this.waitsForId,
+    this.siblingOfName,
   });
+
+  /// When non-null, `ADD_CHILD` is shown as adding a brother or sister of this
+  /// person through their parent ([personId]). Still submits as `ADD_CHILD`,
+  /// and asks whether they are living or have died.
+  final String? siblingOfName;
 
   /// Adds to one of the member's own additions that is still waiting, instead
   /// of to [personId].
@@ -129,10 +135,16 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
       _parentNepaliName = TextEditingController(),
       _parentEnglishName = TextEditingController();
   String? _childGender,
+      _childLivingStatus,
       _spouseGender,
       _spouseLivingStatus,
       _parentGender,
       _parentLivingStatus;
+  bool get _addingSibling =>
+      widget.siblingOfName != null &&
+      _changeType == 'ADD_CHILD' &&
+      _waitsFor == widget.waitsForId;
+  String get _siblingName => widget.siblingOfName?.trim() ?? '';
   final _parentSelection = _RelativeSelectionDraft();
   final _spouseSelection = _RelativeSelectionDraft();
   _RelativeSelectionDraft get _relativeSelection =>
@@ -242,6 +254,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _parentSelection.clear();
         _spouseSelection.clear();
         _childGender = null;
+        _childLivingStatus = null;
         _spouseGender = null;
         _spouseLivingStatus = null;
         _parentGender = null;
@@ -392,21 +405,42 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     try {
       Map<String, dynamic> proposedChanges;
       if (_changeType == 'ADD_CHILD') {
-        if (_nepaliName.text.trim().isEmpty || _childGender == null) {
-          throw FormatException(
-            copy(
-              ne: 'सन्तानको नाम लेखेर लिङ्ग छान्नुहोस्।',
-              en: 'Write the child’s name and choose a gender.',
-            ),
-          );
+        if (_addingSibling) {
+          if (_nepaliName.text.trim().isEmpty ||
+              !{'MALE', 'FEMALE', 'OTHER'}.contains(_childGender) ||
+              !{'LIVING', 'DECEASED', 'UNKNOWN'}
+                  .contains(_childLivingStatus)) {
+            throw FormatException(
+              copy(
+                ne: 'दाजुभाइ वा दिदीबहिनीको नाम लेखेर लिङ्ग र जीवित छन् कि छैनन् छान्नुहोस्।',
+                en: 'Write the brother or sister’s name, then choose gender and whether they are living.',
+              ),
+            );
+          }
+          proposedChanges = {
+            'primaryNameNepali': _nepaliName.text.trim(),
+            if (_englishName.text.trim().isNotEmpty)
+              'primaryNameEnglish': _englishName.text.trim(),
+            'gender': _childGender,
+            'livingStatus': _childLivingStatus,
+          };
+        } else {
+          if (_nepaliName.text.trim().isEmpty || _childGender == null) {
+            throw FormatException(
+              copy(
+                ne: 'सन्तानको नाम लेखेर लिङ्ग छान्नुहोस्।',
+                en: 'Write the child’s name and choose a gender.',
+              ),
+            );
+          }
+          proposedChanges = {
+            'primaryNameNepali': _nepaliName.text.trim(),
+            if (_englishName.text.trim().isNotEmpty)
+              'primaryNameEnglish': _englishName.text.trim(),
+            'gender': _childGender,
+            'livingStatus': 'LIVING',
+          };
         }
-        proposedChanges = {
-          'primaryNameNepali': _nepaliName.text.trim(),
-          if (_englishName.text.trim().isNotEmpty)
-            'primaryNameEnglish': _englishName.text.trim(),
-          'gender': _childGender,
-          'livingStatus': 'LIVING',
-        };
       } else if ((_changeType == 'ADD_SPOUSE' || _addingParent) &&
           _relativeSelection.existing) {
         final selected = _relativeSelection.selected;
@@ -901,6 +935,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         _parentSelection.clear();
         _spouseSelection.clear();
         _childGender = null;
+        _childLivingStatus = null;
         _parentGender = null;
         _parentLivingStatus = null;
         _spouseGender = null;
@@ -1050,12 +1085,21 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
         if (_changeType == 'ADD_CHILD')
           next(
               'proposal-add-another',
-              Icons.south,
-              own
-                  ? copy(ne: 'मेरो अर्को सन्तान', en: 'Another child of mine')
-                  : copy(
-                      ne: '$_ontoNameको अर्को सन्तान',
-                      en: 'Another child of $_ontoName'),
+              _addingSibling ? Icons.people_outline : Icons.south,
+              _addingSibling
+                  ? (_siblingName.isEmpty
+                      ? copy(
+                          ne: 'अर्को दाजुभाइ वा दिदीबहिनी',
+                          en: 'Another brother or sister')
+                      : copy(
+                          ne: '$_siblingNameका अर्को दाजुभाइ वा दिदीबहिनी',
+                          en: 'Another brother or sister of $_siblingName'))
+                  : own
+                      ? copy(
+                          ne: 'मेरो अर्को सन्तान', en: 'Another child of mine')
+                      : copy(
+                          ne: '$_ontoNameको अर्को सन्तान',
+                          en: 'Another child of $_ontoName'),
               () => _addNext('ADD_CHILD', toAdded: false)),
         const SizedBox(height: 6),
         FilledButton(
@@ -1193,7 +1237,11 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             ? copy(ne: 'जन्म मिति सच्याउने', en: 'Change birth date')
             : widget.recordedName != null
                 ? copy(ne: 'नाम सच्याउने', en: 'Change name')
-                : copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')),
+                : _addingSibling
+                    ? copy(
+                        ne: 'दाजुभाइ वा दिदीबहिनी थप्नुहोस्',
+                        en: 'Add a brother or sister')
+                    : copy(ne: 'थप्नुहोस् वा सच्याउनुहोस्', en: 'Add or fix')),
         actions: [
           if (!_expired)
             IconButton(
@@ -1214,13 +1262,31 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                     children: [
                       Text(
                         // No name means the member is adding to their own line.
-                        _ontoName.isEmpty
-                            ? copy(ne: 'तपाईंको परिवार', en: 'Your family')
-                            : copy(
-                                ne: '$_ontoNameका लागि',
-                                en: 'For $_ontoName'),
+                        _addingSibling
+                            ? (_siblingName.isEmpty
+                                ? copy(
+                                    ne: 'दाजुभाइ वा दिदीबहिनी थप्नुहोस्',
+                                    en: 'Add a brother or sister')
+                                : copy(
+                                    ne: '$_siblingNameका दाजुभाइ वा दिदीबहिनी थप्नुहोस्',
+                                    en: 'Add a brother or sister of $_siblingName'))
+                            : _ontoName.isEmpty
+                                ? copy(ne: 'तपाईंको परिवार', en: 'Your family')
+                                : copy(
+                                    ne: '$_ontoNameका लागि',
+                                    en: 'For $_ontoName'),
                         style: theme.headlineSmall,
                       ),
+                      if (_addingSibling && _ontoName.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                              copy(
+                                  ne: '$_ontoNameतर्फबाट',
+                                  en: 'Through $_ontoName'),
+                              key: const ValueKey('sibling-through-parent'),
+                              style: theme.bodyMedium),
+                        ),
                       if (_waitsFor != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
@@ -1236,7 +1302,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                         ..._birthOnly(context, enabled, birth)
                       else if (widget.recordedName != null)
                         ..._nameFields(context)
-                      else
+                      else if (!_addingSibling)
                         FamilyChoice<String>(
                         key: const ValueKey('proposal-request-type'),
                         label: copy(
@@ -1275,10 +1341,29 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                       ],
                       if (_changeType == 'ADD_CHILD') ...[
                         _field(
-                            'child-nepali-name', _nepaliName, nepaliNameLabel),
-                        _field(null, _englishName, englishNameLabel),
+                          _addingSibling
+                              ? 'sibling-nepali-name'
+                              : 'child-nepali-name',
+                          _nepaliName,
+                          _addingSibling
+                              ? copy(
+                                  ne: 'दाजुभाइ वा दिदीबहिनीको नेपालीमा नाम',
+                                  en: 'Brother or sister’s name in Nepali')
+                              : nepaliNameLabel,
+                        ),
+                        _field(
+                          _addingSibling ? 'sibling-english-name' : null,
+                          _englishName,
+                          _addingSibling
+                              ? copy(
+                                  ne: 'दाजुभाइ वा दिदीबहिनीको अंग्रेजीमा नाम (ऐच्छिक)',
+                                  en: 'Brother or sister’s name in English (optional)')
+                              : englishNameLabel,
+                        ),
                         FamilyChoice<String>(
-                          key: const ValueKey('child-gender'),
+                          key: ValueKey(_addingSibling
+                              ? 'sibling-gender'
+                              : 'child-gender'),
                           label: copy(ne: 'लिङ्ग', en: 'Gender'),
                           options: _genders(context, unknown: false),
                           value: _childGender,
@@ -1286,6 +1371,15 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                               ? (value) => setState(() => _childGender = value)
                               : null,
                         ),
+                        if (_addingSibling)
+                          _livingStatusChoice(
+                            context,
+                            keyPrefix: 'sibling',
+                            value: _childLivingStatus,
+                            enabled: enabled,
+                            onChanged: (value) =>
+                                setState(() => _childLivingStatus = value),
+                          ),
                       ],
                       if (_changeType == 'ADD_SPOUSE' || _addingParent)
                         ..._relativeFields(context, enabled, nepaliNameLabel,
@@ -1552,6 +1646,27 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
     );
   }
 
+  Widget _livingStatusChoice(
+    BuildContext context, {
+    required String keyPrefix,
+    required String? value,
+    required bool enabled,
+    required ValueChanged<String> onChanged,
+  }) {
+    final copy = context.launchText;
+    return FamilyChoice<String>(
+      key: ValueKey('$keyPrefix-living-status'),
+      label: copy(ne: 'उहाँ जीवित हुनुहुन्छ?', en: 'Are they living?'),
+      options: {
+        'LIVING': copy(ne: 'जीवित', en: 'Living'),
+        'DECEASED': copy(ne: 'दिवंगत', en: 'Passed away'),
+        'UNKNOWN': copy(ne: 'थाहा छैन', en: 'Not sure'),
+      },
+      value: value,
+      onChanged: enabled ? onChanged : null,
+    );
+  }
+
   List<Widget> _relativeFields(BuildContext context, bool enabled,
       String nepaliNameLabel, String englishNameLabel) {
     final copy = context.launchText;
@@ -1607,24 +1722,18 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
                   })
               : null,
         ),
-        FamilyChoice<String>(
-          key: ValueKey('$_relativeKey-living-status'),
-          label: copy(ne: 'उहाँ जीवित हुनुहुन्छ?', en: 'Are they living?'),
-          options: {
-            'LIVING': copy(ne: 'जीवित', en: 'Living'),
-            'DECEASED': copy(ne: 'दिवंगत', en: 'Passed away'),
-            'UNKNOWN': copy(ne: 'थाहा छैन', en: 'Not sure'),
-          },
+        _livingStatusChoice(
+          context,
+          keyPrefix: _relativeKey,
           value: _relativeLivingStatus,
-          onChanged: enabled
-              ? (value) => setState(() {
-                    if (_addingParent) {
-                      _parentLivingStatus = value;
-                    } else {
-                      _spouseLivingStatus = value;
-                    }
-                  })
-              : null,
+          enabled: enabled,
+          onChanged: (value) => setState(() {
+            if (_addingParent) {
+              _parentLivingStatus = value;
+            } else {
+              _spouseLivingStatus = value;
+            }
+          }),
         ),
       ],
     ];
