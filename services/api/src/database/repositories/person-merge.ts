@@ -44,6 +44,8 @@ export const PERSON_REFERENCES: Readonly<Record<string, 'MOVE' | 'HISTORY'>> = {
   'person_names.person_id': 'MOVE',
   'person_removal_requests.person_id': 'MOVE',
   'profile_claims.target_person_id': 'MOVE',
+  'qr_join_codes.inviter_person_id': 'MOVE',
+  'qr_join_codes.target_person_id': 'MOVE',
   'relative_invitations.inviter_person_id': 'MOVE',
   'relative_invitations.target_person_id': 'MOVE',
   'shraddha_asks.person_id': 'MOVE',
@@ -210,6 +212,10 @@ export async function moveRecordsForMerge(
   await run(`UPDATE relative_invitations SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING')`, [m.from]);
   await move('relative_invitations', 'target_person_id');
   await move('relative_invitations', 'inviter_person_id');
+  // The same for a code on somebody's screen. A used one moves, so the family can still undo that join.
+  await run(`UPDATE qr_join_codes SET status = 'CANCELLED' WHERE target_person_id = $1 AND status IN ('OPEN', 'WAITING', 'MATCHED')`, [m.from]);
+  await move('qr_join_codes', 'target_person_id');
+  await move('qr_join_codes', 'inviter_person_id');
   // What the member had given out keeps working.
   await move('access_invites', 'issuer_person_id');
   await move('family_codes', 'issuer_person_id');
