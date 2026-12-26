@@ -4,6 +4,7 @@ import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../services/genealogy_api_service.dart';
 import '../widgets/look/quiet_loading.dart';
@@ -451,6 +452,7 @@ class _ClaimStatusScreenState extends State<ClaimStatusScreen> {
                           enabled: _canCorrect,
                           maxLines: 3,
                           maxLength: 2000,
+                          buildCounter: localizedCounter,
                           decoration: InputDecoration(
                               labelText: labels['description'])),
                       const SizedBox(height: 8),

@@ -5,6 +5,7 @@ import '../services/friendly_error.dart';
 import '../services/genealogy_api_service.dart';
 import '../services/our_roots.dart';
 import '../theme/app_theme.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/look_parts.dart';
 
@@ -183,6 +184,7 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
               minLines: 5,
               maxLines: null,
               maxLength: 2000,
+              buildCounter: localizedCounter,
               textCapitalization: TextCapitalization.sentences,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
@@ -196,6 +198,7 @@ class _RootsTextEditorState extends State<RootsTextEditor> {
               controller: _toldBy,
               enabled: !_sending,
               maxLength: 200,
+              buildCounter: localizedCounter,
               textCapitalization: TextCapitalization.words,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
@@ -352,6 +355,7 @@ class _GotraRequestSheetState extends State<GotraRequestSheet> {
               controller: _gotra,
               enabled: !_sending,
               maxLength: 100,
+              buildCounter: localizedCounter,
               decoration: InputDecoration(
                   labelText: copy(ne: 'गोत्र (ऐच्छिक)', en: 'Gotra (optional)'),
                   helperText: copy(
@@ -363,6 +367,7 @@ class _GotraRequestSheetState extends State<GotraRequestSheet> {
               controller: _toldBy,
               enabled: !_sending,
               maxLength: 100,
+              buildCounter: localizedCounter,
               decoration: InputDecoration(
                   labelText: copy(ne: 'कसले सुनाउनुभयो?', en: 'Who told you?'),
                   helperText: copy(

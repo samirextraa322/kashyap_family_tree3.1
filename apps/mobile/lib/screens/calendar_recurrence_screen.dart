@@ -5,6 +5,7 @@ import '../localization/launch_copy.dart';
 import 'calendar_session_guard.dart';
 import '../services/genealogy_api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/look/app_icon.dart';
 import '../widgets/look/quiet_loading.dart';
 
@@ -166,14 +167,14 @@ class _CalendarRecurrenceScreenState extends State<CalendarRecurrenceScreen> wit
             DropdownMenuItem(value: 'MARCH_01', child: Text(copy(ne: 'मार्च १', en: 'March 1'))),
           ], onChanged: _busy ? null : (v) => setState(() => _policy = v)),
           const SizedBox(height: 10),
-          TextField(controller: _reference, enabled: !_busy, maxLength: 500, decoration: InputDecoration(labelText: copy(ne: 'मिति प्रमाण सन्दर्भ', en: 'Date evidence reference'))),
+          TextField(controller: _reference, enabled: !_busy, maxLength: 500, buildCounter: localizedCounter, decoration: InputDecoration(labelText: copy(ne: 'मिति प्रमाण सन्दर्भ', en: 'Date evidence reference'))),
           CheckboxListTile(contentPadding: EdgeInsets.zero, value: _consent, title: Text(copy(ne: 'निजी सम्झनामा सहमति', en: 'Consent to private reminders')), onChanged: _busy ? null : (v) => setState(() => _consent = v ?? false)),
           FilledButton(onPressed: _busy ? null : () => _run(_propose), child: Text(copy(ne: 'स्वीकृतिका लागि पठाउनुहोस्', en: 'Send for approval'))),
           const SizedBox(height: 16),
         ],
         SwitchListTile(contentPadding: EdgeInsets.zero, value: _queue, title: Text(copy(ne: 'समीक्षा सूची', en: 'Review list')), subtitle: Text(copy(ne: 'अधिकृत व्यवस्थापक मात्र', en: 'Authorized admins only')), onChanged: _busy ? null : (v) { setState(() { _queue = v; _items = []; _next = null; }); _run(() => _load()); }),
         const SizedBox(height: 8),
-        TextField(controller: _reason, enabled: !_busy, maxLength: 1000, decoration: InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason'))),
+        TextField(controller: _reason, enabled: !_busy, maxLength: 1000, buildCounter: localizedCounter, decoration: InputDecoration(labelText: copy(ne: 'कारण', en: 'Reason'))),
         const SizedBox(height: 10),
         TextField(controller: _year, enabled: !_busy, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: copy(ne: 'सन् २०००–२०९०', en: 'Preview year (2000–2090)'))),
         const SizedBox(height: 8),

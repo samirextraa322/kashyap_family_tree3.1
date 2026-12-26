@@ -121,8 +121,6 @@ class _ShraddhaSectionState extends State<ShraddhaSection> {
               key: const Key('shraddha-remember'),
               contentPadding: EdgeInsets.zero,
               value: page.remember,
-              activeThumbColor: context.colors.surface,
-              activeTrackColor: muted,
               onChanged: _busy
                   ? null
                   : (on) => _change(

@@ -210,4 +210,38 @@ void main() {
             matching: find.byKey(const Key('extra-action'))),
         findsOneWidget);
   });
+
+  testWidgets('light tree export leaves out folded buttons and keeps card gap',
+      (tester) async {
+    await open(tester, language: 'en');
+    await tester.pumpAndSettle();
+    final more = find.byKey(const ValueKey('tree-more-up-dad'));
+    expect(more, findsOneWidget);
+    final canvas =
+        tester.renderObject<RenderTreeCanvas>(find.byType(TreeCanvas));
+    final before = canvas.plan.size;
+    final chipHeight = tester.renderObject<RenderBox>(more).size.height;
+    final aboveCells =
+        canvas.plan.cells.values.where((cell) => cell.above > 0).toList();
+    expect(aboveCells, hasLength(1));
+    expect(aboveCells.single.above - chipHeight, closeTo(12, 0.01));
+
+    await tester.tap(find.byKey(const ValueKey('tree-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tree-share')));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    }
+    await tester.pumpAndSettle();
+
+    final picture = tester.widget<RawImage>(find.byType(RawImage).last).image!;
+    expect(picture.width / picture.height,
+        greaterThan(before.width / before.height));
+    // The button comes back on screen after the picture is taken.
+    expect(more, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

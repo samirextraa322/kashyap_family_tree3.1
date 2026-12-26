@@ -95,7 +95,7 @@ class RenderTreeCanvas extends RenderBox
   static const lineWidth = 2.0;
 
   /// Between a card and its button.
-  static const _space = 8.0;
+  static const _space = 12.0;
 
   TreePlan? _plan;
   TreePlan get plan => _plan!;
@@ -190,9 +190,29 @@ class RenderTreeCanvas extends RenderBox
       ..color = _line
       ..style = PaintingStyle.stroke
       ..strokeWidth = lineWidth;
+    final cutouts = <Rect>[];
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _SlotData;
+      if (data.part != TreePart.card) {
+        cutouts.add((data.offset & child.size).inflate(4));
+      }
+      child = data.nextSibling;
+    }
     context.canvas
       ..save()
-      ..translate(offset.dx, offset.dy)
+      ..translate(offset.dx, offset.dy);
+    if (cutouts.isNotEmpty) {
+      final visible = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(Offset.zero & size);
+      for (final rect in cutouts) {
+        visible.addRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(14)));
+      }
+      context.canvas.clipPath(visible);
+    }
+    context.canvas
       ..drawPath(_solid, pen)
       ..drawPath(_dots, pen..strokeCap = StrokeCap.round)
       ..restore();

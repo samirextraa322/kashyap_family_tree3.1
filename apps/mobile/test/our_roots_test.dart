@@ -372,4 +372,21 @@ void main() {
     expect(find.byType(OurRootsScreen), findsOneWidget);
     await tester.pumpWidget(_app(const SizedBox()));
   });
+
+  testWidgets('Unlinked Our roots offers a button to find one’s place in the tree',
+      (tester) async {
+    _tall(tester);
+    await tester.pumpWidget(
+        _app(OurRootsScreen(api: _api(tester, RootsScene.unlinked))));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const Key('roots-find-place'));
+    expect(button, findsOneWidget);
+    expect(find.text('Find my place in the tree'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    final search =
+        tester.widget<PersonSearchScreen>(find.byType(PersonSearchScreen));
+    expect(search.findFamilyOnOpen, isTrue);
+    expect(search.canFindFamily, isTrue);
+  });
 }

@@ -119,10 +119,12 @@ String? yourTimeLine(Object? startsAt,
     {required bool nepali, bool allDay = false, bool mine = false}) {
   final time = phoneTimeText(startsAt, nepali: nepali, allDay: allDay);
   if (time == null) return null;
-  final whose = mine
-      ? (nepali ? 'मेरो समय' : 'My time')
-      : (nepali ? 'तपाईंको समय' : 'Your time');
-  return '$whose (${phoneZoneText(startsAt, nepali: nepali)}): $time';
+  if (nepali) {
+    final whose = mine ? 'मेरो स्थानीय समय' : 'तपाईंको स्थानीय समय';
+    return '$whose: $time';
+  }
+  final whose = mine ? 'My time' : 'Your time';
+  return '$whose (${phoneZoneText(startsAt, nepali: false)}): $time';
 }
 
 /// Strictly parses a Gregorian YYYY-MM-DD calendar date without rollover.

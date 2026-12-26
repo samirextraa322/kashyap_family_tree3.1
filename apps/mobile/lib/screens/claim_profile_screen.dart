@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../services/genealogy_api_service.dart';
 import '../localization/claim_labels.dart';
 import '../localization/launch_copy.dart';
+import '../theme/app_theme.dart';
 import '../widgets/heritage.dart';
+import '../widgets/localized_counter.dart';
 import '../widgets/person_avatar.dart';
 import 'start/ask_to_be_added_screen.dart';
 import 'claim_status_screen.dart';
@@ -59,7 +61,9 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     final saved = await _api.lastSeen.get(_draftKey);
     if (!current) return;
     final text = saved?.value is Map ? (saved!.value as Map)['description'] : null;
-    if (text is String && description.text.isEmpty) description.text = text;
+    if (text is String && description.text.isEmpty) {
+      setState(() => description.text = text);
+    }
     description.addListener(_storeDraft);
   }
 
@@ -254,6 +258,27 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
     final otherUnconfirmed =
         hasUnconfirmed && _api.pendingProfileClaimTargetId != widget.personId;
     final editable = current && !busy && !_openingClaims && !hasUnconfirmed;
+    final trimmedLength = description.text.trim().length;
+    final missingDescription = !hasUnconfirmed && trimmedLength == 0;
+    final tooLongDescription = !hasUnconfirmed && trimmedLength > 2000;
+    final missingTruth = !hasUnconfirmed && !truth;
+    final missingHint = missingDescription && missingTruth
+        ? copy(
+            ne: 'पठाउनअघि आफ्नो नाता लेख्नुहोस् र माथिको कोठामा चिन्ह लगाउनुहोस्।',
+            en: 'Write how you are related and tick the box above before sending.')
+        : missingDescription
+            ? copy(
+                ne: 'पठाउनअघि आफ्नो नाता लेख्नुहोस्।',
+                en: 'Write how you are related before sending.')
+            : tooLongDescription
+                ? copy(
+                    ne: 'नाता विवरण अलि छोट्याउनुहोस्।',
+                    en: 'Shorten how you are related before sending.')
+                : missingTruth
+                    ? copy(
+                        ne: 'पठाउनअघि माथिको कोठामा चिन्ह लगाउनुहोस्।',
+                        en: 'Tick the box above before sending.')
+                    : null;
     return Scaffold(
         appBar: AppBar(
             title: Text(copy(
@@ -375,13 +400,17 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                       minLines: 3,
                       maxLines: 6,
                       maxLength: 2000,
-                      buildCounter: (_,
+                      onChanged: (_) => setState(() {}),
+                      buildCounter: (context,
                               {required currentLength,
                               required isFocused,
                               maxLength}) =>
                           currentLength < 1800
                               ? null
-                              : Text('$currentLength/$maxLength'),
+                              : localizedCounter(context,
+                                  currentLength: currentLength,
+                                  isFocused: isFocused,
+                                  maxLength: maxLength),
                       decoration: InputDecoration(
                         labelText: labels['description'],
                         alignLabelWithHint: true,
@@ -480,11 +509,28 @@ class _ClaimProfileScreenState extends State<ClaimProfileScreen> {
                                 : null)),
                   const SizedBox(height: 12),
                   if (busy) const Center(child: CircularProgressIndicator()),
+                  if (missingHint != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          missingHint,
+                          key: const ValueKey('claim-missing-hint'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: context.colors.muted),
+                        ),
+                      ),
+                    ),
                   ElevatedButton(
                       onPressed: !current ||
                               busy ||
                               _openingClaims ||
                               !_showForm ||
+                              missingHint != null ||
                               (_api.hasPendingProfileClaim &&
                                   _api.pendingProfileClaimTargetId !=
                                       widget.personId)
