@@ -41,7 +41,7 @@ export class SessionManagementService {
         const rows=(await client.query(`SELECT * FROM user_sessions WHERE user_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE`,[userId,[currentSessionId,targetId]])).rows;
         const caller=rows.find(row=>row.id===currentSessionId), target=rows.find(row=>row.id===targetId);
         const now=(await client.query('SELECT CURRENT_TIMESTAMP AS now')).rows[0].now;
-        const roles=(await client.query('SELECT role FROM user_roles WHERE user_id=$1 FOR SHARE',[userId])).rows.map(row=>row.role);
+        const roles=(await client.query('SELECT role FROM user_roles WHERE user_id=$1 AND NOT family_grant FOR SHARE',[userId])).rows.map(row=>row.role);
         if(!caller||caller.revoked_at||new Date(caller.expires_at)<=now||privilegedSessionExpired(roles,caller.authenticated_at,new Date(now).getTime()))throw new UnauthorizedException();
         if(!target)throw new NotFoundException('Device session is unavailable.');
         if(target.session_family_id===caller.session_family_id)throw new BadRequestException('Use sign out to end this device session.');

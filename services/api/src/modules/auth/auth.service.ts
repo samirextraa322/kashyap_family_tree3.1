@@ -848,7 +848,7 @@ export class AuthService {
     // Fetch up-to-date roles from database
     const roleRecords = await this.userRepo.getUserRoles(user.id);
     const roles = roleRecords.map((r) => r.role);
-    if (privilegedSessionExpired(roles, newSession.authenticated_at)) {
+    if (privilegedSessionExpired(roleRecords.filter((r) => !r.family_id).map((r) => r.role), newSession.authenticated_at)) {
       await this.sessionRepo.revokeSession(newSession.id);
       throw new UnauthorizedException({
         errorCode: ErrorCode.SESSION_EXPIRED,

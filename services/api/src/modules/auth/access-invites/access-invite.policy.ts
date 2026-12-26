@@ -5,6 +5,7 @@ import { normalizeNepaliPhone } from '../../../common/utils/phone.util';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { normalizeEmail } from '../email/email-auth.service';
 import { globalAdmin } from '../membership.policy';
+import { authorityRoles } from '../../../common/authority/may-administer';
 
 export type AccessInviteChannel = 'email' | 'sms';
 export type AccessInviteStatus = 'issued' | 'used' | 'revoked' | 'expired';
@@ -63,7 +64,7 @@ export function nptMonthWindow(now: Date = new Date()): { start: Date; nextStart
 
 /** True for SUPER_ADMIN, CENTRAL_ADMIN and BRANCH_ADMIN who are exempt from the monthly quota. */
 export function isInviteAdmin(actor: AuthenticatedUser): boolean {
-  return globalAdmin(actor) || actor.roles.includes(Role.BRANCH_ADMIN);
+  return globalAdmin(actor) || authorityRoles(actor).includes(Role.BRANCH_ADMIN);
 }
 
 /** Monthly invite cap for the actor, or null when uncapped (admins). */

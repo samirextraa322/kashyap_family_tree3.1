@@ -1,7 +1,8 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role, ErrorCode } from '@kashyap/contracts';
-import { ROLES_KEY } from '../decorators/roles.decorator';
+import { FAMILY_ADMINS_KEY, ROLES_KEY } from '../decorators/roles.decorator';
+import { administeredFamilies } from '../../../common/authority/may-administer';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -27,6 +28,11 @@ export class RolesGuard implements CanActivate {
 
     // Super Admin has unrestricted authority across all roles
     if (user.roles.includes(Role.SUPER_ADMIN)) {
+      return true;
+    }
+
+    if (this.reflector.getAllAndOverride<boolean>(FAMILY_ADMINS_KEY, [context.getHandler(), context.getClass()]) &&
+        administeredFamilies(user).length) {
       return true;
     }
 

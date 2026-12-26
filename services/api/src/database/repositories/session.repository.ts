@@ -159,7 +159,7 @@ export class SessionRepository {
       }
 
       // Current authority and original OTP time survive every refresh successor.
-      const roleResult = await client.query<{ role: Role }>('SELECT role FROM user_roles WHERE user_id = $1', [session.user_id]);
+      const roleResult = await client.query<{ role: Role }>('SELECT role FROM user_roles WHERE user_id = $1 AND NOT family_grant', [session.user_id]);
       // 3. Expiry check (including privileged absolute age).
       if (new Date() >= session.expires_at || privilegedSessionExpired(roleResult.rows.map(r => r.role), session.authenticated_at)) {
         await client.query(
@@ -210,7 +210,7 @@ export class SessionRepository {
   private async endReason(client: PoolClient, session: UserSessionRecord): Promise<SessionEndReason> {
     const account = (await client.query<{ open: boolean; roles: Role[]; renewed: boolean }>(
       `SELECT u.is_active AND NOT u.is_suspended AND u.deleted_at IS NULL AS open,
-         ARRAY(SELECT r.role::text FROM user_roles r WHERE r.user_id = u.id) AS roles,
+         ARRAY(SELECT r.role::text FROM user_roles r WHERE r.user_id = u.id AND NOT r.family_grant) AS roles,
          EXISTS(SELECT 1 FROM user_sessions s WHERE s.session_family_id = $2 AND s.id <> $3 AND s.created_at >= $4) AS renewed
        FROM user_accounts u WHERE u.id = $1`,
       [session.user_id, session.session_family_id, session.id, session.created_at],

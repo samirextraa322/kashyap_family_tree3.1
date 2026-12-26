@@ -61,7 +61,7 @@ export class MfaService {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('authenticator:' || $1::text))", [user.id]);
       const account = (await tx.query('SELECT is_active,is_suspended,deleted_at FROM user_accounts WHERE id=$1', [user.id])).rows[0];
       const session = (await tx.query('SELECT * FROM user_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE', [user.sessionId, user.id])).rows[0];
-      const roles = (await tx.query<{ role: Role }>('SELECT role FROM user_roles WHERE user_id=$1', [user.id])).rows.map(row => row.role);
+      const roles = (await tx.query<{ role: Role }>('SELECT role FROM user_roles WHERE user_id=$1 AND NOT family_grant', [user.id])).rows.map(row => row.role);
       if (!account?.is_active || account.is_suspended || account.deleted_at || !session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now() || privilegedSessionExpired(roles, session.authenticated_at)) throw new UnauthorizedException('Fresh authentication required');
       if (!roles.some(role => PRIVILEGED_ROLES.includes(role))) throw new ForbiddenException('Authenticator enrollment is reserved for authority accounts');
       await tx.query('INSERT INTO account_authenticators(user_id) VALUES($1) ON CONFLICT DO NOTHING', [user.id]);

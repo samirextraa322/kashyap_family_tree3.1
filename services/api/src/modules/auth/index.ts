@@ -7,7 +7,7 @@ export { JwtAuthGuard } from './guards/jwt-auth.guard';
 export { OptionalJwtAuthGuard } from './guards/optional-jwt-auth.guard';
 export { RolesGuard } from './guards/roles.guard';
 export { BranchGuard } from './guards/branch.guard';
-export { Roles, ROLES_KEY } from './decorators/roles.decorator';
+export { Roles, ROLES_KEY, FamilyAdmins } from './decorators/roles.decorator';
 export { CurrentUser } from './decorators/current-user.decorator';
 export type { AuthenticatedUser, UserRoleAssignment } from './decorators/current-user.decorator';
 export { member, globalAdmin, canModerate, branchAccess, highestRole } from './membership.policy';

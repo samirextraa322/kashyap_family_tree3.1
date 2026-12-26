@@ -1,3 +1,4 @@
+import { assertNoFamilyLeftOwnerless } from '../../database/repositories/families';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
@@ -108,6 +109,7 @@ export class AccountDeletionService implements OnModuleInit, OnModuleDestroy {
       await client.query('DELETE FROM devices WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM notification_preferences WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM chat_blocks WHERE blocker_id = $1', [userId]);
+      await assertNoFamilyLeftOwnerless(client, userId);
       await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
       await client.query('DELETE FROM family_memberships WHERE account_id = $1', [userId]);
       // Deleting the identity row lets the address (or phone) register again as a new account.
